@@ -1,8 +1,8 @@
-# Agent Guide: HYPSO-2 Analysis Project
+# Agent Guide: hypso-portal
 
 ## Overview
 
-This project generates publication-ready figures and interactive HTML reports from HYPSO-2 satellite capture ZIP files. The project is modularized into analysis modules and report generators.
+Web portal for browsing and visualising HYPO hyperspectral imagery captures. Generates interactive HTML reports from processed HYPSO-1/2 satellite capture ZIP files, with modular analysis and report generation.
 
 **Critical dependency:** `hypso-package` lives at `/home/cameron/Projects/hypso-package/` and should be used for all HYPSO-specific operations (reading products, geometry, masks, RGB generation, provenance). Do **not** reinvent these.
 

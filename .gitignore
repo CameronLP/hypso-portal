@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Installed packages (pip install --target)
+src/lib/
+
+# Environment & credentials
+.env
+.env.*
+!.env.example
+
+# Cache
+.cache/
+*.cache
+
+# Generated outputs (user runs)
+output/
+data/
+captures/
+*.html
+*.tle
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

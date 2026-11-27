@@ -1,0 +1,7 @@
+xarray
+netCDF4
+numpy
+matplotlib
+pandas
+PyQt6
+pyshp

@@ -195,3 +195,4 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 .thumbs:not(.lines) .thumb .t, .thumbs:not(.lines) .thumb .w { display:inline; padding:0; }
 #spotline { margin:.9rem 1.4rem 0; }
 .pager { justify-content:flex-end; gap:.4rem; margin:.2rem 0 .5rem; } .pager button:disabled { opacity:.45; } #newtiles:focus { outline:none; }
+.explorer:fullscreen { height:100vh; height:100dvh; width:100vw; background:var(--bg); overflow:auto; } .explorer:fullscreen::backdrop { background:var(--bg); } #full[hidden] { display:none; }

@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, ad
 """
 KINDS = ("processing", "target")
 COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0"},                  # added to databases made before
-           "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0"}}
+           "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
@@ -487,7 +487,7 @@ class Accounts:
     def requests(self, user: dict | None = None) -> list[dict]:
         """One person's, or all (for who runs the portal)."""
         with self._db() as db:
-            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note, r.decided_by, r.unseen FROM requests r JOIN users u ON u.id = r.user "
+            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note, r.decided_by, r.unseen, r.edited_by, r.edited FROM requests r JOIN users u ON u.id = r.user "
                               "WHERE ? IS NULL OR r.user = ? ORDER BY r.id DESC", (user and user["id"], user and user["id"])).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
@@ -526,6 +526,33 @@ class Accounts:
                 raise AccountError("somebody has already answered this request")
             self._answered(db, request, "approved" if approve else "denied", note.strip(), user["name"])
         self.note(user["name"], "approve" if approve else "deny", str(request))
+
+    def may_edit(self, user: dict, request: dict) -> bool:
+        """One's own while nobody has answered; who manages such requests (not their own), until processing is under way or over."""
+        if request["user"] == user["name"] and request["status"] == "new":
+            return user["role"] != "viewer"
+        manages = user["role"] == "admin" or (request["kind"] in user["approves"] and request["user"] != user["name"])
+        return manages and request["status"] in ("new", "accepted", "failed")
+
+    def edit_request(self, user: dict, number, data, known=None) -> None:
+        request = self.request(number)
+        if not self.may_edit(user, request):
+            raise AccountError("this request cannot be changed (any more) by you")
+        clean = check_request(request["kind"], data, known)
+        if clean == request["data"]:
+            return
+        with self._db() as db:
+            if not db.execute("UPDATE requests SET data = ?, edited_by = ?, edited = ? WHERE id = ? AND status = ?",
+                              (json.dumps(clean), user["name"], self.clock(), number, request["status"])).rowcount:
+                raise AccountError("the request has been answered or started meanwhile")
+            row = db.execute("SELECT user FROM requests WHERE id = ?", (number,)).fetchone()
+            changed = ", ".join(k for k in clean if clean[k] != request["data"].get(k))
+            if row["user"] != user["id"]:
+                self._tell(db, [row["user"]], f"Your request {number} ({self._what(request['kind'], clean)}) was changed by {user['name']}: {changed}", "#/account/requests")
+            else:
+                people = db.execute("SELECT id, approves FROM users WHERE enabled = 1 AND id != ?", (user["id"],)).fetchall()
+                self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", "#/account/requests")
+        self.note(user["name"], "edit request", f"{number}: {changed}")
 
     def request(self, number) -> dict:
         found = next((r for r in self.requests() if r["id"] == number), None) if isinstance(number, int) and not isinstance(number, bool) else None

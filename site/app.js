@@ -840,20 +840,21 @@ async function serverCaptures() {
   }
   return onServers;
 }
-async function requestProcessing(first) {
-  if (!mayRequest()) return needAccount("Request processing");
+async function requestProcessing(first, edit) {
+  if (!mayRequest() && !edit) return needAccount("Request processing");
   const at = location.hash; let all; try { all = await serverCaptures(); } catch (e) { page.innerHTML = `<div class="home account"><h1>Request processing</h1><p>${esc(e.message)}</p></div>`; return; }
   if (location.hash !== at) return;
   const key = c => `${c.name} ${c.sat}`, byKey = new Map(all.map(c => [key(c), c])), chosen = new Set();
-  const start = first ? [first] : [...basket.items]; for (const n of start) { const c = state.byName.get(n), sat = c && c.satellite, k = all.find(x => x.name === n && (!sat || x.sat === sat)); if (k) chosen.add(key(k)); }
+  if (edit) for (const k of edit.data.captures) { if (!byKey.has(k)) { const [name, sat] = k.split(" "), c = { name, sat, target: name.split("_")[0], time: "" }; all.push(c); byKey.set(k, c); } chosen.add(k); }
+  const start = edit ? [] : first ? [first] : [...basket.items]; for (const n of start) { const c = state.byName.get(n), sat = c && c.satellite, k = all.find(x => x.name === n && (!sat || x.sat === sat)); if (k) chosen.add(key(k)); }
   const count = sat => all.filter(c => c.sat === sat).length;
-  page.innerHTML = `<div class="home account wide pickpage"><h1>Request processing</h1><p class="mute">Choose captures from the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. A person decides; you see the answer in your account.</p>
+  page.innerHTML = `<div class="home account wide pickpage"><h1>${edit ? `Edit request ${edit.id}` : "Request processing"}</h1><p class="mute">${edit ? `From ${esc(edit.user)}. ` : ""}Choose captures from the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. A person decides; you see the answer in your account.</p>
     <div class="picker"><section class="card" aria-label="Captures on the servers"><div class="pair" id="find"><input name="q" placeholder="Target, name or date" aria-label="Search"><select name="sat" aria-label="Satellite"><option value="">both satellites</option><option>HYPSO-1</option><option>HYPSO-2</option></select><input type="date" name="from" aria-label="From"><input type="date" name="to" aria-label="To"></div>
       <p class="row small"><span id="hits" class="mute"></span><button type="button" id="all" class="small"></button></p><ul class="picklist" id="hitlist"></ul></section>
     <section class="card" aria-label="Chosen"><p class="row"><b id="nchosen"></b><button type="button" id="none" class="small">Remove all</button></p><ul class="picklist" id="chosen"></ul></section></div>
-    <form><fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" checked> ${t}</label>`).join("")}</fieldset><p class="mute small" id="h1note"></p>
-    <label class="check"><input type="checkbox" name="mask" checked> Mask land, saturated and corrupted pixels</label>
-    <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required></textarea><p class="problem" role="alert"></p><button class="primary">Send request</button></form></div>`;
+    <form><fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" ${!edit || edit.data.methods.includes(k) ? "checked" : ""}> ${t}</label>`).join("")}</fieldset><p class="mute small">For now processing always makes all three; the choice tells the person who decides what you need.</p><p class="mute small" id="h1note"></p>
+    <label class="check"><input type="checkbox" name="mask" ${!edit || edit.data.mask ? "checked" : ""}> Mask land, saturated and corrupted pixels</label>
+    <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required>${esc(edit?.data.reason)}</textarea><p class="problem" role="alert"></p><button class="primary">${edit ? "Save changes" : "Send request"}</button></form></div>`;
   let hits = [];
   const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; };
   const item = (c, on) => { const x = here(c); return `<li><label class="check"><input type="checkbox" data-k="${esc(key(c))}" ${on ? "checked" : ""}><span><b>${esc(c.target)}</b> ${esc(c.time)} UTC <span class="tag">${esc(c.sat)}</span> ${x && x.processed ? '<span class="tag">processed here</span>' : ""}</span></label></li>`; };
@@ -872,23 +873,33 @@ async function requestProcessing(first) {
   $("#find").oninput = draw; $("#hitlist").onchange = toggle; $("#chosen").onchange = toggle;
   $("#all").onclick = () => { hits.slice(0, 200).forEach(c => chosen.add(key(c))); draw(); }; $("#none").onclick = () => { chosen.clear(); draw(); };
   if (!chosen.size && first) $("#find [name=q]").value = first; draw();
-  onForm($("form"), async f => { if (!chosen.size) throw Error("choose captures first"); if (chosen.size > 500) throw Error("500 captures at most"); await api("requests", { kind: "processing", data: { captures: [...chosen], methods: [...document.querySelectorAll("[name=m]:checked")].map(x => x.value), mask: $("[name=mask]").checked, reason: f.reason } }); location.hash = "#/account"; });
+  onForm($("form"), async f => { if (!chosen.size) throw Error("choose captures first"); if (chosen.size > 500) throw Error("500 captures at most"); await sendRequest(edit, "processing", { captures: [...chosen], methods: [...document.querySelectorAll("[name=m]:checked")].map(x => x.value), mask: $("[name=mask]").checked, reason: f.reason }); location.hash = "#/account/requests"; });
 }
-async function requestTarget() {
-  if (!mayRequest()) return needAccount("Request a target");
+const sendRequest = (edit, kind, data) => edit ? api("requests/edit", { id: edit.id, data }) : api("requests", { kind, data });
+async function editRequest(id) {
+  if (!state.user) return signIn();
+  const at = location.hash, [own, managed] = await Promise.all([api("requests"), state.user.approves.length || state.user.role === "admin" ? api("decide") : []]); if (location.hash !== at) return;
+  const r = [...own, ...managed].find(x => String(x.id) === String(id)); if (!r || !canEdit(r)) { page.innerHTML = `<div class="home account"><h1>Edit request</h1><p>This request does not exist, or cannot be changed (any more) by you. <a href="#/account/requests">Requests</a></p></div>`; return; }
+  return r.kind === "target" ? requestTarget(r) : requestProcessing(null, r);
+}
+const canEdit = r => { const u = state.user; if (!u) return false; if (r.user === u.name && r.status === "new") return u.role !== "viewer"; return (u.role === "admin" || (u.approves.includes(r.kind) && r.user !== u.name)) && ["new", "accepted", "failed"].includes(r.status); };
+const editButton = r => canEdit(r) ? `<a class="button" href="#/request/edit/${r.id}">Edit</a>` : "";
+async function requestTarget(edit) {
+  if (!mayRequest() && !edit) return needAccount("Request a target");
   const today = new Date().toISOString().slice(0, 10), later = new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10);
-  page.innerHTML = `<div class="home account wide"><h1>Request a target</h1><p class="mute">A place that HYPSO should capture. A person decides; the satellites' passes and the weather limit what is possible.</p>
+  page.innerHTML = `<div class="home account wide"><h1>${edit ? `Edit request ${edit.id}` : "Request a target"}</h1><p class="mute">A place that HYPSO should capture. A person decides; the satellites' passes and the weather limit what is possible.</p>
     <div class="mapbox pick"><div class="map"></div></div><p class="mute small">Click the map to set the place.</p>
     <form><label for="name">Name of the target</label><input id="name" name="name" maxlength="80" required>
     <div class="pair"><div><label for="lat">Latitude</label><input id="lat" name="lat" type="number" min="-90" max="90" step="any" required></div><div><label for="lon">Longitude</label><input id="lon" name="lon" type="number" min="-180" max="180" step="any" required></div></div>
     <div class="pair"><div><label for="from">First day</label><input id="from" name="from" type="date" value="${today}" required></div><div><label for="to">Last day</label><input id="to" name="to" type="date" value="${later}" required></div></div>
     <div class="pair"><div><label for="satellite">Satellite</label><select id="satellite" name="satellite"><option value="any">either</option><option>HYPSO-1</option><option>HYPSO-2</option></select></div><div><label for="times">How many captures</label><input id="times" name="times" type="number" min="1" max="100" value="1" required></div><div><label for="cloud">Cloud at most (%)</label><input id="cloud" name="cloud" type="number" min="0" max="100" value="30" required></div></div>
     <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required></textarea><p class="problem" role="alert"></p><button class="primary">Send request</button></form></div>`;
-  onForm($("form"), async f => { await api("requests", { kind: "target", data: { ...f, lat: +f.lat, lon: +f.lon, times: +f.times, cloud: +f.cloud } }); location.hash = "#/account"; });
+  onForm($("form"), async f => { await sendRequest(edit, "target", { ...f, lat: +f.lat, lon: +f.lon, times: +f.times, cloud: +f.cloud }); location.hash = "#/account/requests"; });
+  if (edit) { for (const [k, v] of Object.entries(edit.data)) if ($(`form [name=${k}]`)) $(`form [name=${k}]`).value = v; $("form .primary").textContent = "Save changes"; }
   const map = makeMap($(".map"), { globe: false }); await ready(map); if (!document.body.contains(map.getContainer())) return;
   let mark; const put = () => { const a = +$("#lat").value, o = +$("#lon").value; if ($("#lat").value === "" || $("#lon").value === "" || Math.abs(a) > 90) return; mark = (mark || new maplibregl.Marker({ color: "#d11149" })).setLngLat([o, a]).addTo(map); };
   map.on("click", e => { const w = e.lngLat.wrap(); $("#lat").value = w.lat.toFixed(4); $("#lon").value = w.lng.toFixed(4); put(); });
-  $("#lat").oninput = $("#lon").oninput = put;
+  $("#lat").oninput = $("#lon").oninput = put; if (edit) { put(); map.jumpTo({ center: [edit.data.lon, edit.data.lat], zoom: 5 }); }
 }
 const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
 // ---------------------------------------------------------------- gallery: a slideshow, in order or at random
@@ -972,7 +983,7 @@ function wireStart(t, r, after) {
   t.querySelectorAll("[data-start]").forEach(b => b.onclick = () => { if (b.dataset.start !== "now" || confirm(`Process ${r.data.captures.length} captures now, beside what is running?`)) go("requests/start", { id: r.id, mode: b.dataset.start }); });
   const c = $("[data-cancel]", t); if (c) c.onclick = () => go("requests/cancel", { id: r.id });
 }
-const requestDetail = r => `${progressBlock(r)}${personLine(r)}${r.kind === "processing" ? `<p><b>Captures</b> (capture list lines):</p><pre>${esc(r.data.captures.join("\n"))}</pre><p>Methods: ${esc(r.data.methods.map(m => METHODS[m]).join(", "))}; ${r.data.mask ? "masked" : "not masked"}</p>` : `<p>${esc(r.data.lat)}, ${esc(r.data.lon)}; cloud at most ${esc(r.data.cloud)}%</p>`}<p><b>Reason:</b> ${esc(r.data.reason)}</p>${r.status !== "new" ? `<p class="mute">${esc(r.status)}${r.decided_by ? ` by ${esc(r.decided_by)}` : ""}${r.note ? `: ${esc(r.note)}` : ""}</p>` : ""}`;
+const requestDetail = r => `${progressBlock(r)}${personLine(r)}${r.kind === "processing" ? `<p><b>Captures</b> (capture list lines):</p><pre>${esc(r.data.captures.join("\n"))}</pre><p>Methods: ${esc(r.data.methods.map(m => METHODS[m]).join(", "))}; ${r.data.mask ? "masked" : "not masked"}</p>` : `<p>${esc(r.data.lat)}, ${esc(r.data.lon)}; cloud at most ${esc(r.data.cloud)}%</p>`}<p><b>Reason:</b> ${esc(r.data.reason)}</p>${r.edited_by ? `<p class="mute small">Changed by ${esc(r.edited_by)}, ${esc(ago(r.edited))}</p>` : ""}${r.status !== "new" ? `<p class="mute">${esc(r.status)}${r.decided_by ? ` by ${esc(r.decided_by)}` : ""}${r.note ? `: ${esc(r.note)}` : ""}</p>` : ""}`;
 const requestHead = r => `<summary><span class="badge st-${esc(r.status)}">${esc(r.status)}</span> <b>${r.kind === "target" ? "Target" : "Processing"}</b> ${esc(requestText(r))} <span class="mute">${esc(r.user)}, ${esc(ago(r.created))}</span></summary>`;
 // Requests as a table: sorted by a click on a column, found by words, status and kind; a click on a row opens its details
 const REQUEST_COLUMNS = [["id", "No.", r => r.id], ["status", "Status", r => r.status], ["kind", "Kind", r => r.kind], ["what", "What", r => requestText(r)], ["user", "From", r => r.user], ["created", "Date", r => r.created], ["reason", "Reason", r => r.data.reason], ["by", "Answered by", r => r.decided_by], ["note", "Note", r => r.note]];
@@ -1027,7 +1038,7 @@ function manageTable(el, list, kind) {
   const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
   const mine = list.filter(r => r.kind === kind), fresh = mine.filter(r => r.status === "new");
   requestTable(el, mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, opened: approver ? fresh.filter(r => r.user !== u.name).slice(0, 1).map(r => r.id) : [], fresh: fresh.length, kinds: false,
-    actions: r => (r.status === "new" && approver && r.user !== u.name ? answer(r) : startActions(r)) + (admin ? status(r) : ""),
+    actions: r => (r.status === "new" && approver && r.user !== u.name ? answer(r) : startActions(r)) + (editButton(r) ? `<p>${editButton(r)}</p>` : "") + (admin ? status(r) : ""),
     wire: (t, r) => {
       wireStart(t, r, again);
       const f = $("[data-answer]", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { const x = await api("decide", { id: r.id, approve: yes, note: f.note.value, start: f.start?.value }); if (x.told) fail(x.told); await whoAmI(); again(); } catch (err) { $(".problem", f).textContent = err.message; } };
@@ -1048,7 +1059,7 @@ async function account(tab = "requests") {
     const manages = ["processing", "target"].filter(k => u.role === "admin" || u.approves.includes(k));
     el.innerHTML = `${mayRequest() ? `<p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>` : ""}<div id="reqs"></div>${manages.length ? `<h2>Manage requests</h2><p class="mute">Open a row to see the reason and to answer.</p>${manages.map(k => `<div id="manage-${k}"></div>`).join("")}` : ""}`;
     for (const k of manages) manageTable($("#manage-" + k), decide, k);
-    requestTable($("#reqs"), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : "", wire: t => { const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account("requests"); }; } });
+    requestTable($("#reqs"), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => `<div class="row startrow">${editButton(r)}${r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : ""}</div>`, wire: t => { const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account("requests"); }; } });
     if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
   } else if (tab === "orders") {
     el.innerHTML = orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>";
@@ -1151,6 +1162,7 @@ async function frontMap(list) {
   const box = $(".latest"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches; if (!list.length) { box.hidden = true; return; }
   let at = 0, timer = null, playing = !calm, turn = 0, globe = read("frontGlobe", true), over = null;
   const map = makeMap($(".map", box), { globe }); map.scrollZoom.disable(); map.keyboard.disable(); map.touchZoomRotate.disableRotation();
+  const fold = () => $(".maplibregl-ctrl-attrib", box)?.classList.remove("maplibregl-compact-show"); map.once("load", () => setTimeout(fold, 50));
   const bar = $(".gbar i", box), caption = c => { const a = $("#lcap"); a.href = `#/captures/${encodeURIComponent(c.name)}`; a.innerHTML = `<small>${at ? `${at + 1} of the ${list.length} newest captures` : "Most recent capture"}</small><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span><small>${esc(c.name)}</small>${tags(c)}`; };
   const wait = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; if (!playing || list.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${FRONT_SECONDS}s linear`; bar.style.width = "100%"; timer = setTimeout(() => go(1), FRONT_SECONDS * 1000); };
   function show(first) {
@@ -1201,6 +1213,7 @@ function route() {
   else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/requests");
   else if (p[0] === "admin") adminPage(p[1]);
   else if (p[0] === "account") account(p[1]);
+  else if (p[0] === "request" && p[1] === "edit") editRequest(p[2]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();
   else if (p[0] === "request") requestProcessing(p[2]);
   else if (p[0] === "join" && p[1]) join(p[1]);

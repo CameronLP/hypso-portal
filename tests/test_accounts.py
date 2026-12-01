@@ -334,3 +334,29 @@ def test_datasets_of_users(accounts):
     accounts.remove("vic")
     accounts.remove("boss")
     assert seen(None) == set()
+
+
+def test_editing_requests(accounts):
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"), ("eve", "member"))}
+    who = lambda n: accounts.user(sessions[n])  # noqa: E731
+    accounts.set_approver("pat", ["processing"])
+    ask = {"captures": ["venice_1 HYPSO-2"], "methods": ["dps"], "mask": True, "reason": "x"}
+    r, t = accounts.add_request(who("ann"), "processing", ask), accounts.add_request(who("ann"), "target", TARGET)
+    accounts.edit_request(who("ann"), r, {**ask, "methods": ["dps", "machi"]})
+    now = accounts.request(r)
+    assert now["data"]["methods"] == ["dps", "machi"] and now["edited_by"] == "ann" and "ann changed request" in accounts.inbox(who("pat"))[0]["text"]
+    for n, number, data in (("eve", r, ask), ("pat", t, TARGET), ("ann", r, {**ask, "methods": ["rm"]}), ("ann", r, {**ask, "captures": []}), ("ann", 99, ask), ("ann", True, ask)):
+        with pytest.raises(AccountError):
+            accounts.edit_request(who(n), number, data)
+    with pytest.raises(AccountError, match="not on the servers"):
+        accounts.edit_request(who("ann"), r, {**ask, "captures": ["no_1 HYPSO-2"]}, lambda satellite, name: False)
+    accounts.decide(who("pat"), r, True, "")
+    with pytest.raises(AccountError):
+        accounts.edit_request(who("ann"), r, ask)                   # answered
+    accounts.edit_request(who("pat"), r, {**ask, "methods": ["ocsmart"]})
+    assert accounts.inbox(who("ann"))[0]["text"].endswith("was changed by pat: methods")
+    accounts.edit_request(who("boss"), t, {**TARGET, "times": 5})
+    accounts.claim_start(who("boss"), r, "queue")
+    for n in ("pat", "boss"):
+        with pytest.raises(AccountError):
+            accounts.edit_request(who(n), r, ask)                   # under way

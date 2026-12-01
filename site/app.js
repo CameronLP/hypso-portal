@@ -345,7 +345,9 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
         map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": seen(c) } }, "fp-line"); have.add(c.name);
       } else map.setPaintProperty(id, "raster-opacity", seen(c));
     }
-    for (const c of [o.chosen, ...[...o.peeks].reverse(), o.peek]) if (c && have.has(c.name)) map.moveLayer("rgb " + c.name, "fp-line");   // on top: what is pointed at, then the chosen one
+    // below the outlines, except in front: the chosen one(s), then what is pointed at (only as long as it is)
+    const order = [...new Set([o.peek, ...o.peeks, o.chosen, ...o.group])].filter(c => c && have.has(c.name)).reverse(), top = new Set(order.map(c => c.name)); for (const n of have) if (!top.has(n)) map.moveLayer("rgb " + n, "fp-line");
+    for (const c of order) map.moveLayer("rgb " + c.name, "cluster");
     map.getSource("peek").setData({ type: "FeatureCollection", features: [...new Set([o.peek, ...o.peeks])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
   };
   o.set = change => { Object.assign(o, change); o.draw(); };
@@ -452,22 +454,31 @@ function explodeView(map, { choose, hover }) {
   const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); list.forEach(c => hover(c.name, false)); list = []; now = null; locked = false; };
   const enlarge = names => { big = names; layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("big", big.has(e.dataset.n))); };   // e.g. from the timeline
   const mark = name => { on = name; layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("on", e.dataset.n === on)); };
-  const loosely = () => { if (!locked) return close(); cancelAnimationFrame(frame); frame = requestAnimationFrame(() => now && draw(false)); };   // a locked ring goes with the map
-  function open(lngLat, captures, get) { close(); now = { lngLat, captures, get }; list = captures.slice(0, EXPLODE_MAX); big = new Set(); layer.hidden = false; map.getContainer().classList.add("exploding"); draw(true); }
+  const loosely = e => { if (!locked) return close(); if (e?.type === "resize" && now) now.at = null; cancelAnimationFrame(frame); frame = requestAnimationFrame(() => now && draw(false)); };   // locked: the lines go with the map, the pictures stay
+  // where the pictures go: columns at the left and right edges of the map, so that the captures between them stay free
+  function sides(W, H, n, lngLat) {
+    const small = W < 600, top = small ? 100 : 118, bottom = 138, gap = 8, b = bounds(list), p = map.project(lngLat); let x0 = p.x, x1 = p.x;
+    if (!b.isEmpty()) for (const q of [b.getNorthWest(), b.getNorthEast(), b.getSouthWest(), b.getSouthEast()]) { const v = map.project(q); if (v.y > -H && v.y < 2 * H) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); } }
+    x0 = Math.max(0, Math.min(W, x0)); x1 = Math.max(0, Math.min(W, x1)); let best = null;
+    for (const w of small ? [64, 54, 46] : [96, 84, 72, 62]) {
+      const h = Math.round(w * 1.08), rows = Math.max(1, Math.floor((H - top - bottom + gap) / (h + gap))), cols = Math.ceil(n / rows), roomL = Math.floor(x0 / (w + gap)), roomR = Math.floor((W - x1) / (w + gap));
+      let left = Math.min(roomL, Math.ceil(cols / 2)), right = Math.min(roomR, cols - left); left = Math.min(roomL, cols - right); const missing = cols - left - right, done = { w, h, rows, left: left + Math.ceil(missing / 2), right: right + Math.floor(missing / 2) };
+      if (!best || missing < best.missing) best = { ...done, missing }; if (!missing) break;
+    }
+    const { w, h, rows, left, right } = best, spots = [], cols = [...Array(left).keys()].map(k => 10 + w / 2 + k * (w + gap)).concat([...Array(right).keys()].map(k => W - 10 - w / 2 - (right - 1 - k) * (w + gap) - (k === right - 1 && !small ? 0 : 0)));
+    const per = Math.ceil(n / Math.max(1, cols.length)), room = H - top - bottom;
+    cols.forEach((x, c) => { const m = Math.min(per, n - c * per); for (let k = 0; k < m; k++) spots.push([x, top + (room - (m * (h + gap) - gap)) / 2 + k * (h + gap) + h / 2, c < left]); });
+    return { at: spots, w, h, W, H, n };
+  }
+  function open(lngLat, captures, get) { close(); now = { lngLat, captures, get, at: null }; list = captures.slice(0, EXPLODE_MAX); big = new Set(); layer.hidden = false; map.getContainer().classList.add("exploding"); draw(true); }
   function refresh() {                        // what is searched for or the period has changed
     if (!now || !now.get) return; const next = now.get().sort((a, b) => b.ms - a.ms); if (next.length === now.captures.length && next.every((c, i) => c === now.captures[i])) return; now.captures = next; list = next.slice(0, EXPLODE_MAX); draw(false);
   }
   function draw(fresh) {
     const { lngLat, captures } = now; layer.classList.toggle("still", !fresh);
-    const W = layer.clientWidth, H = layer.clientHeight, top = 110, bottom = 130, small = W < 600, w = small ? 64 : 92, h = small ? 72 : 100, n = list.length, p = map.project(lngLat);
-    // rings around the point, pushed inside the map: as many per ring as fit side by side
-    const spots = []; for (let ring = 1, left = n; left > 0; ring++) { const r = (small ? 92 : 135) + (ring - 1) * (h + 14), fit = Math.max(1, Math.floor(2 * Math.PI * r / (Math.max(w, h) + 12))), m = Math.min(left, fit); for (let k = 0; k < m; k++) { const a = -Math.PI / 2 + 2 * Math.PI * k / m + (ring % 2 ? 0 : Math.PI / m); spots.push([r * Math.cos(a), r * Math.sin(a)]); } left -= m; }
-    const ex = k => spots.reduce(([a, b], s) => [Math.min(a, s[k]), Math.max(b, s[k])], [0, 0]), [l, r] = ex(0), [t, b] = ex(1);
-    const sx = Math.min(1, Math.max(0.3, (W - w - 16) / (r - l || 1))), sy = Math.min(1, Math.max(0.3, (H - top - bottom - h) / (b - t || 1)));
-    const clamp = (v, a, z) => Math.max(a, Math.min(z, v)), mx = clamp(p.x, w / 2 + 8 - l * sx, W - w / 2 - 8 - r * sx), my = clamp(p.y, top + h / 2 - t * sy, H - bottom - h / 2 - b * sy);
-    const at = spots.map(([x, y]) => [mx + x * sx, my + y * sy]);
-    layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y]) => `<line x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
-      ${list.map((c, k) => `<button type="button" class="burst ${big.has(c.name) ? "big" : ""} ${c.name === on ? "on" : ""}" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
+    const W = layer.clientWidth, H = layer.clientHeight, n = list.length, p = map.project(lngLat); if (!now.at || now.at.n !== n || now.at.W !== W || now.at.H !== H) now.at = sides(W, H, n, lngLat); const { at, w, h } = now.at;
+    layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y, left]) => `<line x1="${p.x}" y1="${p.y}" x2="${left ? x + w / 2 : x - w / 2}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
+      ${list.map((c, k) => `<button type="button" class="burst ${at[k][2] ? "atleft" : "atright"} ${big.has(c.name) ? "big" : ""} ${c.name === on ? "on" : ""}" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
       <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-lock aria-pressed="${locked}" title="${locked ? "Unlock: the ring closes when the map moves or a capture is chosen" : "Lock: the ring stays open when the map moves or a capture is chosen"}">${locked ? "Locked" : "Lock"}</button> <button type="button" data-close aria-label="Close">×</button></div>`;
     layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { if (locked) mark(c.name); else close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
     layer.querySelector("[data-close]").onclick = close; layer.querySelector("[data-lock]").onclick = () => { locked = !locked; draw(false); };

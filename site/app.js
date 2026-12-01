@@ -298,7 +298,7 @@ function bounds(list) {
 // "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
 const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines", one: "RGB: selected", all: "RGB: all in view" };
 function rgbOverlay(map, dataset, { mode, opacity, picture }) {
-  const o = { mode, opacity, picture, chosen: null, peek: null, list: [] }, have = new Set();
+  const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], list: [] }, have = new Set();
   const usable = c => c && c.map_corners && c.hasImages;
   function wanted() {
     if (o.mode === "outline") return [];
@@ -321,7 +321,7 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       } else map.setPaintProperty(id, "raster-opacity", seen(c));
     }
     for (const c of [o.chosen, o.peek]) if (c && have.has(c.name)) map.moveLayer("rgb " + c.name, "fp-line");   // on top: the one pointed at, then the chosen one
-    map.getSource("peek").setData(o.peek && state.footprints.has(o.peek.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.peek.name) } : empty());
+    map.getSource("peek").setData({ type: "FeatureCollection", features: [...new Set([o.peek, ...o.peeks])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
   };
   o.set = change => { Object.assign(o, change); o.draw(); };
   o.reset = () => { for (const n of [...have]) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); } };   // other pictures from now on
@@ -352,7 +352,7 @@ function dateTicks(a, b, room) {
   if (out.length && !out.some(x => /\d{4}/.test(x.label))) out[0].label += ` ${new Date(out[0].t).getUTCFullYear()}`;
   return out;
 }
-function timeline(el, { onChange }) {
+function timeline(el, { onChange, onPoint = () => {} }) {
   el.className = "timeline"; el.innerHTML = `<svg aria-hidden="true"></svg><div class="period"></div><div class="knob" role="slider" tabindex="0" aria-label="From"><span></span></div><div class="knob" role="slider" tabindex="0" aria-label="Until"><span></span></div><div class="sum"></div><div class="at" hidden><span></span></div>`;
   const svg = $("svg", el), period = $(".period", el), knobs = [...el.querySelectorAll(".knob")], pad = 14, H = 58;
   const sum = $(".sum", el), mark = $(".at", el); let times = [], bars = [], full = [0, 1], view = [0, 1], sel = [null, null], zoomed = false, width = 300, queued = false;
@@ -377,10 +377,12 @@ function timeline(el, { onChange }) {
   el.addEventListener("wheel", e => { e.preventDefault(); const t = T(here(e)), k = Math.exp(clamp(e.deltaY, -120, 120) * 0.004); setView(t - (t - view[0]) * k, t + (view[1] - t) * k); }, { passive: false });
   el.addEventListener("dblclick", () => api.reset());
   // a line under the mouse, with the date there and the captures of that bar; while a handle moves, the handle says it
+  let pointed = "";
+  const pointTo = r => { const key = r ? r.join() : ""; if (key !== pointed) { pointed = key; onPoint(r); } };
   function point(x) {
-    const on = x != null && x >= pad && x <= width - pad && !(drag && drag.knob >= 0); mark.hidden = !on; if (!on) return;
+    const on = x != null && x >= pad && x <= width - pad && !(drag && drag.knob >= 0); mark.hidden = !on; if (!on) return pointTo(null);
     const w = (width - 2 * pad) / bars.length, k = clamp(Math.floor((x - pad) / w), 0, bars.length - 1), from = T(pad + k * w), to = T(pad + (k + 1) * w), n = bars[k], a = iso(from), b = iso(to - 1), hours = to - from < DAY;
-    const label = $("span", mark); label.textContent = `${hours ? new Date(T(x)).toISOString().slice(0, 16).replace("T", " ") : a === b ? a : `${a} to ${b}`}: ${n} capture${n === 1 ? "" : "s"}`; mark.style.left = x + "px";
+    const label = $("span", mark); label.textContent = `${hours ? new Date(T(x)).toISOString().slice(0, 16).replace("T", " ") : a === b ? a : `${a} to ${b}`}: ${n} capture${n === 1 ? "" : "s"}`; mark.style.left = x + "px"; pointTo(n ? [from, to] : null);
     const half = label.offsetWidth / 2; label.style.left = clamp(x, half, Math.max(half, width - half)) - x + "px";
   }
   const fingers = new Map(); let drag = null;
@@ -507,7 +509,12 @@ async function explorer(f, fixed, start = "map") {
   if (!document.body.contains(map.getContainer())) return;
   let chosen = null, shown = [], found = [], timer = null;
   const span = { from: null, to: null };       // null: open
-  const line = timeline($("#timeline"), { onChange: (from, to) => { span.from = from; span.to = to; show(); } });
+  const line = timeline($("#timeline"), { onChange: (from, to) => { span.from = from; span.to = to; show(); }, onPoint: r => pointed(r, shown) });
+  // the captures of the bar under the mouse: their outlines, the RGB when it is one, and their tiles
+  function pointed(range, list) {
+    const hit = range ? list.filter(c => c.ms >= range[0] && c.ms < range[1]) : []; overlay.set({ peeks: hit, peek: hit.length === 1 ? hit[0] : null });
+    const names = new Set(hit.map(c => c.name)); document.querySelectorAll("#list .thumb").forEach(b => b.classList.toggle("hi", names.has(b.dataset.n))); if (hit.length) document.querySelector("#list .thumb.hi")?.scrollIntoView({ block: "nearest" });
+  }
   const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
   const form = $(".filters");
   const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; if (f.bbox) o.bbox = f.bbox; if (f.atsite) o.atsite = f.atsite; if (f.set) o.set = f.set; return o; };
@@ -515,7 +522,7 @@ async function explorer(f, fixed, start = "map") {
   let spot = null, room = 0, listed = "";
   const tiles = () => spot ? spot.shown : shown, TILES = 120;
   const outlines = () => view === "show" ? setOutlines(map, { line: 0.35 }) : setOutlines(map, { only: spot ? spot.all.map(c => c.name) : null });
-  const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } } });
+  const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } }, onPoint: r => pointed(r, spot ? spot.shown : []) });
   function spotPick() { spot.shown = spot.all.filter(c => (spot.from == null || c.ms >= spot.from) && (spot.to == null || c.ms <= spot.to)); }
   function spotFill() { spot.all = spot.get().sort((a, b) => b.ms - a.ms); if (!spot.all.length) return closeSpot(false); spotLine.data(spot.all.map(c => c.ms).filter(Number.isFinite)); spotPick(); outlines(); }
   function openSpot(lngLat, get) {
@@ -695,7 +702,7 @@ async function explorer(f, fixed, start = "map") {
   const table = tableView({ el: $(".tableview"), sort, list: () => shown, chosen: () => chosen, choose: c => choose(c, false), changed: () => address() });
   const slides = slideView({ map, overlay, dataset: fixed, stage: $(".mapbox"), list: () => shown, onSlide: c => { chosen = c; detail(c); document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", b.dataset.n === c.name)); } });
   function setView(v) {
-    if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null }); if (before === "show") slides.leave(); stop();
+    if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (before === "show") slides.leave(); stop();
     view = v; box.dataset.view = v; document.querySelectorAll("[data-view].on, .views button").forEach(b => { if (b.parentElement.classList.contains("views")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", String(b.dataset.view === v)); } });
     document.querySelectorAll(".tools").forEach(t => { t.hidden = t.dataset.for !== v; }); $(".tableview").hidden = v !== "table"; $(".slide").hidden = v !== "show";
     const kept = { filters: false, results: false, ...read("sides", {}) };   // the slideshow gets the whole width, the table the right side bar too

@@ -497,9 +497,11 @@ function galleryStrip(map, { choose, hover, toggled = () => {}, picture = c => "
 }
 function explodeView(map, { choose, hover, toggled = () => {} }) {
   const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
-  let list = [], now = null, locked = false, frame = 0, big = new Set(), on = null;
+  let list = [], now = null, locked = false, frame = 0, big = new Set(), on = null, pointedAt = null;
+  // pointing at a capture: only its own line stays, so that nothing lies over its picture on the map
+  const point = name => { pointedAt = name; layer.classList.toggle("pointing", !!name); layer.querySelectorAll("g[data-n]").forEach(g => g.classList.toggle("at", g.dataset.n === name)); };
   const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); list.forEach(c => hover(c.name, false)); list = []; now = null; locked = false; toggled(); };
-  const enlarge = names => { big = names; layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("big", big.has(e.dataset.n))); };   // e.g. from the timeline
+  const enlarge = names => { big = names; point(names.size === 1 ? [...names][0] : null); layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("big", big.has(e.dataset.n))); };   // e.g. from the timeline
   const mark = name => { on = name; layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("on", e.dataset.n === on)); };
   const loosely = e => { if (!locked) return close(); if (e?.type === "resize" && now) now.at = null; cancelAnimationFrame(frame); frame = requestAnimationFrame(() => now && draw(false)); };   // locked: the lines go with the map, the pictures stay
   // where the pictures go: columns at the left and right edges of the map, so that the captures between them stay free
@@ -524,7 +526,7 @@ function explodeView(map, { choose, hover, toggled = () => {} }) {
   function draw(fresh) {
     const { lngLat, captures } = now; layer.classList.toggle("still", !fresh);
     const W = layer.clientWidth, H = layer.clientHeight, n = list.length, p = map.project(lngLat); if (!now.at || now.at.n !== n || now.at.W !== W || now.at.H !== H) now.at = sides(W, H, n, lngLat); const { at, w, h } = now.at;
-    layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y, left]) => `<line x1="${p.x}" y1="${p.y}" x2="${left ? x + w / 2 : x - w / 2}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
+    layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y, left], k) => { const c = list[k], q = c.lon == null ? p : map.project([c.lon, c.lat]); return `<g data-n="${esc(c.name)}" class="${c.name === pointedAt ? "at" : ""}"><line x1="${q.x}" y1="${q.y}" x2="${left ? x + w / 2 : x - w / 2}" y2="${y}"/><circle cx="${q.x}" cy="${q.y}" r="3.5"/></g>`; }).join("")}</svg>
       ${list.map((c, k) => `<button type="button" class="burst ${at[k][2] ? "atleft" : "atright"} ${big.has(c.name) ? "big" : ""} ${c.name === on ? "on" : ""}" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
       <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-lock aria-pressed="${locked}" title="${locked ? "Unlock: the ring closes when the map moves or a capture is chosen" : "Lock: the ring stays open when the map moves or a capture is chosen"}">${locked ? "Locked" : "Lock"}</button> <button type="button" data-close aria-label="Close">×</button></div>`;
     layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { if (locked) mark(c.name); else close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
@@ -532,7 +534,7 @@ function explodeView(map, { choose, hover, toggled = () => {} }) {
   }
   map.on("movestart", loosely); map.on("move", () => locked && loosely()); map.on("resize", loosely);
   window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
-  return { open, close, refresh, enlarge, mark, closed: () => layer.hidden, locked: () => locked };
+  return { open, close, refresh, enlarge, mark, point, closed: () => layer.hidden, locked: () => locked };
 }
 // every capture whose outline holds the point, newest first
 function capturesAt(list, lngLat) {
@@ -708,7 +710,7 @@ async function explorer(f, fixed, start = "map") {
   }
   // pointing at a capture (tile, list or explode view): its outline, and its RGB unless only outlines are shown
   let peekTimer;
-  function hover(name, on) { map.setFeatureState({ source: "fp", id: name }, { hover: on }); clearTimeout(peekTimer); peekTimer = setTimeout(() => overlay.set({ peek: on ? state.byName.get(name) : null }), on ? 0 : 60); }
+  function hover(name, on) { ringed.point(on ? name : null); map.getContainer().classList.toggle("pointing", on); map.setFeatureState({ source: "fp", id: name }, { hover: on }); clearTimeout(peekTimer); peekTimer = setTimeout(() => overlay.set({ peek: on ? state.byName.get(name) : null }), on ? 0 : 60); }
   // the right side bar: many captures as tiles, or the details of the one chosen
   function mode(which) { for (const k of ["many", "one"]) { $("#" + k).hidden = k !== which; $("#mode-" + k).setAttribute("aria-selected", k === which); } $(".results").scrollTop = 0; if (which === "many" && chosen) { const i = tiles().indexOf(chosen); if (i >= room) grow(i + TILES / 2); } if (which === "many" && chosen) document.querySelector(`.thumb[data-n="${CSS.escape(chosen.name)}"]`)?.scrollIntoView({ block: "center" }); }
   function step() { const L = tiles(), i = chosen ? L.indexOf(chosen) : -1; $("#place").textContent = i >= 0 ? `${i + 1} of ${L.length}${spot ? " here" : ""}` : ""; $("#before").disabled = i <= 0; $("#after").disabled = i < 0 || i >= L.length - 1; }

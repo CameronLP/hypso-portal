@@ -1,0 +1,33 @@
+import json
+
+from portal.demo import build, leaks
+
+
+def test_the_demo_has_no_products_and_no_paths(tmp_path):
+    folder = tmp_path / "library/standard/captures/venice_1"
+    (folder / "images").mkdir(parents=True)
+    for p in ("thumb.webp", "map.webp"):
+        (folder / "images" / p).write_bytes(b"x")
+    (folder / "a.L1C.nc").write_bytes(b"x")
+    product = {"folder": str(folder), "file": "a.L1C.nc", "sha256": "00", "role": "data"}
+    captures = [{"name": n, "time": "2026-01-01T00:00:00Z", "processed": n == "venice_1", "datasets": [{"dataset": "d", "folder": str(folder)}], "products": [product]} for n in ("venice_1", "secret_2")]
+    catalog, reports = tmp_path / "catalog", tmp_path / "reports"
+    catalog.mkdir()
+    reports.mkdir()
+    for name, value in (("captures", {"built": "now", "captures": captures}), ("datasets", {"built": "now", "datasets": [{"name": "d", "captures": 2}, {"name": "empty", "captures": 0}]}),
+                        ("footprints", {"type": "FeatureCollection", "features": [{"type": "Feature", "id": n, "geometry": None} for n in ("venice_1", "secret_2")]})):
+        (catalog / f"{name}.json").write_text(json.dumps(value))
+    for name in ("places", "sites", "facts", "swaths"):
+        (reports / f"{name}.json").write_text(json.dumps({"captures": {"venice_1": 1, "secret_2": 2}}))
+    (reports / "server_captures.json").write_text("{}")
+    out = tmp_path / "demo"
+    assert build(out, catalog, reports, 5)["pictures"] == 2
+    files = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
+    assert "files/d/venice_1/images/map.webp" in files and "index.html" in files and "api/me" in files
+    assert not any(f.endswith((".nc", ".sqlite")) or "server_captures" in f for f in files)
+    data = (out / "catalog/captures.json").read_text()
+    assert "secret_2" not in data + (out / "catalog/footprints.json").read_text() + (out / "reports/facts.json").read_text() and str(tmp_path) not in data and "sha256" not in data
+    assert [d["name"] for d in json.loads((out / "catalog/datasets.json").read_text())["datasets"]] == ["d"]
+    assert leaks(out) == []
+    (out / "reports/facts.json").write_text('{"x": "/home/someone/data"}')
+    assert leaks(out)

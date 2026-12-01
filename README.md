@@ -45,6 +45,12 @@ Only the catalog is required; what else is missing is simply not shown. Run the 
 only what is new. `refresh.sh` of hypso-prod does all of it while the processing queue runs. Only files that the catalog lists
 can be downloaded. Everything is bundled; only the base maps of others (OpenStreetMap, OpenTopoMap, NASA) need the internet.
 
+## Demo without a server
+
+`python -m portal.demo OUT [--analysis N] [--zip]` writes a static copy for any web server that only serves files: the site, the
+catalog of processed captures, the pictures, and the analysis of the N newest captures that have one. No NetCDF or CSV files,
+accounts or server lists; paths are taken out, and it refuses to finish when any are found. What is copied becomes public where it is put.
+
 ## Accounts
 
 By invitation; looking needs none unless the server runs with `--require-login`. Roles: viewer (looks only), downloader (also

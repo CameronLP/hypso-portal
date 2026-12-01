@@ -804,7 +804,7 @@ async function setPage(id) {
 const setCard = x => `<div class="card"><h3><a href="#/sets/${x.id}">${esc(x.name)}</a></h3><p>${esc(x.description.slice(0, 200))}</p><p class="mute">${x.captures.length} captures, ${x.mine ? (x.everyone ? "yours, for everyone" : x.people.length ? `yours, shared with ${x.people.length}` : "yours, private") : `by ${esc(x.owner)}${x.edit ? ", you may edit" : ""}`}</p></div>`;
 function datasetsPage() {
   const mine = state.sets.filter(x => x.mine), shared = state.sets.filter(x => !x.mine && x.shared), open = state.sets.filter(x => !x.mine && !x.shared), part = (t, l, none = "") => l.length || none ? `<h2>${t}</h2>${l.length ? `<div class="cards">${l.map(setCard).join("")}</div>` : `<p class="mute">${none}</p>`}` : "";
-  page.innerHTML = `<div class="home"><h1>Datasets</h1><div class="cards">${state.datasets.map(datasetCard).join("")}</div>${part("For everyone, by users", open)}${part("Shared with me", shared)}${state.user ? part("My datasets", mine, "None yet.") : `<p class="mute"><a href="#/account">Sign in</a> to make your own datasets.</p>`}
+  page.innerHTML = `<div class="home"><h1>Datasets</h1><div class="cards">${state.datasets.map(datasetCard).join("")}</div>${part("For everyone, by users", open)}${part("Shared with me", shared)}${state.user ? part("My datasets", mine, "None yet.") : state.demo ? "" : `<p class="mute"><a href="#/account">Sign in</a> to make your own datasets.</p>`}
     ${mayMakeSets() ? `<form class="row save" id="newset"><input name="name" placeholder="Name of a new dataset" maxlength="80" required><input name="description" placeholder="Description" maxlength="2000">${state.user.publishes ? `<label class="check"><input type="checkbox" name="everyone" value="1"> for everyone</label>` : ""}<button class="primary">Make dataset</button><span class="problem" role="alert"></span></form>` : ""}<p><a href="#/captures">All captures, whatever the dataset</a></p></div>`;
   if ($("#newset")) onForm($("#newset"), async f => { const r = await api("sets/add", { name: f.name, description: f.description, everyone: !!f.everyone, captures: [] }); await loadSets(); location.hash = `#/sets/${r.id}`; });
 }
@@ -902,7 +902,7 @@ function productPage(el, c, dataset, now, files, sec, from) {
   if ((figs && figs.length) || flags.length) showSection($("#figs", el), { figures: figs || [], flags }, from);
 }
 function downloads(el, c, dataset, files, made, from) {
-  if (state.may === "view") { el.innerHTML = `<p class="mute">This account can view captures but not download files. An admin of the portal can change that.</p>`; return; }
+  if (state.may === "view") { el.innerHTML = `<p class="mute">${state.demo ? "Downloads are off in this demo." : "This account can view captures but not download files. An admin of the portal can change that."}</p>`; return; }
   const group = (title, items) => items.length ? `<h3>${title}</h3><div class="downloads">${items.join("")}</div>` : "";
   const file = p => `<details><summary><span class="tag">${esc(p.level)}</span> <b>${esc([p.grp || p.level, p.label].filter(Boolean).join(" "))}</b> ${p.method ? `<span class="tag">${esc(METHODS[p.method] || p.method)}</span>` : ""}<span class="right">${size(p.size)} <a class="button" href="${url(c, p.file, dataset)}" download>Download</a></span></summary>
     <p>${esc(about(p))}${p.release_label ? `. Calibration release ${esc(p.release_label)}` : ""}</p><p class="mute">${esc(p.file.split("/").pop())}${p.sha256 ? `<br>sha256 ${esc(p.sha256)}` : ""}</p></details>`;
@@ -1042,8 +1042,8 @@ async function inboxPage() {
 }
 async function whoAmI() {
   const before = state.user?.name;
-  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
-  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in";
+  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
+  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me || state.demo; a.textContent = state.user ? state.user.name : "Sign in";
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
   if (before !== state.user?.name || !state.setsLoaded) { state.setsLoaded = true; await loadSets(); }
@@ -1386,7 +1386,7 @@ const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const INFO = [["about", "About"], ["information", "Information"], ["contact", "Contact"], ["cite", "Cite"], ["privacy", "Privacy"]];
 const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - HYPSO Data Portal`; };
 const PAGES = {
-  privacy: () => `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
+  privacy: () => state.demo ? `<p>This is a static copy of the portal. It has no accounts and sets no cookies. Choices such as the colours or the last view are kept in your browser only. If you choose another base map than the plain one, your browser loads its tiles from OpenStreetMap, OpenTopoMap or NASA, who then see your address. The web server that holds this copy may keep its usual logs.</p>` : `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
     <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except base maps of others if you choose one.</p>
     <h2>Who is responsible</h2><p>The ${LAB} at the ${INSTITUTION} (NTNU), Trondheim, Norway. See <a href="#/contact">Contact</a>.</p>
     <h2>What is kept when you only look</h2><p>On the server: nothing about you. The portal's own server writes no access log. A web server in front of it may keep one, under the rules of who runs it.</p>
@@ -1528,7 +1528,8 @@ function route() {
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
   const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : "#/cite";
   $("#cite-link").href = about;                // from a capture: that capture's citation
-  if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
+  if (state.demo && ["account", "admin", "decide", "inbox", "join", "request"].includes(p[0])) page.innerHTML = `<div class="home"><h1>Not in the demo</h1><p>This is a static copy of the portal: accounts, orders, requests and downloads are off. <a href="#/">Home</a></p></div>`;
+  else if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
   else if (p[0] === "list") explorer(f, undefined, "table");
   else if (p[0] === "gallery") explorer(f, undefined, "show");
   else if (p[0] === "sets") setPage(p[1]);

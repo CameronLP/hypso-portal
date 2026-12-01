@@ -172,7 +172,7 @@ function setOutlines(map, { hide = outlinesHidden(), only = null, line = 1 } = {
   map.setPaintProperty("fp-fill", "fill-opacity", hide ? 0 : hover(inside(["coalesce", ["get", "fill"], 0.18], 0.02)));
   map.setPaintProperty("fp-line", "line-opacity", hide ? 0 : inside(["*", line, ["coalesce", ["get", "line"], 1]], 0.06));
 }
-function wireOutlines(box, apply) { const i = $("input.outl", box); if (!i) return; i.checked = outlinesHidden(); i.onchange = () => { try { localStorage.setItem("hypso.outlinesHidden", JSON.stringify(i.checked)); } catch { /* */ } apply(); i.blur(); }; }
+function wireOutlines(box, apply) { const i = $("input.outl:not(#ring)", box); if (!i) return; i.checked = outlinesHidden(); i.onchange = () => { try { localStorage.setItem("hypso.outlinesHidden", JSON.stringify(i.checked)); } catch { /* */ } apply(); i.blur(); }; }
 const outlineControl = `<label class="fade"><input type="checkbox" class="outl"> only selected outline</label>`;
 function showOn(map, list) {
   const look = new Map(); for (const g of groupsOf(list)) for (const c of g.list) look.set(c.name, { fill: Math.max(0.012, Math.min(0.18, 1 - 0.6 ** (1 / g.list.length))), line: Math.max(0.2, Math.min(1, 2.5 / Math.sqrt(g.list.length))) });
@@ -370,7 +370,7 @@ async function explorer(f, fixed) {
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
-    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${outlineControl}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${outlineControl}<label class="fade" title="Where captures overlap: a ring of pictures on the map (up to ${EXPLODE_MAX}). Off: always in the side bar"><input type="checkbox" class="outl" id="ring"> explode view</label>${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
@@ -411,7 +411,7 @@ async function explorer(f, fixed) {
   const showAs = as => { $("#list").classList.toggle("lines", as === "lines"); document.querySelectorAll("[data-as]").forEach(b => { b.classList.toggle("on", b.dataset.as === as); b.setAttribute("aria-pressed", String(b.dataset.as === as)); }); try { localStorage.setItem("hypso.sideAs", JSON.stringify(as)); } catch { /* */ } };
   document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => showAs(b.dataset.as)); showAs(read("sideAs", "tiles"));
   // several captures at one place: a ring of pictures, or the side bar when they are too many for that
-  function many(lngLat, list, get) { if (list.length <= EXPLODE_MAX) return burst.open(lngLat, list); const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name)))); }
+  function many(lngLat, list, get) { if (list.length <= EXPLODE_MAX && read("ring", true)) return burst.open(lngLat, list); const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name)))); }
   const more = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) grow(room + TILES); }, { rootMargin: "600px" });
   function grow(to) {                          // tiles up to this number; more come when the end is scrolled to
     const list = $("#list"); if (!list) return more.disconnect(); const L = tiles(); list.querySelector(".end")?.remove();
@@ -474,6 +474,7 @@ async function explorer(f, fixed) {
     e.preventDefault(); e.stopPropagation(); stepBy(e.key === "ArrowRight" ? 1 : -1);
   }, true);
   wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireOutlines($(".mapbar"), outlines); outlines();
+  const ring = $("#ring"); ring.checked = read("ring", true); ring.onchange = () => { try { localStorage.setItem("hypso.ring", JSON.stringify(ring.checked)); } catch { /* */ } burst.close(); ring.blur(); };
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
   $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
   $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };

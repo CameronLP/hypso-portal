@@ -23,7 +23,7 @@ function localTime(c) {                      // clock time at the capture's cent
 const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, user: null };
+const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, sets: [], user: null };
 let maps = [];
 
 // ---------------------------------------------------------------- data
@@ -84,9 +84,9 @@ function showBasket() {
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
     <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">Request processing of these</a>` : ""}</div>
-    ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name of this order" maxlength="80" required><button>Save to my account</button><span class="problem" role="alert"></span></form>` : ""}
+    ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as dataset</button><span class="problem" role="alert"></span></form>` : ""}
     <pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
-  if ($("#save", box)) onForm($("#save", box), async f => { await api("orders", { name: f.name, items: [...basket.items], kinds: [...basket.kinds] }); $("#save .problem", box).textContent = "Saved."; });
+  if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; } } catch (err) { note.textContent = err.message; } };
   $("#close", box).onclick = () => box.close();
   $("#empty", box).onclick = () => { basket.items.clear(); keep(); showBasket(); };
   $("#script", box).onclick = () => saveText(`hypso_order_${id}.sh`, lines);
@@ -286,7 +286,7 @@ function capturesAt(list, lngLat) {
 }
 
 // ---------------------------------------------------------------- filters: in the address, so a search can be shared
-const FILTERS = ["q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "bbox"];
+const FILTERS = ["q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "set", "bbox"];
 function matches(c, f) {
   if (f.q && !f.q.toLowerCase().split(/\s+/).every(w => (c.name + " " + c.target + " " + place(c) + " " + (c.satellite || "")).toLowerCase().includes(w))) return false;
   if (f.sat && c.satellite !== f.sat) return false;
@@ -300,6 +300,7 @@ function matches(c, f) {
   if (f.processed && !c.processed) return false;
   if (f.matchup && !(f.dataset ? c.datasets.some(d => d.dataset === f.dataset && d.matchups) : c.matchups)) return false;
   if (f.site && !c.networks.includes(f.site)) return false;
+  if (f.set) { const x = setOf(f.set); if (!x || !x.names.has(c.name)) return false; }
   if (f.atsite && !c.sites.some(s => s.name === f.atsite)) return false;
   if (f.bbox) {
     const [w, s, e, n] = f.bbox.split(",").map(Number);
@@ -331,9 +332,9 @@ async function explorer(f, fixed) {
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
     <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
-      <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button></div></div>
+      <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
-      <div id="many"><div class="row"><b id="count"></b><span class="row"><button type="button" id="csv" title="What was found, as a CSV file">CSV</button><a class="button" id="aslist" href="#/list">List</a><a class="button" id="asshow" href="#/gallery" title="Slideshow of these">Gallery</a><button type="button" id="add"></button></span></div><div class="thumbs" id="list"></div></div>
+      <div id="many"><div class="row"><b id="count"></b><span class="row"><button type="button" id="csv" title="What was found, as a CSV file">CSV</button><a class="button" id="aslist" href="#/list">List</a><a class="button" id="asshow" href="#/gallery" title="Slideshow of these">Gallery</a><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="thumbs" id="list"></div></div>
       <div id="one" hidden><div class="row step"><button type="button" id="before" aria-label="Previous capture">‹ Newer</button><span class="mute small" id="place"></span><button type="button" id="after" aria-label="Next capture">Older ›</button></div><div id="detail"></div><p class="mute" id="nothing">No capture chosen. Click one on the map or under Captures.</p></div></section></div>`;
   const map = makeMap($(".map")); await ready(map);
   if (!document.body.contains(map.getContainer())) return;
@@ -342,7 +343,7 @@ async function explorer(f, fixed) {
   const line = timeline($("#timeline"), { onChange: (from, to) => { span.from = from; span.to = to; show(); } });
   const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
   const form = $(".filters");
-  const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; if (f.bbox) o.bbox = f.bbox; if (f.atsite) o.atsite = f.atsite; return o; };
+  const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; if (f.bbox) o.bbox = f.bbox; if (f.atsite) o.atsite = f.atsite; if (f.set) o.set = f.set; return o; };
   const pick = () => { shown = found.filter(c => (span.from == null || c.ms >= span.from) && (span.to == null || c.ms <= span.to)); };
   function draw() {
     showOn(map, shown); overlay.set({ list: shown });
@@ -358,13 +359,14 @@ async function explorer(f, fixed) {
   }
   const show = () => { pick(); draw(); };
   function update(fit) {
-    Object.keys(f).forEach(k => !["bbox", "atsite"].includes(k) && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
+    Object.keys(f).forEach(k => !["bbox", "atsite", "set"].includes(k) && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
     found = all.filter(c => matches(c, f)); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
     const keepKeys = FILTERS.filter(k => f[k] && !(fixed && k === "dataset"));
     history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : "captures"}${keepKeys.length ? "?" + new URLSearchParams(keepKeys.map(k => [k, f[k]])) : ""}`);
     draw();
-    $("#boxnote").innerHTML = (f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button><br>` : "") + (f.atsite ? `Site: ${esc(f.atsite.replace(/_/g, " "))} <button type="button" id="nosite">remove</button>` : "");
+    $("#boxnote").innerHTML = (f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button><br>` : "") + (f.atsite ? `Site: ${esc(f.atsite.replace(/_/g, " "))} <button type="button" id="nosite">remove</button><br>` : "") + (f.set ? `Dataset: <a href="#/sets/${esc(f.set)}">${esc(setOf(f.set)?.name || "not found")}</a> <button type="button" id="noset">remove</button>` : "");
     if (f.bbox) $("#nobox").onclick = () => { delete f.bbox; update(); };
+    if (f.set) $("#noset").onclick = () => { delete f.set; update(); };
     if (f.atsite) $("#nosite").onclick = () => { delete f.atsite; update(); };
     if (fit && shown.length) { const b = bounds(shown); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 6, animate: false }); }
   }
@@ -387,9 +389,10 @@ async function explorer(f, fixed) {
   function hideSide(side, on) { hidden[side] = on; box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.hidden = !on; b.textContent = side === "filters" ? "Filters »" : "« Captures"; try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } map.resize(); }
   for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => hideSide(side, false); $(`[data-hide=${side}]`).onclick = () => hideSide(side, true); }
   window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && chosen && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) choose(null); });
+  wireSetMenu($("#many"), () => shown.map(c => c.name));
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
   $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
-  $("#clear").onclick = () => { delete f.bbox; delete f.atsite; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };
+  $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };
   let globe = read("globe", true); const gb = $("#globe");
   const label = () => { gb.textContent = globe ? "Flat map" : "3D globe"; }; label();
   gb.onclick = () => { globe = !globe; setGlobe(map, globe); label(); };
@@ -403,6 +406,8 @@ async function explorer(f, fixed) {
     timer = setInterval(() => { if (!document.body.contains(line.el)) return clearInterval(timer); if (!line.step()) stop(); }, 120);
   };
   $("#alltime").onclick = () => { stop(); line.reset(); };
+  const showTime = on => { $(".time").hidden = !on; $("#showtime").hidden = on; if (!on) stop(); try { localStorage.setItem("hypso.timeline", JSON.stringify(on)); } catch { /* */ } };
+  $("#notime").onclick = () => showTime(false); $("#showtime").onclick = () => showTime(true); showTime(read("timeline", true) !== false);
   const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
   for (const layer of ["fp-fill", "point"]) {
     map.on("mousemove", layer, e => { const c = state.byName.get(e.features[0].properties.name); map.getCanvas().style.cursor = "pointer"; popup.setLngLat(e.lngLat).setHTML(`<b>${esc(title(c))}</b><br>${esc(c.name)}${c.hasImages ? `<br><img alt="" width="120" src="${url(c, "images/thumb.webp")}">` : ""}`).addTo(map); });
@@ -450,6 +455,54 @@ function facts(c) {
 }
 function fileTable(c, dataset) {
   return `<table><thead><tr><th>File</th><th>Release</th><th></th></tr></thead>${filesOf(c, dataset).sort((a, b) => a.file < b.file ? -1 : 1).map(p => `<tr><td><a href="${url(c, p.file, dataset)}" download>${esc(kind(p) || p.file)}</a></td><td>${esc(p.release_label || "")}</td><td class="n">${size(p.size)}</td></tr>`).join("")}</table>`;
+}
+// datasets of users
+const setOf = id => state.sets.find(x => String(x.id) === String(id));
+async function loadSets() { const list = await api("sets").catch(() => []); state.sets = list.map(x => ({ ...x, names: new Set(x.captures) })); }
+const mayMakeSets = () => state.user && state.user.role !== "viewer";
+function datasetMenu(names, label = "Add to dataset") { // a menu that adds captures to a dataset one may edit, or makes a new one
+  if (!mayMakeSets() || !names) return "";
+  return `<details class="setmenu"><summary>${label}</summary><div></div></details>`;
+}
+function wireSetMenu(el, names) {
+  const d = $(".setmenu", el); if (!d) return; const box = $("div", d), list = () => typeof names === "function" ? names() : names;
+  const fill = () => {
+    const mine = state.sets.filter(x => x.edit), ns = list();
+    box.innerHTML = `<p class="small mute">${ns.length} capture${ns.length === 1 ? "" : "s"}</p>${mine.map(x => { const all = ns.length && ns.every(n => x.names.has(n)); return `<label class="check"><input type="checkbox" data-set="${x.id}" ${all ? "checked" : ""}> ${esc(x.name)}${x.mine ? "" : ` <small class="mute">${esc(x.owner)}</small>`}</label>`; }).join("")}<form class="row nowrap"><input name="name" placeholder="New dataset" maxlength="80" required aria-label="Name of a new dataset"><button>Make</button></form><p class="problem" role="alert"></p>`;
+    box.querySelectorAll("[data-set]").forEach(i => i.onchange = async () => { try { await api("sets/items", { id: +i.dataset.set, [i.checked ? "add" : "remove"]: list() }); await loadSets(); fill(); } catch (e) { $(".problem", box).textContent = e.message; } });
+    $("form", box).onsubmit = async e => { e.preventDefault(); try { await api("sets/add", { name: e.target.name.value, captures: list() }); await loadSets(); fill(); } catch (err) { $(".problem", box).textContent = err.message; } };
+  };
+  d.ontoggle = () => { if (d.open) fill(); };
+  const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && e.target.isConnected && !d.contains(e.target)) d.open = false; }; document.addEventListener("click", out);
+}
+async function setPage(id) {
+  const x = setOf(id); if (!x) { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This dataset does not exist or is not shared with you.${state.user ? "" : ' <a href="#/account">Sign in</a>'} <a href="#/datasets">Datasets</a></p></div>`; return; }
+  const caps = x.captures.map(n => state.byName.get(n) || { name: n, unknown: true }), known = caps.filter(c => !c.unknown), q = `set=${x.id}`;
+  page.innerHTML = `<div class="home info wideinfo"><p><a href="#/datasets">Datasets</a></p><h1>${esc(x.name)}</h1><p class="mute">${x.mine ? "Yours" : `By ${esc(x.owner)}`}, ${x.everyone ? "for everyone" : x.mine ? (x.people.length ? `shared with ${x.people.length}` : "private") : `shared with you${x.edit ? ", you may edit" : ""}`}; changed ${esc(ago(x.changed))}</p><p class="pre">${esc(x.description)}</p>
+    <div class="row" style="justify-content:start"><a class="button primary" href="#/captures?${q}">On the map</a><a class="button" href="#/list?${q}">List</a><a class="button" href="#/gallery?${q}">Gallery</a><button id="toorder">Add to order</button>${mayMakeSets() ? `<button id="copy">Copy as mine</button>` : ""}${!x.mine && x.everyone && state.user?.role === "admin" ? `<button id="del">Delete</button>` : ""}</div><p class="problem" role="alert"></p>
+    ${x.mine ? `<details class="fold"><summary><h2>Manage</h2></summary><form id="edit"><label for="sname">Name</label><input id="sname" name="name" maxlength="80" required value="${esc(x.name)}"><label for="sdesc">Description</label><textarea id="sdesc" name="description" rows="3" maxlength="2000">${esc(x.description)}</textarea>${state.user.publishes || x.everyone ? `<label class="check"><input type="checkbox" name="everyone" value="1" ${x.everyone ? "checked" : ""}> Visible to everyone</label>` : "<p class='mute small'>Making datasets visible to everyone needs a privilege that an admin can give.</p>"}<p class="problem" role="status"></p><button class="primary">Save</button></form>
+      <h3>Shared with</h3>${x.people.length ? `<ul class="people">${x.people.map(p => `<li><b>${esc(p.name)}</b> <select data-person="${esc(p.name)}" aria-label="Rights of ${esc(p.name)}"><option value="look" ${p.edit ? "" : "selected"}>can look</option><option value="edit" ${p.edit ? "selected" : ""}>can add and remove captures</option></select><button type="button" class="small" data-off="${esc(p.name)}">Remove</button></li>`).join("")}</ul>` : "<p class='mute'>Nobody yet.</p>"}<form id="share" class="row save"><input name="user" placeholder="Account name" maxlength="32" required><select name="edit" aria-label="Rights"><option value="">can look</option><option value="1">can add and remove captures</option></select><button>Share</button><span class="problem" role="alert"></span></form>
+      <p><button id="del">Delete this dataset</button></p></details>` : ""}
+    <h2>${caps.length} captures</h2><div class="thumbs">${caps.map(c => `<div class="setitem">${c.unknown ? `<div class="thumb"><div class="pic">not in the catalog</div><span>${esc(c.name)}</span></div>` : tileLink(c)}${x.edit ? `<button type="button" class="x" data-out="${esc(c.name)}" aria-label="Remove ${esc(c.name)}" title="Remove from this dataset">×</button>` : ""}</div>`).join("") || "<p class='mute'>Empty. Add captures from a capture's page, the explorer, the list or the order.</p>"}</div></div>`;
+  document.title = `${x.name} - HYPSO Data Portal`;
+  const bad = $(".problem"), act = async (a, d, after) => { try { const r = await api("sets/" + a, d); await loadSets(); (after || (() => setPage(id)))(r); } catch (e) { bad.textContent = e.message; } };
+  $("#toorder").onclick = e => { const n = known.filter(c => c.processed).map(c => c.name); toggleBasket(n, true); e.target.textContent = `${n.length} in order`; };
+  if ($("#copy")) $("#copy").onclick = () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { location.hash = `#/sets/${r.id}`; });
+  if ($("#del")) $("#del").onclick = () => { if (confirm(`Delete the dataset ${x.name}? Captures and their files stay.`)) act("delete", { id: x.id }, () => { location.hash = "#/datasets"; }); };
+  page.querySelectorAll("[data-out]").forEach(b => b.onclick = () => act("items", { id: x.id, remove: [b.dataset.out] }));
+  if (x.mine) {
+    onForm($("#edit"), async f => { await api("sets/change", { id: x.id, name: f.name, description: f.description, everyone: $("#edit [name=everyone]") ? !!f.everyone : x.everyone }); await loadSets(); await setPage(id); $(".fold").open = true; $("#edit .problem").textContent = "Saved."; });
+    const again = async () => { await loadSets(); await setPage(id); $(".fold").open = true; };
+    onForm($("#share"), async f => { await api("sets/share", { id: x.id, user: f.user, edit: !!f.edit }); await again(); });
+    page.querySelectorAll("[data-person]").forEach(i => i.onchange = () => act("share", { id: x.id, user: i.dataset.person, edit: i.value === "edit" }, again)); page.querySelectorAll("[data-off]").forEach(b => b.onclick = () => act("share", { id: x.id, user: b.dataset.off, off: true }, again));
+  }
+}
+const setCard = x => `<div class="card"><h3><a href="#/sets/${x.id}">${esc(x.name)}</a></h3><p>${esc(x.description.slice(0, 200))}</p><p class="mute">${x.captures.length} captures, ${x.mine ? (x.everyone ? "yours, for everyone" : x.people.length ? `yours, shared with ${x.people.length}` : "yours, private") : `by ${esc(x.owner)}${x.edit ? ", you may edit" : ""}`}</p></div>`;
+function datasetsPage() {
+  const mine = state.sets.filter(x => x.mine), shared = state.sets.filter(x => !x.mine && x.shared), open = state.sets.filter(x => !x.mine && !x.shared), part = (t, l, none = "") => l.length || none ? `<h2>${t}</h2>${l.length ? `<div class="cards">${l.map(setCard).join("")}</div>` : `<p class="mute">${none}</p>`}` : "";
+  page.innerHTML = `<div class="home"><h1>Datasets</h1><div class="cards">${state.datasets.map(datasetCard).join("")}</div>${part("For everyone, by users", open)}${part("Shared with me", shared)}${state.user ? part("My datasets", mine, "None yet.") : `<p class="mute"><a href="#/account">Sign in</a> to make your own datasets.</p>`}
+    ${mayMakeSets() ? `<form class="row save" id="newset"><input name="name" placeholder="Name of a new dataset" maxlength="80" required><input name="description" placeholder="Description" maxlength="2000">${state.user.publishes ? `<label class="check"><input type="checkbox" name="everyone" value="1"> for everyone</label>` : ""}<button class="primary">Make dataset</button><span class="problem" role="alert"></span></form>` : ""}<p><a href="#/captures">All captures, whatever the dataset</a></p></div>`;
+  if ($("#newset")) onForm($("#newset"), async f => { const r = await api("sets/add", { name: f.name, description: f.description, everyone: !!f.everyone, captures: [] }); await loadSets(); location.hash = `#/sets/${r.id}`; });
 }
 const orderButton = c => c.processed ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
@@ -500,12 +553,12 @@ async function capturePage(name, dataset, tab = "overview") {
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
-  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${esc(title(c))}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div>${orderButton(c)}</div>
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${esc(title(c))}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div><div class="row">${datasetMenu([c.name])}${orderButton(c)}</div></div>
     <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div></div>
     <nav class="side" aria-label="Parts of this capture">${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
   document.title = `${title(c)} - ${c.name}`;
-  wirePanel($(".capture-head"), c);
+  wirePanel($(".capture-head"), c); wireSetMenu($(".capture-head"), [c.name]);
   const el = $("#tab"), sec = id => made && made.sections.find(x => x.id === id);
   if (now.id === "overview") return overview(el, c, dataset, made, from, base(c));
   if (now.id === "cite") { el.innerHTML = `<div class="info">${captureCite(c, dataset)}</div>`; return wireCopy(el); }
@@ -684,10 +737,12 @@ async function inboxPage() {
   if (can) $("#notices").onchange = async e => { let ok = e.target.checked; if (ok) ok = (await Notification.requestPermission()) === "granted"; if (e.target.checked && !ok) $(".problem").textContent = "The browser does not allow notices for this site."; e.target.checked = ok; try { localStorage.setItem("hypso.notices", JSON.stringify(ok)); } catch { /* */ } };
 }
 async function whoAmI() {
+  const before = state.user?.name;
   const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required);
   document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in";
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
+  if (before !== state.user?.name || !state.setsLoaded) { state.setsLoaded = true; await loadSets(); }
 }
 setInterval(() => { if (state.user && !document.hidden) whoAmI(); }, 60000);      // new requests and answers show within a minute
 const formBox = (title, fields, button, note = "") => `<div class="home account"><h1>${title}</h1>${note}<form>${fields.map(([n, t, type, auto]) => `<label for="${n}">${t}</label><input id="${n}" name="${n}" type="${type}" autocomplete="${auto}" required ${auto === "new-password" ? 'minlength="10" maxlength="200"' : ""}>`).join("")}<p class="problem" role="alert"></p><button class="primary">${button}</button></form></div>`;
@@ -735,9 +790,10 @@ function listPage(f) {
       <input type="date" name="from" aria-label="From" value="${esc(f.from)}"><input type="date" name="to" aria-label="To" value="${esc(f.to)}"><input name="cloud" type="number" min="0" max="100" placeholder="cloud ≤ %" aria-label="Cloud at most" value="${esc(f.cloud)}">
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed</label><label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> matchup</label></form>
     <div class="bar"><b id="count"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${on.has(k[0]) ? "checked" : ""} ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details>
-      <button type="button" id="csv">CSV</button><button type="button" id="add"></button><a class="button" id="onmap">Show on map</a></div>
+      <button type="button" id="csv">CSV</button><button type="button" id="add"></button>${datasetMenu([], "Add these to dataset")}<a class="button" id="onmap">Show on map</a></div>
     <div class="sheet" tabindex="0" aria-label="Captures"><table></table></div></div>`;
-  const form = $("form.bar"), sheet = $(".sheet"), tab = $(".sheet table"), kept = { bbox: f.bbox, level: f.level, method: f.method, georef: f.georef };
+  wireSetMenu(page, () => found.map(c => c.name));
+  const form = $("form.bar"), sheet = $(".sheet"), tab = $(".sheet table"), kept = { bbox: f.bbox, level: f.level, method: f.method, georef: f.georef, set: f.set, atsite: f.atsite };
   const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; for (const k in kept) if (kept[k]) o[k] = kept[k]; return o; };
   function draw() {
     const cur = current(), cols = COLUMNS.filter(k => on.has(k[0])); found = sorted(all.filter(c => matches(c, cur)), key, down);
@@ -925,10 +981,10 @@ async function adminPage(tab = "requests") {
   const showLink = (who, token) => { const box = $("#link"); box.innerHTML = `<p>Give this link to <b>${esc(who)}</b>. It works once, for 7 days. Anyone who has it can set the password.</p><div class="row nowrap"><pre>${esc(link(token))}</pre><button type="button" data-copy-link>Copy</button></div>`; $("[data-copy-link]").onclick = async e => { try { await navigator.clipboard.writeText(link(token)); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select it"; } }; box.hidden = false; };
   if (tab === "users") {
     el.innerHTML = `<form class="row save" id="inv"><input name="name" placeholder="Name (a-z 0-9 . _ -)" required maxlength="32"><select name="role" aria-label="Role"><option>member</option><option>viewer</option><option>admin</option></select><button class="primary">Invite</button><span class="problem" role="alert"></span></form><div id="link" class="card" hidden></div>
-      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Approves</th><th>State</th><th>Last sign in</th><th></th></tr></thead><tbody>${d.users.map(u => `<tr data-u="${esc(u.name)}"><td><b>${esc(u.name)}</b>${u.name === state.user.name ? " (you)" : ""}</td><td>${u.name === state.user.name ? esc(u.role) : `<select data-role aria-label="Role of ${esc(u.name)}">${["viewer", "member", "admin"].map(r => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`}</td><td>${["processing", "target"].map(k => `<label class="check small"><input type="checkbox" data-approve value="${k}" ${u.approves.split(" ").includes(k) ? "checked" : ""}> ${k}</label>`).join("")}</td><td>${u.enabled ? (u.joined ? "active" : "invited") : "<b>disabled</b>"}</td><td>${esc(ago(u.last_login))}</td><td class="acts">${u.name === state.user.name ? "" : `<button data-reset>Reset link</button> <button data-en="${u.enabled ? 0 : 1}">${u.enabled ? "Disable" : "Enable"}</button> <button data-rm>Remove</button>`}</td></tr>`).join("")}</tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Approves, may</th><th>State</th><th>Last sign in</th><th></th></tr></thead><tbody>${d.users.map(u => `<tr data-u="${esc(u.name)}"><td><b>${esc(u.name)}</b>${u.name === state.user.name ? " (you)" : ""}</td><td>${u.name === state.user.name ? esc(u.role) : `<select data-role aria-label="Role of ${esc(u.name)}">${["viewer", "member", "admin"].map(r => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`}</td><td>${["processing", "target"].map(k => `<label class="check small"><input type="checkbox" data-approve value="${k}" ${u.approves.split(" ").includes(k) ? "checked" : ""}> ${k}</label>`).join("")}<label class="check small"><input type="checkbox" data-publish ${u.publishes || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> publish datasets</label></td><td>${u.enabled ? (u.joined ? "active" : "invited") : "<b>disabled</b>"}</td><td>${esc(ago(u.last_login))}</td><td class="acts">${u.name === state.user.name ? "" : `<button data-reset>Reset link</button> <button data-en="${u.enabled ? 0 : 1}">${u.enabled ? "Disable" : "Enable"}</button> <button data-rm>Remove</button>`}</td></tr>`).join("")}</tbody></table></div>
       <p class="mute small">Viewer: looks. Member: also saves orders and makes requests. Admin: also this page. Approves: whoever is ticked is told of new requests of that kind (a number beside their name at the top) and approves or denies them, whatever their role; not their own. Disabling ends the account's sessions. Removing deletes its orders and requests.</p>`;
     onForm($("#inv"), async f => { const r = await api("admin/invite", f); await adminPage("users"); showLink(f.name, r.token); });
-    el.querySelectorAll("tr[data-u]").forEach(tr => { const n = tr.dataset.u, q = s => $(s, tr); if (q("[data-role]")) q("[data-role]").onchange = e => act("role", { name: n, role: e.target.value }); tr.querySelectorAll("[data-approve]").forEach(b => b.onchange = () => act("approver", { name: n, kinds: [...tr.querySelectorAll("[data-approve]:checked")].map(x => x.value) }, async () => { await whoAmI(); adminPage(tab); })); if (q("[data-reset]")) q("[data-reset]").onclick = () => act("reset", { name: n }, r => showLink(n, r.token)); if (q("[data-en]")) q("[data-en]").onclick = e => act("enabled", { name: n, enabled: +e.target.dataset.en }); if (q("[data-rm]")) q("[data-rm]").onclick = () => { if (confirm(`Remove ${n}, with its orders and requests?`)) act("remove", { name: n }); }; });
+    el.querySelectorAll("tr[data-u]").forEach(tr => { const n = tr.dataset.u, q = s => $(s, tr); if (q("[data-role]")) q("[data-role]").onchange = e => act("role", { name: n, role: e.target.value }); if (q("[data-publish]")) q("[data-publish]").onchange = e => act("publisher", { name: n, on: e.target.checked }); tr.querySelectorAll("[data-approve]").forEach(b => b.onchange = () => act("approver", { name: n, kinds: [...tr.querySelectorAll("[data-approve]:checked")].map(x => x.value) }, async () => { await whoAmI(); adminPage(tab); })); if (q("[data-reset]")) q("[data-reset]").onclick = () => act("reset", { name: n }, r => showLink(n, r.token)); if (q("[data-en]")) q("[data-en]").onclick = e => act("enabled", { name: n, enabled: +e.target.dataset.en }); if (q("[data-rm]")) q("[data-rm]").onclick = () => { if (confirm(`Remove ${n}, with its orders and requests?`)) act("remove", { name: n }); }; });
   } else if (tab === "requests") {
     requestTable(el, d.requests, { key: "admin", opened: d.requests.filter(r => r.status === "new").slice(0, 1).map(r => r.id),
       actions: r => `<form class="row save" data-id="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "running", "done", "rejected"].map(s => `<option ${s === r.status ? "selected" : ""}>${s}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button class="primary">Save</button></form>`,
@@ -1008,6 +1064,7 @@ const PAGES = {
       ["Session", "To keep you signed in, as a hash of the cookie", "30 days, or until you sign out"],
       ["Saved orders", "Only you see them in the portal", "Until you delete them or the account is removed"],
       ["Requests (captures or target, dates, your reason, the answer)", "Seen by the portal's admins and by the approvers of such requests; the answer carries the name of who gave it", "Until you withdraw an open one or the account is removed"],
+      ["Datasets you make", "Seen by you, whom you share them with, or everyone if published, with your account name", "Until you delete them or the account is removed"],
       ["Messages in the inbox", "To tell you about requests", "Read ones for 180 days, at most 300; until deleted or the account is removed"],
       ["What admins and approvers do (time, their name, action, account or request concerned)", "Accountability", "Kept, also after an account is removed"]], ["What", "Why", "How long"])}
     <p>Wrong passwords are counted per name, and per network address when the portal is reached directly, for 15 minutes in memory, to slow down guessing. They are not stored.</p>
@@ -1072,7 +1129,6 @@ function home() {
   page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };
 }
-const datasetsPage = () => { page.innerHTML = `<div class="home"><h1>Datasets</h1><div class="cards">${state.datasets.map(datasetCard).join("")}</div><p><a href="#/captures">All captures, whatever the dataset</a></p></div>`; };
 const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 function route() {
@@ -1084,6 +1140,7 @@ function route() {
   if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
   else if (p[0] === "list") listPage(f);
   else if (p[0] === "gallery") galleryPage(f);
+  else if (p[0] === "sets") setPage(p[1]);
   else if (p[0] === "inbox") inboxPage();
   else if (p[0] === "decide") decidePage();
   else if (p[0] === "admin") adminPage(p[1]);

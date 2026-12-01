@@ -99,7 +99,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = None
         if parts == ["api", "me"]:
             user = self.user()
-            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], **self.accounts.counts(user)},
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], **self.accounts.counts(user)},
                             "required": self.require_login}, body)
             return
         if parts[:2] == ["api", "admin"]:
@@ -112,6 +112,11 @@ class Handler(SimpleHTTPRequestHandler):
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
+            return
+        if parts == ["api", "sets"]:
+            user = self.user()
+            blocked = self.require_login and not user
+            self.send_json({"error": "sign in first"} if blocked else self.accounts.sets(user), body, 401 if blocked else 200)
             return
         if parts == ["api", "decide"]:
             user = self.user()
@@ -236,7 +241,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me"):
+            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -248,6 +253,14 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
             elif action == "seen":
                 a.seen(user)
+                self.send_json({"ok": True}, True)
+            elif action == "sets/add":
+                self.send_json({"id": a.add_set(user, data)}, True)
+            elif action == "sets/delete":
+                a.delete_set(user, data.get("id"))
+                self.send_json({"ok": True}, True)
+            elif action in ("sets/change", "sets/items", "sets/share"):
+                {"sets/change": a.change_set, "sets/items": a.set_items, "sets/share": a.share_set}[action](user, data)
                 self.send_json({"ok": True}, True)
             elif action in ("profile", "settings"):
                 (a.set_profile if action == "profile" else a.set_settings)(user, data)

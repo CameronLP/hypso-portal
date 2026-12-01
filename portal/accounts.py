@@ -3,7 +3,8 @@
 Accounts exist by invitation only: ``invite NAME`` prints a one-time link with which that person sets their own password, so
 nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes), saved
 orders, requests, messages, and what the person chooses to write into their profile and settings. Roles: viewer (looks), member (also saves orders and makes requests), admin (manages).
-Besides, anybody can be an approver of processing or target requests: told of new ones, and approves or denies them.
+Besides, anybody can be an approver of processing or target requests: told of new ones, and approves or denies them; and may be allowed to
+publish datasets (make them visible to everyone), as admins are.
 """
 from __future__ import annotations
 
@@ -33,12 +34,16 @@ CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, user INTEGER NOT NULL
 CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
     data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);
 CREATE TABLE IF NOT EXISTS profiles (user INTEGER PRIMARY KEY REFERENCES users(id), profile TEXT NOT NULL DEFAULT '{}', settings TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS sets (id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '', everyone INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, changed REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS set_items (collection INTEGER NOT NULL REFERENCES sets(id), capture TEXT NOT NULL, PRIMARY KEY (collection, capture));
+CREATE TABLE IF NOT EXISTS set_people (collection INTEGER NOT NULL REFERENCES sets(id), user INTEGER NOT NULL REFERENCES users(id), edit INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (collection, user));
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), time REAL NOT NULL, text TEXT NOT NULL,
     link TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
-COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
+COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0"},                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
@@ -105,7 +110,7 @@ class Accounts:
 
     def users(self) -> list[dict]:
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
+            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, publishes, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
 
     def set_approver(self, name: str, kinds) -> None:
         if not isinstance(kinds, list) or any(k not in KINDS for k in kinds):
@@ -130,6 +135,9 @@ class Accounts:
             row = db.execute("SELECT id FROM users WHERE name = ?", (name.lower(),)).fetchone()
             if row is None:
                 raise AccountError(f"no account {name}")
+            for (mine,) in db.execute("SELECT id FROM sets WHERE owner = ?", (row["id"],)).fetchall():
+                self._drop_set(db, mine)
+            db.execute("DELETE FROM set_people WHERE user = ?", (row["id"],))
             for table in ("sessions", "invites", "orders", "requests", "messages", "profiles"):
                 db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
@@ -154,7 +162,7 @@ class Accounts:
         name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
-        if action in ("reset", "role", "enabled", "remove", "approver") and name not in known:
+        if action in ("reset", "role", "enabled", "remove", "approver", "publisher") and name not in known:
             raise AccountError("no such account")
         if action in ("role", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
@@ -172,6 +180,9 @@ class Accounts:
             self.change(name, enabled=1 if data.get("enabled") else 0)
         elif action == "approver":
             self.set_approver(name, data.get("kinds"))
+        elif action == "publisher":
+            with self._db() as db:
+                db.execute("UPDATE users SET publishes = ? WHERE name = ?", (1 if data.get("on") else 0, name))
         elif action == "remove":
             self.remove(name)
         elif action == "decide":
@@ -236,9 +247,9 @@ class Accounts:
         if not token:
             return None
         with self._db() as db:
-            row = db.execute("SELECT u.id, u.name, u.role, u.approves FROM sessions s JOIN users u ON u.id = s.user "
+            row = db.execute("SELECT u.id, u.name, u.role, u.approves, u.publishes FROM sessions s JOIN users u ON u.id = s.user "
                              "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1", (digest(token), self.clock())).fetchone()
-        return {**dict(row), "approves": row["approves"].split()} if row else None
+        return {**dict(row), "approves": row["approves"].split(), "publishes": bool(row["publishes"]) or row["role"] == "admin"} if row else None
 
     def logout(self, token: str, everywhere: bool = False) -> None:
         with self._db() as db:
@@ -253,6 +264,108 @@ class Accounts:
                 raise AccountError("the old password is wrong")
             self._set_password(db, user["id"], new)
             return self._session(db, user["id"])
+
+    # ---- datasets of users: private, shared with people, or (by admins and publishers) visible to everyone
+    @staticmethod
+    def _drop_set(db, collection: int) -> None:
+        for table in ("set_items", "set_people"):
+            db.execute(f"DELETE FROM {table} WHERE collection = ?", (collection,))
+        db.execute("DELETE FROM sets WHERE id = ?", (collection,))
+
+    def sets(self, user: dict | None) -> list[dict]:
+        """Those this person may see; without signing in, the ones for everyone."""
+        me = user["id"] if user else -1
+        with self._db() as db:
+            rows = db.execute("SELECT s.*, u.name AS owner_name, p.edit FROM sets s JOIN users u ON u.id = s.owner LEFT JOIN set_people p ON p.collection = s.id AND p.user = ? "
+                              "WHERE s.everyone = 1 OR s.owner = ? OR p.user IS NOT NULL ORDER BY s.name COLLATE NOCASE", (me, me)).fetchall()
+            out = []
+            for r in rows:
+                mine = r["owner"] == me
+                out.append({"id": r["id"], "name": r["name"], "description": r["description"], "owner": r["owner_name"], "everyone": bool(r["everyone"]), "mine": mine,
+                            "edit": mine or bool(r["edit"]), "shared": r["edit"] is not None, "created": r["created"], "changed": r["changed"],
+                            "captures": [x[0] for x in db.execute("SELECT capture FROM set_items WHERE collection = ? ORDER BY capture", (r["id"],))],
+                            "people": [dict(x) for x in db.execute("SELECT u.name, p.edit FROM set_people p JOIN users u ON u.id = p.user WHERE p.collection = ? ORDER BY u.name", (r["id"],))] if mine else []})
+        return out
+
+    def _my_set(self, user: dict, collection, owner: bool = True) -> dict:
+        found = next((x for x in self.sets(user) if x["id"] == collection), None) if isinstance(collection, int) and not isinstance(collection, bool) else None
+        if found is None or not (found["mine"] or (not owner and found["edit"])):
+            raise AccountError("no such dataset of yours")
+        return found
+
+    @staticmethod
+    def _set_texts(data: dict) -> tuple[str, str]:
+        name, text = data.get("name"), data.get("description", "")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not isinstance(text, str) or len(text) > 2000:
+            raise AccountError("a dataset needs a name (at most 80 characters); description at most 2000")
+        return name.strip(), text.strip()
+
+    @staticmethod
+    def _set_captures(value) -> list[str]:
+        if not isinstance(value, list) or len(value) > 5000 or not all(isinstance(c, str) and re.fullmatch(r"[A-Za-z0-9_.-]{3,120}", c) for c in value):
+            raise AccountError("captures: a list of at most 5000 names")
+        return value
+
+    def add_set(self, user: dict, data: dict) -> int:
+        if user["role"] == "viewer":
+            raise AccountError("viewers cannot make datasets")
+        (name, text), captures = self._set_texts(data), self._set_captures(data.get("captures", []))
+        if data.get("everyone") and not user["publishes"]:
+            raise AccountError("you may not make datasets for everyone")
+        with self._db() as db:
+            if db.execute("SELECT count(*) FROM sets WHERE owner = ?", (user["id"],)).fetchone()[0] >= 200:
+                raise AccountError("200 datasets at most")
+            new = db.execute("INSERT INTO sets (owner, name, description, everyone, created, changed) VALUES (?, ?, ?, ?, ?, ?)",
+                             (user["id"], name, text, 1 if data.get("everyone") else 0, self.clock(), self.clock())).lastrowid
+            db.executemany("INSERT OR IGNORE INTO set_items VALUES (?, ?)", [(new, c) for c in captures])
+        if data.get("everyone"):
+            self.note(user["name"], "publish dataset", name)
+        return new
+
+    def change_set(self, user: dict, data: dict) -> None:
+        before, (name, text), everyone = self._my_set(user, data.get("id")), self._set_texts(data), bool(data.get("everyone"))
+        if everyone and not before["everyone"] and not user["publishes"]:
+            raise AccountError("you may not make datasets for everyone")
+        with self._db() as db:
+            db.execute("UPDATE sets SET name = ?, description = ?, everyone = ?, changed = ? WHERE id = ?", (name, text, int(everyone), self.clock(), before["id"]))
+        if everyone != before["everyone"]:
+            self.note(user["name"], "publish dataset" if everyone else "unpublish dataset", name)
+
+    def set_items(self, user: dict, data: dict) -> None:
+        """Add and remove captures: the owner, and people it is shared with for editing."""
+        found, add, remove = self._my_set(user, data.get("id"), owner=False), self._set_captures(data.get("add", [])), self._set_captures(data.get("remove", []))
+        with self._db() as db:
+            db.executemany("INSERT OR IGNORE INTO set_items VALUES (?, ?)", [(found["id"], c) for c in add])
+            db.executemany("DELETE FROM set_items WHERE collection = ? AND capture = ?", [(found["id"], c) for c in remove])
+            if db.execute("SELECT count(*) FROM set_items WHERE collection = ?", (found["id"],)).fetchone()[0] > 5000:
+                raise AccountError("5000 captures at most")
+            db.execute("UPDATE sets SET changed = ? WHERE id = ?", (self.clock(), found["id"]))
+
+    def share_set(self, user: dict, data: dict) -> None:
+        """With one person: to look, to edit, or (off) no longer."""
+        found = self._my_set(user, data.get("id"))
+        name = data["user"].strip().lower() if isinstance(data.get("user"), str) else ""
+        with self._db() as db:
+            person = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()
+            if person is None or person["id"] == user["id"]:
+                raise AccountError("no such person")
+            had = db.execute("SELECT 1 FROM set_people WHERE collection = ? AND user = ?", (found["id"], person["id"])).fetchone()
+            if data.get("off"):
+                db.execute("DELETE FROM set_people WHERE collection = ? AND user = ?", (found["id"], person["id"]))
+                return
+            db.execute("INSERT INTO set_people VALUES (?, ?, ?) ON CONFLICT (collection, user) DO UPDATE SET edit = excluded.edit", (found["id"], person["id"], 1 if data.get("edit") else 0))
+            if not had:
+                self._tell(db, [person["id"]], f"{user['name']} shares the dataset {found['name']} with you", f"#/sets/{found['id']}")
+
+    def delete_set(self, user: dict, collection) -> None:
+        """One's own; admins also those for everyone."""
+        found = next((x for x in self.sets(user) if x["id"] == collection), None) if isinstance(collection, int) else None
+        if found is None or not (found["mine"] or (user["role"] == "admin" and found["everyone"])):
+            raise AccountError("no such dataset of yours")
+        with self._db() as db:
+            self._drop_set(db, found["id"])
+        if not found["mine"]:
+            self.note(user["name"], "delete dataset", f"{found['name']} of {found['owner']}")
 
     # ---- saved orders
     def orders(self, user: dict) -> list[dict]:
@@ -310,7 +423,7 @@ class Accounts:
         """Everything kept about this person, without hashes."""
         with self._db() as db:
             audit = [dict(r) for r in db.execute("SELECT time, action, detail FROM audit WHERE admin = ?", (user["name"],))]
-        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "actions as admin or approver": audit}
+        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "datasets": [x for x in self.sets(user) if x["mine"]], "actions as admin or approver": audit}
 
     def delete_me(self, user: dict, password: str) -> None:
         with self._db() as db:

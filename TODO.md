@@ -12,8 +12,14 @@
    capture time, its ground track and the line of sight to the target, from the TLE of item 1. Check against the positions in
    the captures' own files. Same as item 10 of hypso-prod's `PLAN.md`.
 
-3. **Requests**: notices by e-mail (approvers and requesters now see a counter in the portal; needs an address and a mail server), and an accepted
-   processing request that becomes a job in hypso-prod's queue.
+3. **Requests**:
+   - On approval choose: run now in the background; queue for later; approve but do not start yet (started by hand from the request
+     afterwards). Built on hypso-prod's `queue.sh`: an approved request becomes a capture list and a job with its methods; memory
+     limits and the profile rules apply; the request follows the job (queued, running, done, failed) and the person is told. Only
+     approvers with a separate "may start processing" privilege; nothing from a request text reaches a command.
+   - Batches: a request for all captures of an order exists (Order, "Request processing of these"); still to do: from a dataset and
+     from a search, progress per capture, splitting large batches, and one answer for part of a batch.
+   - Notices by e-mail (now: inbox in the portal; needs a mail server).
 4. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
    inactive accounts and of the admins' log decided.
 

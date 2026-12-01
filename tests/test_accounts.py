@@ -133,7 +133,7 @@ def test_api(server):
     status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
     assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     session = cookie.split(";")[0].split("=", 1)[1]
-    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member", "approves": [], "decide": 0, "answers": 0, "inbox": 0}
+    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member", "approves": [], "publishes": False, "decide": 0, "answers": 0, "inbox": 0}
     assert json.loads(call(server, "GET", "/api/me")[1])["user"] is None
     order = {"name": "o", "items": ["a"], "kinds": []}
     for bad in ({"origin": None}, {"origin": "http://evil.example"}, {"kind": "text/plain"}):
@@ -296,3 +296,41 @@ def test_profile_settings_my_data_and_deleting_oneself(accounts):
         assert db.execute("SELECT count(*) FROM profiles").fetchone()[0] == 0
     with pytest.raises(AccountError, match="only admin"):
         accounts.delete_me(boss, "a long password")
+
+
+def test_datasets_of_users(accounts):
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"), ("vic", "viewer"))}
+    who = lambda n: accounts.user(sessions[n])  # noqa: E731
+    seen = lambda n: {x["name"] for x in accounts.sets(who(n) if n else None)}  # noqa: E731
+    a = accounts.add_set(who("ann"), {"name": " Mine ", "captures": ["venice_1", "venice_2", "venice_1"]})
+    assert seen("ann") == {"Mine"} and seen("pat") == seen(None) == seen("boss") == set()
+    assert accounts.sets(who("ann"))[0]["captures"] == ["venice_1", "venice_2"]
+    for bad in (lambda: accounts.add_set(who("vic"), {"name": "x"}), lambda: accounts.add_set(who("ann"), {"name": "x", "everyone": True}), lambda: accounts.add_set(who("ann"), {"name": ""}),
+                lambda: accounts.add_set(who("ann"), {"name": "x", "captures": ["../../etc"]}), lambda: accounts.change_set(who("ann"), {"id": a, "name": "x", "everyone": True}),
+                lambda: accounts.set_items(who("pat"), {"id": a, "add": ["x_1"]}), lambda: accounts.delete_set(who("pat"), a), lambda: accounts.delete_set(who("boss"), a),
+                lambda: accounts.share_set(who("ann"), {"id": a, "user": "nobody"}), lambda: accounts.share_set(who("ann"), {"id": a, "user": "ann"}), lambda: accounts.share_set(who("pat"), {"id": a, "user": "pat"})):
+        with pytest.raises(AccountError):
+            bad()
+    accounts.share_set(who("ann"), {"id": a, "user": "Pat"})
+    assert seen("pat") == {"Mine"} and accounts.inbox(who("pat"))[0]["text"] == "ann shares the dataset Mine with you" and accounts.sets(who("pat"))[0]["people"] == []
+    with pytest.raises(AccountError):
+        accounts.set_items(who("pat"), {"id": a, "add": ["x_1"]})
+    accounts.share_set(who("ann"), {"id": a, "user": "pat", "edit": True})
+    accounts.set_items(who("pat"), {"id": a, "add": ["x_1"], "remove": ["venice_2"]})
+    assert accounts.sets(who("ann"))[0]["captures"] == ["venice_1", "x_1"] and len(accounts.inbox(who("pat"))) == 1
+    with pytest.raises(AccountError):
+        accounts.change_set(who("pat"), {"id": a, "name": "stolen"})
+    accounts.share_set(who("ann"), {"id": a, "user": "pat", "off": True})
+    assert seen("pat") == set()
+    accounts.manage(who("boss"), "publisher", {"name": "ann", "on": True})
+    accounts.change_set(who("ann"), {"id": a, "name": "Open", "everyone": True})
+    assert seen(None) == seen("vic") == {"Open"} and accounts.sets(None)[0]["edit"] is False
+    with pytest.raises(AccountError):
+        accounts.set_items(who("boss"), {"id": a, "add": ["y_1"]})
+    b = accounts.add_set(who("boss"), {"name": "Official", "everyone": True})
+    accounts.delete_set(who("boss"), a)
+    assert seen(None) == {"Official"}
+    accounts.share_set(who("boss"), {"id": b, "user": "vic"})
+    accounts.remove("vic")
+    accounts.remove("boss")
+    assert seen(None) == set()

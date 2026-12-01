@@ -126,7 +126,7 @@ function showBasket() {
   box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => { toggleBasket([b.dataset.drop], false); showBasket(); });
   if (!box.open) box.showModal();
 }
-function saveText(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); }
+function saveText(name, text) { if (demo) text = demo.text(name, text); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); }
 
 // ---------------------------------------------------------------- pointing at a tile shows its picture large; can be turned off
 const zooms = () => read("zoom", true);
@@ -902,7 +902,7 @@ function productPage(el, c, dataset, now, files, sec, from) {
   if ((figs && figs.length) || flags.length) showSection($("#figs", el), { figures: figs || [], flags }, from);
 }
 function downloads(el, c, dataset, files, made, from) {
-  if (state.may === "view") { el.innerHTML = `<p class="mute">${state.demo ? "Downloads are off in this demo." : "This account can view captures but not download files. An admin of the portal can change that."}</p>`; return; }
+  if (state.may === "view") { el.innerHTML = `<p class="mute">${state.demo ? "Viewers cannot download: choose another person at the top to see the downloads." : "This account can view captures but not download files. An admin of the portal can change that."}</p>`; return; }
   const group = (title, items) => items.length ? `<h3>${title}</h3><div class="downloads">${items.join("")}</div>` : "";
   const file = p => `<details><summary><span class="tag">${esc(p.level)}</span> <b>${esc([p.grp || p.level, p.label].filter(Boolean).join(" "))}</b> ${p.method ? `<span class="tag">${esc(METHODS[p.method] || p.method)}</span>` : ""}<span class="right">${size(p.size)} <a class="button" href="${url(c, p.file, dataset)}" download>Download</a></span></summary>
     <p>${esc(about(p))}${p.release_label ? `. Calibration release ${esc(p.release_label)}` : ""}</p><p class="mute">${esc(p.file.split("/").pop())}${p.sha256 ? `<br>sha256 ${esc(p.sha256)}` : ""}</p></details>`;
@@ -1017,7 +1017,9 @@ function lineChart(el, { x, y, lines: given }) {      // lines with axes, and th
 }
 
 // ---------------------------------------------------------------- accounts
+const demo = window.hypsoDemo;               // a static copy with simulated accounts (demo/demo.js); never in the real portal
 async function api(action, data) {
+  if (demo) return demo.api(action, data);
   const r = await fetch("api/" + action, data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {});
   const out = await r.json().catch(() => ({ error: `${r.status}` })); if (!r.ok) throw Error(out.error || r.status); return out;
 }
@@ -1043,7 +1045,7 @@ async function inboxPage() {
 async function whoAmI() {
   const before = state.user?.name;
   const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
-  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me || state.demo; a.textContent = state.user ? state.user.name : "Sign in";
+  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in";
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
   if (before !== state.user?.name || !state.setsLoaded) { state.setsLoaded = true; await loadSets(); }
@@ -1054,6 +1056,7 @@ function onForm(el, action) {
   el.onsubmit = async e => { e.preventDefault(); const b = $("button", el); b.disabled = true; $(".problem", el).textContent = ""; try { await action(Object.fromEntries(new FormData(el))); } catch (err) { $(".problem", el).textContent = err.message; } finally { b.disabled = false; } };
 }
 function signIn() {
+  if (state.demo) { page.innerHTML = `<div class="home"><h1>Who are you?</h1><p>This is a demo: the accounts are simulated, with made-up people and no passwords. What you do is kept in this browser only.</p><div class="cards">${demo.PEOPLE.map(([k, t, x]) => `<button type="button" class="card who" data-who="${k}"><h3>${esc(t)}</h3><p>${esc(x)}</p></button>`).join("")}</div></div>`; page.querySelectorAll("[data-who]").forEach(b => b.onclick = async () => { demo.become(b.dataset.who); await whoAmI(); location.hash === "#/account" ? route() : location.hash = b.dataset.who === "visitor" ? "#/" : "#/account"; }); return; }
   page.innerHTML = formBox("Sign in", [["name", "Name", "text", "username"], ["password", "Password", "password", "current-password"]], "Sign in", "<p class='mute'>Accounts are by invitation. Without one you can still look around, where the portal allows it.</p>");
   onForm($("form"), async f => { const locked = state.required; await api("login", f); await whoAmI(); if (locked) return location.reload(); location.hash = "#/account"; route(); });
 }
@@ -1365,12 +1368,12 @@ async function account(tab = "requests") {
   } else {
     const s = me.settings;
     el.innerHTML = `<h2>Sign-in</h2><p>Name: <b>${esc(u.name)}</b>. Account made ${esc(new Date(me.created * 1000).toISOString().slice(0, 10))}.</p>
-      <form id="pw"><label for="old">Old password</label><input id="old" name="old" type="password" autocomplete="current-password" required><label for="new">New password (10 characters or more)</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><p class="problem" role="status"></p><button>Change password</button></form>
+      ${state.demo ? "<p class='mute'>The demo has no passwords.</p>" : `<form id="pw"><label for="old">Old password</label><input id="old" name="old" type="password" autocomplete="current-password" required><label for="new">New password (10 characters or more)</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><p class="problem" role="status"></p><button>Change password</button></form>`}
       <h2>E-mail</h2><form id="mail"><label for="email">E-mail address (optional, seen by you only)</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(s.email)}"><label class="check"><input type="checkbox" name="email_notices" value="1" ${s.email_notices ? "checked" : ""}> Send me news by e-mail too</label><p class="mute small">The portal cannot send e-mail yet: news come to the <a href="#/inbox">Inbox</a>. Your choice is kept for when it can.</p><p class="problem" role="status"></p><button>Save</button></form>
       <h2>Sessions</h2><p>${me.sessions} session${me.sessions === 1 ? "" : "s"} signed in.</p><div class="row" style="justify-content:start"><button id="out">Sign out</button><button id="all">Sign out everywhere</button></div>
       <h2>My data</h2><p><button id="mine">Download everything kept about me</button> <a href="#/privacy">Privacy</a></p>
-      ${u.role === "admin" ? "<p class='mute'>Admins cannot delete their own account: another admin removes it, or makes you a member first.</p>" : `<details class="fold"><summary><h2>Delete my account</h2></summary><form id="gone"><p>Deletes your profile, settings, orders, requests and messages. It cannot be undone.</p><label for="gpw">Password</label><input id="gpw" name="password" type="password" autocomplete="current-password" required><p class="problem" role="alert"></p><button>Delete my account</button></form></details>`}`;
-    onForm($("#pw"), async f => { await api("password", f); $("#pw").reset(); said($("#pw"), "Changed. Other sessions were signed out."); });
+      ${u.role === "admin" ? "<p class='mute'>Admins cannot delete their own account: another admin removes it, or makes you a member first.</p>" : `<details class="fold"><summary><h2>Delete my account</h2></summary><form id="gone"><p>Deletes your profile, settings, orders, requests and messages. It cannot be undone.</p>${state.demo ? "" : `<label for="gpw">Password</label><input id="gpw" name="password" type="password" autocomplete="current-password" required>`}<p class="problem" role="alert"></p><button>Delete my account</button></form></details>`}`;
+    if ($("#pw")) onForm($("#pw"), async f => { await api("password", f); $("#pw").reset(); said($("#pw"), "Changed. Other sessions were signed out."); });
     onForm($("#mail"), async f => { await api("settings", { email: f.email, email_notices: !!f.email_notices }); said($("#mail"), "Saved."); });
     const left = async () => { await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; }, leave = async everywhere => { await api("logout", { everywhere }); left(); };
     $("#out").onclick = () => leave(false); $("#all").onclick = () => leave(true);
@@ -1386,7 +1389,7 @@ const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const INFO = [["about", "About"], ["information", "Information"], ["contact", "Contact"], ["cite", "Cite"], ["privacy", "Privacy"]];
 const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - HYPSO Data Portal`; };
 const PAGES = {
-  privacy: () => state.demo ? `<p>This is a static copy of the portal. It has no accounts and sets no cookies. Choices such as the colours or the last view are kept in your browser only. If you choose another base map than the plain one, your browser loads its tiles from OpenStreetMap, OpenTopoMap or NASA, who then see your address. The web server that holds this copy may keep its usual logs.</p>` : `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
+  privacy: () => state.demo ? `<p>This is a static copy of the portal. Its accounts are simulated: made-up people, no passwords, and what you enter stays in this browser (Reset at the bottom deletes it). It sets no cookies and sends nothing. Choices such as the colours or the last view are kept in your browser only. If you choose another base map than the plain one, your browser loads its tiles from OpenStreetMap, OpenTopoMap or NASA, who then see your address. The web server that holds this copy may keep its usual logs.</p>` : `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
     <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except base maps of others if you choose one.</p>
     <h2>Who is responsible</h2><p>The ${LAB} at the ${INSTITUTION} (NTNU), Trondheim, Norway. See <a href="#/contact">Contact</a>.</p>
     <h2>What is kept when you only look</h2><p>On the server: nothing about you. The portal's own server writes no access log. A web server in front of it may keep one, under the rules of who runs it.</p>
@@ -1528,7 +1531,7 @@ function route() {
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
   const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : "#/cite";
   $("#cite-link").href = about;                // from a capture: that capture's citation
-  if (state.demo && ["account", "admin", "decide", "inbox", "join", "request"].includes(p[0])) page.innerHTML = `<div class="home"><h1>Not in the demo</h1><p>This is a static copy of the portal: accounts, orders, requests and downloads are off. <a href="#/">Home</a></p></div>`;
+  if (state.demo && p[0] === "join") page.innerHTML = `<div class="home"><h1>Not in the demo</h1><p>In the portal, the invited person would choose a password here. The demo has no passwords. <a href="#/">Home</a></p></div>`;
   else if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
   else if (p[0] === "list") explorer(f, undefined, "table");
   else if (p[0] === "gallery") explorer(f, undefined, "show");
@@ -1575,5 +1578,5 @@ window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEv
 $("#basket-button").onclick = showBasket; window.addEventListener("hashchange", () => { const d = $("#basket"); if (d.open) d.close(); route(); });
 whoAmI().then(() => {
   if (state.required && !state.user) { keep(); return location.hash.startsWith("#/join/") ? route() : signIn(); }
-  return load().then(() => { keep(); route(); });
+  return load().then(() => { keep(); route(); if (demo) demo.page(async () => { await whoAmI(); await loadSets(); route(); }).catch(fail); });
 }).catch(fail);

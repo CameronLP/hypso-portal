@@ -2,7 +2,7 @@
 
 Copied: the site, the catalog (processed captures only, without folders and checksums), the RGB pictures, the swath pictures, and
 the analysis (figures as WebP) of the N newest captures that have one. Not copied: products (NetCDF), CSV files, accounts, orders,
-requests, the list of captures on the servers. Accounts, orders, requests and downloads are off in the copy.
+requests, the list of captures on the servers. Accounts are simulated in the visitor's browser (``demo/demo.js``) with made-up people.
 """
 import argparse
 import json
@@ -13,11 +13,11 @@ from pathlib import Path
 
 from portal.reports import MARKER, report_dir      # MARKER: finished; it names the source files, so it is not copied
 
+DEMO = Path(__file__).resolve().parents[1] / "demo/demo.js"
 SITE = Path(__file__).resolve().parents[1] / "site"
 PAGE = "page.json"
 PICTURES = ("thumb.webp", "map.webp", "rgb.webp")
 PRIVATE = re.compile(r"/home/|/var/tmp/|\b\d{1,3}(?:\.\d{1,3}){3}:\d+|[\w.+-]+@[\w-]+\.[a-z]{2,}", re.I)      # nothing like these may be in the copy
-ME = {"user": None, "required": False, "may": "view", "limits": {}, "demo": True}
 README = """HYPSO Data Portal, demo
 =======================
 A static copy: open index.html through a web server (not by double-clicking the file). No PHP, database or other setup is needed.
@@ -74,7 +74,11 @@ def copy_report(source: Path, target: Path) -> int:
 def build(out: Path, catalog: Path, reports: Path, analysis: int) -> dict:
     shutil.copytree(SITE, out)
     index = (out / "index.html").read_text()
-    (out / "index.html").write_text(index.replace("<title>", '<meta name="robots" content="noindex, nofollow">\n<title>', 1))
+    script = '<script src="app.js" type="module"></script>'
+    if script not in index:
+        raise SystemExit("index.html has changed: where is app.js loaded?")
+    (out / "index.html").write_text(index.replace("<title>", '<meta name="robots" content="noindex, nofollow">\n<title>', 1).replace(script, '<script src="demo.js"></script>\n' + script))
+    shutil.copyfile(DEMO, out / "demo.js")
     data = json.loads((catalog / "captures.json").read_text())
     captures = [c for c in data["captures"] if c["processed"]]
     names = {c["name"] for c in captures}
@@ -117,8 +121,10 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int) -> dict:
         if isinstance(value.get("captures"), dict):
             value["captures"] = {k: v for k, v in value["captures"].items() if k in names}
         write(out / f"reports/{name}.json", value)
-    write(out / "api/me", ME)
-    write(out / "api/sets", [])
+    servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has
+    for c in captures:
+        servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])
+    write(out / "reports/server_captures.json", {"captures": servers})
     (out / "README.txt").write_text(README.format(name=out.name))
     for p in out.rglob("*"):
         p.chmod(0o755 if p.is_dir() else 0o644)
@@ -129,7 +135,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int) -> dict:
 def leaks(out: Path) -> list[str]:
     """Paths, addresses and e-mail addresses in the data of the copy (not in the site, which is public)."""
     found = []
-    for p in [*out.glob("catalog/*"), *out.glob("api/*"), *out.glob("reports/**/*.json")]:
+    for p in [*out.glob("catalog/*"), *out.glob("reports/**/*.json")]:
         hits = {m[0] for m in PRIVATE.finditer(p.read_text(encoding="utf-8"))}
         if hits:
             found.append(f"{p.relative_to(out)}: {', '.join(sorted(hits)[:3])}")

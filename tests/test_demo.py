@@ -19,15 +19,20 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
         (catalog / f"{name}.json").write_text(json.dumps(value))
     for name in ("places", "sites", "facts", "swaths"):
         (reports / f"{name}.json").write_text(json.dumps({"captures": {"venice_1": 1, "secret_2": 2}}))
-    (reports / "server_captures.json").write_text("{}")
+    (reports / "server_captures.json").write_text('{"captures": {"HYPSO-2": ["secret_2"]}}')
     out = tmp_path / "demo"
     assert build(out, catalog, reports, 5)["pictures"] == 2
     files = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
-    assert "files/d/venice_1/images/map.webp" in files and "index.html" in files and "api/me" in files
-    assert not any(f.endswith((".nc", ".sqlite")) or "server_captures" in f for f in files)
+    assert "files/d/venice_1/images/map.webp" in files and "index.html" in files and "demo.js" in files and "demo.js" in (out / "index.html").read_text()
+    assert not any(f.endswith((".nc", ".sqlite")) for f in files)
     data = (out / "catalog/captures.json").read_text()
-    assert "secret_2" not in data + (out / "catalog/footprints.json").read_text() + (out / "reports/facts.json").read_text() and str(tmp_path) not in data and "sha256" not in data
+    assert "secret_2" not in data + (out / "catalog/footprints.json").read_text() + (out / "reports/facts.json").read_text() + (out / "reports/server_captures.json").read_text() and str(tmp_path) not in data and "sha256" not in data
     assert [d["name"] for d in json.loads((out / "catalog/datasets.json").read_text())["datasets"]] == ["d"]
     assert leaks(out) == []
     (out / "reports/facts.json").write_text('{"x": "/home/someone/data"}')
     assert leaks(out)
+
+
+def test_the_real_portal_does_not_load_it():
+    from portal.demo import SITE
+    assert "demo.js" not in (SITE / "index.html").read_text() and not (SITE / "demo.js").exists()

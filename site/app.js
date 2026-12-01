@@ -1,4 +1,4 @@
-// HYPSO captures: home, explorer (map, globe, filters), datasets, one capture, order. No framework.
+// HYPSO Data Portal: home, explorer (map, globe, filters), datasets, one capture, order. No framework.
 const $ = (sel, el = document) => el.querySelector(sel);
 const page = $("#page");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -23,7 +23,7 @@ function localTime(c) {                      // clock time at the capture's cent
 const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {} };
+const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, user: null };
 let maps = [];
 
 // ---------------------------------------------------------------- data
@@ -80,7 +80,9 @@ function showBasket() {
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b></p>
     <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button></div>
+    ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name of this order" maxlength="80" required><button>Save to my account</button><span class="problem" role="alert"></span></form>` : ""}
     <pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
+  if ($("#save", box)) onForm($("#save", box), async f => { await api("orders", { name: f.name, items: [...basket.items], kinds: [...basket.kinds] }); $("#save .problem", box).textContent = "Saved."; });
   $("#close", box).onclick = () => box.close();
   $("#empty", box).onclick = () => { basket.items.clear(); keep(); showBasket(); };
   $("#script", box).onclick = () => saveText("hypso_order.sh", lines);
@@ -181,6 +183,72 @@ function wireRgb(o) {
 }
 const rgbStart = () => ({ mode: "one", opacity: 1, ...read("rgb", {}) });
 
+// A timeline with a start and an end handle, the number of captures over time, and dates whose spacing follows the scale.
+// Wheel or pinch on it zooms, dragging the axis moves it, dragging the period moves the period, double click shows all.
+const DAY = 864e5;
+function dateTicks(a, b, room) {
+  const days = (b - a) / DAY, want = Math.max(2, room / 58), M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], out = [], at = (y, m = 0, d = 1, h = 0) => Date.UTC(y, m, d, h);
+  const y0 = new Date(a).getUTCFullYear(), y1 = new Date(b).getUTCFullYear(), push = (t, label, major) => { if (t >= a && t <= b) out.push({ t, label, major }); };
+  const months = [1, 2, 3, 6].find(n => days / 30.4 / n <= want), dd = [1, 2, 5, 7, 14].find(n => days / n <= want), hh = [1, 3, 6, 12].find(n => days * 24 / n <= want);
+  if (hh && days < 4) for (let t = Math.ceil(a / (hh * 36e5)) * hh * 36e5; t <= b; t += hh * 36e5) { const x = new Date(t), h = x.getUTCHours(); push(t, h ? `${String(h).padStart(2, "0")}:00` : `${x.getUTCDate()} ${M[x.getUTCMonth()]}`, !h); }
+  else if (dd && days < 75) for (let t = Math.ceil(a / DAY) * DAY, n = 0; t <= b; t += DAY) { const x = new Date(t), d = x.getUTCDate(); if (dd === 1 || (dd === 2 ? d % 2 === 1 && d < 31 : dd === 5 ? [1, 6, 11, 16, 21, 26].includes(d) : dd === 7 ? x.getUTCDay() === 1 : d === 1 || d === 15)) push(t, d === 1 || !n++ ? `${d} ${M[x.getUTCMonth()]}${d === 1 && !x.getUTCMonth() ? " " + x.getUTCFullYear() : ""}` : `${d} ${M[x.getUTCMonth()]}`, d === 1); }
+  else if (months) for (let y = y0; y <= y1; y++) for (let m = 0; m < 12; m += months) push(at(y, m), m ? M[m] : String(y), !m);
+  else { const ys = [1, 2, 5, 10].find(n => (y1 - y0 + 1) / n <= want) || 20; for (let y = Math.ceil(y0 / ys) * ys; y <= y1; y += ys) push(at(y), String(y), true); }
+  if (out.length && !out.some(x => /\d{4}/.test(x.label))) out[0].label += ` ${new Date(out[0].t).getUTCFullYear()}`;
+  return out;
+}
+function timeline(el, { onChange }) {
+  el.className = "timeline"; el.innerHTML = `<svg aria-hidden="true"></svg><div class="period"></div><div class="knob" role="slider" tabindex="0" aria-label="From"><span></span></div><div class="knob" role="slider" tabindex="0" aria-label="Until"><span></span></div>`;
+  const svg = $("svg", el), period = $(".period", el), knobs = [...el.querySelectorAll(".knob")], pad = 14, H = 58;
+  let times = [], full = [0, 1], view = [0, 1], sel = [null, null], zoomed = false, width = 300, queued = false;
+  const X = t => pad + (t - view[0]) / (view[1] - view[0]) * (width - 2 * pad), T = x => view[0] + (x - pad) / (width - 2 * pad) * (view[1] - view[0]), lo = () => sel[0] ?? full[0], hi = () => sel[1] ?? full[1];
+  const iso = t => new Date(t).toISOString().slice(0, 10), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const tell = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; onChange(sel[0], sel[1]); }); } };
+  function choose(a, b) { a = clamp(a, full[0], full[1]); b = clamp(b, full[0], full[1]); sel = [a <= full[0] ? null : a, b >= full[1] ? null : b]; draw(); tell(); }
+  function draw() {
+    width = Math.max(140, el.clientWidth); svg.setAttribute("viewBox", `0 0 ${width} ${H}`); svg.setAttribute("width", width);
+    const bins = Math.max(10, Math.floor(width / 6)), n = new Array(bins).fill(0); for (const t of times) { const k = Math.floor((X(t) - pad) / (width - 2 * pad) * bins); if (k >= 0 && k < bins) n[k]++; }
+    const top = Math.max(1, ...n), bw = (width - 2 * pad) / bins; let last = -1e9;
+    svg.innerHTML = n.map((v, k) => v ? `<rect x="${pad + k * bw}" y="${34 - 24 * v / top}" width="${Math.max(1, bw - 1)}" height="${24 * v / top}"/>` : "").join("") + `<line class="axis" x1="${pad}" x2="${width - pad}" y1="34" y2="34"/>`
+      + dateTicks(view[0], view[1], width - 2 * pad).map(k => { const x = X(k.t), w = k.label.length * 6.2, fits = x - w / 2 > last + 4 && x + w / 2 < width && x - w / 2 > 0; if (fits) last = x + w / 2; return `<line class="${k.major ? "major" : ""}" x1="${x}" x2="${x}" y1="34" y2="${k.major ? 43 : 39}"/>${fits ? `<text class="${k.major ? "major" : ""}" x="${x}" y="54" text-anchor="middle">${k.label}</text>` : ""}`; }).join("");
+    const a = clamp(X(lo()), pad, width - pad), b = clamp(X(hi()), pad, width - pad); period.style.left = a + "px"; period.style.width = Math.max(0, b - a) + "px";
+    [[a, lo()], [b, hi()]].forEach(([x, t], k) => { const e = knobs[k]; e.style.left = x + "px"; $("span", e).textContent = iso(t); e.setAttribute("aria-valuetext", iso(t)); e.setAttribute("aria-valuenow", Math.round(t / DAY)); e.setAttribute("aria-valuemin", Math.round(full[0] / DAY)); e.setAttribute("aria-valuemax", Math.round(full[1] / DAY)); e.classList.toggle("off", X(t) < pad - 1 || X(t) > width - pad + 1); });
+    const close = b - a < 92; knobs[0].classList.toggle("left", close); knobs[1].classList.toggle("right", close);
+  }
+  function setView(a, b) { const least = DAY / 2, most = full[1] - full[0]; let w = clamp(b - a, Math.min(least, most), most); if (b - a !== w) { const m = (a + b) / 2; a = m - w / 2; } a = clamp(a, full[0], full[1] - w); view = [a, a + w]; zoomed = w < most * 0.999; draw(); }
+  const here = e => e.clientX - el.getBoundingClientRect().left;
+  el.addEventListener("wheel", e => { e.preventDefault(); const t = T(here(e)), k = Math.exp(clamp(e.deltaY, -120, 120) * 0.004); setView(t - (t - view[0]) * k, t + (view[1] - t) * k); }, { passive: false });
+  el.addEventListener("dblclick", () => api.reset());
+  const fingers = new Map(); let drag = null;
+  el.addEventListener("pointerdown", e => {
+    if (e.button) return; el.setPointerCapture(e.pointerId); fingers.set(e.pointerId, here(e)); e.preventDefault();
+    const k = knobs.findIndex(n => n.contains(e.target)); if (k >= 0) knobs[k].focus({ preventScroll: true });
+    drag = fingers.size === 2 ? { pinch: Math.abs([...fingers.values()][0] - [...fingers.values()][1]), view: [...view], mid: T(([...fingers.values()][0] + [...fingers.values()][1]) / 2) } : { knob: k, period: e.target === period, x: here(e), lo: lo(), hi: hi(), view: [...view] };
+  });
+  el.addEventListener("pointermove", e => {
+    if (!drag || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, here(e));
+    if (drag.pinch) { if (fingers.size === 2) { const [p, q] = [...fingers.values()], r = drag.pinch / Math.max(10, Math.abs(p - q)); setView(drag.mid - (drag.mid - drag.view[0]) * r, drag.mid + (drag.view[1] - drag.mid) * r); } return; }
+    const dt = (here(e) - drag.x) / (width - 2 * pad) * (drag.view[1] - drag.view[0]);
+    if (drag.knob === 0) choose(Math.min(drag.lo + dt, hi()), hi()); else if (drag.knob === 1) choose(lo(), Math.max(drag.hi + dt, lo()));
+    else if (drag.period && (sel[0] != null || sel[1] != null)) { const w = drag.hi - drag.lo, a = clamp(drag.lo + dt, full[0], full[1] - w); choose(a, a + w); }
+    else if (zoomed) setView(drag.view[0] - dt, drag.view[1] - dt);
+  });
+  for (const type of ["pointerup", "pointercancel"]) el.addEventListener(type, e => { fingers.delete(e.pointerId); drag = null; });
+  knobs.forEach((e, k) => e.addEventListener("keydown", ev => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -30, PageUp: 30 }[ev.key], t = ev.key === "Home" ? full[0] : ev.key === "End" ? full[1] : d ? (k ? hi() : lo()) + d * DAY * (ev.shiftKey ? 7 : 1) : null; if (t == null) return; ev.preventDefault(); k ? choose(lo(), Math.max(t, lo())) : choose(Math.min(t, hi()), hi()); }));
+  new ResizeObserver(() => document.body.contains(el) && draw()).observe(el);
+  const api = {
+    el,
+    data(list) {                               // follows the captures that were found: the scale covers them
+      times = list; const a = list.length ? Math.min(...list) : Date.now() - 365 * DAY, b = list.length ? Math.max(...list) : Date.now(), m = Math.max(DAY / 2, (b - a) * 0.01), was = view; full = [a - m, b + m];
+      sel = sel.map(t => t == null ? null : t <= full[0] || t >= full[1] ? null : t); if (zoomed && was[0] >= full[0] && was[1] <= full[1]) draw(); else { view = [...full]; zoomed = false; draw(); }
+    },
+    reset() { view = [...full]; zoomed = false; sel = [null, null]; draw(); tell(); },
+    startPlay() { const w = hi() - lo(), all = full[1] - full[0]; if (w > all * 0.9) choose(full[0], full[0] + all / 8); else if (sel[1] == null) choose(full[0], full[0] + w); },
+    step() { const w = hi() - lo(), d = (full[1] - full[0]) / 240, a = Math.min(lo() + d, full[1] - w); choose(a, a + w); return a + w < full[1]; },
+  };
+  return api;
+}
+
 // Explode view: captures that overlap where the map was clicked, spread out around that point with their pictures.
 const EXPLODE_MAX = 24;
 function explodeView(map, { choose, hover }) {
@@ -189,7 +257,7 @@ function explodeView(map, { choose, hover }) {
   const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; list.forEach(c => hover(c.name, false)); list = []; centre = null; };
   function open(lngLat, captures) {
     close(); centre = lngLat; list = captures.slice(0, EXPLODE_MAX); layer.hidden = false;
-    const W = layer.clientWidth, H = layer.clientHeight, top = 110, bottom = 70, small = W < 600, w = small ? 64 : 92, h = small ? 72 : 100, n = list.length, p = map.project(lngLat);
+    const W = layer.clientWidth, H = layer.clientHeight, top = 110, bottom = 130, small = W < 600, w = small ? 64 : 92, h = small ? 72 : 100, n = list.length, p = map.project(lngLat);
     // rings around the point, pushed inside the map: as many per ring as fit side by side
     const spots = []; for (let ring = 1, left = n; left > 0; ring++) { const r = (small ? 92 : 135) + (ring - 1) * (h + 14), fit = Math.max(1, Math.floor(2 * Math.PI * r / (Math.max(w, h) + 12))), m = Math.min(left, fit); for (let k = 0; k < m; k++) { const a = -Math.PI / 2 + 2 * Math.PI * k / m + (ring % 2 ? 0 : Math.PI / m); spots.push([r * Math.cos(a), r * Math.sin(a)]); } left -= m; }
     const ex = k => spots.reduce(([a, b], s) => [Math.min(a, s[k]), Math.max(b, s[k])], [0, 0]), [l, r] = ex(0), [t, b] = ex(1);
@@ -257,29 +325,35 @@ async function explorer(f, fixed) {
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
     <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
-      <div class="time"><button type="button" id="play" aria-label="Play">▶</button><input type="range" id="slider" min="0" max="1000" value="1000" aria-label="Until"><span id="until"></span></div></div>
+      <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button></div></div>
     <section class="results" aria-label="Results"><div class="row"><b id="count"></b><button type="button" id="add"></button></div><div id="detail"></div><div class="thumbs" id="list"></div></section></div>`;
   const map = makeMap($(".map")); await ready(map);
   if (!document.body.contains(map.getContainer())) return;
-  let chosen = null, shown = [], until = hi, timer = null;
+  let chosen = null, shown = [], found = [], timer = null;
+  const span = { from: null, to: null };       // null: open
+  const line = timeline($("#timeline"), { onChange: (from, to) => { span.from = from; span.to = to; show(); } });
   const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
   const form = $(".filters");
   const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; if (f.bbox) o.bbox = f.bbox; return o; };
-  function update(fit) {
-    Object.keys(f).forEach(k => k !== "bbox" && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
-    const found = all.filter(c => matches(c, f)); shown = found.filter(c => c.ms <= until);
-    const keepKeys = FILTERS.filter(k => f[k] && !(fixed && k === "dataset"));
-    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : "captures"}${keepKeys.length ? "?" + new URLSearchParams(keepKeys.map(k => [k, f[k]])) : ""}`);
+  const pick = () => { shown = found.filter(c => (span.from == null || c.ms >= span.from) && (span.to == null || c.ms <= span.to)); };
+  function draw() {
     showOn(map, shown); overlay.set({ list: shown });
     $("#count").textContent = `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
-    $("#until").textContent = until >= hi ? "all dates" : "until " + new Date(until).toISOString().slice(0, 10);
-    $("#boxnote").innerHTML = f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button>` : "";
-    if (f.bbox) $("#nobox").onclick = () => { delete f.bbox; update(); };
     const add = $("#add"), usable = shown.filter(c => c.processed), allIn = usable.length && usable.every(c => basket.items.has(c.name));
     add.textContent = allIn ? "Remove all from order" : `Add all ${usable.length} to order`; add.disabled = !usable.length;
     add.onclick = () => { toggleBasket(usable.map(c => c.name), !allIn); update(); };
     const list = $("#list"); list.innerHTML = shown.slice(0, 300).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("") + (shown.length > 300 ? `<p class="mute">and ${shown.length - 300} more: narrow the search</p>` : "");
     list.querySelectorAll("[data-n]").forEach(b => { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, true); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); });
+  }
+  const show = () => { pick(); draw(); };
+  function update(fit) {
+    Object.keys(f).forEach(k => k !== "bbox" && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
+    found = all.filter(c => matches(c, f)); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
+    const keepKeys = FILTERS.filter(k => f[k] && !(fixed && k === "dataset"));
+    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : "captures"}${keepKeys.length ? "?" + new URLSearchParams(keepKeys.map(k => [k, f[k]])) : ""}`);
+    draw();
+    $("#boxnote").innerHTML = f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button>` : "";
+    if (f.bbox) $("#nobox").onclick = () => { delete f.bbox; update(); };
     if (fit && shown.length) { const b = bounds(shown); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 6, animate: false }); }
   }
   // pointing at a capture (tile, list or explode view): its outline, and its RGB unless only outlines are shown
@@ -300,12 +374,13 @@ async function explorer(f, fixed) {
   $("#osm").onclick = e => { const on = map.getLayoutProperty("osm", "visibility") === "none"; map.setLayoutProperty("osm", "visibility", on ? "visible" : "none"); e.target.classList.toggle("on", on); };
   $("#colour").onchange = e => setColour(map, e.target.value);
   $("#box").onclick = () => { const b = map.getBounds(); f.bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(3)).join(","); update(); };
-  $("#slider").oninput = e => { until = e.target.value >= 1000 ? hi : lo + (hi - lo) * e.target.value / 1000; update(); };
-  $("#play").onclick = e => {
-    if (timer) { clearInterval(timer); timer = null; e.target.textContent = "▶"; return; }
-    const s = $("#slider"); if (+s.value >= 1000) s.value = 0; e.target.textContent = "❚❚";
-    timer = setInterval(() => { if (!document.body.contains(s)) return clearInterval(timer); s.value = +s.value + 10; s.oninput({ target: s }); if (+s.value >= 1000) { clearInterval(timer); timer = null; e.target.textContent = "▶"; } }, 120);
+  const stop = () => { clearInterval(timer); timer = null; $("#play") && ($("#play").textContent = "▶"); };
+  $("#play").onclick = e => {                  // moves the chosen period through time
+    if (timer) return stop();
+    e.target.textContent = "❚❚"; line.startPlay();
+    timer = setInterval(() => { if (!document.body.contains(line.el)) return clearInterval(timer); if (!line.step()) stop(); }, 120);
   };
+  $("#alltime").onclick = () => { stop(); line.reset(); };
   const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
   for (const layer of ["fp-fill", "point"]) {
     map.on("mousemove", layer, e => { const c = state.byName.get(e.features[0].properties.name); map.getCanvas().style.cursor = "pointer"; popup.setLngLat(e.lngLat).setHTML(`<b>${esc(title(c))}</b><br>${esc(c.name)}${c.hasImages ? `<br><img alt="" width="120" src="${url(c, "images/thumb.webp")}">` : ""}`).addTo(map); });
@@ -472,10 +547,12 @@ function previews(c, dataset, made, from, base) {
 }
 async function overview(el, c, dataset, made, from, base) {
   const full = c.hasImages ? url(c, "images/rgb.webp", dataset) : "";
-  el.innerHTML = `${quickFacts(c)}<div class="capture"><div>
+  el.innerHTML = `<div class="capture"><div>
     <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one"])}</div></div>
-    ${full ? `<figure style="margin-top:1rem"><a href="${full}" target="_blank" rel="noopener"><img alt="Swath as recorded" style="max-width:100%" src="${full}"></a><figcaption>Full RGB: the swath as recorded (no map projection: no coordinates can be read from it). Click for full size.</figcaption></figure>` : ""}</div>
-    <div><h3>About</h3>${facts(c)}${c.processed && !made ? "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>" : ""}${c.datasets.length > 1 && !dataset ? `<p class="mute">Files below are those of dataset ${esc(holder(c).dataset)}; open the capture in another dataset for its files.</p>` : ""}<h3>Files</h3>${c.processed ? fileTable(c, dataset) : "<p class='mute'>Not processed.</p>"}
+    </div>
+    <div><h3>About</h3>${facts(c)}${c.processed && !made ? "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>" : ""}${c.datasets.length > 1 && !dataset ? `<p class="mute">Files below are those of dataset ${esc(holder(c).dataset)}; open the capture in another dataset for its files.</p>` : ""}</div></div>
+    ${quickFacts(c)}
+    <div class="capture"><div>${full ? `<figure ><a href="${full}" target="_blank" rel="noopener"><img alt="Swath as recorded" style="max-width:100%" src="${full}"></a><figcaption>Full RGB: the swath as recorded (no map projection: no coordinates can be read from it). Click for full size.</figcaption></figure>` : ""}</div><div><h3>Files</h3>${c.processed ? fileTable(c, dataset) : "<p class='mute'>Not processed.</p>"}
     ${made && made.downloads.length ? `<p>Footprint: ${made.downloads.map(d => `<a href="${from}${encodeURIComponent(d)}" download>${esc(d.split(".").pop())}</a>`).join(", ")}</p>` : ""}</div></div>${previews(c, dataset, made, from, base)}`;
   if (c.lon == null) { $(".mapbox").hidden = true; return; }
   const map = makeMap($(".map")); await ready(map); if (!document.body.contains(map.getContainer())) return;
@@ -531,11 +608,47 @@ function lineChart(el, { x, y, lines: given }) {      // lines with axes, and th
   svg.onpointerleave = () => { bar.style.display = "none"; out.forEach(b => b.textContent = ""); $(".where", el).textContent = ""; };
 }
 
+// ---------------------------------------------------------------- accounts
+async function api(action, data) {
+  const r = await fetch("api/" + action, data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {});
+  const out = await r.json().catch(() => ({ error: `${r.status}` })); if (!r.ok) throw Error(out.error || r.status); return out;
+}
+async function whoAmI() {
+  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required);
+  const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in";
+}
+const formBox = (title, fields, button, note = "") => `<div class="home account"><h1>${title}</h1>${note}<form>${fields.map(([n, t, type, auto]) => `<label for="${n}">${t}</label><input id="${n}" name="${n}" type="${type}" autocomplete="${auto}" required ${auto === "new-password" ? 'minlength="10" maxlength="200"' : ""}>`).join("")}<p class="problem" role="alert"></p><button class="primary">${button}</button></form></div>`;
+function onForm(el, action) {
+  el.onsubmit = async e => { e.preventDefault(); const b = $("button", el); b.disabled = true; $(".problem", el).textContent = ""; try { await action(Object.fromEntries(new FormData(el))); } catch (err) { $(".problem", el).textContent = err.message; } finally { b.disabled = false; } };
+}
+function signIn() {
+  page.innerHTML = formBox("Sign in", [["name", "Name", "text", "username"], ["password", "Password", "password", "current-password"]], "Sign in", "<p class='mute'>Accounts are by invitation. Without one you can still look around, where the portal allows it.</p>");
+  onForm($("form"), async f => { const locked = state.required; await api("login", f); await whoAmI(); if (locked) return location.reload(); location.hash = "#/account"; route(); });
+}
+function join(token) {
+  page.innerHTML = formBox("Welcome", [["password", "Choose a password (10 characters or more)", "password", "new-password"], ["again", "Once more", "password", "new-password"]], "Set password and sign in");
+  onForm($("form"), async f => { if (f.password !== f.again) throw Error("the two differ"); await api("join", { token, password: f.password }); history.replaceState(null, "", "#/account"); if (state.required) return location.reload(); await whoAmI(); route(); });
+}
+async function account() {
+  if (!state.user) return signIn();
+  const orders = await api("orders").catch(() => []);
+  if (!location.hash.startsWith("#/account")) return;
+  page.innerHTML = `<div class="home account"><h1>${esc(state.user.name)}</h1><p class="mute">Role: ${esc(state.user.role)}</p>
+    <h2>Saved orders</h2>${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>"}
+    <h2>Password</h2><form id="pw"><label for="old">Old password</label><input id="old" name="old" type="password" autocomplete="current-password" required><label for="new">New password</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><p class="problem" role="alert"></p><button>Change password</button></form>
+    <h2>Sessions</h2><div class="row" style="justify-content:start"><button id="out">Sign out</button><button id="all">Sign out everywhere</button></div></div>`;
+  onForm($("#pw"), async f => { await api("password", f); $("#pw").reset(); $("#pw .problem").textContent = "Changed. Other sessions were signed out."; });
+  const leave = async everywhere => { await api("logout", { everywhere }); await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; };
+  $("#out").onclick = () => leave(false); $("#all").onclick = () => leave(true);
+  page.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); });
+  page.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("orders/delete", { id: +b.dataset.del }); account(); });
+}
+
 // ---------------------------------------------------------------- home and datasets
 const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""}</p></div>`;
 function home() {
   const processed = state.captures.filter(c => c.processed), newest = processed.slice(0, 12);
-  page.innerHTML = `<div class="home"><h1>HYPSO hyperspectral captures</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
+  page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="entries"><a class="entry" href="#/captures"><b>Explore all captures</b>Map, globe, filters and download</a><a class="entry" href="#/datasets"><b>Datasets</b>Captures grouped for a purpose, with their results</a></div>
     <h2>Datasets</h2><div class="cards">${state.datasets.map(datasetCard).join("")}</div>
@@ -548,8 +661,10 @@ const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><
 function route() {
   maps.forEach(m => m.remove()); maps = [];
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
-  document.title = "HYPSO captures"; page.scrollTop = 0; window.scrollTo(0, 0);
-  if (!p.length) home();
+  document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
+  if (p[0] === "account") account();
+  else if (p[0] === "join" && p[1]) join(p[1]);
+  else if (!p.length) home();
   else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();
@@ -578,4 +693,7 @@ dark.addEventListener("change", () => setTheme(picker.value)); setTheme(picker.v
 function fail(e) { const box = $("#error"); box.textContent = e.message || e; box.hidden = false; }
 window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEventListener("error", e => fail(e.error || e.message));
 $("#basket-button").onclick = showBasket; window.addEventListener("hashchange", () => { const d = $("#basket"); if (d.open) d.close(); route(); });
-load().then(() => { keep(); route(); }).catch(fail);
+whoAmI().then(() => {
+  if (state.required && !state.user) { keep(); return location.hash.startsWith("#/join/") ? route() : signIn(); }
+  return load().then(() => { keep(); route(); });
+}).catch(fail);

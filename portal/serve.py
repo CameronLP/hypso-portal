@@ -5,23 +5,33 @@ the catalog lists for that capture; ``/reports/<dataset>/<capture>/<file>`` its 
 and figures, made by ``python -m portal.reports``); ``/reports/available.json`` which
 captures have a report. Nothing else on the disk can be reached: the file's place comes from the catalog,
 never from the address. Only this machine can connect unless ``--host`` says otherwise.
+
+Accounts (``portal.accounts``): ``/api/...``. Looking needs no account unless ``--require-login``. Another ``--host`` than this
+machine needs ``--behind-https``: passwords and sessions must not cross a network in the clear.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import mimetypes
+import os
 import re
 import sqlite3
+import sys
+import threading
+import time
+from http.cookies import CookieError, SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from portal.accounts import AccountError, Accounts
 from portal.reports import MARKER, report_dir
 
 SITE = Path(__file__).resolve().parents[1] / "site"
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
-REPORT_FILES = ("places.json", "sites.json", "facts.json")
+REPORT_FILE = re.compile(r"[a-z_]+\.json")
+OPEN = ("index.html", "app.js", "style.css")            # without signing in: the page itself, and vendor/
 mimetypes.add_type("image/webp", ".webp")
 
 
@@ -61,6 +71,9 @@ def available_reports(catalog: Path, reports: Path) -> list[str]:
 class Handler(SimpleHTTPRequestHandler):
     catalog: Path
     reports: Path
+    accounts: Accounts
+    require_login: bool = False
+    secure: bool = False
     protocol_version = "HTTP/1.1"
 
     def do_HEAD(self):
@@ -72,6 +85,17 @@ class Handler(SimpleHTTPRequestHandler):
     def respond(self, body: bool):
         parts = [unquote(p) for p in urlsplit(self.path).path.split("/") if p]
         path = None
+        if parts == ["api", "me"]:
+            user = self.user()
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"]}, "required": self.require_login}, body)
+            return
+        if parts == ["api", "orders"]:
+            user = self.user()
+            self.send_json(self.accounts.orders(user) if user else {"error": "sign in first"}, body, 200 if user else 401)
+            return
+        if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user():
+            self.send_json({"error": "sign in first"}, body, 401)
+            return
         if parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES:
             path = self.catalog / parts[1]
         elif parts[:1] == ["files"] and len(parts) >= 4:
@@ -79,13 +103,13 @@ class Handler(SimpleHTTPRequestHandler):
         elif parts == ["reports", "available.json"]:
             self.send_json(available_reports(self.catalog, self.reports), body)
             return
-        elif len(parts) == 2 and parts[0] == "reports" and parts[1] in REPORT_FILES:
+        elif len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1]):
             path = self.reports / parts[1]
         elif parts[:1] == ["reports"] and len(parts) >= 4:
             path = find_report(self.catalog, self.reports, parts[1], parts[2], "/".join(parts[3:]))
         elif not parts:
             path = SITE / "index.html"
-        elif parts[0] not in ("catalog", "files", "reports") and ".." not in parts:
+        elif parts[0] not in ("catalog", "files", "reports", "api") and ".." not in parts:
             path = (SITE / Path(*parts)).resolve()
             path = path if path.is_relative_to(SITE) else None
         if path is None or not path.is_file():
@@ -121,9 +145,75 @@ class Handler(SimpleHTTPRequestHandler):
                 self.wfile.write(block)
                 left -= len(block)
 
-    def send_json(self, value, body: bool):
+    # ---- accounts
+    def token(self) -> str | None:
+        try:
+            morsel = SimpleCookie(self.headers.get("Cookie", "")).get("session")
+        except CookieError:
+            return None
+        return morsel.value if morsel else None
+
+    def user(self):
+        return self.accounts.user(self.token())
+
+    def cookie(self, token: str | None) -> str:
+        age = 30 * 86400 if token else 0
+        return f"session={token or ''}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict" + ("; Secure" if self.secure else "")
+
+    def do_POST(self):
+        """/api/<action> with a JSON body; only from this site's own pages."""
+        action = urlsplit(self.path).path.removeprefix("/api/")
+        origin, host = self.headers.get("Origin"), self.headers.get("Host")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 <= length <= 1 << 20:
+            self.close_connection = True
+            self.send_json({"error": "too large"}, True, 413)
+            return
+        raw = self.rfile.read(length)
+        if origin is None or urlsplit(origin).netloc != host or not self.headers.get("Content-Type", "").startswith("application/json"):
+            self.send_json({"error": "not from this site"}, True, 403)
+            return
+        try:
+            data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
+            self.send_json({"error": "not JSON"}, True, 400)
+            return
+        word = lambda k: data[k] if isinstance(data.get(k), str) else ""  # noqa: E731
+        user, a = self.user(), self.accounts
+        try:
+            if action == "login":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.login(word("name"), word("password"), self.client_address[0] if not self.secure else "")))
+            elif action == "join":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.join(word("token"), word("password"))))
+            elif action == "logout":
+                if self.token():
+                    a.logout(self.token(), bool(data.get("everywhere")))
+                self.send_json({"ok": True}, True, cookie=self.cookie(None))
+            elif action not in ("password", "orders", "orders/delete"):
+                self.send_json({"error": "no such action"}, True, 404)
+            elif user is None:
+                self.send_json({"error": "sign in first"}, True, 401)
+            elif action == "password":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.change_password(user, word("old"), word("new"))))
+            elif action == "orders":
+                self.send_json({"id": a.save_order(user, data.get("name"), data.get("items"), data.get("kinds"))}, True)
+            else:
+                a.delete_order(user, data.get("id") if isinstance(data.get("id"), int) else -1)
+                self.send_json({"ok": True}, True)
+        except AccountError as error:
+            self.send_json({"error": str(error)}, True, 400)
+
+    def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
         data = json.dumps(value).encode()
-        self.send_response(200)
+        self.send_response(status)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -135,9 +225,26 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
-def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path = Path("~/HYPSO/reports")) -> ThreadingHTTPServer:
-    handler = type("CatalogHandler", (Handler,), {"catalog": Path(catalog).expanduser(), "reports": Path(reports).expanduser()})
+def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path = Path("~/HYPSO/reports"),
+                accounts: Path = Path("~/HYPSO/portal/accounts.sqlite"), require_login: bool = False, secure: bool = False) -> ThreadingHTTPServer:
+    handler = type("CatalogHandler", (Handler,), {"catalog": Path(catalog).expanduser(), "reports": Path(reports).expanduser(),
+                   "accounts": Accounts(accounts), "require_login": require_login, "secure": secure})
     return ThreadingHTTPServer((host, port), handler)
+
+
+def restart_on_change() -> None:
+    here = Path(__file__).parent
+    stamp = lambda: {p: p.stat().st_mtime for p in here.glob("*.py")}  # noqa: E731
+    first = stamp()
+    while True:
+        time.sleep(1)
+        try:
+            changed = stamp() != first
+        except OSError:
+            continue
+        if changed:
+            time.sleep(0.5)
+            os.execv(sys.executable, [sys.executable, "-m", "portal.serve", *sys.argv[1:]])
 
 
 def main(argv=None) -> int:
@@ -146,9 +253,17 @@ def main(argv=None) -> int:
     parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
     parser.add_argument("--host", default="127.0.0.1", help="default: this machine only")
     parser.add_argument("--port", type=int, default=8123)
+    parser.add_argument("--accounts", type=Path, default=Path("~/HYPSO/portal/accounts.sqlite"))
+    parser.add_argument("--require-login", action="store_true", help="nothing is shown without an account")
+    parser.add_argument("--behind-https", action="store_true", help="a proxy in front of this serves https")
+    parser.add_argument("--reload", action="store_true", help="start again when the server's code changes (development)")
     args = parser.parse_args(argv)
-    server = make_server(args.catalog, args.host, args.port, args.reports)
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not args.behind_https:
+        parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
+    server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https)
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
+    if args.reload:
+        threading.Thread(target=restart_on_change, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

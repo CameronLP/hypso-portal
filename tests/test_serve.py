@@ -32,7 +32,7 @@ def server(tmp_path):
     (report / "report.json").write_text("{}")
     (tmp_path / "reports" / "standard" / "other").mkdir()
     (tmp_path / "reports" / "standard" / "other" / "page.json").write_text("not in the catalog")
-    s = make_server(catalog, port=0, reports=tmp_path / "reports")
+    s = make_server(catalog, port=0, reports=tmp_path / "reports", accounts=tmp_path / "accounts.sqlite")
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s.server_address[1]
     s.shutdown()

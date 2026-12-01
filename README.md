@@ -1,4 +1,4 @@
-# hypso-portal 🛰️
+# HYPSO Data Portal
 
 **Web portal for browsing and visualising HYPSO hyperspectral imagery captures.**
 
@@ -103,3 +103,12 @@ hypso-workflow makes:
     python -m portal.serve --catalog ~/HYPSO/catalog      # http://127.0.0.1:8123, this machine only
 
 Only files that the catalog lists can be downloaded. Everything is bundled; the street map layer is the only thing that needs the internet.
+
+## Accounts
+
+By invitation; looking needs none unless the server runs with `--require-login`. See `portal/accounts.py`.
+
+    python3 -m portal.accounts invite NAME [--role viewer|member|admin]   # prints a one-time link
+    python3 -m portal.accounts list|disable NAME|enable NAME|reset NAME|role NAME ROLE
+
+The server listens on this machine only. For other machines put https in front and add `--host ... --behind-https`.

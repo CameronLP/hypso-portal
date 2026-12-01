@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HYPSO captures</title>
+<title>HYPSO Data Portal</title>
 <script>
 // before anything is drawn: the chosen mode, or the system's
 (function () { var m = null; try { m = JSON.parse(localStorage.getItem("hypso.theme")); } catch (e) {} if (m !== "light" && m !== "dark") m = "auto";
@@ -13,9 +13,10 @@
 <body>
 <header>
   <button id="menu" type="button" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
-  <a class="brand" href="#/">HYPSO captures</a>
+  <a class="brand" href="#/">HYPSO Data Portal</a>
   <nav><a href="#/captures">Explore</a><a href="#/datasets">Datasets</a></nav>
   <select id="theme" aria-label="Colour mode"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  <a id="account" class="button" href="#/account">Sign in</a>
   <button id="basket-button" type="button">Order <span id="basket-count">0</span></button>
 </header>
 <div id="shade"></div>

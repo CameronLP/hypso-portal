@@ -1,0 +1,238 @@
+"""User accounts of the portal: ``python -m portal.accounts invite|list|role|disable|enable|reset ...``.
+
+Accounts exist by invitation only: ``invite NAME`` prints a one-time link with which that person sets their own password, so
+nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes) and saved orders; no
+e-mail address. Roles: viewer (looks), member (also saves orders), admin (manages; for later).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+ROLES = ("viewer", "member", "admin")
+NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,31}")
+SESSION_DAYS, INVITE_DAYS, MIN_PASSWORD, MAX_PASSWORD = 30, 7, 10, 200
+SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL, password TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, last_login REAL);
+CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), created REAL NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
+    created REAL NOT NULL, items TEXT NOT NULL, kinds TEXT NOT NULL);
+"""
+
+
+class AccountError(Exception):
+    """A refusal that the person may read."""
+
+
+def digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    return f"scrypt${SCRYPT['n']}${salt.hex()}${hashlib.scrypt(password.encode(), salt=salt, **SCRYPT).hex()}"
+
+
+def check_password(password: str, stored: str | None) -> bool:
+    """Takes as long for a user that does not exist."""
+    _, n, salt, value = (stored or f"scrypt${SCRYPT['n']}${'00' * 16}${'00' * 32}").split("$")
+    got = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), **{**SCRYPT, "n": int(n)})
+    return hmac.compare_digest(got, bytes.fromhex(value)) and stored is not None
+
+
+class Accounts:
+    def __init__(self, path, clock=time.time):
+        self.path, self.clock, self.lock, self.failures = Path(path).expanduser(), clock, threading.Lock(), {}
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with self._db() as db:
+            db.executescript(SCHEMA)
+        os.chmod(self.path, 0o600)
+
+    def _db(self):
+        db = sqlite3.connect(self.path, timeout=20, factory=_Closing)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        return db
+
+    # ---- management
+    def invite(self, name: str, role: str = "member") -> str:
+        """A new account, or a new password for an existing one: the one-time token. Ends the account's sessions."""
+        name = name.strip().lower()
+        if not NAME.fullmatch(name) or role not in ROLES:
+            raise AccountError("names: 2 to 32 of a-z 0-9 . _ -, starting with a letter or digit; roles: " + ", ".join(ROLES))
+        token = secrets.token_urlsafe(32)
+        with self._db() as db:
+            db.execute("INSERT OR IGNORE INTO users (name, role, created) VALUES (?, ?, ?)", (name, role, self.clock()))
+            user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+            db.execute("DELETE FROM invites WHERE user = ?", (user,))
+            db.execute("DELETE FROM sessions WHERE user = ?", (user,))
+            db.execute("INSERT INTO invites VALUES (?, ?, ?)", (digest(token), user, self.clock() + INVITE_DAYS * 86400))
+        return token
+
+    def users(self) -> list[dict]:
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT name, role, enabled, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
+
+    def change(self, name: str, **what) -> None:
+        with self._db() as db:
+            for key in what:
+                if key not in ("role", "enabled") or (key == "role" and what[key] not in ROLES):
+                    raise AccountError(f"cannot set {key}")
+                if not db.execute(f"UPDATE users SET {key} = ? WHERE name = ?", (what[key], name.lower())).rowcount:
+                    raise AccountError(f"no account {name}")
+            if what.get("enabled") == 0:
+                db.execute("DELETE FROM sessions WHERE user = (SELECT id FROM users WHERE name = ?)", (name.lower(),))
+
+    # ---- signing in
+    def _set_password(self, db, user: int, password: str) -> None:
+        if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+            raise AccountError(f"the password must have {MIN_PASSWORD} to {MAX_PASSWORD} characters")
+        db.execute("UPDATE users SET password = ? WHERE id = ?", (hash_password(password), user))
+        db.execute("DELETE FROM sessions WHERE user = ?", (user,))
+
+    def _session(self, db, user: int) -> str:
+        token = secrets.token_urlsafe(32)
+        db.execute("DELETE FROM sessions WHERE expires < ?", (self.clock(),))
+        db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (digest(token), user, self.clock(), self.clock() + SESSION_DAYS * 86400))
+        db.execute("UPDATE users SET last_login = ? WHERE id = ?", (self.clock(), user))
+        return token
+
+    def join(self, token: str, password: str) -> str:
+        """Set the password with an invitation; the session's token."""
+        with self._db() as db:
+            row = db.execute("SELECT i.user, u.enabled FROM invites i JOIN users u ON u.id = i.user WHERE i.token = ? AND i.expires > ?",
+                             (digest(token), self.clock())).fetchone()
+            if row is None or not row["enabled"]:
+                raise AccountError("this invitation is not valid (any more)")
+            self._set_password(db, row["user"], password)
+            db.execute("DELETE FROM invites WHERE user = ?", (row["user"],))
+            return self._session(db, row["user"])
+
+    def login(self, name: str, password: str, address: str = "") -> str:
+        """The session's token. After 5 failures of a name or an address: 15 minutes of pause."""
+        name, now = name.strip().lower()[:64], self.clock()
+        keys = [k for k in (f"n:{name}", f"a:{address}" if address else None) if k]
+        with self.lock:
+            for k in list(self.failures):
+                self.failures[k] = [t for t in self.failures[k] if now - t < 900]
+                if not self.failures[k]:
+                    del self.failures[k]
+            if any(len(self.failures.get(k, [])) >= (5 if k[0] == "n" else 20) for k in keys):
+                raise AccountError("too many attempts; try again in 15 minutes")
+            for k in keys:                               # counted before the check, so parallel attempts count too
+                self.failures.setdefault(k, []).append(now)
+        with self._db() as db:
+            row = db.execute("SELECT id, password FROM users WHERE name = ? AND enabled = 1", (name,)).fetchone()
+            if not check_password(password[:MAX_PASSWORD], row["password"] if row else None):
+                raise AccountError("wrong name or password")
+            with self.lock:
+                for k in keys:
+                    self.failures.pop(k, None)
+            return self._session(db, row["id"])
+
+    def user(self, token: str | None) -> dict | None:
+        if not token:
+            return None
+        with self._db() as db:
+            row = db.execute("SELECT u.id, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user "
+                             "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1", (digest(token), self.clock())).fetchone()
+        return dict(row) if row else None
+
+    def logout(self, token: str, everywhere: bool = False) -> None:
+        with self._db() as db:
+            if everywhere:
+                db.execute("DELETE FROM sessions WHERE user = (SELECT user FROM sessions WHERE token = ?)", (digest(token),))
+            db.execute("DELETE FROM sessions WHERE token = ?", (digest(token),))
+
+    def change_password(self, user: dict, old: str, new: str) -> str:
+        with self._db() as db:
+            row = db.execute("SELECT password FROM users WHERE id = ?", (user["id"],)).fetchone()
+            if not check_password(old[:MAX_PASSWORD], row["password"]):
+                raise AccountError("the old password is wrong")
+            self._set_password(db, user["id"], new)
+            return self._session(db, user["id"])
+
+    # ---- saved orders
+    def orders(self, user: dict) -> list[dict]:
+        with self._db() as db:
+            rows = db.execute("SELECT id, name, created, items, kinds FROM orders WHERE user = ? ORDER BY created DESC", (user["id"],)).fetchall()
+        return [{**dict(r), "items": json.loads(r["items"]), "kinds": json.loads(r["kinds"])} for r in rows]
+
+    def save_order(self, user: dict, name, items, kinds) -> int:
+        ok = lambda x, n: isinstance(x, list) and len(x) <= n and all(isinstance(v, str) and len(v) <= 120 for v in x)  # noqa: E731
+        if user["role"] == "viewer":
+            raise AccountError("viewers cannot save orders")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not ok(items, 5000) or not items or not ok(kinds, 100):
+            raise AccountError("an order needs a name and captures")
+        with self._db() as db:
+            if db.execute("SELECT count(*) FROM orders WHERE user = ?", (user["id"],)).fetchone()[0] >= 200:
+                raise AccountError("200 orders at most: delete some")
+            return db.execute("INSERT INTO orders (user, name, created, items, kinds) VALUES (?, ?, ?, ?, ?)",
+                              (user["id"], name.strip(), self.clock(), json.dumps(items), json.dumps(kinds))).lastrowid
+
+    def delete_order(self, user: dict, order) -> None:
+        with self._db() as db:
+            if not db.execute("DELETE FROM orders WHERE id = ? AND user = ?", (order, user["id"])).rowcount:
+                raise AccountError("no such order")
+
+
+class _Closing(sqlite3.Connection):
+    """`with` commits (or rolls back) and closes."""
+
+    def __exit__(self, *args):
+        try:
+            return super().__exit__(*args)
+        finally:
+            self.close()
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--accounts", default="~/HYPSO/portal/accounts.sqlite")
+    parser.add_argument("--site", default="http://localhost:8123", help="address of the portal, for the links")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("invite", help="new account: prints the one-time link")
+    p.add_argument("name")
+    p.add_argument("--role", choices=ROLES, default="member")
+    sub.add_parser("list")
+    for c in ("disable", "enable", "reset"):
+        sub.add_parser(c).add_argument("name")
+    p = sub.add_parser("role")
+    p.add_argument("name")
+    p.add_argument("role", choices=ROLES)
+    args = parser.parse_args(argv)
+    accounts = Accounts(args.accounts)
+    try:
+        if args.command in ("invite", "reset"):
+            known = args.name.strip().lower() in [u["name"] for u in accounts.users()]
+            if known != (args.command == "reset"):
+                raise AccountError("this account exists: use reset" if known else f"no account {args.name}")
+            token = accounts.invite(args.name, getattr(args, "role", "member"))
+            print(f"Give this link to {args.name}; it works once, for {INVITE_DAYS} days:\n{args.site}/#/join/{token}")
+        elif args.command == "list":
+            for u in accounts.users():
+                print(f"{u['name']:20} {u['role']:8} {'enabled' if u['enabled'] else 'DISABLED':9} {'joined' if u['joined'] else 'invited'}")
+        elif args.command == "role":
+            accounts.change(args.name, role=args.role)
+        else:
+            accounts.change(args.name, enabled=int(args.command == "enable"))
+    except AccountError as error:
+        print(error)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

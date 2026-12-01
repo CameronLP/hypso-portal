@@ -1,0 +1,131 @@
+import http.client
+import json
+import threading
+
+import pytest
+
+from portal.accounts import AccountError, Accounts
+from portal.serve import main, make_server
+
+
+class Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def accounts(tmp_path):
+    return Accounts(tmp_path / "private" / "a.sqlite", Clock())
+
+
+def test_invitation_password_session(accounts):
+    token = accounts.invite("Ann")
+    with pytest.raises(AccountError):
+        accounts.join(token, "short")
+    session = accounts.join(token, "a long password")
+    assert accounts.user(session)["name"] == "ann" and accounts.user("x") is None and accounts.user(None) is None
+    with pytest.raises(AccountError):
+        accounts.join(token, "another password")                # once only
+    assert accounts.user(accounts.login("ANN ", "a long password"))
+    raw = accounts.path.read_bytes()
+    assert b"a long password" not in raw and session.encode() not in raw
+    assert accounts.path.stat().st_mode & 0o077 == 0
+    accounts.change("ann", enabled=0)
+    assert accounts.user(session) is None
+    with pytest.raises(AccountError):
+        accounts.login("ann", "a long password")
+
+
+def test_expiry(accounts):
+    token = accounts.invite("ann")
+    accounts.clock.now += 8 * 86400
+    with pytest.raises(AccountError):
+        accounts.join(token, "a long password")
+    session = accounts.join(accounts.invite("ann"), "a long password")
+    accounts.clock.now += 31 * 86400
+    assert accounts.user(session) is None
+
+
+def test_guessing_is_slowed(accounts):
+    accounts.join(accounts.invite("ann"), "a long password")
+    for _ in range(5):
+        with pytest.raises(AccountError, match="wrong"):
+            accounts.login("ann", "guess guess")
+    with pytest.raises(AccountError, match="too many"):
+        accounts.login("ann", "a long password")
+    accounts.clock.now += 901
+    assert accounts.login("ann", "a long password")
+
+
+def test_password_change_ends_sessions_and_orders_are_private(accounts):
+    a = accounts.join(accounts.invite("ann"), "a long password")
+    b = accounts.join(accounts.invite("bob", "viewer"), "a long password")
+    ann, bob = accounts.user(a), accounts.user(b)
+    order = accounts.save_order(ann, "mine", ["venice_1"], ["L1C"])
+    assert accounts.orders(ann)[0]["items"] == ["venice_1"] and accounts.orders(bob) == []
+    with pytest.raises(AccountError):
+        accounts.delete_order(bob, order)
+    with pytest.raises(AccountError):
+        accounts.save_order(bob, "x", ["venice_1"], [])
+    new = accounts.change_password(ann, "a long password", "another password")
+    assert accounts.user(a) is None and accounts.user(new)
+
+
+@pytest.fixture
+def server(tmp_path, request):
+    (tmp_path / "catalog").mkdir()
+    (tmp_path / "catalog" / "captures.json").write_text("{}")
+    s = make_server(tmp_path / "catalog", port=0, reports=tmp_path / "r", accounts=tmp_path / "a.sqlite", require_login=getattr(request, "param", False))
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s
+    s.shutdown()
+
+
+def call(server, method, path, data=None, cookie=None, origin="own", kind="application/json"):
+    port = server.server_address[1]
+    c = http.client.HTTPConnection("127.0.0.1", port)
+    headers = {"Cookie": f"session={cookie}"} if cookie else {}
+    if method == "POST":
+        headers |= {"Content-Type": kind}
+        if origin:
+            headers["Origin"] = f"http://127.0.0.1:{port}" if origin == "own" else origin
+    c.request(method, path, json.dumps(data) if data is not None else None, headers)
+    r = c.getresponse()
+    body = r.read()
+    return r.status, body, r.getheader("Set-Cookie") or ""
+
+
+def test_api(server):
+    token = server.RequestHandlerClass.accounts.invite("ann")
+    status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
+    assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    session = cookie.split(";")[0].split("=", 1)[1]
+    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member"}
+    assert json.loads(call(server, "GET", "/api/me")[1])["user"] is None
+    order = {"name": "o", "items": ["a"], "kinds": []}
+    for bad in ({"origin": None}, {"origin": "http://evil.example"}, {"kind": "text/plain"}):
+        assert call(server, "POST", "/api/orders", order, session, **bad)[0] == 403
+    assert call(server, "POST", "/api/orders", order)[0] == 401
+    assert call(server, "POST", "/api/orders", order, session)[0] == 200
+    assert call(server, "POST", "/api/orders", [1], session)[0] == 400
+    assert call(server, "POST", "/api/login", {"name": ["x"], "password": 1})[0] == 400
+    assert call(server, "POST", "/api/nothing", {}, session)[0] == 404
+    assert call(server, "POST", "/api/logout", {}, session)[0] == 200
+    assert call(server, "GET", "/api/orders", cookie=session)[0] == 401
+    assert call(server, "GET", "/catalog/captures.json")[0] == 200          # open without --require-login
+
+
+@pytest.mark.parametrize("server", [True], indirect=True)
+def test_required_login_hides_everything_but_the_page(server):
+    for path in ("/catalog/captures.json", "/reports/available.json", "/files/d/c/f", "/reports/places.json"):
+        assert call(server, "GET", path)[0] == 401 and call(server, "HEAD", path)[0] == 401
+    assert call(server, "GET", "/")[0] == 200 and call(server, "GET", "/app.js")[0] == 200
+    _, _, cookie = call(server, "POST", "/api/join", {"token": server.RequestHandlerClass.accounts.invite("ann"), "password": "a long password"})
+    assert call(server, "GET", "/catalog/captures.json", cookie=cookie.split(";")[0].split("=", 1)[1])[0] == 200
+
+
+def test_other_machines_need_https(capsys):
+    with pytest.raises(SystemExit):
+        main(["--host", "0.0.0.0"])

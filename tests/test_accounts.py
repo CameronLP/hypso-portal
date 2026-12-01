@@ -294,7 +294,7 @@ def test_profile_settings_my_data_and_deleting_oneself(accounts):
     assert accounts.user(sessions["ann"]) is None and accounts.requests() == []
     with accounts._db() as db:
         assert db.execute("SELECT count(*) FROM profiles").fetchone()[0] == 0
-    with pytest.raises(AccountError, match="only admin"):
+    with pytest.raises(AccountError, match="admins cannot"):
         accounts.delete_me(boss, "a long password")
 
 

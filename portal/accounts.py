@@ -431,8 +431,8 @@ class Accounts:
             row = db.execute("SELECT password FROM users WHERE id = ?", (user["id"],)).fetchone()
         if not check_password(password[:MAX_PASSWORD], row["password"]):
             raise AccountError("the password is wrong")
-        if user["role"] == "admin" and self.admins() <= 1:
-            raise AccountError("you are the only admin: make somebody else admin first")
+        if user["role"] == "admin":
+            raise AccountError("admins cannot delete their own account: another admin removes it, or makes you a member first")
         self.remove(user["name"])
         self.note(user["name"], "deleted own account")
 

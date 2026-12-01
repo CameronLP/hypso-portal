@@ -1,7 +1,7 @@
 """RGBs of the products as recorded, without map projection: ``python -m portal.swaths``.
 
 ``<reports>/swaths/<profile>/<capture>/<product>.webp`` for L1A, RRS and RHOS products (the L1C's is the capture's own
-``images/rgb.webp``), and the list ``<reports>/swaths.json``. In the HYPSO servers' orientation; masked pixels transparent;
+``images/rgb.webp``), ``<product>_map.webp`` the same in the place and size of the capture's ``images/map.webp``, and the list ``<reports>/swaths.json``. In the HYPSO servers' orientation; masked pixels transparent;
 each colour stretched between its 2nd and 98th percentile. Made again only when the products changed.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from portal.reports import report_dir
 
 RGB_NM = (640.0, 560.0, 480.0)
 PREFIX = {"RRS": "Rrs", "RHOS": "rhos"}
-FILE, FOLDER, VERSION = "swaths.json", "swaths", 1
+FILE, FOLDER, VERSION = "swaths.json", "swaths", 2
 
 
 def _wavelengths(ds, prefix):
@@ -34,7 +34,7 @@ def _nearest(bands):
 
 
 def stretch(rgb: np.ndarray) -> np.ndarray:
-    """(lines, samples, 3) to RGBA bytes, transposed and flipped as on the HYPSO servers."""
+    """(lines, samples, 3) to RGBA bytes."""
     ok = np.isfinite(rgb).all(axis=-1)
     out = np.zeros((*rgb.shape[:2], 4), np.uint8)
     if ok.any():
@@ -43,7 +43,50 @@ def stretch(rgb: np.ndarray) -> np.ndarray:
         out[..., :3] = np.round(scaled * 255)
         out[..., 3] = np.where(ok, 255, 0)
     out[~ok] = 0
-    return np.ascontiguousarray(out.transpose(1, 0, 2)[::-1])
+    return out
+
+
+def as_recorded(rgba: np.ndarray) -> np.ndarray:
+    """Transposed and flipped as on the HYPSO servers."""
+    return np.ascontiguousarray(rgba.transpose(1, 0, 2)[::-1])
+
+
+def map_index(lat, lon, corners, alpha) -> np.ndarray:
+    """For every cell of the map picture (Web Mercator between its corners) the nearest swath pixel, -1 outside the swath
+    (where the picture is transparent)."""
+    from scipy.spatial import cKDTree
+    rows, cols = alpha.shape
+    (west, north), (east, _), (_, south), _ = corners
+    y = lambda v: np.arcsinh(np.tan(np.radians(v)))  # noqa: E731
+    x_of = lambda v: np.radians((v - west + 180) % 360 - 180)  # noqa: E731   across the date line
+    ok = np.isfinite(lat) & np.isfinite(lon)
+    tree = cKDTree(np.column_stack([x_of(lon[ok]), y(lat[ok])]))
+    width = np.radians((east - west) % 360)
+    r, c = np.nonzero(alpha > 0)
+    gx = (c + 0.5) / cols * width
+    gy = y(north) + (r + 0.5) / rows * (y(south) - y(north))
+    index = np.full(alpha.shape, -1)
+    index[r, c] = np.flatnonzero(ok.ravel())[tree.query(np.column_stack([gx, gy]))[1]]
+    return index
+
+
+def on_map(rgba: np.ndarray, index: np.ndarray) -> np.ndarray:
+    out = rgba.reshape(-1, 4)[np.maximum(index, 0)]
+    out[index < 0] = 0
+    return out
+
+
+def map_grid(folder: Path, l1c: Path):
+    """The index for this capture's map picture; None without one."""
+    from PIL import Image
+    try:
+        corners = json.loads((folder / "images" / "images.json").read_text())["map"]["corners"]
+        alpha = np.asarray(Image.open(folder / "images" / "map.webp").convert("RGBA"))[..., 3]
+        with netCDF4.Dataset(l1c) as ds:
+            lat, lon = (np.ma.filled(ds[k][:].astype(float), np.nan) for k in ("latitude", "longitude"))
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+    return map_index(lat, lon, corners, alpha)
 
 
 def rgb_of(path: Path, prefix: str) -> np.ndarray | None:
@@ -82,6 +125,7 @@ def make(folder: Path, target: Path, products) -> list[str]:
     """The product keys that have an image; products: (file, level, group, method, label)."""
     folder, done = Path(folder), []
     l1c = next((f for f, level, _, _, label in products if level == "L1C" and not label), None)
+    grid = map_grid(folder, folder / l1c) if l1c else None
     for file, level, group, method, _label in products:
         try:
             if level == "L1A" and l1c:
@@ -91,7 +135,10 @@ def make(folder: Path, target: Path, products) -> list[str]:
             else:
                 continue
             if image is not None and np.isfinite(image).any():
-                save(stretch(image), target / f"{key}.webp")
+                rgba = stretch(image)
+                save(as_recorded(rgba), target / f"{key}.webp")
+                if grid is not None:
+                    save(on_map(rgba, grid), target / f"{key}_map.webp")
                 done.append(key)
         except (OSError, KeyError, IndexError) as error:
             print(f"{folder.name} {file}: {type(error).__name__}: {error}", flush=True)

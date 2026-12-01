@@ -148,7 +148,7 @@ function bounds(list) {
 // The captures' reprojected RGB in their true place, on map or globe. Modes: "outline" none, "one" the chosen capture's,
 // "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
 const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines", one: "RGB: selected", all: "RGB: all in view" };
-function rgbOverlay(map, dataset, { mode, opacity }) {
+function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   const o = { mode, opacity, chosen: null, peek: null, list: [] }, have = new Set();
   const usable = c => c && c.map_corners && c.hasImages;
   function wanted() {
@@ -166,7 +166,7 @@ function rgbOverlay(map, dataset, { mode, opacity }) {
     for (const c of want) {
       const id = "rgb " + c.name;
       if (!have.has(c.name)) {
-        map.addSource(id, { type: "image", url: new URL(url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
+        map.addSource(id, { type: "image", url: new URL(picture ? picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
         map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.opacity } }, "fp-line"); have.add(c.name);
       } else map.setPaintProperty(id, "raster-opacity", o.opacity);
     }
@@ -174,6 +174,7 @@ function rgbOverlay(map, dataset, { mode, opacity }) {
     map.getSource("peek").setData(o.peek && state.footprints.has(o.peek.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.peek.name) } : empty());
   };
   o.set = change => { Object.assign(o, change); o.draw(); };
+  o.reset = () => { for (const n of [...have]) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); } };   // other pictures from now on
   map.on("moveend", () => { if (o.mode === "all") o.draw(); });
   return o;
 }
@@ -800,18 +801,19 @@ async function requestTarget() {
 }
 const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
 // ---------------------------------------------------------------- gallery: a slideshow, in order or at random
-const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "3D globe"], ["flat", "2D map"], ["map", "Map picture"], ["swath", "As recorded"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["random", "Random"]];
+const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "3D globe"], ["flat", "2D map"], ["map", "Map picture"], ["swath", "As recorded"]], PRODUCTS = [["l1c", "L1C, TOA reflectance"], ["l1a", "L1A, raw counts"], ["l2a_rrs_ocsmart", "L2A RRS, OC-SMART"], ["l2a_rhos_dps", "L2A RHOS, DPS"], ["l2a_rhos_machi", "L2A RHOS, MACHI"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["random", "Random"]];
 let gallery = null;                         // the running show, stopped on leaving
 function galleryPage(f) {
-  const set = { order: "new", view: "map", speed: 5, ...read("gallery", {}) }; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (!VIEWS.some(v => v[0] === set.view)) set.view = "map"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
-  const all = state.captures.filter(c => c.processed && c.hasImages && matches(c, f)), opts = (list, now) => list.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join("");
+  const set = { order: "new", view: "map", speed: 5, product: "l1c", ...read("gallery", {}) }; if (!PRODUCTS.some(v => v[0] === set.product)) set.product = "l1c"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (!VIEWS.some(v => v[0] === set.view)) set.view = "map"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
+  const every = state.captures.filter(c => c.processed && c.hasImages && matches(c, f)), has = (c, k) => k === "l1c" || state.swaths[c.name]?.products.includes(k), opts = (list, now) => list.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join("");
+  let all = every.filter(c => has(c, set.product)); if (!all.length) { set.product = "l1c"; all = every; }
   if (!all.length) { page.innerHTML = `<div class="home"><h1>Gallery</h1><p>No pictures ${Object.keys(f).length ? "for this search" : "yet"}. <a href="#/captures">Explore</a></p></div>`; return; }
   page.innerHTML = `<div class="gallery"><div class="stagebar bar"><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button>
-      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
+      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
     <div class="stage" id="stage" tabindex="0" aria-roledescription="slideshow"><div id="gmap" hidden></div><img id="gpic" alt=""><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div></div>`;
   let list = [], at = 0, timer = null, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
-  const src = c => url(c, set.view !== "swath" ? "images/map.webp" : "images/rgb.webp");
+  const src = c => set.product === "l1c" ? url(c, set.view !== "swath" ? "images/map.webp" : "images/rgb.webp") : `swaths/${[holder(c).dataset, c.name].map(encodeURIComponent).join("/")}/${set.product}${set.view !== "swath" ? "_map" : ""}.webp`;
   const arrange = () => { const now = list[at]; list = set.order === "random" ? shuffled(all) : [...all].sort((a, b) => set.order === "new" ? b.ms - a.ms : set.order === "old" ? a.ms - b.ms : place(a).localeCompare(place(b)) || b.ms - a.ms); at = now ? list.indexOf(now) : 0; if (set.order === "random") at = 0; };
   let shown = 0, map = null, over = null;
   const onMap = () => set.view === "globe" || set.view === "flat", calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -821,7 +823,7 @@ function galleryPage(f) {
     if (!map) {
       map = makeMap(box, { globe: set.view === "globe" }); map.keyboard.disable(); map.scrollZoom.disable(); await ready(map); if (!document.body.contains(box)) return;
       for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none");
-      map.setPaintProperty("fp-line", "line-opacity", 0.35); showOn(map, all); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 });
+      map.setPaintProperty("fp-line", "line-opacity", 0.35); showOn(map, all); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
     }
     if (!over) return;                          // still loading: the first picture comes when it is there
     if (n !== shown) return;
@@ -832,7 +834,7 @@ function galleryPage(f) {
     caption(c); clearTimeout(timer); $(".gbar i").style.transition = "none"; $(".gbar i").style.width = "0";
     if (took && cam) { map.flyTo({ ...cam, duration: took, curve: 1.5, essential: true }); let once = false; const end = () => { if (!once) { once = true; if (n === shown) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); run(); }
   }
-  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = `${at + 1} of ${list.length}`; }
+  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? c.name : `${at + 1} of ${list.length}`; }
   function show() {
     const c = list[at], n = ++shown, img = new Image();
     if (onMap()) { const next = list[(at + 1) % list.length]; new Image().src = src(next); return fly(c, n).catch(fail); }
@@ -845,6 +847,7 @@ function galleryPage(f) {
   function play(on) { playing = on; $("#gplay").textContent = on ? "❚❚ Pause" : "▶ Play"; run(); }
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
   $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); arrange(); show(); }; $("#gview").onchange = e => { set.view = e.target.value; keepSet(); e.target.blur(); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); run(); };
+  $("#gproduct").onchange = e => { set.product = e.target.value; keepSet(); e.target.blur(); const now = list[at]; all = every.filter(c => has(c, set.product)); list = []; arrange(); const i = list.indexOf(now); if (i >= 0) at = i; if (over) { over.reset(); showOn(map, all); } show(); };
   const stage = $("#stage"); $("#gfull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.().catch(() => {});
   const keys = e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f") $("#gfull").click(); };
   window.addEventListener("keydown", keys);

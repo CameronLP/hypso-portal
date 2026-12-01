@@ -221,3 +221,5 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 [data-view=show] .check:has([data-show=dots]), [data-view=show] .check:has([data-show=counts]) { display:none; }
 .timeline .sum { position:absolute; top:-2px; transform:translateX(-50%); font-size:.72rem; font-weight:600; padding:0 .4rem; border-radius:99px; background:color-mix(in srgb, var(--card) 88%, transparent); color:var(--accent); white-space:nowrap; pointer-events:none; z-index:1; }
 .timeline .at { position:absolute; top:20px; height:35px; width:0; border-left:1.5px dashed var(--ink); pointer-events:none; z-index:3; } .timeline .at[hidden] { display:none; } .timeline .at span { position:absolute; bottom:100%; margin-bottom:24px; transform:translateX(-50%); background:var(--ink); color:var(--bg); font-size:.74rem; padding:.12rem .45rem; border-radius:5px; white-space:nowrap; }
+.showmenu .nobox { width:13px; display:inline-block; } .showmenu [hidden] { display:none; }
+.showmenu .strength { margin-left:1.5rem; font-size:.85rem; } .showmenu .strength input { width:110px; } [data-view=show] .check:has([data-show=shade]), [data-view=show] .strength { display:none; }

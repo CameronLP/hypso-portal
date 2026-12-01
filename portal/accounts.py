@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, user INTEGER NOT NULL
     created REAL NOT NULL, items TEXT NOT NULL, kinds TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
     data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);
+CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), time REAL NOT NULL, text TEXT NOT NULL,
+    link TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
@@ -125,7 +127,7 @@ class Accounts:
             row = db.execute("SELECT id FROM users WHERE name = ?", (name.lower(),)).fetchone()
             if row is None:
                 raise AccountError(f"no account {name}")
-            for table in ("sessions", "invites", "orders", "requests"):
+            for table in ("sessions", "invites", "orders", "requests", "messages"):
                 db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
 
@@ -267,6 +269,30 @@ class Accounts:
             return db.execute("INSERT INTO orders (user, name, created, items, kinds) VALUES (?, ?, ?, ?, ?)",
                               (user["id"], name.strip(), self.clock(), json.dumps(items), json.dumps(kinds))).lastrowid
 
+    # ---- inbox: what happened to somebody's requests, and new requests for who decides on them
+    def _tell(self, db, users, text: str, link: str) -> None:
+        for user in users:
+            db.execute("INSERT INTO messages (user, time, text, link) VALUES (?, ?, ?, ?)", (user, self.clock(), text[:400], link))
+            db.execute("DELETE FROM messages WHERE user = ? AND id NOT IN (SELECT id FROM messages WHERE user = ? ORDER BY id DESC LIMIT 300)", (user, user))
+        db.execute("DELETE FROM messages WHERE read = 1 AND time < ?", (self.clock() - 180 * 86400,))
+
+    def inbox(self, user: dict) -> list[dict]:
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT id, time, text, link, read FROM messages WHERE user = ? ORDER BY id DESC", (user["id"],))]
+
+    def read_messages(self, user: dict, message=None) -> None:
+        with self._db() as db:
+            db.execute("UPDATE messages SET read = 1 WHERE user = ? AND (? IS NULL OR id = ?)", (user["id"], message, message))
+
+    def delete_messages(self, user: dict, message=None) -> None:
+        """One message, or all that were read."""
+        with self._db() as db:
+            db.execute("DELETE FROM messages WHERE user = ? AND (id = ? OR (? IS NULL AND read = 1))", (user["id"], message, message))
+
+    @staticmethod
+    def _what(kind: str, data: dict) -> str:
+        return f"target {data['name']}" if kind == "target" else f"processing of {len(data['captures'])} capture{'s' if len(data['captures']) > 1 else ''}"
+
     # ---- requests: kept for a person to decide; nothing starts by itself
     def add_request(self, user: dict, kind, data, known=None) -> int:
         if user["role"] == "viewer":
@@ -275,8 +301,15 @@ class Accounts:
         with self._db() as db:
             if db.execute("SELECT count(*) FROM requests WHERE user = ? AND status = 'new'", (user["id"],)).fetchone()[0] >= 50:
                 raise AccountError("50 open requests at most")
-            return db.execute("INSERT INTO requests (user, kind, data, created) VALUES (?, ?, ?, ?)",
-                              (user["id"], kind, json.dumps(clean), self.clock())).lastrowid
+            new = db.execute("INSERT INTO requests (user, kind, data, created) VALUES (?, ?, ?, ?)",
+                             (user["id"], kind, json.dumps(clean), self.clock())).lastrowid
+            people = db.execute("SELECT id, role, approves FROM users WHERE enabled = 1 AND id != ?", (user["id"],)).fetchall()
+            approvers = [p["id"] for p in people if kind in p["approves"].split()]
+            admins = [p["id"] for p in people if p["role"] == "admin" and p["id"] not in approvers]
+            self._tell(db, approvers, f"New request {new} from {user['name']}: {self._what(kind, clean)}", "#/decide")
+            self._tell(db, admins, f"New request {new} from {user['name']}: {self._what(kind, clean)}" + ("" if approvers else " (nobody approves such requests yet)"), "#/admin/requests")
+            self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}", "#/account")
+            return new
 
     def requests(self, user: dict | None = None) -> list[dict]:
         """One person's, or all (for who runs the portal)."""
@@ -294,7 +327,8 @@ class Accounts:
         with self._db() as db:
             new = db.execute("SELECT kind, count(*) AS n FROM requests WHERE status = 'new' AND user != ? GROUP BY kind", (user["id"],)).fetchall()
             answers = db.execute("SELECT count(*) FROM requests WHERE user = ? AND unseen = 1", (user["id"],)).fetchone()[0]
-        return {"decide": sum(r["n"] for r in new if r["kind"] in user["approves"]), "answers": answers}
+            unread = db.execute("SELECT count(*) FROM messages WHERE user = ? AND read = 0", (user["id"],)).fetchone()[0]
+        return {"decide": sum(r["n"] for r in new if r["kind"] in user["approves"]), "answers": answers, "inbox": unread}
 
     def seen(self, user: dict) -> None:
         with self._db() as db:
@@ -315,6 +349,7 @@ class Accounts:
             if not db.execute("UPDATE requests SET status = ?, note = ?, changed = ?, decided_by = ?, unseen = 1 WHERE id = ? AND status = 'new'",
                               ("accepted" if approve else "rejected", note.strip(), self.clock(), user["name"], request)).rowcount:
                 raise AccountError("somebody has already answered this request")
+            self._answered(db, request, "approved" if approve else "denied", note.strip(), user["name"])
         self.note(user["name"], "approve" if approve else "deny", str(request))
 
     def withdraw_request(self, user: dict, request) -> None:
@@ -328,6 +363,12 @@ class Accounts:
         with self._db() as db:
             if not db.execute("UPDATE requests SET status = ?, note = ?, changed = ?, decided_by = ?, unseen = 1 WHERE id = ?", (status, note, self.clock(), by, request)).rowcount:
                 raise AccountError(f"no request {request}")
+            self._answered(db, request, status, note, by)
+
+    def _answered(self, db, request: int, status: str, note: str, by: str) -> None:
+        row = db.execute("SELECT user, kind, data FROM requests WHERE id = ?", (request,)).fetchone()
+        self._tell(db, [row["user"]], f"Your request {request} ({self._what(row['kind'], json.loads(row['data']))}): {status}"
+                   + (f" by {by}" if by else "") + (f". {note}" if note else ""), "#/account")
 
     def delete_order(self, user: dict, order) -> None:
         with self._db() as db:

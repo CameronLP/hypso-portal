@@ -118,9 +118,9 @@ class Handler(SimpleHTTPRequestHandler):
             allowed = bool(user and user["approves"])
             self.send_json(self.accounts.to_decide(user) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
             return
-        if parts in (["api", "orders"], ["api", "requests"]):
+        if parts in (["api", "orders"], ["api", "requests"], ["api", "inbox"]):
             user = self.user()
-            self.send_json((self.accounts.orders if parts[1] == "orders" else self.accounts.requests)(user) if user else {"error": "sign in first"}, body, 200 if user else 401)
+            self.send_json(getattr(self.accounts, parts[1])(user) if user else {"error": "sign in first"}, body, 200 if user else 401)
             return
         if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user():
             self.send_json({"error": "sign in first"}, body, 401)
@@ -236,7 +236,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide"):
+            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -248,6 +248,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
             elif action == "seen":
                 a.seen(user)
+                self.send_json({"ok": True}, True)
+            elif action in ("inbox/read", "inbox/delete"):
+                (a.read_messages if action == "inbox/read" else a.delete_messages)(user, data["id"] if isinstance(data.get("id"), int) else None)
                 self.send_json({"ok": True}, True)
             elif action == "decide":
                 a.decide(user, data.get("id"), data.get("approve"), data.get("note", ""))

@@ -133,7 +133,7 @@ def test_api(server):
     status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
     assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     session = cookie.split(";")[0].split("=", 1)[1]
-    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member", "approves": [], "decide": 0, "answers": 0}
+    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member", "approves": [], "decide": 0, "answers": 0, "inbox": 0}
     assert json.loads(call(server, "GET", "/api/me")[1])["user"] is None
     order = {"name": "o", "items": ["a"], "kinds": []}
     for bad in ({"origin": None}, {"origin": "http://evil.example"}, {"kind": "text/plain"}):
@@ -230,7 +230,8 @@ def test_approvers(accounts):
     ann, pat, pru, boss = person("ann"), person("pat", "member", ["target"]), person("pru", "viewer", ["processing", "target"]), person("boss", "admin")
     r = accounts.add_request(ann(), "target", TARGET)
     own = accounts.add_request(pat(), "target", TARGET)
-    assert accounts.counts(pat()) == {"decide": 1, "answers": 0} and accounts.counts(pru())["decide"] == 2 and accounts.counts(ann())["decide"] == 0 and accounts.counts(boss())["decide"] == 0
+    texts = lambda who: [m["text"] for m in accounts.inbox(who())]  # noqa: E731
+    assert accounts.counts(pat()) == {"decide": 1, "answers": 0, "inbox": 2} and accounts.counts(pru())["decide"] == 2 and accounts.counts(ann())["decide"] == 0 and accounts.counts(boss())["decide"] == 0
     assert [x["id"] for x in accounts.to_decide(pat())] == [r]
     for who, args in ((ann, (r, True, "")), (boss, (r, True, "")), (pat, (own, True, "")), (pat, (r, False, " ")), (pat, (r, "yes", "")), (pat, (True, True, "")), (pat, (99, True, ""))):
         with pytest.raises(AccountError):
@@ -238,7 +239,15 @@ def test_approvers(accounts):
     accounts.decide(pat(), r, True, "pass on Friday")
     with pytest.raises(AccountError, match="already"):
         accounts.decide(pru(), r, False, "no")
-    assert accounts.counts(ann()) == {"decide": 0, "answers": 1}
+    assert accounts.counts(ann()) == {"decide": 0, "answers": 1, "inbox": 2}
+    assert texts(ann) == [f"Your request {r} (target Oslofjord): approved by pat. pass on Friday", f"Your request {r} was received: target Oslofjord"]
+    assert texts(pru)[-1] == f"New request {r} from ann: target Oslofjord" and len(texts(boss)) == 2
+    accounts.read_messages(ann(), accounts.inbox(ann())[0]["id"])
+    assert accounts.counts(ann())["inbox"] == 1
+    accounts.delete_messages(ann())
+    assert len(texts(ann)) == 1
+    accounts.read_messages(pat(), accounts.inbox(ann())[0]["id"])            # not theirs
+    assert accounts.counts(ann())["inbox"] == 1
     mine = accounts.requests(ann())[0]
     assert (mine["status"], mine["note"], mine["decided_by"]) == ("accepted", "pass on Friday", "pat")
     accounts.seen(ann())

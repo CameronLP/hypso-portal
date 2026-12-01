@@ -4,31 +4,24 @@ import gc
 import numpy as np
 import matplotlib.pyplot as plt
 
-from reports.figures import savefig, make_rgb, add_scalebar, add_extent_labels
+from reports.figures import savefig, make_rgb, add_scalebar, add_extent_labels, geo_imshow
 from reports.interactive import spectrum_chart
 
 
-# OC-SMART pixel flag bit meanings (verified against koreanCalVal capture)
-# Value 0 = clear water (no flags set)
-DEFAULT_FLAG_BITS = {
-    "land": 1 << 0,           # bit 0
-    "cloud": 1 << 1,          # bit 1
-    "cloud_shadow": 1 << 2,   # bit 2
-}
+NAMES = ("saturated", "land", "cloud", "corrupted")
 
-# Combined masks
-def get_masks(pixel_flags):
-    """Get all useful masks from OC-SMART pixel_flags."""
-    masks = {}
-    for name, bit in DEFAULT_FLAG_BITS.items():
-        masks[name] = (pixel_flags & bit) != 0
-    
+
+def get_masks(pixel_flags, flag_masks=(1, 2, 4, 8), flag_meanings="saturated land cloud corrupted"):
+    """Masks by name; the bits are those that the file itself states (flag_masks, flag_meanings)."""
+    bits = dict(zip(str(flag_meanings).split(), np.atleast_1d(flag_masks)))
+    masks = {name: (pixel_flags & int(bits.get(name, 0))) != 0 for name in NAMES}
+
     # Any pixel with flags set is "flagged"
     masks["flagged"] = pixel_flags != 0
     # Clear pixels = value 0 = good water
     masks["clear_water"] = pixel_flags == 0
-    # Valid = anything that's not cloud or cloud shadow
-    masks["valid"] = ~masks["cloud"] & ~masks["cloud_shadow"]
+    # Valid = neither cloud, saturated nor corrupted
+    masks["valid"] = ~masks["cloud"] & ~masks["saturated"] & ~masks["corrupted"]
     
     return masks
 
@@ -47,8 +40,8 @@ def summarize_masks(masks, pixel_flags):
         "land_percent": 100.0 * np.sum(masks["land"]) / total,
         "cloud_pixels": int(np.sum(masks["cloud"])),
         "cloud_percent": 100.0 * np.sum(masks["cloud"]) / total,
-        "cloud_shadow_pixels": int(np.sum(masks["cloud_shadow"])),
-        "cloud_shadow_percent": 100.0 * np.sum(masks["cloud_shadow"]) / total,
+        **{f"{n}_pixels": int(np.sum(masks[n])) for n in ("saturated", "corrupted")},
+        **{f"{n}_percent": 100.0 * np.sum(masks[n]) / total for n in ("saturated", "corrupted")},
     }
     return summary
 
@@ -76,25 +69,20 @@ def analyze_masks(capture, outdir):
     pixel_flags = np.array(ds["pixel_flags"]).astype(np.uint32)
     print(f"  Pixel flags shape: {pixel_flags.shape}")
 
-    masks = get_masks(pixel_flags)
+    stated = ds["pixel_flags"].attrs
+    masks = get_masks(pixel_flags, stated.get("flag_masks", (1, 2, 4, 8)), stated.get("flag_meanings", "saturated land cloud corrupted"))
     summary = summarize_masks(masks, pixel_flags)
     print(f"  Clear water: {summary['clear_water_percent']:.1f}% | "
           f"Land: {summary['land_percent']:.1f}% | "
           f"Cloud: {summary['cloud_percent']:.1f}% | "
-          f"Cloud shadow: {summary['cloud_shadow_percent']:.1f}%")
+          f"Cloud shadow: {summary['saturated_percent']:.1f}%")
 
     # RGB composite
     rgb = make_rgb(cube, wls, 640, 560, 480)
-    extent = [
-        float(np.nanmin(lon)),
-        float(np.nanmax(lon)),
-        float(np.nanmin(lat)),
-        float(np.nanmax(lat)),
-    ]
 
     # 1. Natural RGB (individual)
     fig, ax = plt.subplots(figsize=(10, 8))
-    ax.imshow(rgb, extent=extent, origin="lower", interpolation="nearest")
+    geo_imshow(ax, rgb, lat, lon, interpolation="nearest")
     ax.set_title("Natural RGB (L2A RRS)")
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
@@ -104,14 +92,15 @@ def analyze_masks(capture, outdir):
 
     # 2. RGB with mask overlay (individual)
     fig, ax = plt.subplots(figsize=(10, 8))
-    ax.imshow(rgb, extent=extent, origin="lower", interpolation="nearest")
+    geo_imshow(ax, rgb, lat, lon, interpolation="nearest")
     h, w = pixel_flags.shape
     overlay = np.zeros((h, w, 4))  # RGBA
     overlay[masks["cloud"]] = [1, 1, 1, 0.5]
-    overlay[masks["cloud_shadow"]] = [0.5, 0.5, 0.5, 0.5]
+    overlay[masks["saturated"]] = [1, 0.2, 0.2, 0.5]
+    overlay[masks["corrupted"]] = [1, 0, 1, 0.6]
     overlay[masks["land"]] = [0.6, 0.4, 0.2, 0.4]
-    ax.imshow(overlay, extent=extent, origin="lower", interpolation="nearest")
-    ax.set_title("With Cloud / Cloud-Shadow / Land Overlay")
+    geo_imshow(ax, overlay, lat, lon, interpolation="nearest")
+    ax.set_title("Cloud (white), land (brown), saturated (red), corrupted (magenta)")
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
     add_scalebar(ax, lat, lon)
@@ -119,11 +108,11 @@ def analyze_masks(capture, outdir):
     savefig(outdir / "mask_overlay.png")
 
     # 3. Individual mask maps (NO subplots)
-    mask_names = ["cloud", "cloud_shadow", "land"]
+    mask_names = ["cloud", "land", "saturated", "corrupted"]
     for name in mask_names:
         if np.any(masks[name]):
             fig, ax = plt.subplots(figsize=(10, 8))
-            ax.imshow(masks[name], extent=extent, origin="lower", cmap="RdYlGn_r", interpolation="nearest")
+            geo_imshow(ax, masks[name], lat, lon, cmap="RdYlGn_r", interpolation="nearest")
             ax.set_title(f"{name.replace('_', ' ').title()} Mask")
             ax.set_xlabel("Longitude")
             ax.set_ylabel("Latitude")
@@ -178,16 +167,16 @@ def analyze_masks(capture, outdir):
         import csv
         writer = csv.writer(fh)
         writer.writerow(["mask_type", "pixel_count", "percent"])
-        for key in ["clear_water", "flagged", "valid", "land", "cloud", "cloud_shadow"]:
+        for key in ["clear_water", "flagged", "valid", "land", "cloud", "saturated", "corrupted"]:
             writer.writerow([key, summary[f"{key}_pixels"], f"{summary[f'{key}_percent']:.2f}"])
     print(f"  Saved: {csv_path}")
 
     # 5. Scene coverage pie chart (single panel, already fine)
     clear = masks["clear_water"]
-    cloud_only = masks["cloud"] & ~masks["land"] & ~masks["cloud_shadow"]
-    land_only = masks["land"] & ~masks["cloud"] & ~masks["cloud_shadow"]
-    cloud_shadow_only = masks["cloud_shadow"] & ~masks["land"] & ~masks["cloud"]
-    mixed = masks["flagged"] & ~cloud_only & ~land_only & ~cloud_shadow_only
+    cloud_only = masks["cloud"] & ~masks["land"] & ~masks["saturated"]
+    land_only = masks["land"] & ~masks["cloud"] & ~masks["saturated"] & ~masks["corrupted"]
+    saturated_only = masks["saturated"] & ~masks["land"] & ~masks["cloud"]
+    mixed = masks["flagged"] & ~cloud_only & ~land_only & ~saturated_only
     
     labels = []
     sizes = []
@@ -202,7 +191,7 @@ def analyze_masks(capture, outdir):
         ("Clear Water", clear),
         ("Cloud", cloud_only),
         ("Land", land_only),
-        ("Cloud Shadow", cloud_shadow_only),
+        ("Cloud Shadow", saturated_only),
         ("Mixed Flags", mixed),
     ]
     for label, mask in categories:

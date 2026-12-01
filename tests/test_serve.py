@@ -9,7 +9,7 @@ from portal.serve import make_server
 
 @pytest.fixture
 def server(tmp_path):
-    folder = tmp_path / "lib" / "venice_1"
+    folder = tmp_path / "lib" / "standard" / "captures" / "venice_1"
     (folder / "images").mkdir(parents=True)
     (folder / "a.L1C.nc").write_bytes(bytes(range(100)))
     (folder / "images" / "thumb.webp").write_bytes(b"w")
@@ -25,7 +25,14 @@ def server(tmp_path):
     db.execute("INSERT INTO dataset_captures VALUES ('d', 'venice_1', ?)", (str(folder),))
     db.commit()
     db.close()
-    s = make_server(catalog, port=0)
+    report = tmp_path / "reports" / "standard" / "venice_1"
+    (report / "masks").mkdir(parents=True)
+    (report / "page.json").write_text("the page")
+    (report / "masks" / "m.png").write_bytes(b"p")
+    (report / "report.json").write_text("{}")
+    (tmp_path / "reports" / "standard" / "other").mkdir()
+    (tmp_path / "reports" / "standard" / "other" / "page.json").write_text("not in the catalog")
+    s = make_server(catalog, port=0, reports=tmp_path / "reports")
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s.server_address[1]
     s.shutdown()
@@ -68,3 +75,12 @@ def test_only_this_machine(tmp_path):
     s = make_server(tmp_path, port=0)
     assert s.server_address[0] == "127.0.0.1"
     s.server_close()
+
+
+def test_reports(server):
+    assert get(server, "/reports/available.json")[1] == b'["d/venice_1"]'
+    assert get(server, "/reports/d/venice_1/page.json")[1] == b"the page"
+    assert get(server, "/reports/d/venice_1/masks/m.png")[0] == 200
+    for path in ("d/other/page.json", "d/venice_1/../other/page.json", "d/venice_1/%2e%2e/other/page.json", "d/venice_1/..%2fother%2fpage.json",
+                 "x/venice_1/page.json", "d/venice_1/", "d/venice_1", "d/venice_1.log", "d/"):
+        assert get(server, "/reports/" + path)[0] == 404, path

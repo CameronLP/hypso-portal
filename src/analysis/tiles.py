@@ -326,9 +326,9 @@ def generate_explorer_tiles(capture, outdir, products):
                 
                 mask_dir = tiles_dir / "masks"
                 mask_types = {
-                    "cloud": 1 << 1,
-                    "cloud_shadow": 1 << 2,
-                    "land": 1 << 0,
+                    "cloud": 1 << 2,
+                    "saturated": 1 << 0,
+                    "land": 1 << 1,
                 }
                 
                 for mask_name, bit in mask_types.items():

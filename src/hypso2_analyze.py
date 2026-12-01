@@ -660,6 +660,8 @@ def main():
     parser.add_argument("input", help="Path to HYPSO-2 capture ZIP or extracted directory")
     parser.add_argument("-o", "--outdir", default=None, help="Output directory")
     parser.add_argument("--clean", action="store_true", help="Force re-extraction (ZIP only), ignore cache")
+    parser.add_argument("--page", action="store_true",
+                        help="Write page.json and its figures for the website, instead of the report's own HTML pages")
     parser.add_argument("--explorer", action="store_true", help="Generate interactive Data Explorer tiles and page (slow)")
     args = parser.parse_args()
 
@@ -762,10 +764,13 @@ def main():
             ylabel = f"{qty} ({'sr⁻¹' if qty == 'RRS' else ''})"
             label = f"L2A {qty} — {ac_name.upper()}"
             key = f"L2A_{qty}_{ac_name}"
+            # two methods with the same quantity (RHOS of DPS and MACHI) must not overwrite each other
+            spectral_dir = subdirs["spectral"] / ac_name if args.page else subdirs["spectral"]
+            spectral_dir.mkdir(exist_ok=True)
             print(f"\n{'='*50}\n  Analyzing {label}\n{'='*50}")
             try:
                 stats[key] = analyze_spectral(
-                    capture, glob, prefix, ylabel, subdirs["spectral"], label
+                    capture, glob, prefix, ylabel, spectral_dir, label
                 )
                 ac_registry.setdefault("L2A", {}).setdefault(qty, {})[ac_name] = {
                     "stats_key": key,
@@ -865,12 +870,13 @@ def main():
     granule_name = capture_path.stem
 
     # Prepare data/ directory with symlinks to source NetCDFs for downloads page
-    data_dir = outdir / "data"
-    data_dir.mkdir(exist_ok=True)
-    sources = [products[lvl]["path"] for lvl in ("L1A", "L1B", "L1C") if products.get(lvl)]
-    sources += [prod["path"] for lvl in ("L2A", "L2B") for acs in products.get(lvl, {}).values() for prod in acs.values()]
-    for src in sources:
-        _place_product(src, data_dir / src.name)
+    if not args.page:
+        data_dir = outdir / "data"
+        data_dir.mkdir(exist_ok=True)
+        sources = [products[lvl]["path"] for lvl in ("L1A", "L1B", "L1C") if products.get(lvl)]
+        sources += [prod["path"] for lvl in ("L2A", "L2B") for acs in products.get(lvl, {}).values() for prod in acs.values()]
+        for src in sources:
+            _place_product(src, data_dir / src.name)
 
     # Extract per-product NetCDF metadata for HTML rendering
     print(f"\n{'='*50}\n  Extracting Product Metadata\n{'='*50}")
@@ -889,7 +895,9 @@ def main():
     l1c_meta = product_metadata.get("l1c", {})
     catalog_id = l1c_meta.get("catalog_id")
     ts_acquired = capture.meta.get("timestamp_acquired")
-    if catalog_id and ts_acquired:
+    if args.page:
+        pass                        # no network; a TLE may be years from the capture
+    elif catalog_id and ts_acquired:
         from tle_fetcher import fetch_tle
         tle_info = fetch_tle(catalog_id, ts_acquired, cache_dir=outdir / "tle")
         if tle_info:
@@ -898,6 +906,15 @@ def main():
             print(f"  TLE saved: {tle_path}")
     else:
         print(f"  [TLE] No catalog_id ({catalog_id}) or timestamp ({ts_acquired}) available")
+
+    if args.page:
+        from reports.manifest import write_page
+        path = write_page(outdir, capture.meta, granule_name, products, product_metadata, product_variables, qc_flags,
+                          mask_summary, ac_registry, tle_info)
+        for chart in outdir.rglob("*_chart*.html"):     # their lines are in page.json
+            chart.unlink()
+        print(f"  Page: {path}")
+        return
 
     build_html(
         outdir,

@@ -4,7 +4,7 @@ import gc
 import numpy as np
 import matplotlib.pyplot as plt
 
-from reports.figures import savefig, add_scalebar, add_extent_labels
+from reports.figures import savefig, add_scalebar, add_extent_labels, geo_imshow
 
 
 def analyze_aux(capture, outdir, ac_name="ocsmart"):
@@ -15,23 +15,13 @@ def analyze_aux(capture, outdir, ac_name="ocsmart"):
     lat = np.array(ds["latitude"])
     lon = np.array(ds["longitude"])
     
-    extent = [
-        float(np.nanmin(lon)),
-        float(np.nanmax(lon)),
-        float(np.nanmin(lat)),
-        float(np.nanmax(lat)),
-    ]
     
     def _map_var(var_name, title, label, cmap="viridis", vmin=None, vmax=None):
         if var_name not in ds.variables:
             return False
         arr = np.array(ds[var_name])
         fig, ax = plt.subplots(figsize=(10, 6))
-        im = ax.imshow(
-            np.nan_to_num(arr, nan=0),
-            extent=extent,
-            origin="lower",
-            cmap=cmap,
+        im = geo_imshow(ax, np.nan_to_num(arr, nan=0), lat, lon, cmap=cmap,
             interpolation="nearest",
             vmin=vmin,
             vmax=vmax,
@@ -60,11 +50,7 @@ def analyze_aux(capture, outdir, ac_name="ocsmart"):
     if "pixel_flags" in ds.variables:
         flags = np.array(ds["pixel_flags"])
         fig, ax = plt.subplots(figsize=(10, 6))
-        im = ax.imshow(
-            flags,
-            extent=extent,
-            origin="lower",
-            cmap="tab10",
+        im = geo_imshow(ax, flags, lat, lon, cmap="tab10",
             interpolation="nearest",
         )
         ax.set_title("Pixel Flags")

@@ -121,7 +121,7 @@ label { display:block; font-size:0.85em; margin-bottom:4px; color:var(--muted); 
       <div class="toggles">
         <button class="toggle-btn" id="toggle-clouds" disabled>☁️ Clouds</button>
         <button class="toggle-btn" id="toggle-land" disabled>🏝️ Land</button>
-        <button class="toggle-btn" id="toggle-shadow" disabled>☂️ Shadow</button>
+        <button class="toggle-btn" id="toggle-shadow" disabled>Saturated</button>
       </div>
     </div>
 
@@ -249,7 +249,7 @@ async function init() {
     if (manifest.masks) {
       maskAvailable.clouds = !!manifest.masks.cloud;
       maskAvailable.land = !!manifest.masks.land;
-      maskAvailable.shadow = !!manifest.masks.cloud_shadow;
+      maskAvailable.shadow = !!manifest.masks.saturated;
     }
     if (maskAvailable.clouds) document.getElementById('toggle-clouds').disabled = false;
     if (maskAvailable.land) document.getElementById('toggle-land').disabled = false;
@@ -475,7 +475,7 @@ async function render() {
   const activeMasks = [];
   if (overlays.clouds) activeMasks.push({name:'cloud', filter:'tintCloud'});
   if (overlays.land) activeMasks.push({name:'land', filter:'tintLand'});
-  if (overlays.shadow) activeMasks.push({name:'cloud_shadow', filter:'tintShadow'});
+  if (overlays.shadow) activeMasks.push({name:'saturated', filter:'tintShadow'});
 
   for (const {name, filter} of activeMasks) {
     ctx.globalAlpha = 0.35;

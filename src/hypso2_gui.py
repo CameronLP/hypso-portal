@@ -42,6 +42,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QAction
 
+from reports.figures import geo_imshow
+
 warnings.filterwarnings("ignore", category=FutureWarning)
 
 
@@ -457,10 +459,8 @@ class HypsoMain(QMainWindow):
         ax = self.map_canvas.figure.axes[0] if self.map_canvas.figure.axes else self.map_canvas.figure.add_subplot(111)
         ax.clear()
         arr, lat, lon = self.data.get_bgc_map(name, list(self.data._bgc_groups[name].keys())[0])
-        extent = [float(np.nanmin(lon)), float(np.nanmax(lon)),
-                  float(np.nanmin(lat)), float(np.nanmax(lat))]
         vmin, vmax = np.nanpercentile(arr, [1, 99])
-        im = ax.imshow(arr, extent=extent, origin="lower", cmap="YlGnBu",
+        im = geo_imshow(ax, arr, lat, lon, cmap="YlGnBu",
                        vmin=vmin, vmax=vmax, interpolation="nearest")
         ax.set_xlabel("Longitude")
         ax.set_ylabel("Latitude")
@@ -495,10 +495,8 @@ class HypsoMain(QMainWindow):
         ax = self.map_canvas.figure.axes[0] if self.map_canvas.figure.axes else self.map_canvas.figure.add_subplot(111)
         ax.clear()
         arr, lat, lon = self.data.get_bgc_map(group, wl_actual)
-        extent = [float(np.nanmin(lon)), float(np.nanmax(lon)),
-                  float(np.nanmin(lat)), float(np.nanmax(lat))]
         vmin, vmax = np.nanpercentile(arr, [1, 99])
-        im = ax.imshow(arr, extent=extent, origin="lower", cmap="viridis",
+        im = geo_imshow(ax, arr, lat, lon, cmap="viridis",
                        vmin=vmin, vmax=vmax, interpolation="nearest")
         ax.set_xlabel("Longitude")
         ax.set_ylabel("Latitude")

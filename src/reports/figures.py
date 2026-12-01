@@ -207,15 +207,15 @@ FIGURE_CAPTIONS = {
     "mask_overlay.png": (
         "Mask Overlay on RGB",
         "Natural RGB composite with semi-transparent mask overlays. "
-        "White = clouds, brown = land, gray = cloud shadow. Use this to assess data quality and coverage.",
+        "White = clouds, brown = land, red = saturated, magenta = corrupted lines. Use this to assess data quality and coverage.",
     ),
     "cloud_mask.png": (
         "Cloud Mask",
         "Binary cloud mask from OC-SMART pixel_flags. White pixels are flagged as cloud and excluded from water analysis.",
     ),
-    "cloud_shadow_mask.png": (
-        "Cloud Shadow Mask",
-        "Binary cloud-shadow mask. Shadowed pixels may have biased reflectance and should be treated with caution.",
+    "saturated_mask.png": (
+        "Saturated Mask",
+        "Saturated pixels: excluded from water products.",
     ),
     "land_mask.png": (
         "Land Mask",
@@ -392,27 +392,67 @@ def add_extent_labels(ax, lon, lat):
             ha='left', va='top', zorder=10)
 
 
+_GRIDS = {}
+
+
+def _map_grid(lat, lon, size=900):
+    """Nearest swath pixel of every cell of a regular longitude/latitude grid: (index, inside, extent)."""
+    import numpy as np
+    from scipy.spatial import cKDTree
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    if np.nanmax(lon) - np.nanmin(lon) > 180:                       # across the date line
+        lon = np.where(lon < 0, lon + 360, lon)
+    key = (lat.shape, float(lat[0, 0]), float(lat[-1, -1]), float(lon[0, 0]), float(lon[-1, -1]))
+    if key not in _GRIDS:
+        if len(_GRIDS) > 3:
+            _GRIDS.clear()
+        west, east, south, north = np.nanmin(lon), np.nanmax(lon), np.nanmin(lat), np.nanmax(lat)
+        scale = np.cos(np.radians((south + north) / 2))
+        step = max((east - west) * scale, north - south) / size
+        xs = np.arange(west, east, step / scale) + step / scale / 2
+        ys = np.arange(south, north, step) + step / 2
+        ok = np.isfinite(lat) & np.isfinite(lon)
+        points = np.column_stack([lon[ok] * scale, lat[ok]])
+        gx, gy = np.meshgrid(xs * scale, ys)
+        # the largest distance between neighbouring swath pixels: cells farther away are outside the swath
+        gap = max(np.nanpercentile(np.hypot(np.diff(lat, axis=a), np.diff(lon, axis=a) * scale), 99) for a in (0, 1))
+        distance, index = cKDTree(points).query(np.column_stack([gx.ravel(), gy.ravel()]), distance_upper_bound=gap)
+        inside = np.isfinite(distance)
+        flat = np.flatnonzero(ok.ravel())
+        index = np.where(inside, flat[np.minimum(index, len(flat) - 1)], 0)
+        _GRIDS[key] = (index.reshape(gx.shape), inside.reshape(gx.shape), [xs[0], xs[-1], ys[0], ys[-1]], 1 / scale)
+    return _GRIDS[key]
+
+
+def geo_imshow(ax, arr, lat, lon, **kwargs):
+    """imshow of a swath array in its true place: reprojected (nearest pixel) onto longitude and latitude.
+
+    The swath itself is rotated and flipped against north, so its array must never be drawn between the smallest and
+    largest longitude and latitude."""
+    import numpy as np
+    arr = np.asarray(arr)
+    index, inside, extent, aspect = _map_grid(lat, lon)
+    mapped = arr.reshape(-1, *arr.shape[2:])[index]
+    if mapped.ndim == 3:                                            # RGB or RGBA: transparent outside
+        mapped = mapped.astype(float) / (255 if np.issubdtype(arr.dtype, np.integer) else 1)
+        alpha = mapped[..., 3] if mapped.shape[-1] == 4 else np.ones(inside.shape)
+        mapped = np.dstack([np.clip(np.nan_to_num(mapped[..., :3]), 0, 1), np.where(inside, alpha, 0)])
+    else:
+        mapped = np.ma.masked_where(~inside, mapped)
+    return ax.imshow(mapped, extent=extent, origin="lower", aspect=aspect, **kwargs)
+
+
 def plot_map(ax, arr, lon, lat, title="", cmap="viridis", range_key=None):
     """Plot a georeferenced 2-D array with optional fixed color range."""
     import numpy as np
 
-    extent = [
-        float(np.nanmin(lon)),
-        float(np.nanmax(lon)),
-        float(np.nanmin(lat)),
-        float(np.nanmax(lat)),
-    ]
     rng = get_range(range_key) if range_key else None
     if rng is not None:
         vmin, vmax = rng
         arr = np.clip(arr, vmin, vmax)
     else:
         vmin, vmax = np.nanpercentile(arr, [1, 99])
-    im = ax.imshow(
-        arr,
-        extent=extent,
-        origin="lower",
-        cmap=cmap,
+    im = geo_imshow(ax, arr, lat, lon, cmap=cmap,
         vmin=vmin,
         vmax=vmax,
         interpolation="nearest",

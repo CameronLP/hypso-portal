@@ -4,7 +4,7 @@ import gc
 import numpy as np
 import matplotlib.pyplot as plt
 
-from reports.figures import savefig, make_rgb, add_scalebar, add_extent_labels
+from reports.figures import savefig, make_rgb, add_scalebar, add_extent_labels, geo_imshow
 from reports.interactive import spectrum_chart
 
 
@@ -16,12 +16,6 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
     prefix = "Rrs" if qty == "RRS" else qty.lower()
     cube_l2, wls_l2, _, _, ds_l2, _ = capture.load_spectral(glob, prefix)
 
-    extent = [
-        float(np.nanmin(lon)),
-        float(np.nanmax(lon)),
-        float(np.nanmin(lat)),
-        float(np.nanmax(lat)),
-    ]
 
     rgb_rhot = make_rgb(cube_rhot, wls_r, 640, 560, 480)
 
@@ -41,7 +35,7 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
 
     # L1C RGB
     fig, ax = plt.subplots(figsize=(10, 8))
-    ax.imshow(rgb_rhot, extent=extent, origin="lower", interpolation="nearest")
+    geo_imshow(ax, rgb_rhot, lat, lon, interpolation="nearest")
     ax.set_title("L1C rhot (Natural RGB)")
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
@@ -51,7 +45,7 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
 
     # L2A RGB
     fig, ax = plt.subplots(figsize=(10, 8))
-    ax.imshow(rgb_l2, extent=extent, origin="lower", interpolation="nearest")
+    geo_imshow(ax, rgb_l2, lat, lon, interpolation="nearest")
     ax.set_title(f"L2A {qty.upper()} — {ac_name.upper()} (Natural RGB)")
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
@@ -62,8 +56,7 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
     # Difference map
     diff = rgb_rhot[:, :, 1] - rgb_l2[:, :, 1]
     fig, ax = plt.subplots(figsize=(10, 8))
-    im = ax.imshow(
-        diff, extent=extent, origin="lower", cmap="RdBu_r", vmin=-0.5, vmax=0.5, interpolation="nearest"
+    im = geo_imshow(ax, diff, lat, lon, cmap="RdBu_r", vmin=-0.5, vmax=0.5, interpolation="nearest"
     )
     ax.set_title(f"Difference (L1C - {ac_name.upper()})")
     ax.set_xlabel("Longitude")
@@ -155,12 +148,6 @@ def _compare_spectral(capture, outdir, level, quantity, ac_names):
         print("  Need ≥2 ACs for comparison; skipping")
         return
 
-    extent = [
-        float(np.nanmin(lon)),
-        float(np.nanmax(lon)),
-        float(np.nanmin(lat)),
-        float(np.nanmax(lat)),
-    ]
 
     colors = ["#ff6b6b", "#4fc3f7", "#50fa7b", "#ff9f43", "#bd93f9", "#f1fa8c"]
 
@@ -178,7 +165,7 @@ def _compare_spectral(capture, outdir, level, quantity, ac_names):
     for ac, cube in cubes.items():
         rgb = make_rgb(cube, wls_all[ac], 640, 560, 480, vmax=vmax_per_ac.get(ac))
         fig, ax = plt.subplots(figsize=(10, 8))
-        ax.imshow(rgb, extent=extent, origin="lower", interpolation="nearest")
+        geo_imshow(ax, rgb, lat, lon, interpolation="nearest")
         ax.set_title(f"{level} {quantity} — {ac.upper()} (Natural RGB)")
         ax.set_xlabel("Longitude")
         ax.set_ylabel("Latitude")
@@ -210,8 +197,7 @@ def _compare_spectral(capture, outdir, level, quantity, ac_names):
         diff = c1[:, :, b1] - c2[:, :, b2]
 
         fig, ax = plt.subplots(figsize=(10, 8))
-        im = ax.imshow(
-            diff, extent=extent, origin="lower", cmap="RdBu_r",
+        im = geo_imshow(ax, diff, lat, lon, cmap="RdBu_r",
             vmin=-0.1, vmax=0.1, interpolation="nearest"
         )
         ax.set_title(f"Difference: {acs[0].upper()} − {acs[1].upper()} (@ ~560 nm)")

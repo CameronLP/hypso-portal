@@ -1215,7 +1215,7 @@ def _build_mask_conclusions(mask_summary):
     cw = mask_summary.get('clear_water_percent', 0)
     cloud = mask_summary.get('cloud_percent', 0)
     land = mask_summary.get('land_percent', 0)
-    shadow = mask_summary.get('cloud_shadow_percent', 0)
+    shadow = mask_summary.get('saturated_percent', 0)
 
     if cw > 70:
         conclusions.append(("good", f"<b>Scene quality:</b> Excellent — {cw:.1f}% clear water pixels available for analysis."))
@@ -1292,7 +1292,7 @@ def _build_stats_panel(page_key, stats, bgc_stats, iop_info, mask_summary):
   <div class="stat-item"><span>Total pixels</span><span class="stat-value">{mask_summary['total_pixels']:,}</span></div>
   <div class="stat-item"><span>Clear water</span><span class="stat-value">{mask_summary['clear_water_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Cloud</span><span class="stat-value">{mask_summary['cloud_percent']:.1f}%</span></div>
-  <div class="stat-item"><span>Cloud shadow</span><span class="stat-value">{mask_summary['cloud_shadow_percent']:.1f}%</span></div>
+  <div class="stat-item"><span>Saturated</span><span class="stat-value">{mask_summary['saturated_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Land</span><span class="stat-value">{mask_summary['land_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Valid (non-cloud)</span><span class="stat-value">{mask_summary['valid_percent']:.1f}%</span></div>
 </div>'''
@@ -1880,7 +1880,7 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
         ("masks/mask_rgb.png", "auto"),
         ("masks/mask_overlay.png", "auto"),
         ("masks/cloud_mask.png", "auto"),
-        ("masks/cloud_shadow_mask.png", "auto"),
+        ("masks/saturated_mask.png", "auto"),
         ("masks/land_mask.png", "auto"),
         ("masks/mask_pie.png", "auto"),
         ("masks/mask_spectra.png", "auto"),
@@ -3718,7 +3718,7 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
         cw = mask_summary['clear_water_percent']
         cloud = mask_summary['cloud_percent']
         land = mask_summary['land_percent']
-        shadow = mask_summary['cloud_shadow_percent']
+        shadow = mask_summary['saturated_percent']
         quality_label = "Excellent" if cw > 70 else "Good" if cw > 40 else "Poor"
         quality_color = "#50fa7b" if cw > 70 else "#ff9f43" if cw > 40 else "#ff6b6b"
         mask_section = f'''<h2>🎭 Pixel Classification</h2>

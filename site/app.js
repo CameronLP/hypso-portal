@@ -6,7 +6,7 @@ const size = b => b == null ? "" : b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 
 const day = t => (t || "").slice(0, 10);
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "" };
+const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set() };
 let maps = [];
 
 // ---------------------------------------------------------------- data
@@ -24,6 +24,7 @@ async function load() {
     state.byName.set(x.name, x);
   }
   for (const x of f.features) state.footprints.set(x.id, x.geometry);
+  state.reports = new Set(await fetch("reports/available.json").then(r => r.ok ? r.json() : []).catch(() => []));   // a site without reports still works
   state.land = unwrapped(topojson.feature(w, w.objects.land || w.objects.countries));
 }
 // rings across the date line (Fiji, Chukotka) as continuous longitudes, else they are drawn around the whole globe
@@ -111,13 +112,46 @@ function bounds(list) {
   list.forEach(c => state.footprints.has(c.name) ? walk(state.footprints.get(c.name).coordinates) : c.lon != null && b.extend([c.lon, c.lat]));
   return b;
 }
-function drape(map, c, dataset) {   // the capture's reprojected RGB in its true place, on map or globe
-  if (map.getLayer("rgb")) { map.removeLayer("rgb"); map.removeSource("rgb"); }
-  map.getSource("one").setData(c && state.footprints.has(c.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(c.name) } : empty());
-  if (!c || !c.map_corners || !c.hasImages) return;
-  map.addSource("rgb", { type: "image", url: new URL(url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
-  map.addLayer({ id: "rgb", type: "raster", source: "rgb", paint: { "raster-fade-duration": 0 } }, "one-line");
+// The captures' reprojected RGB in their true place, on map or globe. Modes: "outline" none, "one" the chosen capture's,
+// "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
+const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines", one: "RGB: selected", all: "RGB: all in view" };
+function rgbOverlay(map, dataset, { mode, opacity }) {
+  const o = { mode, opacity, chosen: null, list: [] }, have = new Set();
+  const usable = c => c && c.map_corners && c.hasImages;
+  function wanted() {
+    if (o.mode === "outline") return [];
+    const one = usable(o.chosen) ? [o.chosen] : [];
+    if (o.mode === "one" || map.getZoom() < 3) return one;
+    const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
+    const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
+    return [...one, ...o.list.filter(c => usable(c) && c !== o.chosen && seen(c)).sort((x, y) => d(x) - d(y))].slice(0, RGB_MAX);
+  }
+  o.draw = () => {
+    map.getSource("one").setData(o.chosen && state.footprints.has(o.chosen.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.chosen.name) } : empty());
+    const want = wanted(), names = new Set(want.map(c => c.name));
+    for (const n of [...have]) if (!names.has(n)) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); }
+    for (const c of want) {
+      const id = "rgb " + c.name;
+      if (!have.has(c.name)) {
+        map.addSource(id, { type: "image", url: new URL(url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.opacity } }, "fp-line"); have.add(c.name);
+      } else map.setPaintProperty(id, "raster-opacity", o.opacity);
+      if (c === o.chosen) map.moveLayer(id, "fp-line");            // the chosen one on top
+    }
+  };
+  o.set = change => { Object.assign(o, change); o.draw(); };
+  map.on("moveend", () => { if (o.mode === "all") o.draw(); });
+  return o;
 }
+const rgbControls = modes => `<select id="rgb" aria-label="Captures as">${modes.map(m => `<option value="${m}">${modes.length === 2 && m === "one" ? "RGB" : modes.length === 2 ? "Outline" : RGB_NAMES[m]}</option>`).join("")}</select><label class="fade">opacity <input type="range" id="opacity" min="0" max="100" aria-label="RGB opacity"></label>`;
+function wireRgb(o) {
+  const s = $("#rgb"), f = $("#opacity"), save = () => { try { localStorage.setItem("hypso.rgb", JSON.stringify({ mode: o.mode, opacity: o.opacity })); } catch { /* */ } };
+  const show = () => { s.value = o.mode; f.value = Math.round(o.opacity * 100); f.disabled = o.mode === "outline"; };
+  if (![...s.options].some(x => x.value === o.mode)) o.mode = "one";
+  s.onchange = () => { o.set({ mode: s.value }); show(); save(); };
+  f.oninput = () => o.set({ opacity: f.value / 100 }); f.onchange = save; show();
+}
+const rgbStart = () => ({ mode: "one", opacity: 1, ...read("rgb", {}) });
 
 // ---------------------------------------------------------------- filters: in the address, so a search can be shared
 const FILTERS = ["q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "bbox"];
@@ -160,13 +194,14 @@ async function explorer(f, fixed) {
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p></form>
-    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button><button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><input type="range" id="slider" min="0" max="1000" value="1000" aria-label="Until"><span id="until"></span></div></div>
     <section class="results" aria-label="Results"><div class="row"><b id="count"></b><button type="button" id="add"></button></div><div id="detail"></div><div class="thumbs" id="list"></div></section></div>`;
   const map = makeMap($(".map")); await ready(map);
   if (!document.body.contains(map.getContainer())) return;
   let chosen = null, shown = [], until = hi, timer = null;
+  const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
   const form = $(".filters");
   const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; if (f.bbox) o.bbox = f.bbox; return o; };
   function update(fit) {
@@ -174,7 +209,7 @@ async function explorer(f, fixed) {
     const found = all.filter(c => matches(c, f)); shown = found.filter(c => c.ms <= until);
     const keepKeys = FILTERS.filter(k => f[k] && !(fixed && k === "dataset"));
     history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : "captures"}${keepKeys.length ? "?" + new URLSearchParams(keepKeys.map(k => [k, f[k]])) : ""}`);
-    showOn(map, shown);
+    showOn(map, shown); overlay.set({ list: shown });
     $("#count").textContent = `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
     $("#until").textContent = until >= hi ? "all dates" : "until " + new Date(until).toISOString().slice(0, 10);
     $("#boxnote").innerHTML = f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button>` : "";
@@ -188,7 +223,7 @@ async function explorer(f, fixed) {
   }
   function hover(name, on) { map.setFeatureState({ source: "fp", id: name }, { hover: on }); }
   function choose(c, fly) {
-    chosen = c; drape(map, c, fixed);
+    chosen = c; overlay.set({ chosen: c });
     $("#detail").innerHTML = c ? panel(c, fixed) : "";
     if (c) { wirePanel($("#detail"), c, () => update()); $("#detail").scrollIntoView({ block: "nearest" }); if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } }
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
@@ -222,7 +257,7 @@ function facts(c) {
   const pct = v => v == null ? "unknown" : (100 * v).toFixed(0) + "%";
   return `<table><tr><th>Time</th><td>${esc(when(c.time))}</td></tr><tr><th>Satellite</th><td>${esc(c.satellite || "unknown")}</td></tr><tr><th>Target</th><td>${esc(c.target)}</td></tr>
     ${c.processed ? `<tr><th>Centre</th><td>${c.lat}, ${c.lon}</td></tr><tr><th>Georeferencing</th><td>${esc(c.georeferencing)}${c.georeferencing === "direct" ? " (can be km off)" : ""}</td></tr>
-    <tr><th>Sun, sensor zenith</th><td>${c.solar_zenith?.toFixed(0)}°, ${c.sensor_zenith?.toFixed(0)}°</td></tr><tr><th>Cloud, land, saturated</th><td>${pct(c.cloud)}, ${pct(c.land)}, ${pct(c.saturated)}</td></tr>` : `<tr><th>Processing</th><td>not processed</td></tr>`}
+    <tr><th>Sun, sensor zenith</th><td>${c.solar_zenith?.toFixed(0)}°, ${c.sensor_zenith?.toFixed(0)}°</td></tr><tr><th>Cloud, land, saturated</th><td>${pct(c.cloud)}, ${pct(c.land)}, ${pct(c.saturated)}</td></tr>${c.corrupted ? `<tr><th>Corrupted lines</th><td>${pct(c.corrupted)} of the capture (masked)</td></tr>` : ""}` : `<tr><th>Processing</th><td>not processed</td></tr>`}
     <tr><th>Datasets</th><td>${c.datasets.map(d => `<a href="#/datasets/${encodeURIComponent(d.dataset)}">${esc(d.dataset)}</a>${d.matchups ? ` <span class="tag">${d.matchups} matchup${d.matchups > 1 ? "s" : ""}</span>` : ""}`).join(", ")}</td></tr></table>`;
 }
 function fileTable(c, dataset) {
@@ -234,24 +269,85 @@ function panel(c, dataset) {
   return `<div class="panel card"><div class="row"><b>${esc(c.name)}</b>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}<p><a href="${link}">Open this capture</a></p></div>`;
 }
 function wirePanel(el, c, done) { const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
-async function capturePage(name, dataset) {
+// Tabs: Overview (map, RGB, facts, files) and the capture's analysis (page.json), when it has been made.
+async function capturePage(name, dataset, tab = "overview") {
   const c = state.byName.get(name); if (!c) return notFound();
   if (dataset && !c.datasets.some(d => d.dataset === dataset)) return notFound();
   const list = state.captures.filter(x => !dataset || x.datasets.some(d => d.dataset === dataset)), i = list.indexOf(c);
-  const to = x => x ? `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(x.name)}` : "";
-  page.innerHTML = `<div class="capture"><div><div class="row"><h2>${esc(c.name)}</h2>${orderButton(c)}</div>
-    <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${to(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${to(list[i + 1])}">older</a>` : ""}</span></div>
-    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button><button type="button" id="rgb" class="on">RGB</button></div></div>
-    ${c.hasImages ? `<figure style="margin-top:1rem"><img alt="Swath as recorded" style="max-width:100%" src="${url(c, "images/rgb.webp", dataset)}"><figcaption>The swath as recorded (no map projection: no coordinates can be read from it)</figcaption></figure>` : ""}</div>
-    <div><h3>About</h3>${facts(c)}${c.datasets.length > 1 && !dataset ? `<p class="mute">Files below are those of dataset ${esc(holder(c).dataset)}; open the capture in another dataset for its files.</p>` : ""}<h3>Files</h3>${c.processed ? fileTable(c, dataset) : "<p class='mute'>Not processed.</p>"}</div></div>`;
-  wirePanel(page, c);
+  const base = x => `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(x.name)}`;
+  const at = location.hash, from = reportBase(c, dataset);
+  const made = from ? await fetch(from + "page.json").then(r => r.ok ? r.json() : null).catch(() => null) : null;
+  if (location.hash !== at) return;
+  const sections = made ? made.sections : [], section = sections.find(x => x.id === tab);
+  if (!section) tab = "overview";
+  const tabs = [["overview", "Overview"], ...sections.map(x => [x.id, x.title])];
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><h2>${esc(c.name)}</h2>${orderButton(c)}</div>
+    <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div>
+    <nav class="tabs" aria-label="Parts of this capture">${tabs.map(([id, t]) => `<a href="${base(c)}${id === "overview" ? "" : "/" + id}" ${id === tab ? 'aria-current="page"' : ""}>${esc(t)}</a>`).join("")}</nav></div><div id="tab"></div></div>`;
+  wirePanel($(".capture-head"), c);
+  $(".tabs [aria-current]").scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (section) return showSection($("#tab"), section, from, made);
+  return overview($("#tab"), c, dataset, made, from);
+}
+async function overview(el, c, dataset, made, from) {
+  const full = c.hasImages ? url(c, "images/rgb.webp", dataset) : "";
+  el.innerHTML = `<div class="capture"><div>
+    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one"])}</div></div>
+    ${full ? `<figure style="margin-top:1rem"><a href="${full}" target="_blank" rel="noopener"><img alt="Swath as recorded" style="max-width:100%" src="${full}"></a><figcaption>Full RGB: the swath as recorded (no map projection: no coordinates can be read from it). Click for full size.</figcaption></figure>` : ""}</div>
+    <div><h3>About</h3>${facts(c)}${c.processed && !made ? "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>" : ""}${c.datasets.length > 1 && !dataset ? `<p class="mute">Files below are those of dataset ${esc(holder(c).dataset)}; open the capture in another dataset for its files.</p>` : ""}<h3>Files</h3>${c.processed ? fileTable(c, dataset) : "<p class='mute'>Not processed.</p>"}
+    ${made && made.downloads.length ? `<p>Footprint: ${made.downloads.map(d => `<a href="${from}${encodeURIComponent(d)}" download>${esc(d.split(".").pop())}</a>`).join(", ")}</p>` : ""}</div></div>`;
   if (c.lon == null) { $(".mapbox").hidden = true; return; }
   const map = makeMap($(".map")); await ready(map); if (!document.body.contains(map.getContainer())) return;
-  drape(map, c, dataset); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
+  const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
   let globe = read("globe", true); const gb = $("#globe"), label = () => { gb.textContent = globe ? "Flat map" : "3D globe"; }; label();
   gb.onclick = () => { globe = !globe; setGlobe(map, globe); label(); };
   $("#osm").onclick = e => { const on = map.getLayoutProperty("osm", "visibility") === "none"; map.setLayoutProperty("osm", "visibility", on ? "visible" : "none"); e.target.classList.toggle("on", on); };
-  $("#rgb").onclick = e => { if (!map.getLayer("rgb")) return; const on = map.getLayoutProperty("rgb", "visibility") === "none"; map.setLayoutProperty("rgb", "visibility", on ? "visible" : "none"); e.target.classList.toggle("on", on); };
+}
+
+// ---------------------------------------------------------------- the analysis of a capture
+function reportBase(c, dataset) {
+  const h = holder(c, dataset);
+  return h && state.reports.has(`${h.dataset}/${c.name}`) ? `reports/${encodeURIComponent(h.dataset)}/${encodeURIComponent(c.name)}/` : "";
+}
+const cells = (row, tag) => row.map(v => `<${tag}${typeof v === "number" ? ' class="n"' : ""}>${esc(typeof v === "number" && !Number.isInteger(v) ? +v.toPrecision(5) : Array.isArray(v) ? v.join(", ") : v)}</${tag}>`).join("");
+const table = (rows, head) => `<div class="scroll"><table>${head ? `<thead><tr>${cells(head, "th")}</tr></thead>` : ""}<tbody>${rows.map(r => `<tr>${cells(r, "td")}</tr>`).join("")}</tbody></table></div>`;
+const block = b => b.type === "heading" ? `<h3>${esc(b.text)}</h3>` : b.type === "pre" ? `<pre>${esc(b.text)}</pre>` : b.type === "table" ? table(b.rows.slice(1), b.rows[0]) : `<p>${esc(b.text)}</p>`;
+const productName = p => p.replace(/^l1/, "L1").replace(/^l2a_(\w+?)_(\w+)$/, (_, q, m) => `L2A ${q.toUpperCase()} ${METHODS[m] || m}`).replace(/^(aux|bgc|iop)_(\w+)$/, (_, q, m) => `${q === "aux" ? "L2A" : "L2B"} ${q.toUpperCase()} ${METHODS[m] || m}`).replace(/^L1(.)$/, (_, l) => "L1" + l.toUpperCase());
+function showSection(el, s, from) {
+  const charts = s.figures.filter(f => f.chart), pics = s.figures.filter(f => f.src), src = f => from + f.split("/").map(encodeURIComponent).join("/");
+  const m = s.masks, kinds = m ? [["clear_water", "Clear water"], ["land", "Land"], ["cloud", "Cloud"], ["saturated", "Saturated"], ["corrupted", "Corrupted"], ["flagged", "Flagged in all"]].filter(([k]) => m[k + "_pixels"] != null) : [];
+  el.innerHTML = `<div class="section">
+    ${kinds.length ? `<h3>Pixels</h3>${table(kinds.map(([k, t]) => [t, m[k + "_pixels"], `${m[k + "_percent"].toFixed(1)}%`]), ["", "Pixels", "Share"])}` : ""}
+    ${charts.length ? `<div class="charts">${charts.map((f, k) => `<figure><figcaption><b>${esc(f.title)}</b>${f.csv ? ` <a href="${src(f.csv)}" download>CSV</a>` : ""}</figcaption><div class="chart" data-k="${k}"></div></figure>`).join("")}</div>` : ""}
+    ${pics.length ? `<div class="figures">${pics.map(f => `<figure><a href="${src(f.src)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(f.title)}" src="${src(f.src)}"></a><figcaption><b>${esc(f.title)}</b>${f.text ? `<br>${esc(f.text)}` : ""}</figcaption></figure>`).join("")}</div>` : ""}
+    ${(s.blocks || []).map(block).join("")}
+    ${(s.flags || []).length ? `<h3>Flags</h3>${s.flags.map(t => `<details><summary>${esc(productName(t.product))}, ${t.kind === "pixel" ? "pixel flags" : "OC-SMART flags"}</summary>${table(t.rows, t.columns)}</details>`).join("")}` : ""}
+    ${(s.products || []).length ? `<h3>Products</h3>${s.products.map(p => `<details><summary>${esc(productName(p.product))}</summary><h4>Attributes</h4>${table(p.attributes)}<h4>Variables</h4>${table(p.variables, ["Name", "Shape", "Type", "Units", "Description"])}</details>`).join("")}` : ""}</div>`;
+  el.querySelectorAll(".chart").forEach(d => lineChart(d, charts[d.dataset.k].chart));
+}
+const LINES = ["--line1", "--line2", "--line3", "--line4", "--line5", "--line6"];
+function lineChart(el, { x, y, lines: given }) {      // lines with axes, and the values under the pointer
+  const lines = given.filter(l => l.y.some(v => v != null));
+  const W = 560, H = 290, L = 62, R = 12, T = 10, B = 42, pts = lines.map(l => l.x.map((v, i) => [v, l.y[i]]).filter(p => p[0] != null && p[1] != null && isFinite(p[1])));
+  const all = pts.flat(); if (!all.length) { el.innerHTML = "<p class='mute'>No valid values.</p>"; return; }
+  const ext = k => all.reduce(([a, b], p) => [Math.min(a, p[k]), Math.max(b, p[k])], [Infinity, -Infinity]);
+  const [x0, x1] = ext(0); let [y0, y1] = ext(1); if (y0 > 0 && y0 < y1 * 0.5) y0 = 0; if (y0 === y1) { y0 -= Math.abs(y0) || 1; y1 += Math.abs(y1) || 1; }
+  const ticks = (a, b, n) => { const raw = (b - a) / n || 1, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw), out = []; for (let v = Math.ceil(a / step) * step; v <= b + step * 1e-6; v += step) out.push(+v.toPrecision(10)); return out; };
+  const X = v => L + (v - x0) / (x1 - x0 || 1) * (W - L - R), Y = v => H - B - (v - y0) / (y1 - y0) * (H - T - B), num = v => Math.abs(v) >= 0.001 || v === 0 ? +v.toPrecision(4) : v.toExponential(2);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(lines.map(l => l.name).join(", "))} against ${esc(x)}">
+    ${ticks(y0, y1, 5).map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${num(v)}</text>`).join("")}
+    ${ticks(x0, x1, 7).map(v => `<text x="${X(v)}" y="${H - B + 17}" text-anchor="middle">${num(v)}</text>`).join("")}
+    <text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">${esc(x)}</text><text transform="translate(13 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">${esc(y)}</text>
+    ${pts.map((p, k) => `<path d="${p.map((v, i) => (i ? "L" : "M") + X(v[0]).toFixed(1) + " " + Y(v[1]).toFixed(1)).join("")}" style="stroke:var(${LINES[k % LINES.length]})"/>`).join("")}<line class="at" y1="${T}" y2="${H - B}" style="display:none"/></svg>
+    <div class="legend">${lines.map((l, k) => `<span><i style="background:var(${LINES[k % LINES.length]})"></i>${esc(l.name)} <b></b></span>`).join("")}<span class="mute where"></span></div>`;
+  const svg = $("svg", el), bar = $(".at", el), out = el.querySelectorAll(".legend b");
+  svg.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), v = x0 + ((e.clientX - r.left) / r.width * W - L) / (W - L - R) * (x1 - x0);
+    const near = pts.map(p => p.reduce((a, q) => Math.abs(q[0] - v) < Math.abs(a[0] - v) ? q : a, p[0] || [v, NaN])), at = near.find(q => isFinite(q[1]));
+    if (!at) return; bar.style.display = ""; bar.setAttribute("x1", X(at[0])); bar.setAttribute("x2", X(at[0]));
+    near.forEach((q, k) => out[k].textContent = isFinite(q[1]) ? num(q[1]) : ""); $(".where", el).textContent = `${+at[0].toFixed(1)} ${x.includes("nm") ? "nm" : ""}`;
+  };
+  svg.onpointerleave = () => { bar.style.display = "none"; out.forEach(b => b.textContent = ""); $(".where", el).textContent = ""; };
 }
 
 // ---------------------------------------------------------------- home and datasets
@@ -274,9 +370,9 @@ function route() {
   page.scrollTop = 0;
   if (!p.length) home();
   else if (p[0] === "captures" && p.length === 1) explorer(f);
-  else if (p[0] === "captures") capturePage(p[1]);
+  else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();
-  else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1]) : explorer(f, p[1]);
+  else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1]);
   else notFound();
 }
 function fail(e) { const box = $("#error"); box.textContent = e.message || e; box.hidden = false; }

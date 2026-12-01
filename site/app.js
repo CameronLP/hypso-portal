@@ -341,19 +341,20 @@ function bounds(list) {
 // The captures' reprojected RGB in their true place, on map or globe. Modes: "outline" none, "one" the chosen capture's,
 // "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
 const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selected", all: "Pictures: all in view" };
-const RGBS = [["l1c", "RGB, L1C (TOA reflectance)"], ["l1a", "RGB, L1A (raw counts)"], ["l2a_rrs_ocsmart", "RGB, Rrs (OC-SMART)"], ["l2a_rhos_dps", "RGB, rhos (DPS)"], ["l2a_rhos_machi", "RGB, rhos (MACHI)"]];
+const RGBS = [["l1c", "L1C RGB, TOA reflectance"], ["l1a", "L1A RGB, raw counts"], ["l2a_rrs_ocsmart", "L2A RGB, Rrs (OC-SMART)"], ["l2a_rhos_dps", "L2A RGB, rhos (DPS)"], ["l2a_rhos_machi", "L2A RGB, rhos (MACHI)"]];
+const fieldTitle = (k, f) => `${f.level || (k === "flags" ? "L1C" : /^(rrs|rhos|aod)/.test(k) ? "L2A" : "L2B")} ${f.title}`;
 const knownProduct = k => RGBS.some(x => x[0] === k) || k in state.renders.fields, productNow = () => knownProduct(read("product", "l1c")) ? read("product", "l1c") : "l1c";
 const hasPicture = (c, k) => k === "l1c" ? c.hasImages : k in state.renders.fields ? !!state.renders.captures[c.name]?.fields.includes(k) : !!state.swaths[c.name]?.products.includes(k);
 const pictureUrl = (c, k, dataset, map = true) => k === "l1c" ? url(c, map ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${k in state.renders.fields ? "f_" : ""}${k}${map ? "_map" : ""}.webp`;
 function productOptions(now, list) {           // with how many captures of the list have it
   const n = k => list.filter(c => hasPicture(c, k)).length, opt = (k, t) => { const m = n(k); return `<option value="${k}" ${k === now ? "selected" : ""} ${m || k === now ? "" : "disabled"}>${esc(t)} (${m})</option>`; }, F = Object.entries(state.renders.fields);
-  return `<optgroup label="RGB">${RGBS.map(([k, t]) => opt(k, t)).join("")}</optgroup>${uniq(F, x => [x[1].heading]).map(h => `<optgroup label="${esc(h)}">${F.filter(x => x[1].heading === h).map(([k, v]) => opt(k, v.title)).join("")}</optgroup>`).join("")}`;
+  return `<optgroup label="RGB">${RGBS.map(([k, t]) => opt(k, t)).join("")}</optgroup>${uniq(F, x => [x[1].heading]).map(h => `<optgroup label="${esc(h)}">${F.filter(x => x[1].heading === h).map(([k, v]) => opt(k, fieldTitle(k, v))).join("")}</optgroup>`).join("")}`;
 }
 function showLegend(el, key) {                 // the colour scale of a product; none for RGBs
   const f = state.renders.fields[key]; el.hidden = !f; if (!f) return; const num = v => +v.toPrecision(3);
-  if (f.classes) { el.innerHTML = `<b>${esc(f.title)}</b><div class="classes">${f.classes.map(([n, c]) => `<span><i style="background:${esc(c)}"></i>${esc(n)}</span>`).join("")}</div>`; return; }
+  if (f.classes) { el.innerHTML = `<b>${esc(fieldTitle(key, f))}</b><div class="classes">${f.classes.map(([n, c]) => `<span><i style="background:${esc(c)}"></i>${esc(n)}</span>`).join("")}</div>`; return; }
   const ticks = f.log ? [f.min, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100, f.max].filter((v, i, a) => v >= f.min && v <= f.max && a.indexOf(v) === i) : [0, 0.25, 0.5, 0.75, 1].map(x => f.min + x * (f.max - f.min)), at = v => 100 * (f.log ? Math.log(v / f.min) / Math.log(f.max / f.min) : (v - f.min) / (f.max - f.min)); let last = -99;
-  el.innerHTML = `<b>${esc(f.title)}</b>${f.units && f.units !== "1" ? ` <span class="mute">${esc(f.units)}</span>` : ""}<div class="scale" style="background:linear-gradient(90deg, ${f.stops.map(esc).join(", ")})"></div><div class="ticks">${ticks.filter(v => { const p = at(v), ok = p - last >= 13 || p > 99.9; if (ok) last = p; return ok; }).map((v, i, a) => i < a.length - 2 || i === a.length - 1 || at(a[a.length - 1]) - at(v) >= 13 ? `<span style="left:${at(v)}%">${num(v)}</span>` : "").join("")}</div>`;
+  el.innerHTML = `<b>${esc(fieldTitle(key, f))}</b>${f.units && f.units !== "1" ? ` <span class="mute">${esc(f.units)}</span>` : ""}<div class="scale" style="background:linear-gradient(90deg, ${f.stops.map(esc).join(", ")})"></div><div class="ticks">${ticks.filter(v => { const p = at(v), ok = p - last >= 13 || p > 99.9; if (ok) last = p; return ok; }).map((v, i, a) => i < a.length - 2 || i === a.length - 1 || at(a[a.length - 1]) - at(v) >= 13 ? `<span style="left:${at(v)}%">${num(v)}</span>` : "").join("")}</div>`;
 }
 function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], group: [], list: [] }, have = new Set();

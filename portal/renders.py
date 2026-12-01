@@ -116,7 +116,7 @@ def make(folder: Path, target: Path, products) -> list[str]:
 
 
 def legend() -> dict:
-    out = {k: {"title": t, "heading": h, "units": u, "log": log, "min": low, "max": high, "stops": hexes(colours(cmap)) if cmap else []} for k, (t, h, _, _, _, _, u, log, low, high, cmap) in FIELDS.items()}
+    out = {k: {"title": t, "heading": h, "level": level, "units": u, "log": log, "min": low, "max": high, "stops": hexes(colours(cmap)) if cmap else []} for k, (t, h, level, _, _, _, u, log, low, high, cmap) in FIELDS.items()}
     out["flags"]["classes"] = [["water", WATER], *MASKS.items()]
     return out
 

@@ -103,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
-                            "required": self.require_login, "may": self.may(user)}, body)
+                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user)}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -111,7 +111,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "only admins"}, body, 403 if user else 401)
             elif parts == ["api", "admin"]:
                 a = self.accounts
-                self.send_json({"users": a.users(), "jobs": self.jobs.view(), "audit": a.audit(),
+                self.send_json({"users": a.users(), "limits": a.order_defaults(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
@@ -251,7 +251,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -259,6 +259,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": True}, True, cookie=self.cookie(a.change_password(user, word("old"), word("new"))))
             elif action == "orders":
                 self.send_json({"id": a.save_order(user, data.get("name"), data.get("items"), data.get("kinds"))}, True)
+            elif action == "orders/place":
+                a.place_order(user, data.get("items"), data.get("kinds"))
+                self.send_json({"ok": True, "limits": a.order_limits(user)}, True)
             elif action == "requests":
                 self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
             elif action == "seen":

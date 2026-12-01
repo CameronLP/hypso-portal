@@ -360,3 +360,32 @@ def test_editing_requests(accounts):
     for n in ("pat", "boss"):
         with pytest.raises(AccountError):
             accounts.edit_request(who(n), r, ask)                   # under way
+
+
+def test_limits_of_orders(tmp_path):
+    now = [1000.0]
+    a = Accounts(tmp_path / "limits.sqlite", clock=lambda: now[0])
+    boss, ann = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("ann", "member")))
+    many = [f"c_{k}" for k in range(150)]
+    assert a.order_limits(ann) == {"max": 100, "wait": 0, "until": 0} == a.order_limits(None) and a.order_limits(boss)["max"] == 0
+    for act in (lambda: a.place_order(ann, many, ["L1C"]), lambda: a.save_order(ann, "x", many, ["L1C"])):
+        with pytest.raises(AccountError, match="at most 100"):
+            act()
+    a.place_order(boss, many, ["L1C"])
+    a.manage(boss, "limits", {"order_max": 5, "order_wait": 30})
+    a.place_order(ann, many[:5], ["L1C"])
+    a.place_order(ann, many[:5][::-1], ["L1C"])                       # the same order
+    with pytest.raises(AccountError, match="possible in 30 min"):
+        a.place_order(ann, many[:4], ["L1C"])
+    assert a.order_limits(ann)["until"] == 1000 + 1800
+    now[0] += 1801
+    a.place_order(ann, many[:4], ["L1C"])
+    a.manage(boss, "user_limits", {"name": "ann", "order_max": 0, "order_wait": 0})
+    a.place_order(ann, many, ["L1C"])
+    a.manage(boss, "user_limits", {"name": "ann", "order_max": 2, "order_wait": None})
+    assert a.order_limits(ann)["max"] == 2 and a.order_limits(ann)["wait"] == 30
+    for bad in ({"order_max": -1, "order_wait": 0}, {"order_max": "5", "order_wait": 0}, {"order_max": True, "order_wait": 0}, {"order_max": 5}, {"order_max": 9999, "order_wait": 0}):
+        with pytest.raises(AccountError):
+            a.manage(boss, "limits", bad)
+    with pytest.raises(AccountError, match="only admins"):
+        a.manage(ann, "limits", {"order_max": 0, "order_wait": 0})

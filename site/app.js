@@ -12,7 +12,8 @@ function tags(c, long) {
   return t.length ? `<span class="badges">${t.join("")}</span>` : "";
 }
 const stamp = c => Number.isFinite(c.ms) ? new Date(c.ms).toISOString().slice(0, 19).replace("T", " ") + " UTC" : "";
-const title = c => `${place(c)} | ${stamp(c)}`;
+const title = c => `${place(c)} | ${stamp(c)}`;      // in one line, for tips and the window
+const heading = c => `${esc(place(c))}<span class="when">${esc(stamp(c))}</span>`;
 function localTime(c) {                      // clock time at the capture's centre (time zone looked up offline)
   if (c.lat == null || !Number.isFinite(c.ms)) return "";
   try {
@@ -66,9 +67,28 @@ const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds"
 function read(key, other) { try { return JSON.parse(localStorage.getItem("hypso." + key)) ?? other; } catch { return other; } }
 function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); } catch { /* private window */ } $("#basket-count").textContent = basket.items.size; }
 const kind = p => [p.level, p.grp, p.method, p.label].filter(Boolean).join(" ");
-function toggleBasket(names, on) { for (const n of names) on ? basket.items.add(n) : basket.items.delete(n); keep(); }
+function toggleBasket(names, on) {            // false: it would be more than one order may have
+  const most = state.limits?.max || 0, after = on && most ? new Set([...basket.items, ...names]).size : 0;
+  if (on && most && after > most) { fail(`An order may have at most ${most} captures: ${basket.items.size} are in it, ${after - basket.items.size} more were chosen.`); return false; }
+  for (const n of names) on ? basket.items.add(n) : basket.items.delete(n); keep(); return true;
+}
+// "Add N to order", for what is listed or ticked
+function addAllButton(b, list, done) {
+  const usable = list.filter(c => c.processed), full = usable.length > 0 && usable.every(c => basket.items.has(c.name)), most = state.limits?.max || 0, much = !full && most > 0 && new Set([...basket.items, ...usable.map(c => c.name)]).size > most;
+  b.textContent = full ? `Remove ${usable.length} from order` : `Add ${usable.length} to order`; b.disabled = !usable.length || much; b.title = much ? `An order may have at most ${most} captures. Filter or choose fewer.` : "";
+  b.onclick = () => { if (toggleBasket(usable.map(c => c.name), !full)) done(); };
+}
+// taking the order out: the portal's limits (server, or kept in the browser without an account)
+async function placeOrder() {
+  if (state.user) { const r = await api("orders/place", { items: [...basket.items], kinds: [...basket.kinds] }); state.limits = r.limits; return; }
+  const { max, wait } = state.limits || {}, key = JSON.stringify([[...basket.items].sort(), [...basket.kinds].sort()]), last = read("placed", null);
+  if (max && basket.items.size > max) throw Error(`an order may have at most ${max} captures`);
+  if (last?.key === key) return; const left = wait && last ? last.time + wait * 6e4 - Date.now() : 0; if (left > 0) throw Error(`the next order is possible in ${Math.max(1, Math.round(left / 6e4))} min`);
+  try { localStorage.setItem("hypso.placed", JSON.stringify({ key, time: Date.now() })); } catch { /* */ }
+}
 // date (UTC) and a short number of what was chosen: the same files have the same number
 function orderId(names) { let h = 0x811c9dc5; for (const ch of [...names].sort().join("\n")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0; return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z_${h.toString(16).padStart(8, "0")}`; }
+const orderNote = n => { const l = state.limits || {}, wait = l.until ? Math.max(1, Math.round((l.until * 1000 - Date.now()) / 6e4)) : 0, parts = [l.max ? `At most ${l.max} captures in one order${n > l.max ? `: <b>${n - l.max} too many</b>` : ""}.` : "", l.wait ? `${l.wait} min between two orders${wait ? `: <b>the next one in ${wait} min</b> (the same order again is always possible)` : ""}.` : ""].filter(Boolean); return parts.length ? `<p class="mute small">${parts.join(" ")}</p>` : ""; };
 const orderSort = { key: "time", down: true };
 function showBasket() {
   if (state.may !== "order") return;
@@ -90,15 +110,16 @@ function showBasket() {
       <tbody>${rows.map(r => `<tr><td><a href="#/captures/${encodeURIComponent(r.c.name)}">${esc(r.c.name)}</a></td><td>${esc(r.place)}</td><td>${esc(r.time)}</td><td>${esc(r.satellite)}</td><td class="n">${r.files}</td><td class="n">${size(r.size)}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Remove from the order">×</button></td></tr>`).join("")}</tbody></table></div>` : ""}
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
-    <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">Request processing of these</a>` : ""}</div>
+    ${orderNote(caps.length)}<p class="problem" id="orderbad" role="alert"></p><div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">Request processing of these</a>` : ""}</div>
     ${state.user && state.may === "order" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}
     <pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
   if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; } } catch (err) { note.textContent = err.message; } };
   wireSetMenu(box, () => [...basket.items]);
   $("#close", box).onclick = () => box.close();
   $("#empty", box).onclick = () => { basket.items.clear(); keep(); showBasket(); };
-  $("#script", box).onclick = () => saveText(`hypso_order_${id}.sh`, lines);
-  $("#list", box).onclick = () => saveText(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n");
+  const take = async (name, text) => { try { await placeOrder(); saveText(name, text); } catch (e) { $("#orderbad", box).textContent = e.message; } };
+  $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines);
+  $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n");
   box.querySelectorAll("[data-kind]").forEach(i => i.onchange = () => { i.checked ? basket.kinds.add(i.dataset.kind) : basket.kinds.delete(i.dataset.kind); keep(); showBasket(); });
   box.querySelectorAll("[data-osort]").forEach(b => b.onclick = () => { const k = b.dataset.osort; if (orderSort.key === k) orderSort.down = !orderSort.down; else Object.assign(orderSort, { key: k, down: ["time", "files", "size"].includes(k) }); showBasket(); $(`[data-osort="${k}"]`, box).focus({ preventScroll: true }); });
   if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; box.scrollTop = was[2]; }
@@ -344,8 +365,8 @@ function timeline(el, { onChange }) {
 }
 
 // Explode view: captures that overlap where the map was clicked, spread out around that point with their pictures.
-const EXPLODE_MAX = 12;                      // more than these are listed in the side bar
-function explodeView(map, { choose, hover }) {
+const EXPLODE_MAX = 24;                      // the newest of them; all are in the side bar
+function explodeView(map, { choose, hover, all }) {
   const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
   let centre = null, list = [];
   const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; list.forEach(c => hover(c.name, false)); list = []; centre = null; };
@@ -360,9 +381,9 @@ function explodeView(map, { choose, hover }) {
     const at = spots.map(([x, y]) => [mx + x * sx, my + y * sy]);
     layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y]) => `<line x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
       ${list.map((c, k) => `<button type="button" class="burst" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
-      <div class="count">${captures.length} captures here <button type="button" data-close aria-label="Close">×</button></div>`;
+      <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-all>All in the side bar</button> <button type="button" data-close aria-label="Close">×</button></div>`;
     layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
-    layer.querySelector("[data-close]").onclick = close;
+    layer.querySelector("[data-close]").onclick = close; layer.querySelector("[data-all]").onclick = () => { close(); all(lngLat, captures); };
   }
   map.on("movestart", close); map.on("resize", close);
   window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
@@ -426,7 +447,7 @@ async function explorer(f, fixed, start = "map") {
       <span class="tools" data-for="table" hidden><b id="tcount"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" class="csvbtn" id="tcsv">CSV</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}</span>
       <span class="tools" data-for="show" hidden><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button><select id="gorder" aria-label="Order"></select><select id="gproduct" aria-label="Product"></select><select id="gview" aria-label="Picture"></select><select id="gspeed" aria-label="Time per picture"></select><span class="mute" id="gcount"></span></span>
       <span class="grow"></span><button type="button" id="full">Full screen</button><button type="button" class="sidebtn" id="hide-results">Captures</button></div>
-    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="slide" hidden><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (up to ${EXPLODE_MAX}). Off: always in the side bar"><input type="checkbox" id="ring"> explode view</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="slide" hidden><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (the newest ${EXPLODE_MAX}). Off: in the side bar"><input type="checkbox" id="ring"> explode view</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
@@ -467,11 +488,12 @@ async function explorer(f, fixed, start = "map") {
   const showAs = as => { $("#list").classList.toggle("lines", as === "lines"); document.querySelectorAll("[data-as]").forEach(b => { b.classList.toggle("on", b.dataset.as === as); b.setAttribute("aria-pressed", String(b.dataset.as === as)); }); try { localStorage.setItem("hypso.sideAs", JSON.stringify(as)); } catch { /* */ } };
   document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => showAs(b.dataset.as)); showAs(read("sideAs", "tiles"));
   // several captures at one place: a ring of pictures, or the side bar when they are too many for that
-  function many(lngLat, list, get) { if (list.length <= EXPLODE_MAX && read("ring", true)) return burst.open(lngLat, list); const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name)))); }
+  function many(lngLat, list, get) { if (read("ring", true)) return burst.open(lngLat, list); side(lngLat, list, get); }
+  function side(lngLat, list, get) { const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name)))); }
   const more = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) grow(room + TILES); }, { rootMargin: "600px" });
   function grow(to) {                          // tiles up to this number; more come when the end is scrolled to
     const list = $("#list"); if (!list) return more.disconnect(); const L = tiles(); list.querySelector(".end")?.remove();
-    const html = L.slice(room, to).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}" title="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span><span class="t">${esc(place(c))}<i> | </i></span><span class="w">${esc(stamp(c))}</span><br><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("");
+    const html = L.slice(room, to).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}" title="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("");
     const old = list.children.length; list.insertAdjacentHTML("beforeend", html); room = Math.min(to, L.length);
     for (const b of [...list.children].slice(old)) { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, !spot); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); }
     more.disconnect(); if (room < L.length) { list.insertAdjacentHTML("beforeend", `<p class="end mute">${L.length - room} more</p>`); more.observe(list.lastElementChild); }
@@ -484,9 +506,7 @@ async function explorer(f, fixed, start = "map") {
     const here = tiles(); if (spot) $("#spotname").textContent = `${spot.all.length} captures at this place`;
     $("#count").textContent = spot ? `${here.length} of ${spot.all.length} captures` : `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
     $("#csv").onclick = () => saveCsv(here);
-    const add = $("#add"), usable = here.filter(c => c.processed), allIn = usable.length && usable.every(c => basket.items.has(c.name));
-    add.textContent = allIn ? "Remove all from order" : `Add all ${usable.length} to order`; add.disabled = !usable.length;
-    add.onclick = () => { toggleBasket(usable.map(c => c.name), !allIn); update(); };
+    addAllButton($("#add"), here, () => update());
     $("#mode-many").textContent = `Captures (${here.length})`;
     const now = here.length + " " + here[0]?.name + " " + !!spot, to = now === listed ? Math.max(TILES, room) : TILES; listed = now; room = 0; $("#list").innerHTML = here.length ? "" : `<p class="mute">No captures.</p>`; if (here.length) grow(to);
   }
@@ -494,7 +514,7 @@ async function explorer(f, fixed, start = "map") {
   let view = null;
   function address() {
     const q = new URLSearchParams(FILTERS.filter(k => f[k] && !(fixed && k === "dataset")).map(k => [k, f[k]])); if (fixed && view !== "map") q.set("mode", view); if (view === "table") { q.set("sort", table.key); q.set("dir", table.down ? "down" : "up"); }
-    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : { map: "captures", table: "list", show: "gallery" }[view]}${String(q) ? "?" + q : ""}`);
+    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : { map: "captures", table: "list", show: "gallery" }[view]}${String(q) ? "?" + q : ""}`); state.lastExplore = location.hash;
   }
   const show = () => { pick(); draw(); };
   function update(fit) {
@@ -553,7 +573,7 @@ async function explorer(f, fixed, start = "map") {
     g.ondblclick = () => { setWidth(side, WIDTHS[side], true); map.resize(); };
     g.onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); setWidth(side, widths[side] + (side === "filters" ? d : -d), true); map.resize(); };
   }
-  wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireSetMenu($(".tools[data-for=table]"), () => shown.map(c => c.name)); wireShow($(".mapbar"), outlines); outlines();
+  wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); wireShow($(".mapbar"), outlines); outlines();
   const full = $("#full"); full.hidden = !box.requestFullscreen; full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : (view === "show" ? $(".mapbox") : box).requestFullscreen().catch(() => {});
   box.onfullscreenchange = () => { full.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; map.resize(); };
   const ring = $("#ring"); ring.checked = read("ring", true); ring.onchange = () => { try { localStorage.setItem("hypso.ring", JSON.stringify(ring.checked)); } catch { /* */ } burst.close(); };
@@ -582,7 +602,7 @@ async function explorer(f, fixed, start = "map") {
   $("#notime").onclick = () => showTime(false); $("#showtime").onclick = () => showTime(true); showTime(read("timeline", true) !== false);
   const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
   for (const layer of ["fp-fill", "point"]) {
-    map.on("mousemove", layer, e => { const c = state.byName.get(e.features[0].properties.name); map.getCanvas().style.cursor = "pointer"; popup.setLngLat(e.lngLat).setHTML(`<b>${esc(title(c))}</b><br>${esc(c.name)}${c.hasImages ? `<br><img alt="" width="120" src="${url(c, "images/thumb.webp")}">` : ""}`).addTo(map); });
+    map.on("mousemove", layer, e => { const c = state.byName.get(e.features[0].properties.name); map.getCanvas().style.cursor = "pointer"; popup.setLngLat(e.lngLat).setHTML(`<b>${heading(c)}</b><br>${esc(c.name)}${c.hasImages ? `<br><img alt="" width="120" src="${url(c, "images/thumb.webp")}">` : ""}`).addTo(map); });
     map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; popup.remove(); });
   }
   // calibration and validation sites: which are shown, and a list to jump to one
@@ -599,7 +619,7 @@ async function explorer(f, fixed, start = "map") {
     fill(); apply();
     document.addEventListener("click", function out(e) { const m = $("details.sites"); if (!m) return document.removeEventListener("click", out); if (m.open && !m.contains(e.target)) m.open = false; });
   }
-  const burst = explodeView(map, { choose: c => choose(c, false), hover });
+  const burst = explodeView(map, { choose: c => choose(c, false), hover, all: (at, list) => side(at, list) });
   map.on("click", async e => {                // one capture: choose it; several: explode view
     if (view !== "map") return; burst.close(); closeSpot();
     const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "point"] }), group = here.find(f => f.properties.cluster_id != null);
@@ -674,7 +694,7 @@ async function setPage(id) {
     <div class="row sethead"><h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><span class="row"><details class="cols" id="setcols" hidden><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-setcol="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" id="setcsv">CSV</button><span class="pair" role="group" aria-label="Show as"><button type="button" data-setas="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-setas="table" title="Table" aria-label="Table">☰</button></span></span></div><div id="setbody"></div></div>`;
   document.title = `${x.name} - HYPSO Data Portal`;
   const bad = $(".problem"), act = async (a, d, after) => { try { const r = await api("sets/" + a, d); await loadSets(); (after || (() => setPage(id)))(r); } catch (e) { bad.textContent = e.message; } };
-  $("#toorder").onclick = e => { const n = known.filter(c => c.processed).map(c => c.name); toggleBasket(n, true); e.target.textContent = `${n.length} in order`; };
+  $("#toorder").onclick = e => { const n = known.filter(c => c.processed).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in order`; };
   if ($("#copy")) $("#copy").onclick = () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { location.hash = `#/sets/${r.id}`; });
   if ($("#del")) $("#del").onclick = () => { if (confirm(`Delete the dataset ${x.name}? Captures and their files stay.`)) act("delete", { id: x.id }, () => { location.hash = "#/datasets"; }); };
   // its captures: tiles, or a table with the columns of the list page
@@ -711,7 +731,7 @@ function datasetsPage() {
 const orderButton = c => c.processed && state.may === "order" ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
-  return `<div class="panel card"><div class="row nowrap"><b>${esc(title(c))}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${datasetMenu([c.name])}${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
+  return `<div class="panel card"><div class="row nowrap"><b>${heading(c)}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${datasetMenu([c.name])}${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
 function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
@@ -757,9 +777,8 @@ async function capturePage(name, dataset, tab = "overview") {
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
-  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${esc(title(c))}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div><div class="row">${datasetMenu([c.name])}${orderButton(c)}</div></div>
-    <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div></div>
-    <nav class="side" aria-label="Parts of this capture">${treeHtml(tree, base(c), now.id)}</nav>
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div><div class="row"><span class="pair">${[["Newer", list[i - 1], "‹ Newer"], ["Older", list[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span>${datasetMenu([c.name])}${orderButton(c)}</div></div></div>
+    <nav class="side" aria-label="Parts of this capture"><a class="backto" href="${esc(state.lastExplore || (dataset ? "#/datasets/" + encodeURIComponent(dataset) : "#/captures"))}">‹ ${state.lastExplore ? "Back to the captures" : dataset ? esc(state.datasets.find(d => d.name === dataset)?.title || dataset) : "All captures"}</a>${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
   document.title = `${title(c)} - ${c.name}`;
   wirePanel($(".capture-head"), c); wireSetMenu($(".capture-head"), [c.name]);
@@ -943,7 +962,7 @@ async function inboxPage() {
 }
 async function whoAmI() {
   const before = state.user?.name;
-  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
+  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
   document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in";
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
@@ -988,23 +1007,34 @@ const MODES = [["map", "Map"], ["table", "Table"], ["show", "Slideshow"]];
 // the table of the explorer
 function tableView({ el, sort, list, chosen, choose, changed }) {
   const saved = read("columns", null), on = new Set(Array.isArray(saved) ? saved : COLUMNS.filter(k => k[4]).map(k => k[0])); on.add("name");
-  const tab = $("table", el), t = { key: COLUMNS.some(k => k[0] === sort.key) ? sort.key : "time", room: 200 }; t.down = sort.dir ? sort.dir === "down" : t.key === "time"; let found = [];
+  const tab = $("table", el), t = { key: COLUMNS.some(k => k[0] === sort.key) ? sort.key : "time", room: 200 }; t.down = sort.dir ? sort.dir === "down" : t.key === "time"; let found = [], last = null; const picked = new Set();
+  t.picked = () => found.filter(c => picked.has(c.name));
   t.mark = scroll => { tab.querySelectorAll("tr[data-row]").forEach(r => r.classList.toggle("chosen", r.dataset.row === chosen()?.name)); if (scroll) $("tr.chosen", tab)?.scrollIntoView({ block: "center" }); };
   t.draw = () => {
     const cols = COLUMNS.filter(k => on.has(k[0])); found = sorted(list(), t.key, t.down);
-    const usable = found.filter(c => c.processed), full = usable.length && usable.every(c => basket.items.has(c.name)), was = [el.scrollTop, el.scrollLeft];
-    $("#tcount").textContent = `${found.length} capture${found.length === 1 ? "" : "s"}`; const add = $("#tadd"); add.textContent = full ? "Remove all from order" : `Add all ${usable.length} to order`; add.disabled = !usable.length; add.onclick = () => { toggleBasket(usable.map(c => c.name), !full); t.draw(); }; $("#tcsv").disabled = !found.length;
-    tab.innerHTML = `<thead><tr><th class="pickcol"><span class="sr">In order</span></th>${cols.map(k => `<th aria-sort="${k[0] === t.key ? (t.down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k[0]}">${esc(k[1])}<i>${k[0] === t.key ? (t.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead>
-      <tbody>${found.slice(0, t.room).map(c => `<tr data-row="${esc(c.name)}"><td class="pickcol"><input type="checkbox" data-pick="${esc(c.name)}" aria-label="${esc(c.name)} in order" ${basket.items.has(c.name) ? "checked" : ""} ${c.processed ? "" : "disabled"}></td>${cols.map(k => { const v = k[2](c), x = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}">${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(x)}</a>` : esc(x)}</td>`; }).join("")}</tr>`).join("")}</tbody>${found.length > t.room ? `<tfoot><tr><td colspan="${cols.length + 1}"><button type="button" id="more">Show ${Math.min(500, found.length - t.room)} more of ${found.length - t.room}</button></td></tr></tfoot>` : ""}`;
-    [el.scrollTop, el.scrollLeft] = was; t.mark(); const more = $("#more", tab); if (more) more.onclick = () => { t.room += 500; t.draw(); };
+    const was = [el.scrollTop, el.scrollLeft]; for (const n of [...picked]) if (!found.some(c => c.name === n)) picked.delete(n);   // what is filtered out is not ticked any more
+    tab.innerHTML = `<thead><tr><th class="pickcol"><input type="checkbox" id="pickall" aria-label="Tick all" title="Tick all ${found.length}"></th>${cols.map(k => `<th aria-sort="${k[0] === t.key ? (t.down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k[0]}">${esc(k[1])}<i>${k[0] === t.key ? (t.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead>
+      <tbody>${found.slice(0, t.room).map(c => `<tr data-row="${esc(c.name)}" class="${basket.items.has(c.name) ? "ordered" : ""}"><td class="pickcol"><input type="checkbox" data-pick="${esc(c.name)}" aria-label="Tick ${esc(c.name)}" ${picked.has(c.name) ? "checked" : ""}></td>${cols.map(k => { const v = k[2](c), x = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}">${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(x)}</a>${basket.items.has(c.name) ? ` <span class="tag">in order</span>` : ""}` : esc(x)}</td>`; }).join("")}</tr>`).join("")}</tbody>${found.length > t.room ? `<tfoot><tr><td colspan="${cols.length + 1}"><button type="button" id="more">Show ${Math.min(500, found.length - t.room)} more of ${found.length - t.room}</button></td></tr></tfoot>` : ""}`;
+    [el.scrollTop, el.scrollLeft] = was; t.mark(); tools(); const more = $("#more", tab); if (more) more.onclick = () => { t.room += 500; t.draw(); };
   };
+  function tools() {                          // act on what is ticked; the CSV on all when nothing is
+    const p = t.picked(), all = $("#pickall", tab); $("#tcount").textContent = p.length ? `${p.length} of ${found.length} ticked` : `${found.length} capture${found.length === 1 ? "" : "s"}`;
+    all.checked = p.length > 0 && p.length === found.length; all.indeterminate = p.length > 0 && p.length < found.length;
+    addAllButton($("#tadd"), p, () => t.draw()); if (!p.length) { $("#tadd").textContent = "Add to order"; $("#tadd").title = "Tick captures first"; } else if (!p.some(c => c.processed)) $("#tadd").title = "None of these is processed";
+    $("#tcsv").disabled = !found.length; $("#tcsv").textContent = p.length ? `CSV (${p.length})` : "CSV"; const m = $(".tools[data-for=table] .setmenu"); if (m) m.hidden = !p.length;
+  }
   tab.onclick = e => {
+    const pick = e.target.closest("[data-pick]");
+    if (pick) {                               // with shift: all between this and the one before
+      const rows = [...tab.querySelectorAll("[data-pick]")], i = rows.indexOf(pick), k = rows.findIndex(x => x.dataset.pick === last), range = e.shiftKey && k >= 0 ? rows.slice(Math.min(i, k), Math.max(i, k) + 1) : [pick];
+      for (const x of range) { x.checked = pick.checked; pick.checked ? picked.add(x.dataset.pick) : picked.delete(x.dataset.pick); } last = pick.dataset.pick; return tools();
+    }
+    if (e.target.id === "pickall") { picked.clear(); if (e.target.checked) found.forEach(c => picked.add(c.name)); return t.draw(); }
     const b = e.target.closest("[data-sort]"), r = e.target.closest("tr[data-row]");
     if (b) { const k = b.dataset.sort; if (k === t.key) t.down = !t.down; else { t.key = k; const v = found.map(COLUMNS.find(x => x[0] === k)[2]).find(x => !blank(x)); t.down = typeof v === "number" || k === "time" || k === "local"; } t.draw(); changed(); $(`[data-sort="${k}"]`, tab).focus({ preventScroll: true }); }
     else if (r && !e.target.closest("a, input")) choose(state.byName.get(r.dataset.row));
   };
-  tab.onchange = e => { const n = e.target.dataset.pick; if (n) { toggleBasket([n], e.target.checked); t.draw(); $(`[data-pick="${CSS.escape(n)}"]`, tab)?.focus({ preventScroll: true }); } };
-  $("#tcsv").onclick = () => saveCsv(found);
+  $("#tcsv").onclick = () => { const p = t.picked(); saveCsv(p.length ? p : found); };
   page.querySelectorAll("[data-col]").forEach(i => { i.checked = on.has(i.dataset.col); i.onchange = () => { i.checked ? on.add(i.dataset.col) : on.delete(i.dataset.col); try { localStorage.setItem("hypso.columns", JSON.stringify([...on])); } catch { /* */ } t.draw(); }; });
   return t;
 }
@@ -1102,7 +1132,7 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide }) {
     $("#gnone").hidden = !!all.length; $(".gcap", stage).hidden = !all.length; if (!all.length) { $("#gcount").textContent = ""; $("#gpic").hidden = true; clearTimeout(timer); overlay.set({ chosen: null }); }
   }
   const arrange = first => { const now = first || list[at]; list = set.order === "random" ? shuffled(all) : [...all].sort((a, b) => set.order === "new" ? b.ms - a.ms : set.order === "old" ? a.ms - b.ms : place(a).localeCompare(place(b)) || b.ms - a.ms); const i = list.indexOf(now); if (set.order === "random" && i > 0) { list.splice(i, 1); list.unshift(now); } at = set.order === "random" ? 0 : Math.max(0, i); };
-  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${list.length}`; onSlide(c); }
+  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${heading(c)}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${list.length}`; onSlide(c); }
   const still = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; };
   function fly(c, n) {                        // flies from capture to capture, and lays its RGB in its place
     $("#gpic").hidden = true; stage.classList.remove("picture"); map.setProjection({ type: set.view === "globe" ? "globe" : "mercator" }); map.resize();
@@ -1197,11 +1227,14 @@ async function adminPage(tab = "users") {
   const link = token => `${location.href.split("#")[0]}#/join/${token}`;
   const showLink = (who, token) => { const box = $("#link"); box.innerHTML = `<p>Give this link to <b>${esc(who)}</b>. It works once, for 7 days. Anyone who has it can set the password.</p><div class="row nowrap"><pre>${esc(link(token))}</pre><button type="button" data-copy-link>Copy</button></div>`; $("[data-copy-link]").onclick = async e => { try { await navigator.clipboard.writeText(link(token)); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select it"; } }; box.hidden = false; };
   if (tab === "users") {
+    const limitOf = (u, k) => `<input type="number" min="0" data-limit="${k}" value="${u[k] ?? ""}" placeholder="${u.role === "admin" ? "none" : d.limits[k] || "none"}" aria-label="${k === "order_max" ? "Captures in one order" : "Minutes between orders"} of ${esc(u.name)}">`;
     el.innerHTML = `<form class="row save" id="inv"><input name="name" placeholder="Name (a-z 0-9 . _ -)" required maxlength="32"><select name="role" aria-label="Role"><option>member</option><option>downloader</option><option>viewer</option><option>admin</option></select><button class="primary">Invite</button><span class="problem" role="alert"></span></form><div id="link" class="card" hidden></div>
-      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Approves, may</th><th>State</th><th>Last sign in</th><th></th></tr></thead><tbody>${d.users.map(u => `<tr data-u="${esc(u.name)}"><td><b>${esc(u.name)}</b>${u.name === state.user.name ? " (you)" : ""}</td><td>${u.name === state.user.name ? esc(u.role) : `<select data-role aria-label="Role of ${esc(u.name)}">${["viewer", "downloader", "member", "admin"].map(r => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`}</td><td>${["processing", "target"].map(k => `<label class="check small"><input type="checkbox" data-approve value="${k}" ${u.approves.split(" ").includes(k) ? "checked" : ""}> ${k}</label>`).join("")}<label class="check small"><input type="checkbox" data-publish ${u.publishes || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> publish datasets</label><label class="check small"><input type="checkbox" data-starter ${u.starts || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> start processing</label></td><td>${u.enabled ? (u.joined ? "active" : "invited") : "<b>disabled</b>"}</td><td>${esc(ago(u.last_login))}</td><td class="acts">${u.name === state.user.name ? "" : `<button data-reset>Reset link</button> <button data-en="${u.enabled ? 0 : 1}">${u.enabled ? "Disable" : "Enable"}</button> <button data-rm>Remove</button>`}</td></tr>`).join("")}</tbody></table></div>
-      <p class="mute small">Viewer: looks only, no downloads, orders or requests. Downloader: looks and downloads, no orders or requests. Member: also orders, requests and datasets. Admin: also this page. Approves: whoever is ticked is told of new requests of that kind (a number beside their name at the top) and approves or denies them, whatever their role; not their own. Start processing: approvers of processing with this can also queue or run what was approved. Disabling ends the account's sessions. Removing deletes its orders and requests.</p>`;
+      <form class="row save" id="limits"><b>Orders, unless set for a person:</b><label class="check">at most <input type="number" name="order_max" min="0" max="5000" value="${d.limits.order_max}" required> captures in one,</label><label class="check"><input type="number" name="order_wait" min="0" max="10080" value="${d.limits.order_wait}" required> minutes between two</label><button>Save</button><span class="mute small">0: no limit</span><span class="problem" role="alert"></span></form>
+      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Approves, may</th><th>Orders: captures, minutes</th><th>State</th><th>Last sign in</th><th></th></tr></thead><tbody>${d.users.map(u => `<tr data-u="${esc(u.name)}"><td><b>${esc(u.name)}</b>${u.name === state.user.name ? " (you)" : ""}</td><td>${u.name === state.user.name ? esc(u.role) : `<select data-role aria-label="Role of ${esc(u.name)}">${["viewer", "downloader", "member", "admin"].map(r => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`}</td><td>${["processing", "target"].map(k => `<label class="check small"><input type="checkbox" data-approve value="${k}" ${u.approves.split(" ").includes(k) ? "checked" : ""}> ${k}</label>`).join("")}<label class="check small"><input type="checkbox" data-publish ${u.publishes || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> publish datasets</label><label class="check small"><input type="checkbox" data-starter ${u.starts || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> start processing</label></td><td class="limits">${limitOf(u, "order_max")}${limitOf(u, "order_wait")}</td><td>${u.enabled ? (u.joined ? "active" : "invited") : "<b>disabled</b>"}</td><td>${esc(ago(u.last_login))}</td><td class="acts">${u.name === state.user.name ? "" : `<button data-reset>Reset link</button> <button data-en="${u.enabled ? 0 : 1}">${u.enabled ? "Disable" : "Enable"}</button> <button data-rm>Remove</button>`}</td></tr>`).join("")}</tbody></table></div>
+      <p class="mute small">Viewer: looks only, no downloads, orders or requests. Downloader: looks and downloads, no orders or requests. Member: also orders, requests and datasets. Admin: also this page. Approves: whoever is ticked is told of new requests of that kind (a number beside their name at the top) and approves or denies them, whatever their role; not their own. Start processing: approvers of processing with this can also queue or run what was approved. Orders: how many captures one order may have and how many minutes are between two; empty is the default above (admins: no limit), 0 is no limit. The same order can always be taken out again. Disabling ends the account's sessions. Removing deletes its orders and requests.</p>`;
+    onForm($("#limits"), async f => { await api("admin/limits", { order_max: +f.order_max, order_wait: +f.order_wait }); await whoAmI(); await adminPage("users"); $("#limits .problem").textContent = "Saved."; });
     onForm($("#inv"), async f => { const r = await api("admin/invite", f); await adminPage("users"); showLink(f.name, r.token); });
-    el.querySelectorAll("tr[data-u]").forEach(tr => { const n = tr.dataset.u, q = s => $(s, tr); if (q("[data-role]")) q("[data-role]").onchange = e => act("role", { name: n, role: e.target.value }); if (q("[data-starter]")) q("[data-starter]").onchange = e => act("starter", { name: n, on: e.target.checked }); if (q("[data-publish]")) q("[data-publish]").onchange = e => act("publisher", { name: n, on: e.target.checked }); tr.querySelectorAll("[data-approve]").forEach(b => b.onchange = () => act("approver", { name: n, kinds: [...tr.querySelectorAll("[data-approve]:checked")].map(x => x.value) }, async () => { await whoAmI(); adminPage(tab); })); if (q("[data-reset]")) q("[data-reset]").onclick = () => act("reset", { name: n }, r => showLink(n, r.token)); if (q("[data-en]")) q("[data-en]").onclick = e => act("enabled", { name: n, enabled: +e.target.dataset.en }); if (q("[data-rm]")) q("[data-rm]").onclick = () => { if (confirm(`Remove ${n}, with its orders and requests?`)) act("remove", { name: n }); }; });
+    el.querySelectorAll("tr[data-u]").forEach(tr => { const n = tr.dataset.u, q = s => $(s, tr); tr.querySelectorAll("[data-limit]").forEach(i => i.onchange = () => { const v = k => { const x = q(`[data-limit=${k}]`).value; return x === "" ? null : +x; }; act("user_limits", { name: n, order_max: v("order_max"), order_wait: v("order_wait") }, async () => { await whoAmI(); adminPage(tab); }); }); if (q("[data-role]")) q("[data-role]").onchange = e => act("role", { name: n, role: e.target.value }); if (q("[data-starter]")) q("[data-starter]").onchange = e => act("starter", { name: n, on: e.target.checked }); if (q("[data-publish]")) q("[data-publish]").onchange = e => act("publisher", { name: n, on: e.target.checked }); tr.querySelectorAll("[data-approve]").forEach(b => b.onchange = () => act("approver", { name: n, kinds: [...tr.querySelectorAll("[data-approve]:checked")].map(x => x.value) }, async () => { await whoAmI(); adminPage(tab); })); if (q("[data-reset]")) q("[data-reset]").onclick = () => act("reset", { name: n }, r => showLink(n, r.token)); if (q("[data-en]")) q("[data-en]").onclick = e => act("enabled", { name: n, enabled: +e.target.dataset.en }); if (q("[data-rm]")) q("[data-rm]").onclick = () => { if (confirm(`Remove ${n}, with its orders and requests?`)) act("remove", { name: n }); }; });
   } else if (tab === "jobs") {
     const draw = js => { el.innerHTML = `<p class="mute">Rescans read what is there; nothing here starts processing of captures. They run in the background; you can leave.</p>${js.map(j => `<div class="line jobline"><button data-job="${j.name}" ${j.state === "running" ? "disabled" : ""} class="${j.name === "all" ? "primary" : ""}">${j.state === "running" ? "Running" : "Start"}</button><div><b>${esc(j.title)}</b>${j.state ? `<div class="mute small">${j.state === "running" ? `since ${esc(ago(j.started))}${j.now && j.now !== j.name ? ", " + esc(j.now) : ""}` : `${esc(j.state)} ${esc(ago(j.ended))}${j.now ? ": " + esc(j.now) : ""}`}</div>${j.text && j.state !== "running" ? `<details><summary class="small">log</summary><pre>${esc(j.text)}</pre></details>` : ""}` : ""}</div></div>`).join("")}`; el.querySelectorAll("[data-job]").forEach(b => b.onclick = () => act("run", { job: b.dataset.job }, () => setTimeout(poll, 300))); };
     const poll = async () => { if (location.hash !== at && location.hash !== "#/admin/jobs") return; const x = await api("admin").catch(() => null); if (!x || !document.body.contains(el)) return; draw(x.jobs); if (x.jobs.some(j => j.state === "running")) setTimeout(poll, 3000); };
@@ -1285,6 +1318,7 @@ const PAGES = {
       ["Password", "Only a one-way hash (scrypt); nobody can read it", "Until changed or the account is removed"],
       ["Times the account was made and last signed in", "Management of accounts", "Until the account is removed"],
       ["Session", "To keep you signed in, as a hash of the cookie", "30 days, or until you sign out"],
+      ["Last order", "Its time and a checksum, for the limits on orders", "Until the next order or the account is removed"],
       ["Saved orders", "Only you see them in the portal", "Until you delete them or the account is removed"],
       ["Requests (captures or target, dates, your reason, the answer)", "Seen by the portal's admins and by the approvers of such requests; the answer carries the name of who gave it", "Until you withdraw an open one or the account is removed"],
       ["Datasets you make", "Seen by you, whom you share them with, or everyone if published, with your account name", "Until you delete them or the account is removed"],
@@ -1336,7 +1370,7 @@ const ICONS = {                               // line drawings on a 24 x 24 grid
 };
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const shuffled = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const tileLink = c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`;
+const tileLink = c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`;
 // the newest captures on a map on the home page, one after the other
 const FRONT_SECONDS = 9;
 async function frontMap(list) {

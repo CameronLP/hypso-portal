@@ -46,10 +46,13 @@ CREATE TABLE IF NOT EXISTS set_items (collection INTEGER NOT NULL REFERENCES set
 CREATE TABLE IF NOT EXISTS set_people (collection INTEGER NOT NULL REFERENCES sets(id), user INTEGER NOT NULL REFERENCES users(id), edit INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (collection, user));
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), time REAL NOT NULL, text TEXT NOT NULL,
     link TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
-COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0"},                  # added to databases made before
+ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
+COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
+                     "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
@@ -116,7 +119,7 @@ class Accounts:
 
     def users(self) -> list[dict]:
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, publishes, starts, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
+            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, publishes, starts, order_max, order_wait, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
 
     def set_approver(self, name: str, kinds) -> None:
         if not isinstance(kinds, list) or any(k not in KINDS for k in kinds):
@@ -168,7 +171,7 @@ class Accounts:
         name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
-        if action in ("reset", "role", "enabled", "remove", "approver", "publisher", "starter") and name not in known:
+        if action in ("reset", "role", "enabled", "remove", "approver", "publisher", "starter", "user_limits") and name not in known:
             raise AccountError("no such account")
         if action in ("role", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
@@ -189,6 +192,17 @@ class Accounts:
         elif action in ("publisher", "starter"):
             with self._db() as db:
                 db.execute(f"UPDATE users SET {'publishes' if action == 'publisher' else 'starts'} = ? WHERE name = ?", (1 if data.get("on") else 0, name))
+        elif action == "limits":
+            values = {k: self._limit(k, data.get(k)) for k in ORDER_LIMITS}
+            if None in values.values():
+                raise AccountError("give both limits; 0 is no limit")
+            with self._db() as db:
+                db.executemany("INSERT INTO options (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", values.items())
+            name = ", ".join(f"{k} {v}" for k, v in values.items())
+        elif action == "user_limits":
+            values = {k: self._limit(k, data.get(k)) for k in ORDER_LIMITS}
+            with self._db() as db:
+                db.execute("UPDATE users SET order_max = ?, order_wait = ? WHERE name = ?", (values["order_max"], values["order_wait"], name))
         elif action == "remove":
             self.remove(name)
         elif action == "decide":
@@ -380,12 +394,59 @@ class Accounts:
             rows = db.execute("SELECT id, name, created, items, kinds FROM orders WHERE user = ? ORDER BY created DESC", (user["id"],)).fetchall()
         return [{**dict(r), "items": json.loads(r["items"]), "kinds": json.loads(r["kinds"])} for r in rows]
 
+    @staticmethod
+    def _limit(name: str, value):
+        """A limit from the admin page: None (the default holds) or a number, 0 for no limit."""
+        most = ORDER_LIMITS[name][1]
+        if value is not None and (not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= most):
+            raise AccountError(f"limits are whole numbers from 0 (no limit) to {most}")
+        return value
+
+    def order_defaults(self) -> dict:
+        with self._db() as db:
+            kept = {r["name"]: r["value"] for r in db.execute("SELECT name, value FROM options")}
+        return {k: kept.get(k, v[0]) for k, v in ORDER_LIMITS.items()}
+
+    def order_limits(self, user: dict | None) -> dict:
+        """max captures in one order, minutes between two (0: no limit), and until when the next one has to wait (0: not). One's own
+        limits come before the defaults; admins have none unless they are given some."""
+        default = self.order_defaults()
+        if user is None:
+            return {"max": default["order_max"], "wait": default["order_wait"], "until": 0}
+        with self._db() as db:
+            own = db.execute("SELECT order_max, order_wait, last_order FROM users WHERE id = ?", (user["id"],)).fetchone()
+        value = lambda k: own[k] if own[k] is not None else 0 if user["role"] == "admin" else default[k]  # noqa: E731
+        until = own["last_order"] + 60 * value("order_wait") if own["last_order"] else 0
+        return {"max": value("order_max"), "wait": value("order_wait"), "until": until if value("order_wait") and until > self.clock() else 0}
+
+    def _check_size(self, user: dict, items) -> None:
+        most = self.order_limits(user)["max"]
+        if most and len(set(items)) > most:
+            raise AccountError(f"an order may have at most {most} captures")
+
+    def place_order(self, user: dict, items, kinds) -> None:
+        """An order is taken out as a script or list. The same order again is not a new one."""
+        ok = lambda x, n: isinstance(x, list) and 0 < len(x) <= n and all(isinstance(v, str) and len(v) <= 120 for v in x)  # noqa: E731
+        if may(user["role"]) != "order":
+            raise AccountError("your account cannot order")
+        if not ok(items, 5000) or not ok(kinds, 100):
+            raise AccountError("an order needs captures and files")
+        self._check_size(user, items)
+        key, now, wait = digest(json.dumps([sorted(set(items)), sorted(set(kinds))])), self.clock(), 60 * self.order_limits(user)["wait"]
+        with self._db() as db:
+            done = db.execute("UPDATE users SET last_order = ?, last_order_key = ? WHERE id = ? AND last_order_key != ? AND (last_order IS NULL OR last_order + ? <= ?)",
+                              (now, key, user["id"], key, wait, now)).rowcount
+            last = db.execute("SELECT last_order, last_order_key FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not done and last["last_order_key"] != key:
+            raise AccountError(f"the next order is possible in {max(1, round((last['last_order'] + wait - now) / 60))} min")
+
     def save_order(self, user: dict, name, items, kinds) -> int:
         ok = lambda x, n: isinstance(x, list) and len(x) <= n and all(isinstance(v, str) and len(v) <= 120 for v in x)  # noqa: E731
         if may(user["role"]) != "order":
             raise AccountError("your account cannot save orders")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not ok(items, 5000) or not items or not ok(kinds, 100):
             raise AccountError("an order needs a name and captures")
+        self._check_size(user, items)
         with self._db() as db:
             if db.execute("SELECT count(*) FROM orders WHERE user = ?", (user["id"],)).fetchone()[0] >= 200:
                 raise AccountError("200 orders at most: delete some")

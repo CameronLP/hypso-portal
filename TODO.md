@@ -43,6 +43,16 @@
    two side by side (maps, spectra, differences, matchup statistics), and clear labels everywhere of what is shown. The pipeline part is
    TODO 12 of hypso-prod's `PLAN.md`. The catalog, reports, swaths and facts must be kept per profile (folders already are). Goes with
    items 3, 4 (provenance, reprocessing) and 7 (methods of a request).
+17. **Logs** for admins, in the portal, searchable and as CSV like the request tables:
+   - processing: each job and capture with its steps, start, end, duration, result and error, what started it (queue, request, admin), provenance;
+     links to the full log files; failures and slow steps stand out. From `state.json`, `run.status` and the logs of `queue.sh` and `run_dataset.sh`;
+   - users: sign-ins and failed ones, orders taken out, downloads, requests made and answered, datasets made, shared and published, changes of
+     accounts and settings. Now only the actions of admins and approvers are kept (Management, Log, the newest 50 shown);
+   - the server: starts, errors, rescans.
+   To decide: what is kept about people, for how long, who sees it, and whether downloads are logged per person. The privacy page must
+   say it before it is switched on (it says now that no access log is written). Old entries removed by themselves.
+18. **Limits of the account request form**: e-mail notices (the admin sends the link by hand now); visitors can do more than viewers unless the
+   server runs with `--visitors view`, so a base account is only a step up with that.
 
 ## Public repository
 

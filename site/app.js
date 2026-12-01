@@ -1145,17 +1145,42 @@ const ICONS = {                               // line drawings on a 24 x 24 grid
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const shuffled = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const tileLink = c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`;
+// the newest captures on a map on the home page, one after the other
+const FRONT_SECONDS = 9;
+async function frontMap(list) {
+  const box = $(".latest"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches; if (!list.length) { box.hidden = true; return; }
+  let at = 0, timer = null, playing = !calm, turn = 0, globe = read("frontGlobe", true), over = null;
+  const map = makeMap($(".map", box), { globe }); map.scrollZoom.disable(); map.keyboard.disable(); map.touchZoomRotate.disableRotation();
+  const bar = $(".gbar i", box), caption = c => { const a = $("#lcap"); a.href = `#/captures/${encodeURIComponent(c.name)}`; a.innerHTML = `<small>${at ? `${at + 1} of the ${list.length} newest captures` : "Most recent capture"}</small><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span><small>${esc(c.name)}</small>${tags(c)}`; };
+  const wait = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; if (!playing || list.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${FRONT_SECONDS}s linear`; bar.style.width = "100%"; timer = setTimeout(() => go(1), FRONT_SECONDS * 1000); };
+  function show(first) {
+    const c = list[at], n = ++turn, pad = { top: 50, bottom: 150, left: 30, right: 30 }, b = bounds([c]), next = list[(at + 1) % list.length]; caption(c); over.set({ chosen: c }); new Image().src = url(next, "images/map.webp");
+    const cam = map.cameraForBounds(b, { padding: pad, maxZoom: 7 }); clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0";
+    if (first || calm || !cam) { map.fitBounds(b, { padding: pad, maxZoom: 7, animate: false }); wait(); } else { map.flyTo({ ...cam, duration: 4000, curve: 1.5, essential: true }); setTimeout(() => { if (n === turn && document.body.contains(box)) wait(); }, 4200); }
+  }
+  function go(d) { if (!document.body.contains(box)) return; at = (at + d + list.length) % list.length; show(); }
+  const label = () => { $("#lplay").textContent = playing ? "❚❚" : "▶"; $("#lplay").setAttribute("aria-label", playing ? "Pause" : "Play"); $("#lglobe").textContent = globe ? "2D" : "3D"; $("#lglobe").title = globe ? "Flat map" : "Globe"; };
+  caption(list[0]); label();
+  const hide = () => { if (document.hidden) clearTimeout(timer); else if (over) wait(); }; document.addEventListener("visibilitychange", hide);
+  gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
+  await ready(map); if (!document.body.contains(box)) return;
+  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); map.setPaintProperty("fp-line", "line-opacity", 0.35); setBase(map, baseStart());
+  showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 }); show(true);
+  $("#lprev").onclick = () => go(-1); $("#lnext").onclick = () => go(1); $("#lplay").onclick = () => { playing = !playing; label(); wait(); };
+  $("#lglobe").onclick = () => { globe = !globe; map.setProjection({ type: globe ? "globe" : "mercator" }); label(); try { localStorage.setItem("hypso.frontGlobe", JSON.stringify(globe)); } catch { /* */ } };
+}
 const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""}</p></div>`;
 function home() {
   const processed = state.captures.filter(c => c.processed), newest = processed.slice(0, 12), latest = processed.find(c => c.hasImages);
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="front"><div class="frontleft"><div class="entries"><a class="entry" href="#/captures">${icon("globe")}<span><b>Explore</b>Map and globe, filters and timeline</span></a><a class="entry" href="#/list">${icon("list")}<span><b>List</b>All captures as a sortable table, with CSV</span></a><a class="entry" href="#/gallery">${icon("play")}<span><b>Gallery</b>Slideshow of captures, in order or at random</span></a><a class="entry" href="#/datasets">${icon("layers")}<span><b>Datasets</b>Captures grouped for a purpose</span></a></div>
-    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<a class="latest" href="#/captures/${encodeURIComponent(latest.name)}"><img alt="RGB of the most recent capture, ${esc(latest.name)}" src="${url(latest, "images/map.webp")}"><span><small>Most recent capture</small><b>${esc(place(latest))}</b>${esc(stamp(latest))}<small>${esc(latest.name)}</small>${tags(latest)}</span></a>` : ""}</div>
+    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button></div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
     <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="cards">${state.datasets.map(datasetCard).join("")}</div></details>
     <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute">${newest.length} of ${processed.length} processed</span></summary><div class="thumbs">${newest.map(tileLink).join("")}</div></details>
     <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><p><button type="button" id="again">Refresh</button></p><div class="thumbs" id="randoms"></div></details></div>`;
   const draw = () => { $("#randoms").innerHTML = shuffled(processed.filter(c => c.hasImages)).slice(0, 12).map(tileLink).join(""); }; draw(); $("#again").onclick = draw;
+  if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners).slice(0, 12)).catch(fail);
   const open = read("folds", {});              // which are open is kept in this browser
   page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };

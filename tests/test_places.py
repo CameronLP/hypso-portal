@@ -4,15 +4,23 @@ import sqlite3
 from portal import places
 
 
-def test_names():
-    assert places.name_of({"address": {"city": "Venice", "state": "Veneto", "country": "Italy"}}) == "Venice, Italy"
-    assert places.name_of({"address": {"state": "Maryland", "country": "United States"}}) == "Maryland, United States"
+def test_names_are_locality_and_country():
+    def name(**a):
+        return places.name_of({"address": a})
+    assert name(city="Venice", state="Veneto", country="Italy") == "Venice, Italy"
+    assert name(county="Kent County", state="Maryland", country="United States") == "Kent County, Maryland, United States"
+    assert name(town="Town of Huntington", state="New York", country="United States") == "Huntington, United States"
+    assert name(village="Gongoni ward", county="Kilifi", country="Kenya") == "Kilifi, Kenya"
+    assert name(town="Cuartel VII", state="Buenos Aires", country="Argentina") == "Buenos Aires, Argentina"
+    assert name(city="\u4f50\u8cc0", state="Saga", country="Japan") == "Saga, Japan"
+    assert name(country="Italy") is None
 
 
 def test_open_water_takes_the_nearest():
     def ask(lat, lon):
-        return {"address": {"town": "Coast", "country": "X"}} if lon > 10.2 else None
+        return {"address": {"town": "Coast", "country": "X"}} if lon > 10.2 else {"address": {"country": "X"}}
     assert places.find(0, 10, ask) == "Near Coast, X"
+    assert places.find(0, 9.2, ask) == "Off Coast, X"
     assert places.find(0, -100, ask) == ""
 
 

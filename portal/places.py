@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -18,7 +19,8 @@ from urllib.request import Request, urlopen
 
 URL = "https://nominatim.openstreetmap.org/reverse"
 FILE = "places.json"
-RINGS = (10, 25, 60)                     # km
+RINGS, NEAR = (10, 25, 60, 120, 200), 60     # km
+VERSION = 2                              # raise it when the naming changes: places are then asked again
 _last = [0.0]
 
 
@@ -34,26 +36,42 @@ def ask(lat: float, lon: float) -> dict | None:
     return None if "error" in answer else answer
 
 
+UNREADABLE = re.compile(r"\b(ward|cuartel|barrio|mandal|census|subdistrict|unorganized|partido|comuna|electoral)\b|\b[IVXL]{2,}$|\d|[^\u0000-ɏ'’. -]", re.I)
+PREFIX = re.compile(r"^(Town|City|Township|Municipality|Village|Borough|Commune) of ", re.I)
+
+
+def readable(name: str | None) -> str | None:
+    """The name as an English reader expects it; None for administrative units and other scripts."""
+    name = PREFIX.sub("", name or "").strip()
+    return name if name and not UNREADABLE.search(name) else None
+
+
 def name_of(answer: dict) -> str | None:
+    """"Locality, Country" in English; None without both. A bare county also gets its state."""
     a = answer.get("address", {})
-    local = next((a[k] for k in ("city", "town", "village", "municipality", "county", "state_district") if a.get(k)), None)
-    parts = [local, a.get("state") if not local else None, a.get("country")]
-    parts = list(dict.fromkeys(p for p in parts if p))
-    return ", ".join(parts) or answer.get("name") or None
+    country = readable(a.get("country"))
+    if not country:
+        return None
+    local = next((n for k in ("city", "town", "village", "municipality") if (n := readable(a.get(k)))), None)
+    state = readable(a.get("state") or a.get("province") or a.get("region"))
+    if local is None:
+        local = readable(a.get("county")) or readable(a.get("state_district"))
+        local = ", ".join(dict.fromkeys(n for n in (local, state) if n)) or None
+    return f"{local}, {country}" if local else None
 
 
 def find(lat: float, lon: float, ask=ask) -> str:
-    """The place's name, "" when there is none nearby."""
+    """The place's name; "Near ..." or, farther than NEAR, "Off ..." for open water; "" when nothing is found."""
     answer = ask(lat, lon)
-    if answer and name_of(answer) and answer.get("address", {}).keys() - {"country", "country_code"}:
-        return name_of(answer)
+    if answer and (name := name_of(answer)):
+        return name
     for km in RINGS:
-        for k in range(4):
-            angle = math.pi / 2 * k
-            near = ask(lat + km / 111.2 * math.cos(angle), lon + km / (111.2 * max(0.05, math.cos(math.radians(lat)))) * math.sin(angle))
-            if near and name_of(near) and near.get("address", {}).keys() - {"country", "country_code"}:
-                return "Near " + name_of(near)
-    return name_of(answer) or "" if answer else ""
+        for k in range(8 if km > NEAR else 4):
+            angle = 2 * math.pi * k / (8 if km > NEAR else 4)
+            at = ask(lat + km / 111.2 * math.cos(angle), lon + km / (111.2 * max(0.05, math.cos(math.radians(lat)))) * math.sin(angle))
+            if at and (name := name_of(at)):
+                return ("Near " if km <= NEAR else "Off ") + name
+    return ""
 
 
 def target_of(folder: Path, lat, lon):
@@ -71,7 +89,8 @@ def update(catalog: Path, reports: Path, finder=find) -> tuple[int, int]:
     """Ask what is new; (asked, failed). The file holds {"places": {"lat,lon": name}, "captures": {capture: name}}."""
     path = Path(reports) / FILE
     try:
-        places = json.loads(path.read_text())["places"]
+        known = json.loads(path.read_text())
+        places = known["places"] if known.get("version") == VERSION else {}
     except (OSError, ValueError, KeyError):
         places = {}
     db = sqlite3.connect(f"file:{Path(catalog) / 'catalog.sqlite'}?mode=ro", uri=True)
@@ -82,7 +101,7 @@ def update(catalog: Path, reports: Path, finder=find) -> tuple[int, int]:
     def save():
         path.parent.mkdir(parents=True, exist_ok=True)
         new = path.with_name(f".{path.name}.{os.getpid()}")
-        new.write_text(json.dumps({"places": places, "captures": captures}, ensure_ascii=False))
+        new.write_text(json.dumps({"version": VERSION, "places": places, "captures": captures}, ensure_ascii=False))
         new.replace(path)
 
     for capture, lat, lon, folder in rows:

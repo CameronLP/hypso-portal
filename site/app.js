@@ -272,7 +272,7 @@ function explodeView(map, { choose, hover }) {
   }
   map.on("movestart", close); map.on("resize", close);
   window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
-  return { open, close };
+  return { open, close, closed: () => layer.hidden };
 }
 // every capture whose outline holds the point, newest first
 function capturesAt(list, lngLat) {
@@ -323,7 +323,7 @@ async function explorer(f, fixed) {
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
-    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button></div></div>
     <section class="results" aria-label="Results"><div class="row"><b id="count"></b><button type="button" id="add"></button></div><div id="detail"></div><div class="thumbs" id="list"></div></section></div>`;
@@ -360,11 +360,16 @@ async function explorer(f, fixed) {
   let peekTimer;
   function hover(name, on) { map.setFeatureState({ source: "fp", id: name }, { hover: on }); clearTimeout(peekTimer); peekTimer = setTimeout(() => overlay.set({ peek: on ? state.byName.get(name) : null }), on ? 0 : 60); }
   function choose(c, fly) {
-    chosen = c; overlay.set({ chosen: c });
+    chosen = c; overlay.set({ chosen: c, peek: null });
     $("#detail").innerHTML = c ? panel(c, fixed) : "";
-    if (c) { wirePanel($("#detail"), c, () => update()); $("#detail").scrollIntoView({ block: "nearest" }); if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } }
+    if (c) { wirePanel($("#detail"), c, () => update(), () => choose(null)); hideSide("results", false); $("#detail").scrollIntoView({ block: "nearest" }); if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } }
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
   }
+  // the side bars can be hidden, so that the map gets the width; kept in this browser
+  const hidden = { filters: false, results: false, ...read("sides", {}) }, box = $(".explorer");
+  function hideSide(side, on) { hidden[side] = on; box.classList.toggle("no-" + side, on); const b = $("#hide-" + side), left = side === "filters"; b.textContent = left === on ? "›" : "‹"; b.title = `${on ? "Show" : "Hide"} the ${side === "filters" ? "filters" : "captures"}`; b.setAttribute("aria-expanded", !on); try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } map.resize(); }
+  for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => hideSide(side, !hidden[side]); }
+  window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && chosen && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) choose(null); });
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
   $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
   $("#clear").onclick = () => { delete f.bbox; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };
@@ -418,9 +423,9 @@ function fileTable(c, dataset) {
 const orderButton = c => c.processed ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
-  return `<div class="panel card"><b>${esc(title(c))}</b><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
+  return `<div class="panel card"><div class="row nowrap"><b>${esc(title(c))}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
-function wirePanel(el, c, done) { const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
+function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
 // variables (figures and listing) and metadata. Products and downloads come from the catalog, so every processed capture
 // has them; the analysis (page.json) fills in the rest when it has been made.

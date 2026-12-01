@@ -302,7 +302,7 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   const usable = c => c && c.map_corners && c.hasImages;
   function wanted() {
     if (o.mode === "outline") return [];
-    const one = [...new Set([o.peek, o.chosen])].filter(usable);
+    const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), o.chosen])].filter(usable);
     if (o.mode === "one" || map.getZoom() < 3) return one;
     const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
     const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
@@ -312,7 +312,7 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     map.getSource("one").setData(o.chosen && state.footprints.has(o.chosen.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.chosen.name) } : empty());
     const want = wanted(), names = new Set(want.map(c => c.name));
     for (const n of [...have]) if (!names.has(n)) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); }
-    const seen = c => o.peek && c === o.peek ? 1 : o.peek && o.list.length && want.length > 1 && c !== o.chosen ? o.opacity * 0.5 : o.opacity;   // the one pointed at stands out
+    const front = c => c === o.peek || o.peeks.includes(c), some = o.peek || o.peeks.length, seen = c => front(c) ? 1 : some && want.length > 1 ? o.opacity * 0.5 : o.opacity;   // the one pointed at stands out
     for (const c of want) {
       const id = "rgb " + c.name;
       if (!have.has(c.name)) {
@@ -320,7 +320,7 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
         map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": seen(c) } }, "fp-line"); have.add(c.name);
       } else map.setPaintProperty(id, "raster-opacity", seen(c));
     }
-    for (const c of [o.chosen, o.peek]) if (c && have.has(c.name)) map.moveLayer("rgb " + c.name, "fp-line");   // on top: the one pointed at, then the chosen one
+    for (const c of [o.chosen, ...[...o.peeks].reverse(), o.peek]) if (c && have.has(c.name)) map.moveLayer("rgb " + c.name, "fp-line");   // on top: what is pointed at, then the chosen one
     map.getSource("peek").setData({ type: "FeatureCollection", features: [...new Set([o.peek, ...o.peeks])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
   };
   o.set = change => { Object.assign(o, change); o.draw(); };
@@ -352,7 +352,7 @@ function dateTicks(a, b, room) {
   if (out.length && !out.some(x => /\d{4}/.test(x.label))) out[0].label += ` ${new Date(out[0].t).getUTCFullYear()}`;
   return out;
 }
-function timeline(el, { onChange, onPoint = () => {} }) {
+function timeline(el, { onChange, onPoint = () => {}, onPick = () => {} }) {
   el.className = "timeline"; el.innerHTML = `<svg aria-hidden="true"></svg><div class="period"></div><div class="knob" role="slider" tabindex="0" aria-label="From"><span></span></div><div class="knob" role="slider" tabindex="0" aria-label="Until"><span></span></div><div class="sum"></div><div class="at" hidden><span></span></div>`;
   const svg = $("svg", el), period = $(".period", el), knobs = [...el.querySelectorAll(".knob")], pad = 14, H = 58;
   const sum = $(".sum", el), mark = $(".at", el); let times = [], bars = [], full = [0, 1], view = [0, 1], sel = [null, null], zoomed = false, width = 300, queued = false;
@@ -400,6 +400,8 @@ function timeline(el, { onChange, onPoint = () => {} }) {
     else if (drag.period && (sel[0] != null || sel[1] != null)) { const w = drag.hi - drag.lo, a = clamp(drag.lo + dt, full[0], full[1] - w); choose(a, a + w); }
     else if (zoomed) setView(drag.view[0] - dt, drag.view[1] - dt);
   });
+  // a click on a bar picks its captures
+  el.addEventListener("pointerup", e => { if (!drag || drag.pinch || drag.knob >= 0 || Math.abs(here(e) - drag.x) > 4) return; const w = (width - 2 * pad) / bars.length, k = Math.floor((here(e) - pad) / w); if (bars[k]) onPick([T(pad + k * w), T(pad + (k + 1) * w)]); });
   for (const type of ["pointerup", "pointercancel"]) el.addEventListener(type, e => { fingers.delete(e.pointerId); drag = null; });
   knobs.forEach((e, k) => e.addEventListener("keydown", ev => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -30, PageUp: 30 }[ev.key], t = ev.key === "Home" ? full[0] : ev.key === "End" ? full[1] : d ? (k ? hi() : lo()) + d * DAY * (ev.shiftKey ? 7 : 1) : null; if (t == null) return; ev.preventDefault(); k ? choose(lo(), Math.max(t, lo())) : choose(Math.min(t, hi()), hi()); }));
   new ResizeObserver(() => document.body.contains(el) && draw()).observe(el);
@@ -420,10 +422,17 @@ function timeline(el, { onChange, onPoint = () => {} }) {
 const EXPLODE_MAX = 24;                      // the newest of them; all are in the side bar
 function explodeView(map, { choose, hover, all }) {
   const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
-  let centre = null, list = [];
-  const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; list.forEach(c => hover(c.name, false)); list = []; centre = null; };
-  function open(lngLat, captures) {
-    close(); centre = lngLat; list = captures.slice(0, EXPLODE_MAX); layer.hidden = false;
+  let list = [], now = null, locked = false, frame = 0, big = new Set(), on = null;
+  const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); list.forEach(c => hover(c.name, false)); list = []; now = null; locked = false; };
+  const enlarge = names => { big = names; layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("big", big.has(e.dataset.n))); };   // e.g. from the timeline
+  const mark = name => { on = name; layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("on", e.dataset.n === on)); };
+  const loosely = () => { if (!locked) return close(); cancelAnimationFrame(frame); frame = requestAnimationFrame(() => now && draw(false)); };   // a locked ring goes with the map
+  function open(lngLat, captures, get) { close(); now = { lngLat, captures, get }; list = captures.slice(0, EXPLODE_MAX); big = new Set(); layer.hidden = false; map.getContainer().classList.add("exploding"); draw(true); }
+  function refresh() {                        // what is searched for or the period has changed
+    if (!now || !now.get) return; const next = now.get().sort((a, b) => b.ms - a.ms); if (next.length === now.captures.length && next.every((c, i) => c === now.captures[i])) return; now.captures = next; list = next.slice(0, EXPLODE_MAX); draw(false);
+  }
+  function draw(fresh) {
+    const { lngLat, captures } = now; layer.classList.toggle("still", !fresh);
     const W = layer.clientWidth, H = layer.clientHeight, top = 110, bottom = 130, small = W < 600, w = small ? 64 : 92, h = small ? 72 : 100, n = list.length, p = map.project(lngLat);
     // rings around the point, pushed inside the map: as many per ring as fit side by side
     const spots = []; for (let ring = 1, left = n; left > 0; ring++) { const r = (small ? 92 : 135) + (ring - 1) * (h + 14), fit = Math.max(1, Math.floor(2 * Math.PI * r / (Math.max(w, h) + 12))), m = Math.min(left, fit); for (let k = 0; k < m; k++) { const a = -Math.PI / 2 + 2 * Math.PI * k / m + (ring % 2 ? 0 : Math.PI / m); spots.push([r * Math.cos(a), r * Math.sin(a)]); } left -= m; }
@@ -432,14 +441,14 @@ function explodeView(map, { choose, hover, all }) {
     const clamp = (v, a, z) => Math.max(a, Math.min(z, v)), mx = clamp(p.x, w / 2 + 8 - l * sx, W - w / 2 - 8 - r * sx), my = clamp(p.y, top + h / 2 - t * sy, H - bottom - h / 2 - b * sy);
     const at = spots.map(([x, y]) => [mx + x * sx, my + y * sy]);
     layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y]) => `<line x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
-      ${list.map((c, k) => `<button type="button" class="burst" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
-      <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-all>All in the side bar</button> <button type="button" data-close aria-label="Close">×</button></div>`;
-    layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
-    layer.querySelector("[data-close]").onclick = close; layer.querySelector("[data-all]").onclick = () => { close(); all(lngLat, captures); };
+      ${list.map((c, k) => `<button type="button" class="burst ${big.has(c.name) ? "big" : ""} ${c.name === on ? "on" : ""}" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
+      <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-all>All in the side bar</button> <button type="button" data-lock aria-pressed="${locked}" title="${locked ? "Unlock: the ring closes when the map moves or a capture is chosen" : "Lock: the ring stays open when the map moves or a capture is chosen"}">${locked ? "🔒 Locked" : "🔓 Lock"}</button> <button type="button" data-close aria-label="Close">×</button></div>`;
+    layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { if (locked) mark(c.name); else close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
+    layer.querySelector("[data-close]").onclick = close; layer.querySelector("[data-lock]").onclick = () => { locked = !locked; draw(false); }; layer.querySelector("[data-all]").onclick = () => { close(); all(lngLat, captures); };
   }
-  map.on("movestart", close); map.on("resize", close);
+  map.on("movestart", loosely); map.on("move", () => locked && loosely()); map.on("resize", loosely);
   window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
-  return { open, close, closed: () => layer.hidden };
+  return { open, close, refresh, enlarge, mark, closed: () => layer.hidden, locked: () => locked };
 }
 // every capture whose outline holds the point, newest first
 function capturesAt(list, lngLat) {
@@ -509,11 +518,16 @@ async function explorer(f, fixed, start = "map") {
   if (!document.body.contains(map.getContainer())) return;
   let chosen = null, shown = [], found = [], timer = null;
   const span = { from: null, to: null };       // null: open
-  const line = timeline($("#timeline"), { onChange: (from, to) => { span.from = from; span.to = to; show(); }, onPoint: r => pointed(r, shown) });
+  const line = timeline($("#timeline"), { onChange: (from, to) => { span.from = from; span.to = to; show(); }, onPoint: r => pointed(r, shown), onPick: r => picked(r, shown) });
   // the captures of the bar under the mouse: their outlines, the RGB when it is one, and their tiles
   function pointed(range, list) {
     const hit = range ? list.filter(c => c.ms >= range[0] && c.ms < range[1]) : []; overlay.set({ peeks: hit, peek: hit.length === 1 ? hit[0] : null });
-    const names = new Set(hit.map(c => c.name)); document.querySelectorAll("#list .thumb").forEach(b => b.classList.toggle("hi", names.has(b.dataset.n))); if (hit.length) document.querySelector("#list .thumb.hi")?.scrollIntoView({ block: "nearest" });
+    const names = new Set(hit.map(c => c.name)); burst.enlarge(names); document.querySelectorAll(".tableview tr[data-row]").forEach(t => t.classList.toggle("hi", names.has(t.dataset.row))); document.querySelectorAll("#list .thumb").forEach(b => b.classList.toggle("hi", names.has(b.dataset.n))); if (hit.length) document.querySelector("#list .thumb.hi")?.scrollIntoView({ block: "nearest" });
+  }
+  function picked(range, list) {               // one: it is chosen; several: they are listed
+    const hit = list.filter(c => c.ms >= range[0] && c.ms < range[1]).sort((a, b) => b.ms - a.ms); if (!hit.length) return;
+    if (hit.length === 1 || view === "table") return choose(hit[0], view === "map" && !burst.locked() && !spot);
+    if (spot) return choose(hit[0], false); const names = new Set(hit.map(c => c.name)), c = hit.find(x => x.lon != null); if (c) openSpot([c.lon, c.lat], () => shown.filter(x => names.has(x.name)), n => `${n} captures, ${day(hit[hit.length - 1].time)} to ${day(hit[0].time)}`);
   }
   const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
   const form = $(".filters");
@@ -522,13 +536,13 @@ async function explorer(f, fixed, start = "map") {
   let spot = null, room = 0, listed = "";
   const tiles = () => spot ? spot.shown : shown, TILES = 120;
   const outlines = () => view === "show" ? setOutlines(map, { line: 0.35 }) : setOutlines(map, { only: spot ? spot.all.map(c => c.name) : null });
-  const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } }, onPoint: r => pointed(r, spot ? spot.shown : []) });
+  const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } }, onPoint: r => pointed(r, spot ? spot.shown : []), onPick: r => picked(r, spot ? spot.shown : []) });
   function spotPick() { spot.shown = spot.all.filter(c => (spot.from == null || c.ms >= spot.from) && (spot.to == null || c.ms <= spot.to)); }
   function spotFill() { spot.all = spot.get().sort((a, b) => b.ms - a.ms); if (!spot.all.length) return closeSpot(false); spotLine.data(spot.all.map(c => c.ms).filter(Number.isFinite)); spotPick(); outlines(); }
-  function openSpot(lngLat, get) {
+  function openSpot(lngLat, get, label) {
     closeSpot(false); if (chosen) choose(null);
     const dot = document.createElement("div"); dot.className = "spotdot";
-    spot = { get, all: [], shown: [], from: null, to: null, marker: new maplibregl.Marker({ element: dot }).setLngLat(lngLat).addTo(map) };
+    spot = { get, label: label || (n => `${n} captures at this place`), all: [], shown: [], from: null, to: null, marker: new maplibregl.Marker({ element: dot }).setLngLat(lngLat).addTo(map) };
     $("#spot").hidden = false; $("#many").classList.add("atspot"); spotLine.reset(); spotFill(); drawList(); hideSide("results", false); mode("many"); step(); badges();
     if (innerWidth <= 900) $(".results").scrollIntoView({ behavior: "smooth" });
   }
@@ -540,7 +554,7 @@ async function explorer(f, fixed, start = "map") {
     marks.forEach(m => m.remove()); marks = []; if (spot || view !== "map" || map.getZoom() < 5) return;
     const b = map.getBounds().toArray(), pad = 1, near = g => g.list.length > 1 && g.lat > b[0][1] - pad && g.lat < b[1][1] + pad && (b[1][0] - b[0][0] > 180 || ((g.lon - b[0][0] + pad + 720) % 360) < b[1][0] - b[0][0] + 2 * pad);
     const { dots: withDots, counts } = extras(); if (!withDots && !counts) return;
-    for (const g of groupsOf(shown).filter(near).sort((x, y) => y.list.length - x.list.length).slice(0, 60)) { const e = document.createElement("button"); e.type = "button"; e.className = "badgeon"; e.textContent = counts ? g.list.length : ""; e.title = `${g.list.length} captures here`; e.onclick = v => { v.stopPropagation(); burst.close(); many(new maplibregl.LngLat(g.lon, g.lat), g.list); }; marks.push(new maplibregl.Marker({ element: e }).setLngLat([g.lon, g.lat]).addTo(map)); }
+    for (const g of groupsOf(shown).filter(near).sort((x, y) => y.list.length - x.list.length).slice(0, 60)) { const e = document.createElement("button"); e.type = "button"; e.className = "badgeon"; e.textContent = counts ? g.list.length : ""; e.title = `${g.list.length} captures here`; e.onclick = v => { v.stopPropagation(); if (burst.locked()) return; burst.close(); many(new maplibregl.LngLat(g.lon, g.lat), g.list, () => shown.filter(c => c.lon != null && Math.abs(c.lat - g.lat) < 0.7 && Math.abs(((c.lon - g.lon + 540) % 360) - 180) * Math.cos(g.lat * Math.PI / 180) < 0.7)); }; marks.push(new maplibregl.Marker({ element: e }).setLngLat([g.lon, g.lat]).addTo(map)); }
   }
   map.on("moveend", badges);
   // dots and numbers of captures: shown or not, and the dots' colour
@@ -553,7 +567,7 @@ async function explorer(f, fixed, start = "map") {
   const showAs = as => { $("#list").classList.toggle("lines", as === "lines"); document.querySelectorAll("[data-as]").forEach(b => { b.classList.toggle("on", b.dataset.as === as); b.setAttribute("aria-pressed", String(b.dataset.as === as)); }); try { localStorage.setItem("hypso.sideAs", JSON.stringify(as)); } catch { /* */ } };
   document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => showAs(b.dataset.as)); showAs(read("sideAs", "tiles"));
   // several captures at one place: a ring of pictures, or the side bar when they are too many for that
-  function many(lngLat, list, get) { if (read("ring", true)) return burst.open(lngLat, list); side(lngLat, list, get); }
+  function many(lngLat, list, get) { const names = new Set(list.map(c => c.name)), current = get || (() => shown.filter(c => names.has(c.name))); if (read("ring", true)) return burst.open(lngLat, list, current); side(lngLat, list, get); }
   function side(lngLat, list, get) { const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name)))); }
   const more = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) grow(room + TILES); }, { rootMargin: "600px" });
   function grow(to) {                          // tiles up to this number; more come when the end is scrolled to
@@ -565,10 +579,10 @@ async function explorer(f, fixed, start = "map") {
   }
   const pick = () => { shown = found.filter(c => (span.from == null || c.ms >= span.from) && (span.to == null || c.ms <= span.to)); };
   function draw() {
-    showOn(map, shown); overlay.set({ list: shown }); if (spot) spotFill(); badges(); drawList(); step(); if (view === "table") table.draw(); if (view === "show") slides.refresh();
+    showOn(map, shown); overlay.set({ list: shown }); if (spot) spotFill(); badges(); burst.refresh(); drawList(); step(); if (view === "table") table.draw(); if (view === "show") slides.refresh();
   }
   function drawList() {
-    const here = tiles(); if (spot) $("#spotname").textContent = `${spot.all.length} captures at this place`;
+    const here = tiles(); if (spot) $("#spotname").textContent = spot.label(spot.all.length);
     $("#count").textContent = spot ? `${here.length} of ${spot.all.length} captures` : `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
     $("#csv").onclick = () => saveCsv(here);
     addAllButton($("#add"), here, () => update());
@@ -609,7 +623,7 @@ async function explorer(f, fixed, start = "map") {
   function choose(c, fly) {
     if (view === "show") return c && slides.jump(c);
     chosen = c; overlay.set({ chosen: c, peek: null });
-    detail(c); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
+    detail(c); burst.mark(c?.name); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
     if (c) { hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
   }
@@ -686,7 +700,7 @@ async function explorer(f, fixed, start = "map") {
   }
   const burst = explodeView(map, { choose: c => choose(c, false), hover, all: (at, list) => side(at, list) });
   map.on("click", async e => {                // one capture: choose it; several: explode view
-    if (view !== "map") return; burst.close(); closeSpot();
+    if (view !== "map") return; const kept = burst.locked(); if (!kept) burst.close(); closeSpot();
     const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "cluster-count", "point"] }), group = here.find(f => f.properties.cluster_id != null);
     if (group) {
       const src = map.getSource("pt"), all = (await src.getClusterLeaves(group.properties.cluster_id, 1e5, 0)).map(f => state.byName.get(f.properties.name)).sort((a, b) => b.ms - a.ms);
@@ -696,6 +710,7 @@ async function explorer(f, fixed, start = "map") {
       return;
     }
     const under = map.getZoom() >= 2.5 ? capturesAt(shown, e.lngLat) : [], dot = here.find(f => f.layer.id === "point"), list = [...new Set([...(dot ? [state.byName.get(dot.properties.name)] : []), ...under])];
+    if (kept) { if (list.length === 1) choose(list[0], false); return; }
     if (list.length > 1) many(e.lngLat, list, dot ? null : () => capturesAt(shown, e.lngLat)); else if (list.length) choose(list[0], false);
   });
   // map, table and slideshow of the same captures

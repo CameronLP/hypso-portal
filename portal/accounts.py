@@ -2,7 +2,8 @@
 
 Accounts exist by invitation only: ``invite NAME`` prints a one-time link with which that person sets their own password, so
 nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes), saved orders and requests; no
-e-mail address. Roles: viewer (looks), member (also saves orders), admin (manages; for later).
+e-mail address. Roles: viewer (looks), member (also saves orders and makes requests), admin (manages).
+Besides, anybody can be an approver of processing or target requests: told of new ones, and approves or denies them.
 """
 from __future__ import annotations
 
@@ -33,6 +34,9 @@ CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, user INTEGER NOT NU
     data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
+KINDS = ("processing", "target")
+COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
+           "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0"}}
 STATUSES = ("new", "accepted", "running", "done", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 
@@ -66,6 +70,11 @@ class Accounts:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self._db() as db:
             db.executescript(SCHEMA)
+            for table, columns in COLUMNS.items():
+                have = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+                for column, kind in columns.items():
+                    if column not in have:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         os.chmod(self.path, 0o600)
 
     def _db(self):
@@ -91,7 +100,14 @@ class Accounts:
 
     def users(self) -> list[dict]:
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT name, role, enabled, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
+            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
+
+    def set_approver(self, name: str, kinds) -> None:
+        if not isinstance(kinds, list) or any(k not in KINDS for k in kinds):
+            raise AccountError("approver of: " + ", ".join(KINDS))
+        with self._db() as db:
+            if not db.execute("UPDATE users SET approves = ? WHERE name = ?", (" ".join(sorted(set(kinds))), name.lower())).rowcount:
+                raise AccountError(f"no account {name}")
 
     def change(self, name: str, **what) -> None:
         with self._db() as db:
@@ -133,7 +149,7 @@ class Accounts:
         name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
-        if action in ("reset", "role", "enabled", "remove") and name not in known:
+        if action in ("reset", "role", "enabled", "remove", "approver") and name not in known:
             raise AccountError("no such account")
         if action in ("role", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
@@ -149,17 +165,19 @@ class Accounts:
             self.change(name, role=data["role"])
         elif action == "enabled":
             self.change(name, enabled=1 if data.get("enabled") else 0)
+        elif action == "approver":
+            self.set_approver(name, data.get("kinds"))
         elif action == "remove":
             self.remove(name)
         elif action == "decide":
             note = data["note"] if isinstance(data.get("note"), str) else ""
             if not isinstance(data.get("id"), int) or isinstance(data.get("id"), bool) or len(note) > 500:
                 raise AccountError("no such request")
-            self.set_request(data["id"], data.get("status"), note.strip())
+            self.set_request(data["id"], data.get("status"), note.strip(), admin["name"])
             name = f"{data['id']} {data.get('status')}"
         else:
             raise AccountError("no such action")
-        self.note(admin["name"], action, f"{name} {data.get('role') or ''}".strip())
+        self.note(admin["name"], action, f"{name} {data.get('role') or ''} {' '.join(data['kinds']) if action == 'approver' else ''}".strip())
         return out
 
     # ---- signing in
@@ -213,9 +231,9 @@ class Accounts:
         if not token:
             return None
         with self._db() as db:
-            row = db.execute("SELECT u.id, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user "
+            row = db.execute("SELECT u.id, u.name, u.role, u.approves FROM sessions s JOIN users u ON u.id = s.user "
                              "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1", (digest(token), self.clock())).fetchone()
-        return dict(row) if row else None
+        return {**dict(row), "approves": row["approves"].split()} if row else None
 
     def logout(self, token: str, everywhere: bool = False) -> None:
         with self._db() as db:
@@ -263,20 +281,52 @@ class Accounts:
     def requests(self, user: dict | None = None) -> list[dict]:
         """One person's, or all (for who runs the portal)."""
         with self._db() as db:
-            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note FROM requests r JOIN users u ON u.id = r.user "
+            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note, r.decided_by, r.unseen FROM requests r JOIN users u ON u.id = r.user "
                               "WHERE ? IS NULL OR r.user = ? ORDER BY r.id DESC", (user and user["id"], user and user["id"])).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
+
+    def to_decide(self, user: dict) -> list[dict]:
+        """The requests of others that this person decides on."""
+        return [r for r in self.requests() if r["kind"] in user["approves"] and r["user"] != user["name"]]
+
+    def counts(self, user: dict) -> dict:
+        """What to tell this person: new requests to decide, and answers to their own not looked at yet."""
+        with self._db() as db:
+            new = db.execute("SELECT kind, count(*) AS n FROM requests WHERE status = 'new' AND user != ? GROUP BY kind", (user["id"],)).fetchall()
+            answers = db.execute("SELECT count(*) FROM requests WHERE user = ? AND unseen = 1", (user["id"],)).fetchone()[0]
+        return {"decide": sum(r["n"] for r in new if r["kind"] in user["approves"]), "answers": answers}
+
+    def seen(self, user: dict) -> None:
+        with self._db() as db:
+            db.execute("UPDATE requests SET unseen = 0 WHERE user = ?", (user["id"],))
+
+    def decide(self, user: dict, request, approve, note) -> None:
+        """An approver's answer to a new request of somebody else. Who answers first decides."""
+        if not isinstance(request, int) or isinstance(request, bool) or not isinstance(approve, bool) or not isinstance(note, str) or len(note) > 500:
+            raise AccountError("not an answer")
+        row = next((r for r in self.requests() if r["id"] == request), None)
+        if row is None or row["kind"] not in user["approves"]:
+            raise AccountError("you do not decide on this request")
+        if row["user"] == user["name"]:
+            raise AccountError("somebody else decides on your own requests")
+        if not approve and not note.strip():
+            raise AccountError("please say why it is denied")
+        with self._db() as db:
+            if not db.execute("UPDATE requests SET status = ?, note = ?, changed = ?, decided_by = ?, unseen = 1 WHERE id = ? AND status = 'new'",
+                              ("accepted" if approve else "rejected", note.strip(), self.clock(), user["name"], request)).rowcount:
+                raise AccountError("somebody has already answered this request")
+        self.note(user["name"], "approve" if approve else "deny", str(request))
 
     def withdraw_request(self, user: dict, request) -> None:
         with self._db() as db:
             if not db.execute("DELETE FROM requests WHERE id = ? AND user = ? AND status = 'new'", (request, user["id"])).rowcount:
                 raise AccountError("no such open request")
 
-    def set_request(self, request: int, status: str, note: str = "") -> None:
+    def set_request(self, request: int, status: str, note: str = "", by: str = "") -> None:
         if status not in STATUSES:
             raise AccountError("status: " + ", ".join(STATUSES))
         with self._db() as db:
-            if not db.execute("UPDATE requests SET status = ?, note = ?, changed = ? WHERE id = ?", (status, note, self.clock(), request)).rowcount:
+            if not db.execute("UPDATE requests SET status = ?, note = ?, changed = ?, decided_by = ?, unseen = 1 WHERE id = ?", (status, note, self.clock(), by, request)).rowcount:
                 raise AccountError(f"no request {request}")
 
     def delete_order(self, user: dict, order) -> None:
@@ -345,6 +395,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("role")
     p.add_argument("name")
     p.add_argument("role", choices=ROLES)
+    p = sub.add_parser("approver", help="who decides on requests: approver NAME [processing] [target]; none takes it away")
+    p.add_argument("name")
+    p.add_argument("kinds", nargs="*", choices=KINDS)
     sub.add_parser("requests", help="all requests")
     p = sub.add_parser("decide", help="set a request's status")
     p.add_argument("id", type=int)
@@ -361,7 +414,9 @@ def main(argv=None) -> int:
             print(f"Give this link to {args.name}; it works once, for {INVITE_DAYS} days:\n{args.site}/#/join/{token}")
         elif args.command == "list":
             for u in accounts.users():
-                print(f"{u['name']:20} {u['role']:8} {'enabled' if u['enabled'] else 'DISABLED':9} {'joined' if u['joined'] else 'invited'}")
+                print(f"{u['name']:20} {u['role']:8} {'enabled' if u['enabled'] else 'DISABLED':9} {'joined' if u['joined'] else 'invited':8} {u['approves'] and 'approves ' + u['approves']}")
+        elif args.command == "approver":
+            accounts.set_approver(args.name, args.kinds)
         elif args.command == "requests":
             for r in accounts.requests():
                 print(f"{r['id']:4} {time.strftime('%Y-%m-%d', time.gmtime(r['created']))} {r['user']:12} {r['kind']:10} {r['status']:9} {json.dumps(r['data'], ensure_ascii=False)}")

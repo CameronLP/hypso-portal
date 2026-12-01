@@ -99,7 +99,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = None
         if parts == ["api", "me"]:
             user = self.user()
-            self.send_json({"user": user and {"name": user["name"], "role": user["role"]}, "required": self.require_login}, body)
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], **self.accounts.counts(user)},
+                            "required": self.require_login}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -111,6 +112,11 @@ class Handler(SimpleHTTPRequestHandler):
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
+            return
+        if parts == ["api", "decide"]:
+            user = self.user()
+            allowed = bool(user and user["approves"])
+            self.send_json(self.accounts.to_decide(user) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
             return
         if parts in (["api", "orders"], ["api", "requests"]):
             user = self.user()
@@ -230,7 +236,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw"):
+            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -240,6 +246,12 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"id": a.save_order(user, data.get("name"), data.get("items"), data.get("kinds"))}, True)
             elif action == "requests":
                 self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
+            elif action == "seen":
+                a.seen(user)
+                self.send_json({"ok": True}, True)
+            elif action == "decide":
+                a.decide(user, data.get("id"), data.get("approve"), data.get("note", ""))
+                self.send_json({"ok": True}, True)
             elif action == "requests/withdraw":
                 a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
                 self.send_json({"ok": True}, True)

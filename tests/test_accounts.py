@@ -133,7 +133,7 @@ def test_api(server):
     status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
     assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     session = cookie.split(";")[0].split("=", 1)[1]
-    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member"}
+    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member", "approves": [], "decide": 0, "answers": 0}
     assert json.loads(call(server, "GET", "/api/me")[1])["user"] is None
     order = {"name": "o", "items": ["a"], "kinds": []}
     for bad in ({"origin": None}, {"origin": "http://evil.example"}, {"kind": "text/plain"}):
@@ -220,3 +220,42 @@ def test_jobs(tmp_path, monkeypatch):
         time.sleep(0.05)
     assert state["index"]["state"] == "done" and "fine" in state["index"]["text"]
     assert state["all"]["state"] == "failed" and state["all"]["now"] == "facts"
+
+
+def test_approvers(accounts):
+    def person(name, role="member", kinds=()):
+        session = accounts.join(accounts.invite(name, role), "a long password")
+        accounts.set_approver(name, list(kinds))
+        return lambda: accounts.user(session)
+    ann, pat, pru, boss = person("ann"), person("pat", "member", ["target"]), person("pru", "viewer", ["processing", "target"]), person("boss", "admin")
+    r = accounts.add_request(ann(), "target", TARGET)
+    own = accounts.add_request(pat(), "target", TARGET)
+    assert accounts.counts(pat()) == {"decide": 1, "answers": 0} and accounts.counts(pru())["decide"] == 2 and accounts.counts(ann())["decide"] == 0 and accounts.counts(boss())["decide"] == 0
+    assert [x["id"] for x in accounts.to_decide(pat())] == [r]
+    for who, args in ((ann, (r, True, "")), (boss, (r, True, "")), (pat, (own, True, "")), (pat, (r, False, " ")), (pat, (r, "yes", "")), (pat, (True, True, "")), (pat, (99, True, ""))):
+        with pytest.raises(AccountError):
+            accounts.decide(who(), *args)
+    accounts.decide(pat(), r, True, "pass on Friday")
+    with pytest.raises(AccountError, match="already"):
+        accounts.decide(pru(), r, False, "no")
+    assert accounts.counts(ann()) == {"decide": 0, "answers": 1}
+    mine = accounts.requests(ann())[0]
+    assert (mine["status"], mine["note"], mine["decided_by"]) == ("accepted", "pass on Friday", "pat")
+    accounts.seen(ann())
+    assert accounts.counts(ann())["answers"] == 0
+    accounts.manage(boss(), "approver", {"name": "pat", "kinds": []})
+    assert pat()["approves"] == [] and accounts.to_decide(pat()) == []
+    for bad in ("target", ["admin"], None):
+        with pytest.raises(AccountError):
+            accounts.manage(boss(), "approver", {"name": "pat", "kinds": bad})
+
+
+def test_databases_made_before_get_the_new_columns(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "a.sqlite")
+    db.executescript("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL, password TEXT, enabled INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, last_login REAL);"
+                     "INSERT INTO users (name, role, created) VALUES ('old', 'member', 1);"
+                     "CREATE TABLE requests (id INTEGER PRIMARY KEY, user INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);")
+    db.close()
+    a = Accounts(tmp_path / "a.sqlite")
+    assert Accounts(tmp_path / "a.sqlite").users()[0]["approves"] == "" and a.user(a.join(a.invite("old"), "a long password"))["approves"] == []

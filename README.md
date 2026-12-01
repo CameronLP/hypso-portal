@@ -53,6 +53,7 @@ By invitation; looking needs none unless the server runs with `--require-login`.
     python -m portal.accounts list
     python -m portal.accounts disable|enable|reset NAME
     python -m portal.accounts role NAME ROLE
+    python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
 
 The first admin is made with `invite NAME --role admin`. Admins have a management page (from their account): invite, role,
 disable, reset and remove accounts; all requests and their answers; rescans (library, server lists, sites, places, facts, RGBs,

@@ -12,7 +12,7 @@
    capture time, its ground track and the line of sight to the target, from the TLE of item 1. Check against the positions in
    the captures' own files. Same as item 10 of hypso-prod's `PLAN.md`.
 
-3. **Requests**: notices to the person, and an accepted
+3. **Requests**: notices by e-mail (approvers and requesters now see a counter in the portal; needs an address and a mail server), and an accepted
    processing request that becomes a job in hypso-prod's queue.
 4. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
    inactive accounts and of the admins' log decided; "download my data" and "delete my account" for everybody.

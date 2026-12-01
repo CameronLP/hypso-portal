@@ -209,7 +209,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   return map;
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
-const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, gridText: true, space: true, chosen: true, dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffd23f", shade: true, shadeColour: null, shadeStrength: 1, ...read("extras", {}) });
+const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, gridText: true, space: true, chosen: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffd23f", shade: true, shadeColour: null, shadeStrength: 1, ...read("extras", {}) });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
 const GRID_SIZES = GRID_STEPS.map(g => g[1]), DENSITIES = [["sparse", "Sparse"], ["normal", "Normal"], ["dense", "Dense"], ["very", "Very dense"], ...GRID_SIZES.map(v => [String(v), `every ${v}°`])];
@@ -272,7 +272,7 @@ function showSpace(map) {
 function setColour(map, key) { if (key) map.colourBy = key; showColours(map); }
 function showColours(map) {                   // outlines by satellite, date ... or in a colour of one's own; the chosen capture's outline
   if (!map.getLayer("fp-line")) return; const x = extras(), c = x.outlineColour || COLORS[map.colourBy || "satellite"];
-  for (const [l, p] of [["fp-fill", "fill-color"], ["fp-line", "line-color"], ["point", "circle-color"]]) map.setPaintProperty(l, p, l === "fp-fill" ? x.shadeColour || c : c); map.setPaintProperty("one-line", "line-color", x.chosenColour); map.setPaintProperty("one-line", "line-opacity", x.chosen ? 1 : 0);
+  for (const [l, p] of [["fp-fill", "fill-color"], ["fp-line", "line-color"], ["point", "circle-color"]]) map.setPaintProperty(l, p, l === "fp-fill" ? x.shadeColour || c : c); map.setPaintProperty("one-line", "line-color", x.chosenColour); map.setPaintProperty("one-line", "line-opacity", x.chosen ? 1 : 0); map.setPaintProperty("peek-line", "line-color", x.pointedColour); map.setPaintProperty("peek-line", "line-opacity", x.pointed ? 1 : 0); map.setPaintProperty("peek-halo", "line-opacity", x.pointed ? 0.6 : 0);
 }
 const props = c => ({ name: c.name, satellite: c.satellite, cloud: c.cloud, ms: c.ms, matchups: c.matchups });
 // captures of about the same place: their outlines lie on each other
@@ -294,9 +294,9 @@ const showSites = map => map && map.getLayer("sites") && map.setLayoutProperty("
 const SITES_TOO = `<label class="check"><input type="checkbox" data-show="sites"> cal/val sites</label>`;
 const colourBox = (key, what) => `<input type="color" data-colour="${key}" aria-label="${what}" title="${what}"><button type="button" class="small" data-colourreset="${key}" title="The usual colour">reset</button>`;
 const SHADE = `<label class="check"><input type="checkbox" data-show="shade"> shaded area ${colourBox("shadeColour", "Colour of the shaded area")}</label><label class="check strength">strength <input type="range" data-strength min="0.2" max="4" step="0.1" aria-label="Strength of the shading"></label>`;
-const OWN = { dotColour: "#0b6e8f", outlineColour: null, shadeColour: null, chosenColour: "#ffd23f" };   // the usual colours
+const OWN = { pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, shadeColour: null, chosenColour: "#ffd23f" };   // the usual colours
 const COLOUR = `<label class="check sub">coloured by <select id="colour"><option value="satellite">satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></label>`;
-const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> space behind the globe</label></div></details>`;
+const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> space behind the globe</label></div></details>`;
 const fillColours = d => d.querySelectorAll("[data-colour]").forEach(i => { const v = extras()[i.dataset.colour]; i.value = v || "#b83280"; $(`[data-colourreset=${i.dataset.colour}]`, d).hidden = v === OWN[i.dataset.colour]; });
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
@@ -323,18 +323,18 @@ function bounds(list) {
 // "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
 const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines", one: "RGB: selected", all: "RGB: all in view" };
 function rgbOverlay(map, dataset, { mode, opacity, picture }) {
-  const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], list: [] }, have = new Set();
+  const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], group: [], list: [] }, have = new Set();
   const usable = c => c && c.map_corners && c.hasImages;
   function wanted() {
     if (o.mode === "outline") return [];
-    const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), o.chosen])].filter(usable);
+    const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), ...o.group, o.chosen])].filter(usable);
     if (o.mode === "one" || map.getZoom() < 3) return one;
     const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
     const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
     return [...one, ...o.list.filter(c => usable(c) && !one.includes(c) && seen(c)).sort((x, y) => d(x) - d(y))].slice(0, RGB_MAX);
   }
   o.draw = () => {
-    map.getSource("one").setData(o.chosen && state.footprints.has(o.chosen.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.chosen.name) } : empty());
+    map.getSource("one").setData({ type: "FeatureCollection", features: [...new Set([o.chosen, ...o.group])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
     const want = wanted(), names = new Set(want.map(c => c.name));
     for (const n of [...have]) if (!names.has(n)) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); }
     const front = c => c === o.peek || o.peeks.includes(c), some = o.peek || o.peeks.length, seen = c => front(c) ? 1 : some && want.length > 1 ? o.opacity * 0.5 : o.opacity;   // the one pointed at stands out
@@ -541,9 +541,9 @@ async function explorer(f, fixed, start = "map") {
       <label>Area</label><button type="button" id="box">Use the map view as area</button><p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
     <div class="center"><div class="topbar"><button type="button" class="sidebtn" id="hide-filters">Filters</button><span class="pair views" role="group" aria-label="View">${MODES.map(m => `<button type="button" data-view="${m[0]}">${m[1]}</button>`).join("")}</span>
       <span class="tools" data-for="table" hidden><b id="tcount"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" class="csvbtn" id="tcsv">CSV</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}</span>
-      <span class="tools" data-for="show" hidden><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button><select id="gorder" aria-label="Order"></select><select id="gproduct" aria-label="Product"></select><select id="gview" aria-label="Picture"></select><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select><select id="gspeed" aria-label="Time per picture" title="Time per picture"></select><span class="mute" id="gcount"></span></span>
+      <span class="tools" data-for="show" hidden><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button><select id="gorder" aria-label="Order"></select><select id="gproduct" aria-label="Product"></select><select id="gview" aria-label="Picture"></select><select id="gmany" aria-label="How many at once" title="How many captures at once, near each other"></select><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select><select id="gspeed" aria-label="Time per picture" title="Time per picture"></select><span class="mute" id="gcount"></span></span>
       <span class="grow"></span><button type="button" id="full">Full screen</button><button type="button" class="sidebtn" id="hide-results">Captures</button></div>
-    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="slide" hidden><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar">${FOLD}<button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (the newest ${EXPLODE_MAX}). Off: in the side bar"><input type="checkbox" id="ring"> explode view</label><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures ${colourBox("dotColour", "Colour of the dots")}</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}</div>
+    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="slide" hidden><div class="slabels"></div><div class="sgrid" hidden></div><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar">${FOLD}<button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (the newest ${EXPLODE_MAX}). Off: in the side bar"><input type="checkbox" id="ring"> explode view</label><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures ${colourBox("dotColour", "Colour of the dots")}</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}</div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><span class="pair tzoom"><button type="button" id="tout" title="Zoom out (also with the wheel over the timeline)" aria-label="Zoom out of the timeline">−</button><button type="button" id="tin" title="Zoom in (also with the wheel over the timeline, or two fingers)" aria-label="Zoom into the timeline">+</button></span><button type="button" id="alltime" title="All dates, and no zoom">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
       <div id="many"><div id="spot" hidden><div class="row nowrap"><b id="spotname"></b><span class="pair tzoom"><button type="button" id="stout" title="Zoom out" aria-label="Zoom out of the timeline">−</button><button type="button" id="stin" title="Zoom in" aria-label="Zoom into the timeline">+</button></span><button type="button" class="x" id="spotclose" aria-label="Back to all captures" title="Back to all captures (Esc)">×</button></div><div id="spotline"></div></div><div class="row"><b id="count"></b><span class="row"><span class="pair" role="group" aria-label="Show as"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="lines" title="List" aria-label="List">☰</button></span>${zoomButton()}<button type="button" id="csv" title="What was found, as a CSV file">CSV</button><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="thumbs" id="list"></div></div>
@@ -1276,20 +1276,20 @@ async function requestTarget(edit) {
 }
 const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
 // ---------------------------------------------------------------- gallery: a slideshow, in order or at random
-const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "On the map"], ["map", "Picture, north up"], ["swath", "Picture, as recorded"]], PRODUCTS = [["l1c", "L1C, TOA reflectance"], ["l1a", "L1A, raw counts"], ["l2a_rrs_ocsmart", "L2A RRS, OC-SMART"], ["l2a_rhos_dps", "L2A RHOS, DPS"], ["l2a_rhos_machi", "L2A RHOS, MACHI"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["near", "Nearest next"], ["random", "Random"]], MOVES = [["0", "Jump"], ["0.5", "Fast move"], ["1", "Normal move"], ["2", "Slow move"], ["4", "Very slow move"]];
+const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "On the map"], ["map", "Picture, north up"], ["swath", "Picture, as recorded"]], PRODUCTS = [["l1c", "L1C, TOA reflectance"], ["l1a", "L1A, raw counts"], ["l2a_rrs_ocsmart", "L2A RRS, OC-SMART"], ["l2a_rhos_dps", "L2A RHOS, DPS"], ["l2a_rhos_machi", "L2A RHOS, MACHI"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["near", "Nearest next"], ["random", "Random"]], MANY = [["1", "One at a time"], ["2", "2 at once"], ["3", "3 at once"], ["4", "4 at once"], ["place", "All of a place"]], GROUP_KM = 1500, GROUP_MAX = 8, MOVES = [["0", "Jump"], ["0.5", "Fast move"], ["1", "Normal move"], ["2", "Slow move"], ["4", "Very slow move"]];
 let gallery = null;                         // the running show, stopped on leaving
 // the slideshow of the explorer, on its map or as pictures
 function slideView({ map, overlay, dataset, stage, list: captures, onSlide }) {
-  const set = { order: "new", view: "globe", speed: 5, move: "1", product: "l1c", ...read("gallery", {}) }; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!PRODUCTS.some(v => v[0] === set.product)) set.product = "l1c"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
+  const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", product: "l1c", ...read("gallery", {}) }; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!PRODUCTS.some(v => v[0] === set.product)) set.product = "l1c"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
   const opts = (l, now) => l.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join(""), has = (c, k) => k === "l1c" || state.swaths[c.name]?.products.includes(k), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
   const src = c => set.product === "l1c" ? url(c, set.view !== "swath" ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${set.product}${set.view !== "swath" ? "_map" : ""}.webp`;
-  let on = false, every = [], all = [], list = [], at = 0, timer = null, playing = !calm, shown = 0, before = null, moving = false;
+  let on = false, every = [], all = [], list = [], groups = [], at = 0, timer = null, playing = !calm, shown = 0, before = null, moving = false;
   const onMap = () => set.view === "globe", live = n => on && n === shown && document.body.contains(stage), bar = $(".gbar i", stage);
   function gather() {
     every = captures().filter(c => c.processed && c.hasImages); all = every.filter(c => has(c, set.product));
     $("#gproduct").innerHTML = PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n || k === set.product ? "" : "disabled"}>${t} (${n})</option>`; }).join("");
-    $("#gnone").hidden = !!all.length; $(".gcap", stage).hidden = !all.length; if (!all.length) { $("#gcount").textContent = ""; $("#gpic").hidden = true; clearTimeout(timer); overlay.set({ chosen: null }); }
+    $("#gnone").hidden = !!all.length; $(".gcap", stage).hidden = !all.length; if (!all.length) { labelled = []; labels.innerHTML = ""; grid.hidden = true; groups = []; list = []; $("#gcount").textContent = ""; $("#gpic").hidden = true; clearTimeout(timer); overlay.set({ chosen: null }); }
   }
   // always on to the nearest one not shown yet (distance on the sphere; at the same place the next in time)
   function nearest(start) {
@@ -1298,43 +1298,75 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide }) {
     while (rest.length) { let best = 0, d0 = Infinity; rest.forEach(([c, v], i) => { const d = Math.round(1e6 * (1 - v[0] * here[0] - v[1] * here[1] - v[2] * here[2])) + Math.min(0.99, Math.abs(c.ms - t) / 1e13); if (d < d0) { d0 = d; best = i; } }); const [[c, v]] = rest.splice(best, 1); out.push(c); here = v; t = c.ms; }
     return out;
   }
-  const arrange = first => { const now = first || list[at]; list = set.order === "random" ? shuffled(all) : set.order === "near" ? nearest(all.includes(now) ? now : [...all].sort((a, b) => b.ms - a.ms)[0]) : [...all].sort((a, b) => set.order === "new" ? b.ms - a.ms : set.order === "old" ? a.ms - b.ms : place(a).localeCompare(place(b)) || b.ms - a.ms); const i = list.indexOf(now); if (set.order === "random" && i > 0) { list.splice(i, 1); list.unshift(now); } at = set.order === "random" ? 0 : Math.max(0, i); };
-  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${heading(c)}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${list.length}`; onSlide(c); }
+  const apart = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(x))); };
+  // several at once: each with its nearest ones that are not shown yet, not too far away; or all of about the same place
+  function group() {
+    if (set.many === "1" || !onMap()) return list.map(c => [c]);
+    const left = new Set(list), out = [], far = set.many === "place" ? 60 : GROUP_KM, most = set.many === "place" ? GROUP_MAX : +set.many;
+    for (const c of list) { if (!left.has(c)) continue; left.delete(c); if (c.lon == null) { out.push([c]); continue; } const near = []; for (const [d, x] of [...left].filter(x => x.lon != null).map(x => [apart(c, x), x]).filter(x => x[0] < far).sort((a, b) => a[0] - b[0])) { if (near.length >= most - 1) break; if (set.many === "place" || (d >= 60 && near.every(y => apart(x, y) >= 60))) near.push(x); } near.forEach(x => left.delete(x)); out.push([c, ...near]); }
+    return out;
+  }
+  const current = () => groups[at]?.[0];
+  const arrange = first => {
+    const now = first || current(), by = (a, b) => set.order === "new" ? b.ms - a.ms : set.order === "old" ? a.ms - b.ms : place(a).localeCompare(place(b)) || b.ms - a.ms;
+    list = set.order === "random" ? shuffled(all) : set.order === "near" ? nearest(all.includes(now) ? now : [...all].sort((a, b) => b.ms - a.ms)[0]) : [...all].sort(by);
+    const i = list.indexOf(now); if (set.order === "random" && i > 0) { list.splice(i, 1); list.unshift(now); }
+    groups = group(); at = Math.max(0, groups.findIndex(g => g.includes(now)));
+  };
+  // labels at the sides of the map, with a line to each capture; they follow the map
+  const labels = $(".slabels", stage), grid = $(".sgrid", stage); let labelled = [], frame = 0;
+  function drawLabels() {
+    if (labelled.length < 2 || !onMap() || !on) { labels.innerHTML = ""; return; }
+    const W = stage.clientWidth, H = stage.clientHeight, top = 70, bottom = H - 150, w = W < 700 ? 130 : 190, pts = labelled.map(c => ({ c, p: map.project([c.lon, c.lat]) })).sort((a, b) => a.p.x - b.p.x), half = Math.ceil(pts.length / 2);
+    const side = (l, left) => l.sort((a, b) => a.p.y - b.p.y).map((q, k) => { const room = (bottom - top) / l.length; return { ...q, x: left ? 14 : W - w - 14, y: Math.max(top, Math.min(bottom - 56, top + room * k + room / 2 - 26)), left }; });
+    const spots = [...side(pts.slice(0, half), true), ...side(pts.slice(half), false)];
+    labels.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${spots.map(q => `<line x1="${q.left ? q.x + w : q.x}" y1="${q.y + 24}" x2="${q.p.x}" y2="${q.p.y}"/><circle cx="${q.p.x}" cy="${q.p.y}" r="5"/>`).join("")}</svg>${spots.map(q => `<a class="slabel" style="left:${q.x}px;top:${q.y}px;width:${w}px" href="#/captures/${encodeURIComponent(q.c.name)}"><b>${esc(place(q.c))}</b><span>${esc(stamp(q.c).slice(0, 16))}</span></a>`).join("")}`;
+  }
+  map.on("move", () => { if (on && labelled.length > 1) { cancelAnimationFrame(frame); frame = requestAnimationFrame(drawLabels); } });
+  function captionMany(g) {
+    const days = g.map(c => c.ms).sort((a, b) => a - b), d = t => new Date(t).toISOString().slice(0, 10), names = uniq(g, c => [place(c)]);
+    $("#gtitle").innerHTML = `${esc(names.length === 1 ? names[0] : `${g.length} captures`)}<span class="when">${d(days[0]) === d(days.at(-1)) ? d(days[0]) : `${d(days[0])} to ${d(days.at(-1))}`}</span>`; $("#gsub").textContent = names.length === 1 ? `${g.length} captures` : names.join(" | "); $("#gtags").innerHTML = ""; $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; onSlide(g[0]);
+  }
+  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${heading(c)}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; onSlide(c); }
   const still = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; };
-  function fly(c, n) {                        // flies from capture to capture, and lays its RGB in its place
-    $("#gpic").hidden = true; stage.classList.remove("picture"); map.resize();
-    const b = bounds([c]); if (b.isEmpty()) return list.length > 1 && go(1);
-    overlay.set({ chosen: c }); caption(c); still();
-    const pad = { top: 60, bottom: 150, left: 50, right: 50 }, cam = map.cameraForBounds(b, { padding: pad, maxZoom: 9 }), took = calm ? 0 : 2600 * +set.move;
+  function fly(g, n) {                        // flies from capture to capture, and lays its RGB in its place
+    const c = g[0]; $("#gpic").hidden = true; stage.classList.remove("picture"); map.resize();
+    const b = bounds(g); if (b.isEmpty()) return groups.length > 1 && go(1);
+    const same = g.length > 1 && g.every(x => apart(x, c) < 60); labelled = same ? [] : g; grid.hidden = !same;   // on top of each other: side by side instead
+    overlay.set({ chosen: c, group: g.slice(1) }); if (g.length > 1) captionMany(g); else caption(c); still(); drawLabels();
+    if (same) grid.innerHTML = g.map(x => `<a href="#/captures/${encodeURIComponent(x.name)}"><img alt="" src="${src(x)}"><span>${esc(stamp(x).slice(0, 16))}</span></a>`).join("");
+    const wide = g.length > 1 && !grid.hidden ? 50 : g.length > 1 ? Math.min(230, stage.clientWidth / 4) : 50, pad = { top: 60, bottom: 150, left: wide, right: wide }, cam = map.cameraForBounds(b, { padding: pad, maxZoom: 9 }), took = calm ? 0 : 2600 * +set.move;
     if (took && cam) { moving = true; map.flyTo({ ...cam, duration: took, curve: 1.5, essential: true }); let once = false; const end = () => { if (!once) { once = true; moving = false; if (live(n)) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); run(); }
   }
   function show() {
-    const c = list[at], n = ++shown; if (!c) return; const next = list[(at + 1) % list.length]; new Image().src = src(next);
-    if (onMap()) return fly(c, n);
+    const g = groups[at], n = ++shown; if (!g) return; const c = g[0]; for (const x of groups[(at + 1) % groups.length]) new Image().src = src(x);
+    if (onMap()) return fly(g, n);
+    grid.hidden = true; labelled = []; drawLabels();
     still(); const img = new Image(); stage.classList.add("picture");
     img.onload = () => { if (!live(n)) return; const p = $("#gpic"); p.hidden = false; p.src = img.src; p.alt = `RGB of ${c.name}`; p.classList.remove("in"); void p.offsetWidth; p.classList.add("in"); caption(c); run(); };
-    img.onerror = () => { if (live(n) && list.length > 1) go(1); }; img.src = src(c);
+    img.onerror = () => { if (live(n) && groups.length > 1) go(1); }; img.src = src(c);
   }
-  function go(d) { if (!list.length) return; const was = at; at = (at + d + list.length) % list.length; if (d > 0 && at < was && set.order === "random") { const last = list[was]; list = shuffled(all); at = list[0] === last && list.length > 1 ? 1 : 0; } show(); }
-  function run() { still(); if (!playing || !on || list.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${set.speed}s linear`; bar.style.width = "100%"; timer = setTimeout(() => on && document.body.contains(stage) && go(1), set.speed * 1000); }
+  function go(d) { if (!groups.length) return; const was = at; at = (at + d + groups.length) % groups.length; if (d > 0 && at < was && set.order === "random") { const last = groups[was][0]; list = shuffled(all); groups = group(); at = groups[0].includes(last) && groups.length > 1 ? 1 : 0; } show(); }
+  function run() { still(); if (!playing || !on || groups.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${set.speed}s linear`; bar.style.width = "100%"; timer = setTimeout(() => on && document.body.contains(stage) && go(1), set.speed * 1000); }
   function play(v) { playing = v; $("#gplay").textContent = v ? "❚❚ Pause" : "▶ Play"; if (!(v && moving)) run(); }
-  const again = () => { overlay.reset(); gather(); arrange(); show(); };
+  const again = () => { const now = current(); overlay.reset(); gather(); arrange(all.includes(now) ? now : null); show(); };
   $("#gorder").innerHTML = opts(ORDERS, set.order); $("#gview").innerHTML = opts(VIEWS, set.view); $("#gspeed").innerHTML = opts(SPEEDS, set.speed); $("#gmove").innerHTML = opts(MOVES, set.move);
-  const moves = () => { $("#gmove").hidden = !onMap(); }; moves(); $("#gmove").onchange = e => { set.move = e.target.value; keepSet(); e.target.blur(); };
+  $("#gmany").innerHTML = opts(MANY, set.many); $("#gmany").onchange = e => { set.many = e.target.value; keepSet(); e.target.blur(); arrange(); show(); };
+  const moves = () => { $("#gmove").hidden = $("#gmany").hidden = !onMap(); if (!onMap()) { groups = list.map(c => [c]); } }; moves(); $("#gmove").onchange = e => { set.move = e.target.value; keepSet(); e.target.blur(); };
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
-  $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); e.target.blur(); arrange(); show(); }; $("#gview").onchange = e => { set.view = e.target.value; moves(); keepSet(); e.target.blur(); overlay.reset(); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); e.target.blur(); run(); }; $("#gproduct").onchange = e => { set.product = e.target.value; keepSet(); e.target.blur(); again(); };
+  $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); e.target.blur(); arrange(); show(); }; $("#gview").onchange = e => { const now = current(); set.view = e.target.value; keepSet(); e.target.blur(); overlay.reset(); moves(); arrange(now); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); e.target.blur(); run(); }; $("#gproduct").onchange = e => { set.product = e.target.value; keepSet(); e.target.blur(); again(); };
   for (const e of ["wheel", "dragstart", "touchstart"]) map.on(e, () => on && playing && play(false));   // looking around pauses the show
   const keys = e => { if (!on || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f" && !e.ctrlKey && !e.metaKey) $("#full").click(); };
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (on && !moving) run(); };
   let x0 = null; const slide = $(".slide", stage); slide.onpointerdown = e => { x0 = e.clientX; }; slide.onpointerup = e => { if (!onMap() && x0 != null && Math.abs(e.clientX - x0) > 60) go(e.clientX < x0 ? 1 : -1); x0 = null; };
   function leave() {
-    if (!on) return; on = false; shown++; still(); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); gallery = null; stage.classList.remove("picture");
+    if (!on) return; on = false; shown++; still(); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); gallery = null; stage.classList.remove("picture"); labelled = []; labels.innerHTML = ""; grid.hidden = true;
     map.stop(); map.keyboard.enable(); overlay.reset(); overlay.set(before); $("#opacity").disabled = overlay.mode === "outline";
   }
   return {
-    enter(first) { on = true; before = { mode: overlay.mode, picture: null }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
-    leave, refresh() { if (!on) return; const now = list[at]; gather(); arrange(); if (list[at] !== now) show(); else if (now) $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${list.length}`; },
-    jump(c) { const i = list.indexOf(c); if (i >= 0) { at = i; show(); } },
+    enter(first) { on = true; before = { mode: overlay.mode, picture: null, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
+    leave, refresh() { if (!on) return; const now = groups[at], key = now?.map(c => c.name).join(); gather(); arrange(); if (groups[at]?.map(c => c.name).join() !== key) show(); else if (now) $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; },
+    jump(c) { const i = groups.findIndex(g => g.includes(c)); if (i >= 0) { at = i; show(); } },
   };
 }
 

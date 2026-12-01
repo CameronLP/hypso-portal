@@ -24,7 +24,7 @@ function localTime(c) {                      // clock time at the capture's cent
 const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, sets: [], user: null };
+const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, renders: { fields: {}, captures: {} }, sets: [], user: null };
 let maps = [];
 
 // ---------------------------------------------------------------- data
@@ -46,6 +46,7 @@ async function load() {
   state.places = await fetch("reports/places.json").then(r => r.ok ? r.json() : {}).then(x => x.captures || {}).catch(() => ({}));
   await fetch("reports/sites.json").then(r => r.ok ? r.json() : {}).then(x => { state.sites = x.sites || []; state.siteOf = x.captures || {}; state.sitePlaces = x.places || {}; }).catch(() => {});
   state.facts = await fetch("reports/facts.json").then(r => r.ok ? r.json() : {}).then(x => x.captures || {}).catch(() => ({}));
+  state.renders = await fetch("reports/renders.json").then(r => r.ok ? r.json() : {}).then(x => ({ fields: x.fields || {}, captures: x.captures || {} })).catch(() => ({ fields: {}, captures: {} }));
   state.swaths = await fetch("reports/swaths.json").then(r => r.ok ? r.json() : {}).then(x => x.captures || {}).catch(() => ({}));
   for (const x of state.captures) { x.sites = (state.siteOf[x.name] || []).map(k => state.sites[k]); x.networks = [...new Set(x.sites.map(v => v.network))]; }
   state.land = unwrapped(topojson.feature(w, w.objects.land || w.objects.countries));
@@ -321,10 +322,24 @@ function bounds(list) {
 }
 // The captures' reprojected RGB in their true place, on map or globe. Modes: "outline" none, "one" the chosen capture's,
 // "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
-const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines", one: "RGB: selected", all: "RGB: all in view" };
+const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selected", all: "Pictures: all in view" };
+const RGBS = [["l1c", "RGB, L1C (TOA reflectance)"], ["l1a", "RGB, L1A (raw counts)"], ["l2a_rrs_ocsmart", "RGB, Rrs (OC-SMART)"], ["l2a_rhos_dps", "RGB, rhos (DPS)"], ["l2a_rhos_machi", "RGB, rhos (MACHI)"]];
+const knownProduct = k => RGBS.some(x => x[0] === k) || k in state.renders.fields, productNow = () => knownProduct(read("product", "l1c")) ? read("product", "l1c") : "l1c";
+const hasPicture = (c, k) => k === "l1c" ? c.hasImages : k in state.renders.fields ? !!state.renders.captures[c.name]?.fields.includes(k) : !!state.swaths[c.name]?.products.includes(k);
+const pictureUrl = (c, k, dataset, map = true) => k === "l1c" ? url(c, map ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${k in state.renders.fields ? "f_" : ""}${k}${map ? "_map" : ""}.webp`;
+function productOptions(now, list) {           // with how many captures of the list have it
+  const n = k => list.filter(c => hasPicture(c, k)).length, opt = (k, t) => { const m = n(k); return `<option value="${k}" ${k === now ? "selected" : ""} ${m || k === now ? "" : "disabled"}>${esc(t)} (${m})</option>`; }, F = Object.entries(state.renders.fields);
+  return `<optgroup label="RGB">${RGBS.map(([k, t]) => opt(k, t)).join("")}</optgroup>${uniq(F, x => [x[1].heading]).map(h => `<optgroup label="${esc(h)}">${F.filter(x => x[1].heading === h).map(([k, v]) => opt(k, v.title)).join("")}</optgroup>`).join("")}`;
+}
+function showLegend(el, key) {                 // the colour scale of a product; none for RGBs
+  const f = state.renders.fields[key]; el.hidden = !f; if (!f) return; const num = v => +v.toPrecision(3);
+  if (f.classes) { el.innerHTML = `<b>${esc(f.title)}</b><div class="classes">${f.classes.map(([n, c]) => `<span><i style="background:${esc(c)}"></i>${esc(n)}</span>`).join("")}</div>`; return; }
+  const ticks = f.log ? [f.min, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100, f.max].filter((v, i, a) => v >= f.min && v <= f.max && a.indexOf(v) === i) : [0, 0.25, 0.5, 0.75, 1].map(x => f.min + x * (f.max - f.min)), at = v => 100 * (f.log ? Math.log(v / f.min) / Math.log(f.max / f.min) : (v - f.min) / (f.max - f.min)); let last = -99;
+  el.innerHTML = `<b>${esc(f.title)}</b>${f.units && f.units !== "1" ? ` <span class="mute">${esc(f.units)}</span>` : ""}<div class="scale" style="background:linear-gradient(90deg, ${f.stops.map(esc).join(", ")})"></div><div class="ticks">${ticks.filter(v => { const p = at(v), ok = p - last >= 13 || p > 99.9; if (ok) last = p; return ok; }).map((v, i, a) => i < a.length - 2 || i === a.length - 1 || at(a[a.length - 1]) - at(v) >= 13 ? `<span style="left:${at(v)}%">${num(v)}</span>` : "").join("")}</div>`;
+}
 function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], group: [], list: [] }, have = new Set();
-  const usable = c => c && c.map_corners && c.hasImages;
+  const usable = c => c && c.map_corners && c.hasImages && (!o.has || o.has(c));
   function wanted() {
     if (o.mode === "outline") return [];
     const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), ...o.group, o.chosen])].filter(usable);
@@ -499,6 +514,7 @@ const SEAS = [["Adriatic Sea", [12, 40, 20, 46]], ["Baltic Sea", [9.5, 53.5, 30,
 const inBox = (c, [w, s, e, n]) => c.lon != null && c.lon >= w && c.lon <= e && c.lat >= s && c.lat <= n;
 const country = c => { const name = state.sitePlaces[c.name] || state.places[c.name]; return name && name.includes(", ") ? name.split(", ").pop() : ""; };
 const inRegion = (c, name) => { const sea = SEAS.find(x => x[0] === name); return sea ? inBox(c, sea[1]) && !(sea[2] && inBox(c, sea[2])) : country(c) === name; };
+const CORRUPT = "20";                        // per cent of corrupted lines at most, unless something else is asked for; 100: all
 const FILTERS = ["corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "set", "bbox"];
 function matches(c, f) {
   if (f.q && !f.q.toLowerCase().split(/\s+/).every(w => (c.name + " " + c.target + " " + place(c) + " " + (c.satellite || "")).toLowerCase().includes(w))) return false;
@@ -507,7 +523,7 @@ function matches(c, f) {
   if (f.from && day(c.time) < f.from) return false;
   if (f.to && day(c.time) > f.to) return false;
   if (f.cloud && !(c.cloud != null && c.cloud * 100 <= +f.cloud)) return false;
-  if (f.corrupt && !(c.corrupted != null && c.corrupted * 100 <= +f.corrupt)) return false;
+  if (f.corrupt && c.corrupted != null && c.corrupted * 100 > +f.corrupt) return false;   // not known before processing
   if (f.region && !f.region.split("|").some(r => inRegion(c, r))) return false;
   if (f.level && !c.levels.has(f.level)) return false;
   if (f.method && !c.methods.has(f.method)) return false;
@@ -529,7 +545,7 @@ const uniq = (list, get) => [...new Set(list.flatMap(get))].filter(Boolean).sort
 const options = (values, now, names = {}) => `<option value="">any</option>` + values.map(v => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(names[v] || v)}</option>`).join("");
 
 async function explorer(f, fixed, start = "map") {
-  if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
+  if (f.corrupt == null) f.corrupt = CORRUPT; if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
   if (fixed) f.dataset = fixed;
   const D = fixed && state.datasets.find(d => d.name === fixed);
   const all = state.captures, years = all.map(c => c.ms).filter(Number.isFinite), lo = Math.min(...years), hi = Math.max(...years);
@@ -541,7 +557,7 @@ async function explorer(f, fixed, start = "map") {
       <label for="sat">Satellite</label><select id="sat" name="sat">${options(uniq(all, c => [c.satellite]), f.sat)}</select>
       <label>Dates</label><div class="two"><input type="date" name="from" aria-label="From" value="${esc(f.from)}"><input type="date" name="to" aria-label="To" value="${esc(f.to)}"></div>
       <label for="cloud">Cloud at most (%)</label><input id="cloud" name="cloud" type="number" min="0" max="100" value="${esc(f.cloud)}">
-      <label for="corrupt">Corrupted lines at most (%)</label><input id="corrupt" name="corrupt" type="number" min="0" max="100" value="${esc(f.corrupt)}">
+      <label for="corrupt">Corrupted lines at most (%)</label><input id="corrupt" name="corrupt" type="number" min="0" max="100" value="${esc(f.corrupt)}" placeholder="all"><p class="mute small" id="corruptnote"></p>
       <details class="regions" ${f.region ? "open" : ""}><summary>Region</summary>${[["Countries", uniq(all, c => [country(c)])], ["Seas and bays", SEAS.map(x => x[0])]].map(([t, l]) => { const has = l.map(r => [r, all.filter(c => inRegion(c, r)).length]).filter(x => x[1]); return has.length ? `<p class="small mute">${t}</p>${has.map(([r, n]) => `<label class="check"><input type="checkbox" name="region" value="${esc(r)}" ${(f.region || "").split("|").includes(r) ? "checked" : ""}> ${esc(r)} <span class="mute small">${n}</span></label>`).join("")}` : ""; }).join("")}</details>
       <label for="level">Level</label><select id="level" name="level">${options(uniq(all, c => [...c.levels]), f.level)}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
@@ -554,7 +570,7 @@ async function explorer(f, fixed, start = "map") {
       <span class="tools" data-for="table" hidden><b id="tcount"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" class="csvbtn" id="tcsv">CSV</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}</span>
       <span class="tools" data-for="show" hidden><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button><select id="gorder" aria-label="Order"></select><select id="gproduct" aria-label="Product"></select><select id="gview" aria-label="Picture"></select><select id="gmany" aria-label="How many at once" title="How many captures at once, near each other"></select><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select><select id="gspeed" aria-label="Time per picture" title="Time per picture"></select><span class="mute" id="gcount"></span></span>
       <span class="grow"></span><button type="button" id="full">Full screen</button><button type="button" class="sidebtn" id="hide-results">Captures</button></div>
-    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="slide" hidden><div class="slabels"></div><div class="sgrid" hidden></div><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar">${FOLD}<button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (the newest ${EXPLODE_MAX}). Off: in the side bar"><input type="checkbox" id="ring"> explode view</label><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures ${colourBox("dotColour", "Colour of the dots")}</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}</div>
+    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="maplegend" hidden></div><div class="slide" hidden><div class="slabels"></div><div class="sgrid" hidden></div><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar">${FOLD}<button type="button" id="globe"></button>${baseControl()}<select id="product" aria-label="What the pictures show" title="What the pictures show"></select>${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (the newest ${EXPLODE_MAX}). Off: in the side bar"><input type="checkbox" id="ring"> explode view</label><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures ${colourBox("dotColour", "Colour of the dots")}</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}</div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><span class="pair tzoom"><button type="button" id="tout" title="Zoom out (also with the wheel over the timeline)" aria-label="Zoom out of the timeline">−</button><button type="button" id="tin" title="Zoom in (also with the wheel over the timeline, or two fingers)" aria-label="Zoom into the timeline">+</button></span><button type="button" id="alltime" title="All dates, and no zoom">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
       <div id="many"><div id="spot" hidden><div class="row nowrap"><b id="spotname"></b><span class="pair tzoom"><button type="button" id="stout" title="Zoom out" aria-label="Zoom out of the timeline">−</button><button type="button" id="stin" title="Zoom in" aria-label="Zoom into the timeline">+</button></span><button type="button" class="x" id="spotclose" aria-label="Back to all captures" title="Back to all captures (Esc)">×</button></div><div id="spotline"></div></div><div class="row"><b id="count"></b><span class="row"><span class="pair" role="group" aria-label="Show as"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="lines" title="List" aria-label="List">☰</button></span>${zoomButton()}<button type="button" id="csv" title="What was found, as a CSV file">CSV</button><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="thumbs" id="list"></div></div>
@@ -575,8 +591,10 @@ async function explorer(f, fixed, start = "map") {
     openSpot(c ? [c.lon, c.lat] : null, () => shown.filter(x => names.has(x.name)), n => `${n} capture${n === 1 ? "" : "s"}, ${a === b ? a : `${a} to ${b}`}`, true);
   }
   const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
+  const useProduct = k => { try { localStorage.setItem("hypso.product", JSON.stringify(k)); } catch { /* */ } overlay.reset(); overlay.picture = k === "l1c" ? null : c => pictureUrl(c, k, fixed); overlay.has = k === "l1c" ? null : c => hasPicture(c, k); showLegend($(".mapbox .maplegend"), k); overlay.draw(); };
+  $("#product").onchange = e => { useProduct(e.target.value); e.target.blur(); };
   const form = $(".filters");
-  const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = k === "region" && o.region ? o.region + "|" + v : v; if (f.bbox) o.bbox = f.bbox; if (f.atsite) o.atsite = f.atsite; if (f.set) o.set = f.set; return o; };
+  const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = k === "region" && o.region ? o.region + "|" + v : v; if (!o.corrupt) o.corrupt = "100"; if (f.bbox) o.bbox = f.bbox; if (f.atsite) o.atsite = f.atsite; if (f.set) o.set = f.set; return o; };
   // a place with many captures, opened from the map: its captures only are in the side bar, the other outlines are dimmed
   let spot = null, room = 0, listed = "";
   const tiles = () => spot ? spot.shown : shown, TILES = 120;
@@ -632,13 +650,13 @@ async function explorer(f, fixed, start = "map") {
     $("#count").textContent = spot ? `${here.length} of ${spot.all.length} captures` : `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
     $("#csv").onclick = () => saveCsv(here);
     addAllButton($("#add"), here, () => update());
-    $("#mode-many").textContent = `Captures (${here.length})`;
+    $("#product").innerHTML = productOptions(productNow(), shown.filter(c => c.processed)); $("#mode-many").textContent = `Captures (${here.length})`;
     const now = here.length + " " + here[0]?.name + " " + !!spot, to = now === listed ? Math.max(TILES, room) : TILES; listed = now; room = 0; $("#list").innerHTML = here.length ? "" : `<p class="mute">No captures.</p>`; if (here.length) grow(to);
   }
   // the address says what is searched for and how it is shown, so that it can be shared
   let view = null;
   function address() {
-    const q = new URLSearchParams(FILTERS.filter(k => f[k] && !(fixed && k === "dataset")).map(k => [k, f[k]])); if (fixed && view !== "map") q.set("mode", view); if (view === "table") { q.set("sort", table.key); q.set("dir", table.down ? "down" : "up"); }
+    const q = new URLSearchParams(FILTERS.filter(k => f[k] && !(fixed && k === "dataset") && !(k === "corrupt" && f[k] === CORRUPT)).map(k => [k, f[k]])); if (fixed && view !== "map") q.set("mode", view); if (view === "table") { q.set("sort", table.key); q.set("dir", table.down ? "down" : "up"); }
     history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : { map: "captures", table: "list", show: "gallery" }[view]}${String(q) ? "?" + q : ""}`); state.lastExplore = location.hash;
   }
   const show = () => { pick(); draw(); };
@@ -647,6 +665,7 @@ async function explorer(f, fixed, start = "map") {
     found = all.filter(c => matches(c, f)); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
     address();
     draw();
+    const off = f.corrupt && +f.corrupt < 100 ? all.filter(c => !matches(c, f) && matches(c, { ...f, corrupt: "100" })).length : 0, note = $("#corruptnote"); note.innerHTML = off ? `${off} hidden: more than ${esc(f.corrupt)}% corrupted. <button type="button">Show them</button>` : ""; if (off) $("button", note).onclick = () => { $("#corrupt").value = "100"; update(); };
     $("#boxnote").innerHTML = (f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button><br>` : "") + (f.atsite ? `Site: ${esc(f.atsite.replace(/_/g, " "))} <button type="button" id="nosite">remove</button><br>` : "") + (f.set ? `Dataset: <a href="#/sets/${esc(f.set)}">${esc(setOf(f.set)?.name || "not found")}</a> <button type="button" id="noset">remove</button>` : "");
     if (f.bbox) $("#nobox").onclick = () => { delete f.bbox; update(); };
     if (f.set) $("#noset").onclick = () => { delete f.set; update(); };
@@ -704,7 +723,7 @@ async function explorer(f, fixed, start = "map") {
   const ring = $("#ring"); ring.checked = read("ring", true); ring.onchange = () => { try { localStorage.setItem("hypso.ring", JSON.stringify(ring.checked)); } catch { /* */ } burst.close(); };
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
   $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
-  $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };
+  $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = i.name === "corrupt" ? CORRUPT : ""); update(true); };
   wireFold($(".mapbar"));
   wireGlobe($("#globe"), () => map);
   wireBase(map);
@@ -758,7 +777,7 @@ async function explorer(f, fixed, start = "map") {
   });
   // map, table and slideshow of the same captures
   const table = tableView({ el: $(".tableview"), sort, list: () => shown, chosen: () => chosen, choose: c => choose(c, false), changed: () => address() });
-  const slides = slideView({ map, overlay, dataset: fixed, stage: $(".mapbox"), list: () => shown, onSlide: c => { chosen = c; detail(c); document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", b.dataset.n === c.name)); } });
+  const slides = slideView({ map, overlay, dataset: fixed, stage: $(".mapbox"), list: () => shown, product: k => { $("#product").value = k; useProduct(k); }, onSlide: c => { chosen = c; detail(c); document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", b.dataset.n === c.name)); } });
   function setView(v) {
     if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (before === "show") slides.leave(); stop();
     view = v; box.dataset.view = v; document.querySelectorAll("[data-view].on, .views button").forEach(b => { if (b.parentElement.classList.contains("views")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", String(b.dataset.view === v)); } });
@@ -771,7 +790,7 @@ async function explorer(f, fixed, start = "map") {
     if (v !== "show" && chosen) { overlay.set({ chosen }); if (before === "show") { detail(chosen); const b = bounds([chosen]); if (v === "map" && !b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8, animate: false }); } if (v === "table") table.mark(true); }
   }
   document.querySelectorAll(".views [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
-  setView(start); update(true); if (view === "show") slides.enter(null);
+  useProduct(productNow()); setView(start); update(true); if (view === "show") slides.enter(null);
 }
 
 
@@ -1023,14 +1042,15 @@ function previews(c, dataset, made, from, base) {
 }
 async function overview(el, c, dataset, made, from, base) {
   el.innerHTML = `<div class="capture"><div>
-    <div class="mapbox"><div class="map"></div><div class="mapbar">${FOLD}<button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one"])}${showMenu(SITES_TOO, false)}</div></div>
+    <div class="mapbox"><div class="map"></div><div class="mapbar">${FOLD}<button type="button" id="globe"></button>${baseControl()}<select id="product" aria-label="What the picture shows" title="What the picture shows"></select>${rgbControls(["outline", "one"])}${showMenu(SITES_TOO, false)}</div><div class="maplegend" hidden></div></div>
     </div>
     <div><h3>About</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed. <a href="#/request/processing/${encodeURIComponent(c.name)}">Request processing</a></p>`}</div></div>
     ${quickFacts(c)}
     ${made || !c.processed ? "" : "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>"}${previews(c, dataset, made, from, base)}`;
   if (c.lon == null) { $(".mapbox").hidden = true; return; }
   const map = makeMap($(".map")); await ready(map); if (!document.body.contains(map.getContainer())) return;
-  const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
+  const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); const use = k => { shown.reset(); shown.picture = k === "l1c" ? null : x => pictureUrl(x, k, dataset); showLegend($(".maplegend"), k); shown.draw(); };
+  const first = hasPicture(c, productNow()) ? productNow() : "l1c"; $("#product").innerHTML = productOptions(first, [c]).replace(/ \(\d+\)<\/option>/g, "</option>"); $("#product").onchange = e => { try { localStorage.setItem("hypso.product", JSON.stringify(e.target.value)); } catch { /* */ } use(e.target.value); }; use(first); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
   wireGlobe($("#globe"), () => map); wireFold($(".mapbar"));
   wireBase(map); wireShow($(".mapbar"), null, () => map); showSites(map);
 }
@@ -1287,19 +1307,19 @@ async function requestTarget(edit) {
 }
 const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
 // ---------------------------------------------------------------- gallery: a slideshow, in order or at random
-const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "On the map"], ["map", "Picture, north up"], ["swath", "Picture, as recorded"]], PRODUCTS = [["l1c", "L1C, TOA reflectance"], ["l1a", "L1A, raw counts"], ["l2a_rrs_ocsmart", "L2A RRS, OC-SMART"], ["l2a_rhos_dps", "L2A RHOS, DPS"], ["l2a_rhos_machi", "L2A RHOS, MACHI"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["near", "Nearest next"], ["random", "Random"]], MANY = [["1", "One at a time"], ["2", "2 at once"], ["3", "3 at once"], ["4", "4 at once"], ["place", "All of a place"]], GROUP_KM = 1500, GROUP_MAX = 8, MOVES = [["0", "Jump"], ["0.5", "Fast move"], ["1", "Normal move"], ["2", "Slow move"], ["4", "Very slow move"]];
+const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "On the map"], ["map", "Picture, north up"], ["swath", "Picture, as recorded"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["near", "Nearest next"], ["random", "Random"]], MANY = [["1", "One at a time"], ["2", "2 at once"], ["3", "3 at once"], ["4", "4 at once"], ["place", "All of a place"]], GROUP_KM = 1500, GROUP_MAX = 8, MOVES = [["0", "Jump"], ["0.5", "Fast move"], ["1", "Normal move"], ["2", "Slow move"], ["4", "Very slow move"]];
 let gallery = null;                         // the running show, stopped on leaving
 // the slideshow of the explorer, on its map or as pictures
-function slideView({ map, overlay, dataset, stage, list: captures, onSlide }) {
-  const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", product: "l1c", ...read("gallery", {}) }; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!PRODUCTS.some(v => v[0] === set.product)) set.product = "l1c"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
-  const opts = (l, now) => l.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join(""), has = (c, k) => k === "l1c" || state.swaths[c.name]?.products.includes(k), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function slideView({ map, overlay, dataset, stage, list: captures, onSlide, product }) {
+  const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", product: "l1c", ...read("gallery", {}) }; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
+  const opts = (l, now) => l.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join(""), has = hasPicture, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
-  const src = c => set.product === "l1c" ? url(c, set.view !== "swath" ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${set.product}${set.view !== "swath" ? "_map" : ""}.webp`;
+  const src = c => pictureUrl(c, set.product, dataset, set.view !== "swath");
   let on = false, every = [], all = [], list = [], groups = [], at = 0, timer = null, playing = !calm, shown = 0, before = null, moving = false;
   const onMap = () => set.view === "globe", live = n => on && n === shown && document.body.contains(stage), bar = $(".gbar i", stage);
   function gather() {
     every = captures().filter(c => c.processed && c.hasImages); all = every.filter(c => has(c, set.product));
-    $("#gproduct").innerHTML = PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n || k === set.product ? "" : "disabled"}>${t} (${n})</option>`; }).join("");
+    $("#gproduct").innerHTML = productOptions(set.product, every);
     $("#gnone").hidden = !!all.length; $(".gcap", stage).hidden = !all.length; if (!all.length) { labelled = []; labels.innerHTML = ""; grid.hidden = true; groups = []; list = []; $("#gcount").textContent = ""; $("#gpic").hidden = true; clearTimeout(timer); overlay.set({ chosen: null }); }
   }
   // always on to the nearest one not shown yet (distance on the sphere; at the same place the next in time)
@@ -1365,17 +1385,17 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide }) {
   $("#gmany").innerHTML = opts(MANY, set.many); $("#gmany").onchange = e => { set.many = e.target.value; keepSet(); e.target.blur(); arrange(); show(); };
   const moves = () => { $("#gmove").hidden = $("#gmany").hidden = !onMap(); if (!onMap()) { groups = list.map(c => [c]); } }; moves(); $("#gmove").onchange = e => { set.move = e.target.value; keepSet(); e.target.blur(); };
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
-  $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); e.target.blur(); arrange(); show(); }; $("#gview").onchange = e => { const now = current(); set.view = e.target.value; keepSet(); e.target.blur(); overlay.reset(); moves(); arrange(now); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); e.target.blur(); run(); }; $("#gproduct").onchange = e => { set.product = e.target.value; keepSet(); e.target.blur(); again(); };
+  $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); e.target.blur(); arrange(); show(); }; $("#gview").onchange = e => { const now = current(); set.view = e.target.value; keepSet(); e.target.blur(); overlay.reset(); moves(); arrange(now); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); e.target.blur(); run(); }; $("#gproduct").onchange = e => { set.product = e.target.value; e.target.blur(); product(set.product); overlay.picture = src; again(); };
   for (const e of ["wheel", "dragstart", "touchstart"]) map.on(e, () => on && playing && play(false));   // looking around pauses the show
   const keys = e => { if (!on || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f" && !e.ctrlKey && !e.metaKey) $("#full").click(); };
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (on && !moving) run(); };
   let x0 = null; const slide = $(".slide", stage); slide.onpointerdown = e => { x0 = e.clientX; }; slide.onpointerup = e => { if (!onMap() && x0 != null && Math.abs(e.clientX - x0) > 60) go(e.clientX < x0 ? 1 : -1); x0 = null; };
   function leave() {
     if (!on) return; on = false; shown++; still(); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); gallery = null; stage.classList.remove("picture"); labelled = []; labels.innerHTML = ""; grid.hidden = true;
-    map.stop(); map.keyboard.enable(); overlay.reset(); overlay.set(before); $("#opacity").disabled = overlay.mode === "outline";
+    map.stop(); map.keyboard.enable(); overlay.reset(); overlay.set(before); product(set.product); $("#opacity").disabled = overlay.mode === "outline";
   }
   return {
-    enter(first) { on = true; before = { mode: overlay.mode, picture: null, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
+    enter(first) { on = true; set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
     leave, refresh() { if (!on) return; const now = groups[at], key = now?.map(c => c.name).join(); gather(); arrange(); if (groups[at]?.map(c => c.name).join() !== key) show(); else if (now) $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; },
     jump(c) { const i = groups.findIndex(g => g.includes(c)); if (i >= 0) { at = i; show(); } },
   };

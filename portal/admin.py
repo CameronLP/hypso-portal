@@ -16,9 +16,9 @@ from pathlib import Path
 
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
-          "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded",
+          "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products",
           "pages": "Make analysis pages (at most 10)"}
-ALL = ("index", "servers", "sites", "places", "facts", "swaths")          # "all": one after another
+ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders")          # "all": one after another
 
 
 def free_gb() -> float:
@@ -54,7 +54,7 @@ class Jobs:
         yaml = str(self.tree / "datasets/index.yaml")
         return {"index": [*index, "index", yaml], "reindex": [*index, "reindex", yaml], "servers": portal("server_captures"),
                 "sites": [self.python, "-m", "portal.sites", str(self.tree / "hypso-calval/configs/sites.yaml"), *catalog, "--reports", str(self.reports)],
-                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog),
+                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog),
                 "pages": portal("reports", *catalog, "--limit", "10")}
 
     def start(self, name: str) -> str | None:

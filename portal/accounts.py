@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
-ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # what may be asked for; kept for days; open at most; per address and hour
+ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
                      "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
@@ -237,8 +237,11 @@ class Accounts:
         if not self.asking():
             raise AccountError("accounts cannot be asked for here")
         text = lambda k, n: data[k].strip() if isinstance(data.get(k), str) and len(data[k]) <= n else ""  # noqa: E731
-        role, reason = data.get("role"), text("reason", 1000)
-        if role not in ASK_ROLES or not reason:
+        reason = text("reason", 1000)
+        if user is not None and (user["role"] not in ASK_ROLES or user["role"] == ASK_ROLES[-1]):
+            raise AccountError("your account may do that already")
+        role = ASK_ROLES[ASK_ROLES.index(user["role"]) + 1] if user else ASK_ROLES[0]        # one step at a time, whatever is sent
+        if not reason:
             raise AccountError("please say what you want to do with it (at most 1000 characters)")
         if user is None:
             if data.get("website"):                                      # a field that people do not see: filled in by programs
@@ -255,9 +258,6 @@ class Accounts:
                     raise AccountError("too many requests; please try again in an hour")
                 self.asked.setdefault(address, []).append(now)
         else:
-            order = ("viewer", "downloader", "member", "admin")
-            if order.index(role) <= order.index(user["role"]):
-                raise AccountError("your account may do that already")
             name, clean = user["name"], {}
         with self._db() as db:
             db.execute("DELETE FROM account_requests WHERE created < ?", (self.clock() - ASK_DAYS * 86400,))

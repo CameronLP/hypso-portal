@@ -396,7 +396,7 @@ def test_asking_for_an_account(tmp_path):
     a = Accounts(tmp_path / "ask.sqlite", clock=lambda: now[0])
     boss, vic = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("vic", "viewer")))
     good = {"name": "New.One", "full_name": "New One", "affiliation": "X", "contact_email": "new@example.org", "role": "member", "reason": "science"}
-    for bad in ({"role": "admin"}, {"reason": " "}, {"contact_email": "no"}, {"full_name": ""}, {"name": "x y"}, {"reason": "x" * 1001}):
+    for bad in ({"reason": " "}, {"contact_email": "no"}, {"full_name": ""}, {"name": "x y"}, {"reason": "x" * 1001}):
         with pytest.raises(AccountError):
             a.ask_account(None, {**good, **bad}, "1.2.3.4")
     a.ask_account(None, {**good, "website": "http://spam"}, "1.2.3.4")                        # a program: nothing is kept
@@ -407,12 +407,13 @@ def test_asking_for_an_account(tmp_path):
         a.ask_account(None, good, "5.6.7.8")
     now[0] += 3601
     a.ask_account(None, {**good, "name": "other"}, "5.6.7.8")
-    a.ask_account(vic, {"role": "downloader", "reason": "files"})
-    a.ask_account(vic, {"role": "member", "reason": "files"})                                  # the newest counts
-    with pytest.raises(AccountError, match="already"):
-        a.ask_account(vic, {"role": "viewer", "reason": "x"})
+    a.ask_account(vic, {"reason": "files"})
+    a.ask_account(vic, {"role": "admin", "reason": "files"})                                   # one step, whatever is sent; the newest counts
+    for done in (boss, {**vic, "role": "member"}):
+        with pytest.raises(AccountError, match="already"):
+            a.ask_account(done, {"reason": "x"})
     asks = a.account_requests()
-    assert [(r["name"], r["role"], r["has"]) for r in asks] == [("new.one", "member", False)] * 3 + [("other", "member", False), ("vic", "member", True)]
+    assert [(r["name"], r["role"], r["has"]) for r in asks] == [("new.one", "viewer", False)] * 3 + [("other", "viewer", False), ("vic", "downloader", True)]
     assert len(a.inbox(boss)) == 6 and a.users()[0]["name"] == "boss" and len(a.users()) == 2    # asking makes no account
     out = a.manage(boss, "account_answer", {"id": asks[0]["id"], "approve": True, "role": "downloader", "name": ""})
     person = a.user(a.join(out["token"], "a long password"))

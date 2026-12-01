@@ -19,6 +19,7 @@ from pathlib import Path
 
 ANALYZE = Path(__file__).resolve().parents[1] / "src" / "hypso2_analyze.py"
 MARKER, PAGE = "report.json", "page.json"
+VERSION = 2                     # raise it when the analysis changes: all pages are then made again
 
 
 def report_dir(reports: Path, folder: Path, capture: str) -> Path | None:
@@ -41,7 +42,7 @@ def captures(catalog: Path, dataset: str | None = None, names=None):
                 continue
             files = db.execute("SELECT file, size, sha256 FROM products WHERE folder = ? AND file LIKE '%.nc' ORDER BY file",
                                (folder,)).fetchall()
-            yield capture, Path(folder), hashlib.sha256(json.dumps(files).encode()).hexdigest()
+            yield capture, Path(folder), hashlib.sha256(json.dumps([VERSION, files]).encode()).hexdigest()
     finally:
         db.close()
 

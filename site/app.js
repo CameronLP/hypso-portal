@@ -193,7 +193,7 @@ async function explorer(f, fixed) {
       <label for="georef">Georeferencing</label><select id="georef" name="georef">${options(uniq(all, c => [c.georeferencing]), f.georef)}</select>
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
-      <p class="mute" id="boxnote"></p></form>
+      <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
     <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><input type="range" id="slider" min="0" max="1000" value="1000" aria-label="Until"><span id="until"></span></div></div>
@@ -229,6 +229,7 @@ async function explorer(f, fixed) {
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
   }
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
+  $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
   $("#clear").onclick = () => { delete f.bbox; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };
   let globe = read("globe", true); const gb = $("#globe");
   const label = () => { gb.textContent = globe ? "Flat map" : "3D globe"; }; label();
@@ -433,7 +434,7 @@ const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><
 function route() {
   maps.forEach(m => m.remove()); maps = [];
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
-  page.scrollTop = 0;
+  page.scrollTop = 0; window.scrollTo(0, 0);
   if (!p.length) home();
   else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
@@ -441,6 +442,16 @@ function route() {
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1]);
   else notFound();
 }
+// ---------------------------------------------------------------- small screens: sidebar or filters in a drawer
+function setMenu(open) {
+  document.body.classList.toggle("menu", open); $("#menu").setAttribute("aria-expanded", open);
+  if (open) $(".side [aria-current]")?.scrollIntoView({ block: "center" });
+}
+$("#menu").onclick = () => setMenu(!document.body.classList.contains("menu"));
+$("#shade").onclick = () => setMenu(false);
+window.addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("menu")) { setMenu(false); $("#menu").focus(); } });
+window.addEventListener("hashchange", () => setMenu(false));
+document.addEventListener("click", e => { if (e.target.closest("header nav a, .side a")) setMenu(false); });
 // ---------------------------------------------------------------- light and dark: auto follows the system
 const dark = matchMedia("(prefers-color-scheme: dark)"), picker = $("#theme");
 function setTheme(mode) {

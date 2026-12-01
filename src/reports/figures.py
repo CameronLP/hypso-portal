@@ -299,6 +299,7 @@ def make_rgb(cube, wls, r, g, b, stretch=True, gamma=2.2, vmax=None):
         return int(np.argmin(np.abs(wls - t)))
 
     rgb = np.stack([cube[:, :, nearest(w)] for w in (r, g, b)], axis=-1)
+    missing = ~np.isfinite(rgb).all(axis=-1)      # masked pixels are black, never the colour of some other value
 
     for i in range(3):
         band = rgb[:, :, i]
@@ -319,6 +320,8 @@ def make_rgb(cube, wls, r, g, b, stretch=True, gamma=2.2, vmax=None):
     if gamma and gamma != 1.0:
         rgb = rgb ** (1.0 / gamma)
 
+    rgb = rgb
+    rgb[missing] = 0
     return rgb
 
 

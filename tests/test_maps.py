@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from reports.figures import geo_imshow  # noqa: E402
+from reports.figures import geo_imshow, make_rgb  # noqa: E402
 
 
 def swath(lines=120, samples=200):
@@ -42,3 +42,11 @@ def test_outside_the_swath_is_empty():
     rgb = geo_imshow(ax, np.ones((*lat.shape, 3)), lat, lon)
     assert set(np.unique(np.asarray(rgb.get_array())[..., 3])) == {0.0, 1.0}
     plt.close(fig)
+
+
+def test_masked_pixels_are_black():
+    cube = np.random.default_rng(1).random((20, 20, 3))
+    cube[:5, :5, 1] = np.nan
+    for vmax in (None, 1.0):
+        rgb = make_rgb(cube.copy(), np.array([480.0, 560.0, 640.0]), 640, 560, 480, vmax=vmax)
+        assert (rgb[:5, :5] == 0).all() and rgb[10:].max() > 0

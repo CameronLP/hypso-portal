@@ -26,10 +26,28 @@
 6. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
    inactive accounts and of the admins' log decided.
 
+7. **Methods of a request**: the ticked methods and the masking are only shown to the approver; processing always makes all three methods,
+   masked. Running some methods, or unmasked, needs profiles of their own. Part of item 3.
+8. **First real request**: approval, start, progress and cancelling were tested with a stub, never with real processing. To be tried
+   on one capture when the queue is empty.
+9. **Home page**: leave out badly corrupted captures? (not decided)
+
+## Before the first push (this repository is public)
+
+- Internal server addresses in `portal/server_captures.py`: move to a configuration file outside the repository, or decide to publish them.
+- Personal paths in `AGENTS.md`.
+- Afterwards: `./setup.sh` of hypso-prod installs the branch named in its `repos.toml`; it skips the portal until it is there.
+
 ## Open from earlier work
 
-7. Accounts: rights per dataset, login through Feide; https before other machines can connect.
-8. Site place names (`place` in hypso-calval's `configs/sites.yaml`) are to be checked.
-9. `section7platform_2025-03-04T09-02-13Z` and `section7platform_2025-02-02T09-06-35Z` had no Nominatim name: find out why.
-10. Old standalone report: `src/analysis/tiles.py` has the flag bits in the code; they must be read from the file, as in
+10. Accounts: rights per dataset, login through Feide; https before other machines can connect.
+11. Site place names (`place` in hypso-calval's `configs/sites.yaml`) are to be checked.
+12. `section7platform_2025-03-04T09-02-13Z` and `section7platform_2025-02-02T09-06-35Z` had no Nominatim name: find out why.
+13. Old standalone report: `src/analysis/tiles.py` has the flag bits in the code; they must be read from the file, as in
    `src/analysis/masks.py`.
+
+## Done 2026-12-01
+
+Capture pages (report merged into "Open this capture"), one page per product, light and dark, phones, accounts, roles, inbox, requests
+(target and processing) with approval, editing, run now and queue, orders, gallery, map gallery, list, CSV export, datasets of
+users, admin pages, deleting one's own account (not admins), home page map of the newest captures.

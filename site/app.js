@@ -269,25 +269,91 @@ function panel(c, dataset) {
   return `<div class="panel card"><div class="row"><b>${esc(c.name)}</b>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}<p><a href="${link}">Open this capture</a></p></div>`;
 }
 function wirePanel(el, c, done) { const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
-// Tabs: Overview (map, RGB, facts, files) and the capture's analysis (page.json), when it has been made.
+// A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
+// variables (figures and listing) and metadata. Products and downloads come from the catalog, so every processed capture
+// has them; the analysis (page.json) fills in the rest when it has been made.
+const DESCRIPTIONS = { L1A: "Raw counts as downlinked", L1C: "Top-of-atmosphere reflectance, calibrated and georeferenced", RRS: "Remote-sensing reflectance above water", RHOS: "Surface reflectance", AUX: "Intermediate results of the atmospheric correction: geometry, flags, transmittances", BGC: "Chlorophyll-a and suspended matter", IOP: "Inherent optical properties" };
+const productKey = p => p.level.startsWith("L1") ? p.level.toLowerCase() : `${p.level === "L2A" && p.grp !== "AUX" ? "l2a_" : ""}${p.grp.toLowerCase()}_${p.method}`;
+const about = p => DESCRIPTIONS[p.grp || p.level] || "";
+function figureProduct(f, m) {             // the product a figure of a method's section belongs to
+  const n = f.src || f.csv || "", t = f.title;
+  if (/^comparison\//.test(n) || /before and after/.test(t)) return "comparison";
+  if (/AOD/.test(t) || /^indices\//.test(n)) return "indices";
+  if (/^iop_products\//.test(n) || /^(adg|apg|aph|bbp|bp)\b/.test(t)) return `iop_${m}`;
+  if (/^bgc_products\//.test(n)) return `bgc_${m}`;
+  if (/Rrs_/.test(n)) return `l2a_rrs_${m}`;
+  return /rhos_/.test(n) ? `l2a_rhos_${m}` : "indices";
+}
+function captureTree(c, files, made) {
+  const sec = id => made && made.sections.find(x => x.id === id), figs = m => sec(m)?.figures || [], leaf = (id, title) => ({ id, title });
+  const main = files.filter(p => p.level && !(p.level.startsWith("L1") && p.label)), levels = l => main.filter(p => p.level.startsWith(l));
+  const pages = p => ({ title: p.grp ? `${p.level} ${p.grp}` : p.level, children: [leaf(productKey(p) + "_variables", "Variables"), leaf(productKey(p) + "_metadata", "Metadata")] });
+  const methods = [...new Set(levels("L2").map(p => p.method))].sort((a, b) => (a !== "ocsmart") - (b !== "ocsmart") || (a < b ? -1 : 1));
+  return [leaf("overview", "Capture Overview"), leaf("downloads", "Data Downloads"),
+    ...[["quality", "Quality & Masks"], ["geometry", "Viewing Geometry"], ["provenance", "Processing Provenance"], ["metadata", "Capture Metadata"]].filter(([id]) => sec(id)).map(x => leaf(...x)),
+    { title: "Level 1", open: true, children: levels("L1").sort((a, b) => a.level < b.level ? -1 : 1).map(pages) },
+    { title: "Level 2", open: true, children: methods.map(m => ({ title: METHODS[m] || m, children: [...levels("L2").filter(p => p.method === m).sort((a, b) => kind(a) < kind(b) ? -1 : 1).map(pages),
+        ...[["indices", "AOD"], ["comparison", "Comparison with L1C"]].filter(([k]) => figs(m).some(f => figureProduct(f, m) === k)).map(([k, t]) => leaf(`${m}_${k}`, t))] })) },
+    ...(sec("compare") ? [{ title: "Comparison", open: true, children: [leaf("compare", "Methods")] }] : []),
+    ...(sec("info") || sec("cite") || sec("contact") ? [{ title: "Information", children: [["info", "About HYPSO"], ["cite", "Cite"], ["contact", "Contact"]].filter(([id]) => sec(id)).map(x => leaf(...x)) }] : [])].filter(n => n.id || n.children.length);
+}
+const leaves = (nodes, up = []) => nodes.flatMap(n => n.children ? leaves(n.children, [...up, n.title]) : [{ ...n, up }]);
+function treeHtml(nodes, base, here) {
+  const holds = n => n.id === here || (n.children || []).some(holds);
+  return nodes.map(n => n.children ? `<details ${n.open || holds(n) ? "open" : ""}><summary>${esc(n.title)}</summary><div class="kids">${treeHtml(n.children, base, here)}</div></details>`
+    : `<a href="${base}${n.id === "overview" ? "" : "/" + n.id}" ${n.id === here ? 'aria-current="page"' : ""}>${esc(n.title)}</a>`).join("");
+}
 async function capturePage(name, dataset, tab = "overview") {
   const c = state.byName.get(name); if (!c) return notFound();
   if (dataset && !c.datasets.some(d => d.dataset === dataset)) return notFound();
   const list = state.captures.filter(x => !dataset || x.datasets.some(d => d.dataset === dataset)), i = list.indexOf(c);
   const base = x => `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(x.name)}`;
-  const at = location.hash, from = reportBase(c, dataset);
-  const made = from ? await fetch(from + "page.json").then(r => r.ok ? r.json() : null).catch(() => null) : null;
+  const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
-  const sections = made ? made.sections : [], section = sections.find(x => x.id === tab);
-  if (!section) tab = "overview";
-  const tabs = [["overview", "Overview"], ...sections.map(x => [x.id, x.title])];
+  const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab) || all[0];
   page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><h2>${esc(c.name)}</h2>${orderButton(c)}</div>
-    <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div>
-    <nav class="tabs" aria-label="Parts of this capture">${tabs.map(([id, t]) => `<a href="${base(c)}${id === "overview" ? "" : "/" + id}" ${id === tab ? 'aria-current="page"' : ""}>${esc(t)}</a>`).join("")}</nav></div><div id="tab"></div></div>`;
+    <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div></div>
+    <nav class="side" aria-label="Parts of this capture">${treeHtml(tree, base(c), now.id)}</nav>
+    <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
   wirePanel($(".capture-head"), c);
-  $(".tabs [aria-current]").scrollIntoView({ block: "nearest", inline: "nearest" });
-  if (section) return showSection($("#tab"), section, from, made);
-  return overview($("#tab"), c, dataset, made, from);
+  const el = $("#tab"), sec = id => made && made.sections.find(x => x.id === id);
+  if (now.id === "overview") return overview(el, c, dataset, made, from);
+  if (now.id === "downloads") return downloads(el, c, dataset, files, made, from);
+  if (sec(now.id)) return showSection(el, now.id === "metadata" ? { ...sec("metadata"), products: [] } : sec(now.id), from);
+  const method = made && made.sections.find(x => new RegExp(`^${x.id}_(indices|comparison)$`).test(now.id));
+  if (method) return showSection(el, { figures: method.figures.filter(f => `${method.id}_${figureProduct(f, method.id)}` === now.id) }, from);
+  productPage(el, c, dataset, now, files, sec, from);
+}
+let lastPage = {};                           // the page.json in use: going from part to part reads it once
+async function pageOf(from) {
+  if (lastPage.from !== from || !lastPage.page) lastPage = { from, page: await fetch(from + "page.json").then(r => r.ok ? r.json() : null).catch(() => null) };
+  return lastPage.page;
+}
+function productPage(el, c, dataset, now, files, sec, from) {
+  const key = now.id.replace(/_(variables|metadata)$/, ""), wantsMeta = now.id.endsWith("_metadata"), p = files.find(x => productKey(x) === key && !(x.level.startsWith("L1") && x.label));
+  const info = (sec("metadata")?.products || []).find(x => x.product === key), none = "<p class='mute'>The analysis of this capture has not been made yet.</p>";
+  el.innerHTML = `<div class="row"><div><h3 style="margin:0">${esc(productName(key))}</h3><p class="mute">${esc(about(p))}</p></div><a class="button" href="${url(c, p.file, dataset)}" download>Download (${size(p.size)})</a></div><div id="figs"></div>
+    ${!info ? none : wantsMeta ? table(info.attributes, ["Attribute", "Value"]) : `<h3>Variables</h3>${table(info.variables, ["Name", "Shape", "Type", "Units", "Description"])}`}`;
+  if (wantsMeta || !info) return;
+  const m = p.method, figs = key === "l1c" ? sec("toa")?.figures : key.startsWith("aux_") ? [...(sec("geometry")?.figures || []), ...(sec("quality")?.figures || []).filter(f => (f.src || "").startsWith("aux_products/"))] : m ? (sec(m)?.figures || []).filter(f => figureProduct(f, m) === key) : [];
+  const flags = (sec("quality")?.flags || []).filter(f => f.product === key);
+  if ((figs && figs.length) || flags.length) showSection($("#figs", el), { figures: figs || [], flags }, from);
+}
+function downloads(el, c, dataset, files, made, from) {
+  const group = (title, items) => items.length ? `<h3>${title}</h3><div class="downloads">${items.join("")}</div>` : "";
+  const file = p => `<details><summary><span class="tag">${esc(p.level)}</span> <b>${esc([p.grp || p.level, p.label].filter(Boolean).join(" "))}</b> ${p.method ? `<span class="tag">${esc(METHODS[p.method] || p.method)}</span>` : ""}<span class="right">${size(p.size)} <a class="button" href="${url(c, p.file, dataset)}" download>Download</a></span></summary>
+    <p>${esc(about(p))}${p.release_label ? `. Calibration release ${esc(p.release_label)}` : ""}</p><p class="mute">${esc(p.file.split("/").pop())}${p.sha256 ? `<br>sha256 ${esc(p.sha256)}` : ""}</p></details>`;
+  const plain = (title, href, note) => `<div class="line"><b>${esc(title)}</b> <span class="mute">${esc(note)}</span><span class="right"><a class="button" href="${href}" download>Download</a></span></div>`;
+  const by = l => files.filter(p => p.level === l).sort((a, b) => a.file < b.file ? -1 : 1).map(file), total = files.reduce((n, p) => n + p.size, 0);
+  const csvs = made ? [...new Map(made.sections.flatMap(s => s.figures || []).filter(f => f.csv).map(f => [f.csv, f])).values()] : [];
+  const src = f => from + f.split("/").map(encodeURIComponent).join("/");
+  el.innerHTML = `<div class="row"><p>${files.length} files, ${size(total)}. Several captures at once: <b>Add to order</b>, then Order.</p><button type="button" class="primary" id="whole" ${files.length ? "" : "disabled"}>Script for all files (curl)</button></div>
+    ${group("Level 1", [...by("L1A"), ...by("L1B"), ...by("L1C")])}${group("Level 2A", by("L2A"))}${group("Level 2B", by("L2B"))}
+    ${group("Images", c.hasImages ? [plain("RGB map", url(c, "images/map.webp", dataset), "Web Mercator, north up"), plain("Full RGB", url(c, "images/rgb.webp", dataset), "the swath as recorded"), plain("Thumbnail", url(c, "images/thumb.webp", dataset), "")] : [])}
+    ${group("Footprint", (made?.downloads || []).map(d => plain(d.split(".").pop() === "wkt" ? "WKT" : "GeoJSON", from + encodeURIComponent(d), "outline of the capture")))}
+    ${group("Analysis outputs", [...(made && made.sections.some(s => s.masks) ? [plain("Mask summary", src("masks/mask_summary.csv"), "CSV: pixels of each mask")] : []), ...csvs.map(f => plain(f.title, src(f.csv), "CSV"))])}`;
+  el.querySelectorAll("summary a").forEach(a => a.onclick = e => e.stopPropagation());
+  $("#whole", el).onclick = () => { const root = new URL(".", location.href.split("#")[0]).href; saveText(`${c.name}.sh`, "#!/bin/sh\nset -e\n" + files.map(p => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${root}${url(c, p.file, dataset)}'`).join("\n") + "\n"); };
 }
 async function overview(el, c, dataset, made, from) {
   const full = c.hasImages ? url(c, "images/rgb.webp", dataset) : "";

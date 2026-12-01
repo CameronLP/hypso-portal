@@ -268,3 +268,31 @@ def test_databases_made_before_get_the_new_columns(tmp_path):
     db.close()
     a = Accounts(tmp_path / "a.sqlite")
     assert Accounts(tmp_path / "a.sqlite").users()[0]["approves"] == "" and a.user(a.join(a.invite("old"), "a long password"))["approves"] == []
+
+
+def test_profile_settings_my_data_and_deleting_oneself(accounts):
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"))}
+    boss, ann, pat = (accounts.user(sessions[n]) for n in ("boss", "ann", "pat"))
+    accounts.set_approver("pat", ["target"])
+    accounts.set_profile(ann, {"full_name": " Ann A ", "affiliation": "NTNU", "contact_email": "ann@example.org", "website": "https://example.org", "about": "a\nb", "other": "x"})
+    accounts.set_settings(ann, {"email": "private@example.org", "email_notices": True})
+    p = accounts.profile(ann)
+    assert p["profile"]["full_name"] == "Ann A" and "other" not in p["profile"] and p["settings"] == {"email": "private@example.org", "email_notices": True}
+    for bad in ({"website": "javascript:alert(1)"}, {"contact_email": "x"}, {"full_name": "x" * 101}, {"about": 5}, {"phone": "1\x00"}):
+        with pytest.raises(AccountError):
+            accounts.set_profile(ann, bad)
+    with pytest.raises(AccountError):
+        accounts.set_settings(ann, {"email": "a b@c.d"})
+    accounts.add_request(ann, "target", TARGET)
+    shown = accounts.to_decide(accounts.user(sessions["pat"]))[0]
+    assert shown["profile"]["affiliation"] == "NTNU" and "private@example.org" not in json.dumps(shown)
+    mine = json.dumps(accounts.my_data(ann))
+    assert "private@example.org" in mine and "Oslofjord" in mine and "scrypt" not in mine
+    with pytest.raises(AccountError, match="wrong"):
+        accounts.delete_me(ann, "no")
+    accounts.delete_me(ann, "a long password")
+    assert accounts.user(sessions["ann"]) is None and accounts.requests() == []
+    with accounts._db() as db:
+        assert db.execute("SELECT count(*) FROM profiles").fetchone()[0] == 0
+    with pytest.raises(AccountError, match="only admin"):
+        accounts.delete_me(boss, "a long password")

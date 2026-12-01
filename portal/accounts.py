@@ -1,8 +1,8 @@
 """User accounts of the portal: ``python -m portal.accounts invite|list|role|disable|enable|reset|requests|decide ...``.
 
 Accounts exist by invitation only: ``invite NAME`` prints a one-time link with which that person sets their own password, so
-nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes), saved orders and requests; no
-e-mail address. Roles: viewer (looks), member (also saves orders and makes requests), admin (manages).
+nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes), saved
+orders, requests, messages, and what the person chooses to write into their profile and settings. Roles: viewer (looks), member (also saves orders and makes requests), admin (manages).
 Besides, anybody can be an approver of processing or target requests: told of new ones, and approves or denies them.
 """
 from __future__ import annotations
@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, user INTEGER NOT NULL
     created REAL NOT NULL, items TEXT NOT NULL, kinds TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
     data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);
+CREATE TABLE IF NOT EXISTS profiles (user INTEGER PRIMARY KEY REFERENCES users(id), profile TEXT NOT NULL DEFAULT '{}', settings TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), time REAL NOT NULL, text TEXT NOT NULL,
     link TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
@@ -39,6 +40,8 @@ CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, ad
 KINDS = ("processing", "target")
 COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0"}}
+EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
+PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 STATUSES = ("new", "accepted", "running", "done", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 
@@ -127,7 +130,7 @@ class Accounts:
             row = db.execute("SELECT id FROM users WHERE name = ?", (name.lower(),)).fetchone()
             if row is None:
                 raise AccountError(f"no account {name}")
-            for table in ("sessions", "invites", "orders", "requests", "messages"):
+            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles"):
                 db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
 
@@ -269,6 +272,62 @@ class Accounts:
             return db.execute("INSERT INTO orders (user, name, created, items, kinds) VALUES (?, ?, ?, ?, ?)",
                               (user["id"], name.strip(), self.clock(), json.dumps(items), json.dumps(kinds))).lastrowid
 
+    # ---- profile (shown to who decides on requests) and settings (private)
+    def profile(self, user: dict) -> dict:
+        with self._db() as db:
+            row = db.execute("SELECT profile, settings FROM profiles WHERE user = ?", (user["id"],)).fetchone()
+            dates = db.execute("SELECT created, last_login FROM users WHERE id = ?", (user["id"],)).fetchone()
+            sessions = db.execute("SELECT count(*) FROM sessions WHERE user = ? AND expires > ?", (user["id"], self.clock())).fetchone()[0]
+        return {"name": user["name"], "role": user["role"], "approves": user["approves"], "created": dates["created"], "last_login": dates["last_login"],
+                "sessions": sessions, "profile": json.loads(row["profile"]) if row else {}, "settings": json.loads(row["settings"]) if row else {}}
+
+    def _keep(self, user: dict, column: str, value: dict) -> None:
+        with self._db() as db:
+            db.execute("INSERT INTO profiles (user) VALUES (?) ON CONFLICT (user) DO NOTHING", (user["id"],))
+            db.execute(f"UPDATE profiles SET {column} = ? WHERE user = ?", (json.dumps(value, ensure_ascii=False), user["id"]))
+
+    def set_profile(self, user: dict, data: dict) -> None:
+        clean = {}
+        for key, longest in PROFILE.items():
+            value = data.get(key, "")
+            if not isinstance(value, str) or len(value) > longest or any(ord(c) < 32 and c not in "\n\t" for c in value):
+                raise AccountError(f"{key.replace('_', ' ')}: at most {longest} characters")
+            if value.strip():
+                clean[key] = value.strip()
+        if "contact_email" in clean and not EMAIL.fullmatch(clean["contact_email"]):
+            raise AccountError("the contact e-mail address does not look right")
+        if "website" in clean and not re.fullmatch(r"https?://[^\s<>\"']+", clean["website"]):
+            raise AccountError("the website must start with http:// or https://")
+        self._keep(user, "profile", clean)
+
+    def set_settings(self, user: dict, data: dict) -> None:
+        email = data.get("email", "")
+        if not isinstance(email, str) or (email.strip() and (len(email) > 254 or not EMAIL.fullmatch(email.strip()))):
+            raise AccountError("the e-mail address does not look right")
+        self._keep(user, "settings", {"email": email.strip(), "email_notices": bool(data.get("email_notices"))})
+
+    def my_data(self, user: dict) -> dict:
+        """Everything kept about this person, without hashes."""
+        with self._db() as db:
+            audit = [dict(r) for r in db.execute("SELECT time, action, detail FROM audit WHERE admin = ?", (user["name"],))]
+        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "actions as admin or approver": audit}
+
+    def delete_me(self, user: dict, password: str) -> None:
+        with self._db() as db:
+            row = db.execute("SELECT password FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not check_password(password[:MAX_PASSWORD], row["password"]):
+            raise AccountError("the password is wrong")
+        if user["role"] == "admin" and self.admins() <= 1:
+            raise AccountError("you are the only admin: make somebody else admin first")
+        self.remove(user["name"])
+        self.note(user["name"], "deleted own account")
+
+    def with_profiles(self, requests: list[dict]) -> list[dict]:
+        """The requests, each with its person's profile, for who decides."""
+        with self._db() as db:
+            known = {r["name"]: json.loads(r["profile"]) for r in db.execute("SELECT u.name, p.profile FROM profiles p JOIN users u ON u.id = p.user")}
+        return [{**r, "profile": known.get(r["user"], {})} for r in requests]
+
     # ---- inbox: what happened to somebody's requests, and new requests for who decides on them
     def _tell(self, db, users, text: str, link: str) -> None:
         for user in users:
@@ -320,7 +379,7 @@ class Accounts:
 
     def to_decide(self, user: dict) -> list[dict]:
         """The requests of others that this person decides on."""
-        return [r for r in self.requests() if r["kind"] in user["approves"] and r["user"] != user["name"]]
+        return [r for r in self.with_profiles(self.requests()) if r["kind"] in user["approves"] and r["user"] != user["name"]]
 
     def counts(self, user: dict) -> dict:
         """What to tell this person: new requests to decide, and answers to their own not looked at yet."""

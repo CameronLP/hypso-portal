@@ -15,7 +15,7 @@
 3. **Requests**: notices by e-mail (approvers and requesters now see a counter in the portal; needs an address and a mail server), and an accepted
    processing request that becomes a job in hypso-prod's queue.
 4. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
-   inactive accounts and of the admins' log decided; "download my data" and "delete my account" for everybody.
+   inactive accounts and of the admins' log decided.
 
 ## Open from earlier work
 

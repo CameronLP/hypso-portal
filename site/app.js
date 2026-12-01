@@ -880,7 +880,11 @@ function galleryPage(f) {
 
 // ---------------------------------------------------------------- management (admins): accounts, requests, rescans, state
 const ago = t => { if (!t) return "never"; const s = Date.now() / 1000 - t; return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
-const requestDetail = r => `${r.kind === "processing" ? `<p><b>Captures</b> (capture list lines):</p><pre>${esc(r.data.captures.join("\n"))}</pre><p>Methods: ${esc(r.data.methods.map(m => METHODS[m]).join(", "))}; ${r.data.mask ? "masked" : "not masked"}</p>` : `<p>${esc(r.data.lat)}, ${esc(r.data.lon)}; cloud at most ${esc(r.data.cloud)}%</p>`}<p><b>Reason:</b> ${esc(r.data.reason)}</p>${r.status !== "new" ? `<p class="mute">${esc(r.status)}${r.decided_by ? ` by ${esc(r.decided_by)}` : ""}${r.note ? `: ${esc(r.note)}` : ""}</p>` : ""}`;
+function personLine(r) {
+  const p = r.profile; if (!p || !Object.keys(p).length) return "";
+  return `<p><b>From:</b> ${esc(p.full_name || r.user)}${p.position ? ", " + esc(p.position) : ""}${p.affiliation ? ", " + esc(p.affiliation) : ""}${p.contact_email ? `, <a href="mailto:${esc(p.contact_email)}">${esc(p.contact_email)}</a>` : ""}${p.phone ? ", " + esc(p.phone) : ""}${p.website && /^https?:/.test(p.website) ? `, ${ext(esc(p.website), esc(p.website))}` : ""}${p.about ? `<br><span class="mute">${esc(p.about)}</span>` : ""}</p>`;
+}
+const requestDetail = r => `${personLine(r)}${r.kind === "processing" ? `<p><b>Captures</b> (capture list lines):</p><pre>${esc(r.data.captures.join("\n"))}</pre><p>Methods: ${esc(r.data.methods.map(m => METHODS[m]).join(", "))}; ${r.data.mask ? "masked" : "not masked"}</p>` : `<p>${esc(r.data.lat)}, ${esc(r.data.lon)}; cloud at most ${esc(r.data.cloud)}%</p>`}<p><b>Reason:</b> ${esc(r.data.reason)}</p>${r.status !== "new" ? `<p class="mute">${esc(r.status)}${r.decided_by ? ` by ${esc(r.decided_by)}` : ""}${r.note ? `: ${esc(r.note)}` : ""}</p>` : ""}`;
 const requestHead = r => `<summary><span class="badge st-${esc(r.status)}">${esc(r.status)}</span> <b>${r.kind === "target" ? "Target" : "Processing"}</b> ${esc(requestText(r))} <span class="mute">${esc(r.user)}, ${esc(ago(r.created))}</span></summary>`;
 // Requests as a table: sorted by a click on a column, found by words, status and kind; a click on a row opens its details
 const REQUEST_COLUMNS = [["id", "No.", r => r.id], ["status", "Status", r => r.status], ["kind", "Kind", r => r.kind], ["what", "What", r => requestText(r)], ["user", "From", r => r.user], ["created", "Date", r => r.created], ["reason", "Reason", r => r.data.reason], ["by", "Answered by", r => r.decided_by], ["note", "Note", r => r.note]];
@@ -907,9 +911,7 @@ async function decidePage() {                // approvers: approve or deny the r
   if (!state.user?.approves.length) { page.innerHTML = `<div class="home account"><h1>Requests to decide</h1><p>${state.user ? "An admin decides who approves requests." : '<a href="#/account">Sign in</a> first.'}</p></div>`; return; }
   const at = location.hash, list = await api("decide"); if (location.hash !== at) return;
   page.innerHTML = `<div class="home account wideinfo"><h1>Requests to decide</h1><p class="mute">You approve: ${esc(state.user.approves.join(", "))} requests. Open a row to see the reason and to answer. Approving does not start anything by itself.</p><div id="reqs"></div></div>`;
-  requestTable($("#reqs"), list, { key: "decide", opened: list.filter(r => r.status === "new").slice(0, 1).map(r => r.id),
-    actions: r => r.status === "new" ? `<form data-id="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea><p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>` : "",
-    wire: (t, r) => { const f = $("form", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { await api("decide", { id: r.id, approve: yes, note: f.note.value }); await whoAmI(); decidePage(); } catch (err) { $(".problem", f).textContent = err.message; } }; } });
+  decideTable($("#reqs"), list);
 }
 async function adminPage(tab = "requests") {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Management</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
@@ -940,22 +942,49 @@ async function adminPage(tab = "requests") {
     el.innerHTML = table([["Captures in the catalog", `${s.captures}, ${s.processed} processed`], ["Catalog built", when(s.catalog)], ["Analysis pages", s.pages], ["Memory free (GB)", s.memory_gb], ["Disk free (TB)", s.disk_tb], ["Being processed now", (s.locked || []).join(", ") || "none"], ["Queue", s.queue.join("; ") || "empty"]]) + Object.entries(s.datasets).map(([n, l]) => `<h3>${esc(n)}</h3><pre>${esc(l.join("\n"))}</pre>`).join("") + (s.note ? `<p class="mute">${esc(s.note)}</p>` : "");
   } else el.innerHTML = d.audit.length ? table(d.audit.map(a => [new Date(a.time * 1000).toISOString().slice(0, 19).replace("T", " "), a.admin, a.action, a.detail]), ["UTC", "Admin", "Action", "Detail"]) : "<p class='mute'>Nothing yet.</p>";
 }
-async function account() {
+const PROFILE_FIELDS = [["full_name", "Full name", "text", "name", 100], ["affiliation", "Affiliation", "text", "organization", 150], ["position", "Position", "text", "organization-title", 100], ["contact_email", "Contact e-mail", "email", "email", 254], ["phone", "Phone", "tel", "tel", 40], ["website", "Website", "url", "url", 200]];
+function decideTable(el, list) {
+  requestTable(el, list, { title: "Requests to decide", key: "decide", opened: list.filter(r => r.status === "new").slice(0, 1).map(r => r.id),
+    actions: r => r.status === "new" ? `<form data-id="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea><p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>` : "",
+    wire: (t, r) => { const f = $("form", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { await api("decide", { id: r.id, approve: yes, note: f.note.value }); await whoAmI(); route(); } catch (err) { $(".problem", f).textContent = err.message; } }; } });
+}
+async function account(tab = "requests") {
   if (!state.user) return signIn();
-  const [orders, requests] = await Promise.all([api("orders").catch(() => []), api("requests").catch(() => [])]);
-  if (!location.hash.startsWith("#/account")) return;
-  page.innerHTML = `<div class="home account"><h1>${esc(state.user.name)}</h1><p class="mute">Role: ${esc(state.user.role)}</p>${state.user.role === "admin" ? `<p><a class="button primary" href="#/admin">Manage the portal</a></p>` : ""}${state.user.approves.length ? `<p><a class="button ${state.user.decide ? "primary" : ""}" href="#/decide">Requests to decide${state.user.decide ? ` (${state.user.decide} new)` : ""}</a> <span class="mute">You approve: ${esc(state.user.approves.join(", "))}</span></p>` : ""}
-    <h2>Saved orders</h2>${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>"}
-    ${mayRequest() ? `<p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>` : ""}<div id="reqs"></div>
-    <h2>Password</h2><form id="pw"><label for="old">Old password</label><input id="old" name="old" type="password" autocomplete="current-password" required><label for="new">New password</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><p class="problem" role="alert"></p><button>Change password</button></form>
-    <h2>Sessions</h2><div class="row" style="justify-content:start"><button id="out">Sign out</button><button id="all">Sign out everywhere</button></div></div>`;
-  onForm($("#pw"), async f => { await api("password", f); $("#pw").reset(); $("#pw .problem").textContent = "Changed. Other sessions were signed out."; });
-  const leave = async everywhere => { await api("logout", { everywhere }); await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; };
-  $("#out").onclick = () => leave(false); $("#all").onclick = () => leave(true);
-  requestTable($("#reqs"), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : "", wire: t => { const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account(); }; } });
-  if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
-  page.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); });
-  page.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("orders/delete", { id: +b.dataset.del }); account(); });
+  const tabs = [["requests", "Requests"], ["orders", "Saved orders"], ["profile", "Profile"], ["settings", "Settings"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
+  const at = location.hash, u = state.user, [me, orders, requests, decide] = await Promise.all([api("profile"), tab === "orders" ? api("orders") : [], tab === "requests" ? api("requests") : [], tab === "requests" && u.approves.length ? api("decide") : []]);
+  if (location.hash !== at) return;
+  const p = me.profile;
+  page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${esc(u.name)}, ${esc(u.role)}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Manage the portal</a>` : ""}</div>
+    <nav class="tabs" aria-label="Your account">${tabs.map(([k, t]) => `<a href="#/account/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}${k === "requests" && u.decide ? ` <span class="badge bell">${u.decide}</span>` : ""}</a>`).join("")}</nav><div id="acc"></div></div>`;
+  document.title = `${tabs.find(t => t[0] === tab)[1]} - HYPSO Data Portal`;
+  const el = $("#acc"), said = (f, text) => { $(".problem", f).textContent = text; };
+  if (tab === "requests") {
+    el.innerHTML = `${mayRequest() ? `<p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>` : ""}${u.approves.length ? '<div id="todecide"></div>' : ""}<div id="reqs"></div>`;
+    if (u.approves.length) decideTable($("#todecide"), decide);
+    requestTable($("#reqs"), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : "", wire: t => { const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account("requests"); }; } });
+    if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
+  } else if (tab === "orders") {
+    el.innerHTML = orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>";
+    el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); });
+    el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("orders/delete", { id: +b.dataset.del }); account("orders"); });
+  } else if (tab === "profile") {
+    el.innerHTML = `<p class="mute">All optional. Shown to admins, and to the people who decide on your requests.</p><form id="prof">${PROFILE_FIELDS.map(([k, t, type, auto, n]) => `<label for="p-${k}">${t}</label><input id="p-${k}" name="${k}" type="${type}" autocomplete="${auto}" maxlength="${n}" value="${esc(p[k])}">`).join("")}<label for="p-about">About you and your use of the data</label><textarea id="p-about" name="about" rows="4" maxlength="500">${esc(p.about)}</textarea><p class="problem" role="status"></p><button class="primary">Save profile</button></form>`;
+    onForm($("#prof"), async f => { await api("profile", f); const form = $("#prof"); await account("profile"); said($("#prof") || form, "Saved."); });
+  } else {
+    const s = me.settings;
+    el.innerHTML = `<h2>Sign-in</h2><p>Name: <b>${esc(u.name)}</b>. Account made ${esc(new Date(me.created * 1000).toISOString().slice(0, 10))}.</p>
+      <form id="pw"><label for="old">Old password</label><input id="old" name="old" type="password" autocomplete="current-password" required><label for="new">New password (10 characters or more)</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><p class="problem" role="status"></p><button>Change password</button></form>
+      <h2>E-mail</h2><form id="mail"><label for="email">E-mail address (optional, seen by you only)</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(s.email)}"><label class="check"><input type="checkbox" name="email_notices" value="1" ${s.email_notices ? "checked" : ""}> Send me news by e-mail too</label><p class="mute small">The portal cannot send e-mail yet: news come to the <a href="#/inbox">Inbox</a>. Your choice is kept for when it can.</p><p class="problem" role="status"></p><button>Save</button></form>
+      <h2>Sessions</h2><p>${me.sessions} session${me.sessions === 1 ? "" : "s"} signed in.</p><div class="row" style="justify-content:start"><button id="out">Sign out</button><button id="all">Sign out everywhere</button></div>
+      <h2>My data</h2><p><button id="mine">Download everything kept about me</button> <a href="#/privacy">Privacy</a></p>
+      <details class="fold"><summary><h2>Delete my account</h2></summary><form id="gone"><p>Deletes your profile, settings, orders, requests and messages. It cannot be undone.</p><label for="gpw">Password</label><input id="gpw" name="password" type="password" autocomplete="current-password" required><p class="problem" role="alert"></p><button>Delete my account</button></form></details>`;
+    onForm($("#pw"), async f => { await api("password", f); $("#pw").reset(); said($("#pw"), "Changed. Other sessions were signed out."); });
+    onForm($("#mail"), async f => { await api("settings", { email: f.email, email_notices: !!f.email_notices }); said($("#mail"), "Saved."); });
+    const left = async () => { await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; }, leave = async everywhere => { await api("logout", { everywhere }); left(); };
+    $("#out").onclick = () => leave(false); $("#all").onclick = () => leave(true);
+    $("#mine").onclick = async () => saveText(`hypso_portal_${u.name}_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await api("my_data"), null, 1));
+    onForm($("#gone"), async f => { if (!confirm("Delete your account and everything in it?")) return; await api("delete_me", f); left(); });
+  }
 }
 
 // ---------------------------------------------------------------- about, information, contact, cite: the same everywhere; only Cite
@@ -971,7 +1000,9 @@ const PAGES = {
     <h2>What is kept when you only look</h2><p>On the server: nothing about you. The portal's own server writes no access log. A web server in front of it may keep one, under the rules of who runs it.</p>
     <p>In your browser (local storage, never sent to the server): your order, and settings such as colour mode, map and globe, side bars, columns and gallery. Delete them in your browser's settings.</p>
     <h2>What is kept with an account</h2>${table([
-      ["Name and role", "To sign you in. No e-mail address or other personal details are asked for", "Until the account is removed"],
+      ["Name and role", "To sign you in", "Until the account is removed"],
+      ["Profile, all optional: full name, affiliation, position, contact e-mail, phone, website, about", "Shown to the admins and to the approvers of your requests, so that they know who asks", "Until you change it or the account is removed"],
+      ["E-mail address in the settings, optional", "Seen by you only in the portal; for news by e-mail once the portal can send them. Nothing is sent today", "Until you delete it or the account is removed"],
       ["Password", "Only a one-way hash (scrypt); nobody can read it", "Until changed or the account is removed"],
       ["Times the account was made and last signed in", "Management of accounts", "Until the account is removed"],
       ["Session", "To keep you signed in, as a hash of the cookie", "30 days, or until you sign out"],
@@ -982,7 +1013,7 @@ const PAGES = {
     <p>Wrong passwords are counted per name, and per network address when the portal is reached directly, for 15 minutes in memory, to slow down guessing. They are not stored.</p>
     <h2>Cookies</h2><p>One, <code>session</code>, set when you sign in and needed to stay signed in. It cannot be read by scripts and is not sent to other sites. Without an account there are no cookies.</p>
     <h2>Other services</h2><ul><li>Street map (off at first): your browser then loads map tiles from OpenStreetMap, which sees your network address. See ${ext("https://osmfoundation.org/wiki/Privacy_Policy", "their policy")}.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
-    <h2>Who sees it, and your rights</h2><p>Data of accounts are seen by the portal's admins, requests also by the approvers, and nothing is given to others. You can ask to see, correct or delete what is kept about you, and you can complain to the Norwegian Data Protection Authority (${ext("https://www.datatilsynet.no/en/", "Datatilsynet")}). Ask the ${LAB}; an admin can remove your account with its sessions, orders and requests.</p>
+    <h2>Who sees it, and your rights</h2><p>Data of accounts are seen by the portal's admins, requests also by the approvers, and nothing is given to others. In your account you can see, correct and download what is kept about you, and delete the account. You can also ask the ${LAB}, and you can complain to the Norwegian Data Protection Authority (${ext("https://www.datatilsynet.no/en/", "Datatilsynet")}). An admin can remove your account with everything in it, too.</p>
     <h2>Please do not</h2><p>write personal or confidential details into requests: they are read by the people who run the portal.</p>`,
   about: () => `<p>The HYPSO Data Portal shows the captures of the HYPSO satellites and lets you search, view, compare and download them: ${state.captures.length} captures, ${state.captures.filter(c => c.processed).length} processed, ${state.datasets.length} datasets.</p>
     <p>HYPSO-1 and HYPSO-2 are Norwegian small satellites of the ${LAB} at the ${INSTITUTION} (NTNU). Their hyperspectral imager (HSI) records about 120 bands from visible to near-infrared light, for research on ocean colour, water quality and coastal waters.</p>
@@ -1056,7 +1087,7 @@ function route() {
   else if (p[0] === "inbox") inboxPage();
   else if (p[0] === "decide") decidePage();
   else if (p[0] === "admin") adminPage(p[1]);
-  else if (p[0] === "account") account();
+  else if (p[0] === "account") account(p[1]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();
   else if (p[0] === "request") requestProcessing(p[2]);
   else if (p[0] === "join" && p[1]) join(p[1]);

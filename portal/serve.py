@@ -26,6 +26,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from portal.accounts import AccountError, Accounts
+from portal.admin import Jobs, system
 from portal.reports import MARKER, report_dir
 
 SITE = Path(__file__).resolve().parents[1] / "site"
@@ -81,6 +82,8 @@ class Handler(SimpleHTTPRequestHandler):
     catalog: Path
     reports: Path
     accounts: Accounts
+    jobs: Jobs
+    root: Path
     require_login: bool = False
     secure: bool = False
     protocol_version = "HTTP/1.1"
@@ -97,6 +100,17 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"]}, "required": self.require_login}, body)
+            return
+        if parts[:2] == ["api", "admin"]:
+            user = self.user()
+            if not user or user["role"] != "admin":
+                self.send_json({"error": "only admins"}, body, 403 if user else 401)
+            elif parts == ["api", "admin"]:
+                a = self.accounts
+                self.send_json({"users": a.users(), "requests": a.requests(), "jobs": self.jobs.view(), "audit": a.audit(),
+                                "system": system(self.root, self.catalog, self.reports)}, body)
+            else:
+                self.send_json({"error": "no such page"}, body, 404)
             return
         if parts in (["api", "orders"], ["api", "requests"]):
             user = self.user()
@@ -205,6 +219,17 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.token():
                     a.logout(self.token(), bool(data.get("everywhere")))
                 self.send_json({"ok": True}, True, cookie=self.cookie(None))
+            elif action.startswith("admin/"):
+                if user is None or user["role"] != "admin":
+                    self.send_json({"error": "only admins"}, True, 403 if user else 401)
+                elif action == "admin/run":
+                    reason = self.jobs.start(word("job"))
+                    if reason:
+                        raise AccountError(reason)
+                    a.note(user["name"], "run", word("job"))
+                    self.send_json({"ok": True}, True)
+                else:
+                    self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
             elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
@@ -242,8 +267,11 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path = Path("~/HYPSO/reports"),
-                accounts: Path = Path("~/HYPSO/portal/accounts.sqlite"), require_login: bool = False, secure: bool = False) -> ThreadingHTTPServer:
-    handler = type("CatalogHandler", (Handler,), {"catalog": Path(catalog).expanduser(), "reports": Path(reports).expanduser(),
+                accounts: Path = Path("~/HYPSO/portal/accounts.sqlite"), require_login: bool = False, secure: bool = False, tree: Path | None = None) -> ThreadingHTTPServer:
+    catalog, reports = Path(catalog).expanduser(), Path(reports).expanduser()
+    root = reports.parent
+    jobs = Jobs(tree or Path(__file__).resolve().parents[2], catalog, reports, root / "logs/portal")
+    handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root,
                    "accounts": Accounts(accounts), "require_login": require_login, "secure": secure})
     return ThreadingHTTPServer((host, port), handler)
 

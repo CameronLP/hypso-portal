@@ -160,3 +160,63 @@ def test_required_login_hides_everything_but_the_page(server):
 def test_other_machines_need_https(capsys):
     with pytest.raises(SystemExit):
         main(["--host", "0.0.0.0"])
+
+
+def test_managing_accounts(accounts):
+    boss = accounts.user(accounts.join(accounts.invite("boss", "admin"), "a long password"))
+    ann = accounts.user(accounts.join(accounts.invite("ann"), "a long password"))
+    with pytest.raises(AccountError, match="only admins"):
+        accounts.manage(ann, "invite", {"name": "x", "role": "admin"})
+    token = accounts.manage(boss, "invite", {"name": "New", "role": "viewer"})["token"]
+    assert accounts.user(accounts.join(token, "a long password"))["role"] == "viewer"
+    accounts.manage(boss, "role", {"name": "ann", "role": "viewer"})
+    accounts.manage(boss, "enabled", {"name": "ann", "enabled": 0})
+    with pytest.raises(AccountError):
+        accounts.login("ann", "a long password")
+    accounts.manage(boss, "enabled", {"name": "ann", "enabled": 1})
+    again = accounts.manage(boss, "reset", {"name": "ann"})["token"]
+    assert accounts.join(again, "another password")
+    for action, data in (("role", {"name": "boss", "role": "viewer"}), ("enabled", {"name": "boss", "enabled": 0}), ("remove", {"name": "boss"}),
+                         ("invite", {"name": "ann"}), ("remove", {"name": "nobody"}), ("role", {"name": "ann", "role": "god"}), ("shell", {}), ("decide", {"id": True}), ("decide", {"id": 99, "status": "done"})):
+        with pytest.raises(AccountError):
+            accounts.manage(boss, action, data)
+    r = accounts.add_request(accounts.user(accounts.login("new", "a long password")) | {"role": "member"}, "target", TARGET)
+    accounts.manage(boss, "decide", {"id": r, "status": "rejected", "note": "no pass"})
+    assert accounts.requests()[0]["status"] == "rejected"
+    accounts.manage(boss, "remove", {"name": "new"})
+    assert "new" not in [u["name"] for u in accounts.users()] and accounts.requests() == []
+    assert [a["action"] for a in accounts.audit()][:2] == ["remove", "decide"]
+
+
+def test_admin_api_is_for_admins(server):
+    a = server.RequestHandlerClass.accounts
+    boss = a.join(a.invite("boss", "admin"), "a long password")
+    ann = a.join(a.invite("ann"), "a long password")
+    for cookie, status in ((None, 401), (ann, 403)):
+        assert call(server, "GET", "/api/admin", cookie=cookie)[0] == status
+        assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "admin"}, cookie)[0] == status
+        assert call(server, "POST", "/api/admin/run", {"job": "index"}, cookie)[0] == status
+    status, body, _ = call(server, "GET", "/api/admin", cookie=boss)
+    assert status == 200 and {"users", "requests", "jobs", "audit", "system"} <= set(json.loads(body)) and b"scrypt" not in body
+    assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "member"}, boss, origin="http://evil.example")[0] == 403
+    assert call(server, "POST", "/api/admin/run", {"job": "rm -rf"}, boss)[0] == 400
+    assert call(server, "GET", "/api/admin/users", cookie=boss)[0] == 404
+
+
+def test_jobs(tmp_path, monkeypatch):
+    import sys
+    import time
+    from portal.admin import Jobs
+    jobs = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs", python=sys.executable)
+    ok = [sys.executable, "-c", "print('fine')"]
+    monkeypatch.setattr(jobs, "commands", lambda: {n: ok if n != "facts" else [sys.executable, "-c", "raise SystemExit(3)"] for n in ("index", "servers", "sites", "places", "facts", "swaths")})
+    assert jobs.start("nothing") == "no such job"
+    assert jobs.start("index") is None
+    assert jobs.start("all") is None
+    for _ in range(200):
+        state = {j["name"]: j for j in jobs.view()}
+        if state["all"]["state"] != "running" and state["index"]["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert state["index"]["state"] == "done" and "fine" in state["index"]["text"]
+    assert state["all"]["state"] == "failed" and state["all"]["now"] == "facts"

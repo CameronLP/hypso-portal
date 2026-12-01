@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, user INTEGER NOT NULL
     created REAL NOT NULL, items TEXT NOT NULL, kinds TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
     data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);
+CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 STATUSES = ("new", "accepted", "running", "done", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
@@ -101,6 +102,65 @@ class Accounts:
                     raise AccountError(f"no account {name}")
             if what.get("enabled") == 0:
                 db.execute("DELETE FROM sessions WHERE user = (SELECT id FROM users WHERE name = ?)", (name.lower(),))
+
+    def remove(self, name: str) -> None:
+        """The account and all of its data."""
+        with self._db() as db:
+            row = db.execute("SELECT id FROM users WHERE name = ?", (name.lower(),)).fetchone()
+            if row is None:
+                raise AccountError(f"no account {name}")
+            for table in ("sessions", "invites", "orders", "requests"):
+                db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
+            db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
+
+    def admins(self) -> int:
+        """Admins that can sign in."""
+        with self._db() as db:
+            return db.execute("SELECT count(*) FROM users WHERE role = 'admin' AND enabled = 1 AND password IS NOT NULL").fetchone()[0]
+
+    def note(self, admin: str, action: str, detail: str = "") -> None:
+        with self._db() as db:
+            db.execute("INSERT INTO audit (time, admin, action, detail) VALUES (?, ?, ?, ?)", (self.clock(), admin, action, detail[:300]))
+
+    def audit(self, n: int = 50) -> list[dict]:
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT time, admin, action, detail FROM audit ORDER BY id DESC LIMIT ?", (n,))]
+
+    def manage(self, admin: dict, action: str, data: dict) -> dict:
+        """What the admin page does to accounts and requests. An admin cannot lock themself or the last admin out."""
+        if admin["role"] != "admin":
+            raise AccountError("only admins may do this")
+        name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
+        known = {u["name"]: u for u in self.users()}
+        out: dict = {"ok": True}
+        if action in ("reset", "role", "enabled", "remove") and name not in known:
+            raise AccountError("no such account")
+        if action in ("role", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
+            raise AccountError("not for your own account here (use your account page)")
+        if action == "invite":
+            if name in known:
+                raise AccountError("this account exists: use Reset")
+            out["token"] = self.invite(name, data.get("role"))
+        elif action == "reset":
+            out["token"] = self.invite(name, known[name]["role"])
+        elif action == "role":
+            if data.get("role") not in ROLES:
+                raise AccountError("roles: " + ", ".join(ROLES))
+            self.change(name, role=data["role"])
+        elif action == "enabled":
+            self.change(name, enabled=1 if data.get("enabled") else 0)
+        elif action == "remove":
+            self.remove(name)
+        elif action == "decide":
+            note = data["note"] if isinstance(data.get("note"), str) else ""
+            if not isinstance(data.get("id"), int) or isinstance(data.get("id"), bool) or len(note) > 500:
+                raise AccountError("no such request")
+            self.set_request(data["id"], data.get("status"), note.strip())
+            name = f"{data['id']} {data.get('status')}"
+        else:
+            raise AccountError("no such action")
+        self.note(admin["name"], action, f"{name} {data.get('role') or ''}".strip())
+        return out
 
     # ---- signing in
     def _set_password(self, db, user: int, password: str) -> None:

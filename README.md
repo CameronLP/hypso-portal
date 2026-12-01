@@ -54,6 +54,11 @@ By invitation; looking needs none unless the server runs with `--require-login`.
     python -m portal.accounts disable|enable|reset NAME
     python -m portal.accounts role NAME ROLE
 
+The first admin is made with `invite NAME --role admin`. Admins have a management page (from their account): invite, role,
+disable, reset and remove accounts; all requests and their answers; rescans (library, server lists, sites, places, facts, RGBs,
+a few analysis pages) and the state of the processing. Rescans only read and describe; they never start processing. What admins
+do is logged.
+
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
 
 ## Code

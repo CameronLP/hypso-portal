@@ -31,6 +31,10 @@
 8. **First real request**: approval, start, progress and cancelling were tested with a stub, never with real processing. To be tried
    on one capture when the queue is empty.
 9. **Home page**: leave out badly corrupted captures? (not decided)
+14. **Live in-situ sites and ships** (eventually): other in-situ sites, and moving platforms such as research ships, buoys, drifters, gliders
+   or ferries, shown on the maps with their current position and recent track, so that captures can be planned for them and matched
+   to them. Open: which platforms, where their positions come from (for example AIS for ships) and under which terms. Goes with
+   item 2 (live HYPSO positions: when does HYPSO next pass them?) and item 7 of hypso-prod's `PLAN.md` (sites of several networks, moving platforms).
 
 ## Before the first push (this repository is public)
 

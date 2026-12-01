@@ -58,7 +58,7 @@ KEY_DAYS, KEYS = 7, 200                                                # a downl
 ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
-                     "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
+                     "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''", "last_seen": "REAL"},                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL"},
            "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
@@ -127,7 +127,13 @@ class Accounts:
 
     def users(self) -> list[dict]:
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, publishes, starts, order_max, order_wait, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
+            rows = [dict(r) for r in db.execute("SELECT u.name, u.role, u.enabled, u.approves, u.publishes, u.starts, u.order_max, u.order_wait, u.password IS NOT NULL AS joined, u.last_login, u.last_seen, u.created, "
+                    "u.last_order, p.profile, (SELECT count(*) FROM orders WHERE user = u.id) AS orders, (SELECT count(*) FROM requests WHERE user = u.id) AS requests, (SELECT count(*) FROM sets WHERE owner = u.id) AS sets, "
+                    "(SELECT count(*) FROM sessions WHERE user = u.id AND expires > ?) AS sessions FROM users u LEFT JOIN profiles p ON p.user = u.id ORDER BY u.name", (self.clock(),))]
+        for r in rows:
+            profile = json.loads(r.pop("profile") or "{}")
+            r |= {"full_name": profile.get("full_name", ""), "affiliation": profile.get("affiliation", ""), "contact_email": profile.get("contact_email", "")}
+        return rows
 
     def set_approver(self, name: str, kinds) -> None:
         if not isinstance(kinds, list) or any(k not in KINDS for k in kinds):
@@ -413,9 +419,11 @@ class Accounts:
         if not token:
             return None
         with self._db() as db:
-            row = db.execute("SELECT u.id, u.name, u.role, u.approves, u.publishes, u.starts FROM sessions s JOIN users u ON u.id = s.user "
+            row = db.execute("SELECT u.id, u.name, u.role, u.approves, u.publishes, u.starts, u.last_seen FROM sessions s JOIN users u ON u.id = s.user "
                              "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1", (digest(token), self.clock())).fetchone()
-        return {**dict(row), "approves": row["approves"].split(), "publishes": bool(row["publishes"]) or row["role"] == "admin",
+            if row and (row["last_seen"] or 0) < self.clock() - 300:             # to five minutes
+                db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (self.clock(), row["id"]))
+        return {**{k: row[k] for k in row.keys() if k != "last_seen"}, "approves": row["approves"].split(), "publishes": bool(row["publishes"]) or row["role"] == "admin",
                 "starts": bool(row["starts"]) or row["role"] == "admin"} if row else None
 
     def logout(self, token: str, everywhere: bool = False) -> None:

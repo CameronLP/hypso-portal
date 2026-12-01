@@ -260,3 +260,4 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 #setcards[hidden], #settable[hidden] { display:none; }
 .provs label { margin-top:.35rem; } .timeline rect.off { opacity:.16; } .timeline rect.in { opacity:.9; }
 .badge.danger { background:#b02a1a; color:#fff; } button.danger { color:#b02a1a; border-color:#b02a1a; } [data-theme=dark] button.danger { color:#ff8f7f; border-color:#ff8f7f; } #manage[hidden] { display:none; } @media (max-width:900px) { #manage { display:none; } }
+.acctgrid { display:flex; flex-wrap:wrap; gap:.6rem 1.6rem; align-items:flex-start; } .acctgrid .check { display:flex; margin:.1rem 0; } .acct .limits input { width:5rem; } .acct .startrow { justify-content:start; margin-top:.5rem; }

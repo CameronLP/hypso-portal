@@ -58,10 +58,8 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 21. **Phones: refine the layout**, page by page at 390 px and on a real phone: management (the accounts table is far too wide: one card per person), the
    request tables and logs, top bar of Explore and slideshow (several rows of controls), view options on the map, order window, dataset and
    home tables, capture page. Size of touch targets, what hover does now (large pictures, timeline) needs a touch equivalent.
-22. **Management of many users**: each account takes a tall row with all its switches, so the list is unusable with many. One line per account in the
-   same spreadsheet as the requests (name, full name, affiliation, role, approves, rights, order limits, state, last sign-in), with search,
-   filters (role, state, approvers), sorting and CSV; a click opens the account with its settings. Ticking several for one change (role, limits,
-   disable), and loading in parts. Tried with 500 made-up accounts. Goes with item 21 (phones).
+22. **Management of many users**: the accounts are a spreadsheet now (dates, counts, search, role filter, CSV; a click opens the settings). Left: ticking
+   several for one change (role, limits, disable), loading in parts, a trial with 500 made-up accounts. Goes with item 21 (phones).
 23. **Map controls** (done 2026-12-01) (all maps, with item 20)
    - the colour menu ("colour: satellite") into the Show menu of Explore, beside the outline colours it competes with;
    - the outline of the selected capture can be switched off too, beside "other captures' outlines" (then only its RGB is shown, and what is

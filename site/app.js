@@ -135,13 +135,13 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
     container: el, attributionControl: { compact: true }, maxZoom: 14, center: [10, 35], zoom: 1.4, canvasContextAttributes: { preserveDrawingBuffer: true },
     style: { version: 8, projection: { type: globe ? "globe" : "mercator" }, sources: {
         land: { type: "geojson", data: state.land, attribution: "Natural Earth, place names © OpenStreetMap contributors" },
-        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 5 }, one: { type: "geojson", data: empty() }, peek: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
+        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 4 }, one: { type: "geojson", data: empty() }, peek: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
       layers: [{ id: "sea", type: "background", paint: { "background-color": css("--sea") } },
         { id: "land", type: "fill", source: "land", paint: { "fill-color": css("--land"), "fill-outline-color": css("--line") } },
         { id: "fp-fill", type: "fill", source: "fp", minzoom: 2.5, paint: { "fill-color": COLORS[colour], "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.5, 0.18] } },
         { id: "fp-line", type: "line", source: "fp", minzoom: 2.5, paint: { "line-color": COLORS[colour], "line-width": 1.2 } },
-        { id: "cluster", type: "circle", source: "pt", maxzoom: 6, filter: ["has", "point_count"], paint: { "circle-color": "#0b6e8f", "circle-opacity": 0.85, "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 50, 20] } },
-        { id: "point", type: "circle", source: "pt", maxzoom: 6, filter: ["!", ["has", "point_count"]], paint: { "circle-color": COLORS[colour], "circle-radius": 4.5, "circle-stroke-color": "#fff", "circle-stroke-width": 1 } },
+        { id: "cluster", type: "circle", source: "pt", maxzoom: 5, filter: ["has", "point_count"], paint: { "circle-color": "#0b6e8f", "circle-opacity": 0.85, "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 50, 20] } },
+        { id: "point", type: "circle", source: "pt", maxzoom: 5, filter: ["!", ["has", "point_count"]], paint: { "circle-color": COLORS[colour], "circle-radius": 4.5, "circle-stroke-color": "#fff", "circle-stroke-width": 1 } },
         { id: "one-line", type: "line", source: "one", paint: { "line-color": "#ffd23f", "line-width": 3 } },
         { id: "peek-halo", type: "line", source: "peek", paint: { "line-color": "#15222e", "line-width": 6, "line-opacity": 0.6 } },
         { id: "peek-line", type: "line", source: "peek", paint: { "line-color": "#00e5ff", "line-width": 3 } },
@@ -158,8 +158,25 @@ const ready = map => map.isStyleLoaded() ? Promise.resolve() : new Promise(r => 
 function setGlobe(map, on) { map.setProjection({ type: on ? "globe" : "mercator" }); try { localStorage.setItem("hypso.globe", JSON.stringify(on)); } catch { /* */ } }
 function setColour(map, key) { for (const [l, p] of [["fp-fill", "fill-color"], ["fp-line", "line-color"], ["point", "circle-color"]]) map.setPaintProperty(l, p, COLORS[key]); }
 const props = c => ({ name: c.name, satellite: c.satellite, cloud: c.cloud, ms: c.ms, matchups: c.matchups });
+// captures of about the same place: their outlines lie on each other
+function groupsOf(list) {
+  const groups = [];
+  for (const c of list) { if (c.lon == null) continue; const k = Math.cos(c.lat * Math.PI / 180), g = groups.find(x => Math.abs(x.lat - c.lat) < 0.7 && Math.abs(((x.lon - c.lon + 540) % 360) - 180) * k < 0.7); if (g) g.list.push(c); else groups.push({ lon: c.lon, lat: c.lat, list: [c] }); }
+  return groups;
+}
+// The outlines: fainter where many overlap, the others dimmed when a place is open (only), or hidden except for the capture
+// chosen or pointed at, whose own lines are always drawn. Hidden is transparent, so captures can still be pointed at and clicked.
+const outlinesHidden = () => read("outlinesHidden", false);
+function setOutlines(map, { hide = outlinesHidden(), only = null, line = 1 } = {}) {
+  const inside = (yes, no) => only ? ["case", ["in", ["get", "name"], ["literal", only]], yes, no] : yes, hover = v => ["case", ["boolean", ["feature-state", "hover"], false], 0.5, v];
+  map.setPaintProperty("fp-fill", "fill-opacity", hide ? 0 : hover(inside(["coalesce", ["get", "fill"], 0.18], 0.02)));
+  map.setPaintProperty("fp-line", "line-opacity", hide ? 0 : inside(["*", line, ["coalesce", ["get", "line"], 1]], 0.06));
+}
+function wireOutlines(box, apply) { const i = $("input.outl", box); if (!i) return; i.checked = outlinesHidden(); i.onchange = () => { try { localStorage.setItem("hypso.outlinesHidden", JSON.stringify(i.checked)); } catch { /* */ } apply(); i.blur(); }; }
+const outlineControl = `<label class="fade"><input type="checkbox" class="outl"> only selected outline</label>`;
 function showOn(map, list) {
-  map.getSource("fp").setData({ type: "FeatureCollection", features: list.filter(c => state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: props(c), geometry: state.footprints.get(c.name) })) });
+  const look = new Map(); for (const g of groupsOf(list)) for (const c of g.list) look.set(c.name, { fill: Math.max(0.012, Math.min(0.18, 1 - 0.6 ** (1 / g.list.length))), line: Math.max(0.2, Math.min(1, 2.5 / Math.sqrt(g.list.length))) });
+  map.getSource("fp").setData({ type: "FeatureCollection", features: list.filter(c => state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: { ...props(c), ...look.get(c.name) }, geometry: state.footprints.get(c.name) })) });
   map.getSource("pt").setData({ type: "FeatureCollection", features: list.filter(c => c.lon != null).map(c => ({ type: "Feature", properties: props(c), geometry: { type: "Point", coordinates: [c.lon, c.lat] } })) });
 }
 function bounds(list) {
@@ -278,7 +295,7 @@ function timeline(el, { onChange }) {
 }
 
 // Explode view: captures that overlap where the map was clicked, spread out around that point with their pictures.
-const EXPLODE_MAX = 24;
+const EXPLODE_MAX = 12;                      // more than these are listed in the side bar
 function explodeView(map, { choose, hover }) {
   const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
   let centre = null, list = [];
@@ -294,7 +311,7 @@ function explodeView(map, { choose, hover }) {
     const at = spots.map(([x, y]) => [mx + x * sx, my + y * sy]);
     layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y]) => `<line x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
       ${list.map((c, k) => `<button type="button" class="burst" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
-      <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-close aria-label="Close">×</button></div>`;
+      <div class="count">${captures.length} captures here <button type="button" data-close aria-label="Close">×</button></div>`;
     layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
     layer.querySelector("[data-close]").onclick = close;
   }
@@ -353,11 +370,11 @@ async function explorer(f, fixed) {
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
-    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${outlineControl}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
-      <div id="many"><div class="row"><b id="count"></b><span class="row"><button type="button" id="csv" title="What was found, as a CSV file">CSV</button><a class="button" id="aslist" href="#/list">List</a><a class="button" id="asshow" href="#/gallery" title="Slideshow of these">Gallery</a><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="thumbs" id="list"></div></div>
+      <div id="many"><div id="spot" hidden><div class="row nowrap"><b id="spotname"></b><button type="button" class="x" id="spotclose" aria-label="Back to all captures" title="Back to all captures (Esc)">×</button></div><div id="spotline"></div></div><div class="row"><b id="count"></b><span class="row"><span class="pair" role="group" aria-label="Show as"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="lines" title="List" aria-label="List">☰</button></span><button type="button" id="csv" title="What was found, as a CSV file">CSV</button><a class="button" id="aslist" href="#/list" title="These captures as a full-page table">Table</a><a class="button" id="asshow" href="#/gallery" title="Slideshow of these">Gallery</a><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="thumbs" id="list"></div></div>
       <div id="one" hidden><div class="row step"><button type="button" id="before" aria-label="Previous capture">‹ Newer</button><span class="mute small" id="place"></span><button type="button" id="after" aria-label="Next capture">Older ›</button></div><div id="detail"></div><p class="mute" id="nothing">No capture chosen. Click one on the map or under Captures.</p></div></section></div>`;
   const map = makeMap($(".map")); await ready(map);
   if (!document.body.contains(map.getContainer())) return;
@@ -367,18 +384,56 @@ async function explorer(f, fixed) {
   const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
   const form = $(".filters");
   const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; if (f.bbox) o.bbox = f.bbox; if (f.atsite) o.atsite = f.atsite; if (f.set) o.set = f.set; return o; };
+  // a place with many captures, opened from the map: its captures only are in the side bar, the other outlines are dimmed
+  let spot = null, room = 0, listed = "";
+  const tiles = () => spot ? spot.shown : shown, TILES = 120;
+  const outlines = () => setOutlines(map, { only: spot ? spot.all.map(c => c.name) : null });
+  const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } } });
+  function spotPick() { spot.shown = spot.all.filter(c => (spot.from == null || c.ms >= spot.from) && (spot.to == null || c.ms <= spot.to)); }
+  function spotFill() { spot.all = spot.get().sort((a, b) => b.ms - a.ms); if (!spot.all.length) return closeSpot(false); spotLine.data(spot.all.map(c => c.ms).filter(Number.isFinite)); spotPick(); outlines(); }
+  function openSpot(lngLat, get) {
+    closeSpot(false); if (chosen) choose(null);
+    const dot = document.createElement("div"); dot.className = "spotdot";
+    spot = { get, all: [], shown: [], from: null, to: null, marker: new maplibregl.Marker({ element: dot }).setLngLat(lngLat).addTo(map) };
+    $("#spot").hidden = false; $("#many").classList.add("atspot"); spotLine.reset(); spotFill(); drawList(); hideSide("results", false); mode("many"); step(); badges();
+    if (innerWidth <= 900) $(".results").scrollIntoView({ behavior: "smooth" });
+  }
+  function closeSpot(redraw = true) { if (!spot) return; spot.marker.remove(); spot = null; $("#spot").hidden = true; $("#many").classList.remove("atspot"); outlines(); badges(); if (redraw) { drawList(); step(); mode("many"); } }
+  $("#spotclose").onclick = () => closeSpot();
+  // the number of captures, where several lie on each other; from the zoom at which the dots of the groups end
+  let marks = [];
+  function badges() {
+    marks.forEach(m => m.remove()); marks = []; if (spot || map.getZoom() < 5) return;
+    const b = map.getBounds().toArray(), pad = 1, near = g => g.list.length > 1 && g.lat > b[0][1] - pad && g.lat < b[1][1] + pad && (b[1][0] - b[0][0] > 180 || ((g.lon - b[0][0] + pad + 720) % 360) < b[1][0] - b[0][0] + 2 * pad);
+    for (const g of groupsOf(shown).filter(near).sort((x, y) => y.list.length - x.list.length).slice(0, 60)) { const e = document.createElement("button"); e.type = "button"; e.className = "badgeon"; e.textContent = g.list.length; e.title = `${g.list.length} captures here`; e.onclick = v => { v.stopPropagation(); burst.close(); many(new maplibregl.LngLat(g.lon, g.lat), g.list); }; marks.push(new maplibregl.Marker({ element: e }).setLngLat([g.lon, g.lat]).addTo(map)); }
+  }
+  map.on("moveend", badges);
+  const showAs = as => { $("#list").classList.toggle("lines", as === "lines"); document.querySelectorAll("[data-as]").forEach(b => { b.classList.toggle("on", b.dataset.as === as); b.setAttribute("aria-pressed", String(b.dataset.as === as)); }); try { localStorage.setItem("hypso.sideAs", JSON.stringify(as)); } catch { /* */ } };
+  document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => showAs(b.dataset.as)); showAs(read("sideAs", "tiles"));
+  // several captures at one place: a ring of pictures, or the side bar when they are too many for that
+  function many(lngLat, list, get) { if (list.length <= EXPLODE_MAX) return burst.open(lngLat, list); const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name)))); }
+  const more = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) grow(room + TILES); }, { rootMargin: "600px" });
+  function grow(to) {                          // tiles up to this number; more come when the end is scrolled to
+    const list = $("#list"); if (!list) return more.disconnect(); const L = tiles(); list.querySelector(".end")?.remove();
+    const html = L.slice(room, to).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}" title="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span><span class="t">${esc(place(c))}<i> | </i></span><span class="w">${esc(stamp(c))}</span><br><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("");
+    const old = list.children.length; list.insertAdjacentHTML("beforeend", html); room = Math.min(to, L.length);
+    for (const b of [...list.children].slice(old)) { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, !spot); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); }
+    more.disconnect(); if (room < L.length) { list.insertAdjacentHTML("beforeend", `<p class="end mute">${L.length - room} more</p>`); more.observe(list.lastElementChild); }
+  }
   const pick = () => { shown = found.filter(c => (span.from == null || c.ms >= span.from) && (span.to == null || c.ms <= span.to)); };
   function draw() {
-    showOn(map, shown); overlay.set({ list: shown });
-    $("#count").textContent = `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
-    $("#csv").onclick = () => saveCsv(shown); $("#aslist").href = "#/list" + (FILTERS.some(k => f[k]) ? "?" + new URLSearchParams(FILTERS.filter(k => f[k]).map(k => [k, f[k]])) : "");
+    showOn(map, shown); overlay.set({ list: shown }); if (spot) spotFill(); badges(); drawList(); step();
+  }
+  function drawList() {
+    const here = tiles(); if (spot) $("#spotname").textContent = `${spot.all.length} captures at this place`;
+    $("#count").textContent = spot ? `${here.length} of ${spot.all.length} captures` : `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
+    $("#csv").onclick = () => saveCsv(here); $("#aslist").href = "#/list" + (FILTERS.some(k => f[k]) ? "?" + new URLSearchParams(FILTERS.filter(k => f[k]).map(k => [k, f[k]])) : "");
     $("#asshow").href = "#/gallery" + (FILTERS.some(k => f[k]) ? "?" + new URLSearchParams(FILTERS.filter(k => f[k]).map(k => [k, f[k]])) : "");
-    const add = $("#add"), usable = shown.filter(c => c.processed), allIn = usable.length && usable.every(c => basket.items.has(c.name));
+    const add = $("#add"), usable = here.filter(c => c.processed), allIn = usable.length && usable.every(c => basket.items.has(c.name));
     add.textContent = allIn ? "Remove all from order" : `Add all ${usable.length} to order`; add.disabled = !usable.length;
     add.onclick = () => { toggleBasket(usable.map(c => c.name), !allIn); update(); };
-    $("#mode-many").textContent = `Captures (${shown.length})`; step();
-    const list = $("#list"); list.innerHTML = shown.slice(0, 300).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("") + (shown.length > 300 ? `<p class="mute">and ${shown.length - 300} more: narrow the search</p>` : "");
-    list.querySelectorAll("[data-n]").forEach(b => { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, true); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); });
+    $("#mode-many").textContent = `Captures (${here.length})`;
+    const now = here.length + " " + here[0]?.name + " " + !!spot, to = now === listed ? Math.max(TILES, room) : TILES; listed = now; room = 0; $("#list").innerHTML = here.length ? "" : `<p class="mute">No captures.</p>`; if (here.length) grow(to);
   }
   const show = () => { pick(); draw(); };
   function update(fit) {
@@ -397,10 +452,11 @@ async function explorer(f, fixed) {
   let peekTimer;
   function hover(name, on) { map.setFeatureState({ source: "fp", id: name }, { hover: on }); clearTimeout(peekTimer); peekTimer = setTimeout(() => overlay.set({ peek: on ? state.byName.get(name) : null }), on ? 0 : 60); }
   // the right side bar: many captures as tiles, or the details of the one chosen
-  function mode(which) { for (const k of ["many", "one"]) { $("#" + k).hidden = k !== which; $("#mode-" + k).setAttribute("aria-selected", k === which); } $(".results").scrollTop = 0; if (which === "many" && chosen) document.querySelector(`.thumb[data-n="${CSS.escape(chosen.name)}"]`)?.scrollIntoView({ block: "center" }); }
-  function step() { const i = chosen ? shown.indexOf(chosen) : -1; $("#place").textContent = i >= 0 ? `${i + 1} of ${shown.length}` : ""; $("#before").disabled = i <= 0; $("#after").disabled = i < 0 || i >= shown.length - 1; }
+  function mode(which) { for (const k of ["many", "one"]) { $("#" + k).hidden = k !== which; $("#mode-" + k).setAttribute("aria-selected", k === which); } $(".results").scrollTop = 0; if (which === "many" && chosen) { const i = tiles().indexOf(chosen); if (i >= room) grow(i + TILES / 2); } if (which === "many" && chosen) document.querySelector(`.thumb[data-n="${CSS.escape(chosen.name)}"]`)?.scrollIntoView({ block: "center" }); }
+  function step() { const L = tiles(), i = chosen ? L.indexOf(chosen) : -1; $("#place").textContent = i >= 0 ? `${i + 1} of ${L.length}${spot ? " here" : ""}` : ""; $("#before").disabled = i <= 0; $("#after").disabled = i < 0 || i >= L.length - 1; }
   $("#mode-many").onclick = () => mode("many"); $("#mode-one").onclick = () => mode("one"); mode("many");
-  for (const [id, d] of [["before", -1], ["after", 1]]) $("#" + id).onclick = () => { const c = shown[shown.indexOf(chosen) + d]; if (c) choose(c, true); };
+  for (const [id, d] of [["before", -1], ["after", 1]]) $("#" + id).onclick = () => stepBy(d);
+  function stepBy(d) { const L = tiles(), c = chosen && L.includes(chosen) ? L[L.indexOf(chosen) + d] : L[0]; if (c) choose(c, !spot); }
   function choose(c, fly) {
     chosen = c; overlay.set({ chosen: c, peek: null });
     $("#detail").innerHTML = c ? panel(c, fixed) : ""; $("#nothing").hidden = !!c; step();
@@ -411,8 +467,13 @@ async function explorer(f, fixed) {
   const hidden = { filters: false, results: false, ...read("sides", {}) }, box = $(".explorer");
   function hideSide(side, on) { hidden[side] = on; box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.hidden = !on; b.textContent = side === "filters" ? "Filters »" : "« Captures"; try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } map.resize(); }
   for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => hideSide(side, false); $(`[data-hide=${side}]`).onclick = () => hideSide(side, true); }
-  window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && chosen && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) choose(null); });
-  wireSetMenu($("#many"), () => shown.map(c => c.name));
+  window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) { if (chosen) choose(null); else closeSpot(); } });
+  window.addEventListener("keydown", function arrows(e) {   // through the captures of the open place; before the map moves by them
+    if (!document.body.contains(box)) return window.removeEventListener("keydown", arrows, true);
+    if (!spot || !["ArrowLeft", "ArrowRight"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest?.(".timeline, .modes") || $("#basket").open) return;
+    e.preventDefault(); e.stopPropagation(); stepBy(e.key === "ArrowRight" ? 1 : -1);
+  }, true);
+  wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireOutlines($(".mapbar"), outlines); outlines();
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
   $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
   $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };
@@ -454,17 +515,17 @@ async function explorer(f, fixed) {
   }
   const burst = explodeView(map, { choose: c => choose(c, false), hover });
   map.on("click", async e => {                // one capture: choose it; several: explode view
-    burst.close();
+    burst.close(); closeSpot();
     const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "point"] }), group = here.find(f => f.properties.cluster_id != null);
     if (group) {
-      const src = map.getSource("pt"), all = (await src.getClusterLeaves(group.properties.cluster_id, 500, 0)).map(f => state.byName.get(f.properties.name)).sort((a, b) => b.ms - a.ms);
+      const src = map.getSource("pt"), all = (await src.getClusterLeaves(group.properties.cluster_id, 1e5, 0)).map(f => state.byName.get(f.properties.name)).sort((a, b) => b.ms - a.ms);
       const b = bounds(all.filter(c => c.lon != null)), centres = all.map(c => [c.lon, c.lat]), near = centres.every(q => Math.hypot(q[0] - centres[0][0], q[1] - centres[0][1]) < 1.5);
-      if (near || map.getZoom() >= 6) burst.open(new maplibregl.LngLat(...group.geometry.coordinates), all);
+      if (near || map.getZoom() >= 5) many(new maplibregl.LngLat(...group.geometry.coordinates), all);
       else { let z; try { z = await src.getClusterExpansionZoom(group.properties.cluster_id); } catch { z = map.getZoom() + 2; } map.easeTo({ center: group.geometry.coordinates, zoom: z + 0.5 }); }
       return;
     }
     const under = map.getZoom() >= 2.5 ? capturesAt(shown, e.lngLat) : [], dot = here.find(f => f.layer.id === "point"), list = [...new Set([...(dot ? [state.byName.get(dot.properties.name)] : []), ...under])];
-    if (list.length > 1) burst.open(e.lngLat, list); else if (list.length) choose(list[0], false);
+    if (list.length > 1) many(e.lngLat, list, dot ? null : () => capturesAt(shown, e.lngLat)); else if (list.length) choose(list[0], false);
   });
   update(true);
 }
@@ -922,7 +983,7 @@ function galleryPage(f) {
   let all = every.filter(c => has(c, set.product)); if (!all.length) { set.product = "l1c"; all = every; }
   if (!all.length) { page.innerHTML = `<div class="home"><h1>Gallery</h1><p>No pictures ${Object.keys(f).length ? "for this search" : "yet"}. <a href="#/captures">Explore</a></p></div>`; return; }
   page.innerHTML = `<div class="gallery"><div class="stagebar bar"><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button>
-      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><span id="gbase" hidden>${baseControl()}</span><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
+      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><span id="gbase" hidden>${baseControl()}${outlineControl}</span><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
     <div class="stage" id="stage" tabindex="0" aria-roledescription="slideshow"><div id="gmap" hidden></div><img id="gpic" alt=""><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div></div>`;
   let list = [], at = 0, timer = null, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
@@ -936,7 +997,7 @@ function galleryPage(f) {
     if (!map) {
       map = makeMap(box, { globe: set.view === "globe" }); map.keyboard.disable(); map.scrollZoom.disable(); await ready(map); if (!document.body.contains(box)) return;
       for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none");
-      map.setPaintProperty("fp-line", "line-opacity", 0.35); showOn(map, all); wireBase(map); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
+      setOutlines(map, { line: 0.35 }); showOn(map, all); wireBase(map); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
     }
     if (!over) return;                          // still loading: the first picture comes when it is there
     if (n !== shown) return;
@@ -961,6 +1022,7 @@ function galleryPage(f) {
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
   $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); arrange(); show(); }; $("#gview").onchange = e => { set.view = e.target.value; keepSet(); e.target.blur(); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); run(); };
   $("#gproduct").onchange = e => { set.product = e.target.value; keepSet(); e.target.blur(); const now = list[at]; all = every.filter(c => has(c, set.product)); list = []; arrange(); const i = list.indexOf(now); if (i >= 0) at = i; if (over) { over.reset(); showOn(map, all); } show(); };
+  wireOutlines($("#gbase"), () => map && over && setOutlines(map, { line: 0.35 }));
   const stage = $("#stage"); $("#gfull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.().catch(() => {});
   const keys = e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f") $("#gfull").click(); };
   window.addEventListener("keydown", keys);
@@ -1187,7 +1249,7 @@ async function frontMap(list) {
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (over) wait(); }; document.addEventListener("visibilitychange", hide);
   gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
   await ready(map); if (!document.body.contains(box)) return;
-  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); map.setPaintProperty("fp-line", "line-opacity", 0.35); setBase(map, baseStart());
+  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireOutlines(box, () => setOutlines(map, { line: 0.35 })); setBase(map, baseStart());
   showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 }); show(true);
   $("#lprev").onclick = () => go(-1); $("#lnext").onclick = () => go(1); $("#lplay").onclick = () => { playing = !playing; label(); wait(); };
   $("#lglobe").onclick = () => { globe = !globe; map.setProjection({ type: globe ? "globe" : "mercator" }); label(); try { localStorage.setItem("hypso.frontGlobe", JSON.stringify(globe)); } catch { /* */ } };
@@ -1198,7 +1260,7 @@ function home() {
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="front"><div class="frontleft"><div class="entries"><a class="entry" href="#/captures">${icon("globe")}<span><b>Explore</b>Map and globe, filters and timeline</span></a><a class="entry" href="#/list">${icon("list")}<span><b>List</b>All captures as a sortable table, with CSV</span></a><a class="entry" href="#/gallery">${icon("play")}<span><b>Gallery</b>Slideshow of captures, in order or at random</span></a><a class="entry" href="#/datasets">${icon("layers")}<span><b>Datasets</b>Captures grouped for a purpose</span></a></div>
-    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button></div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
+    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button>${outlineControl}</div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
     <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="cards">${state.datasets.map(datasetCard).join("")}</div></details>
     <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute">${newest.length} of ${processed.length} processed</span></summary><div class="thumbs">${newest.map(tileLink).join("")}</div></details>
     <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><p><button type="button" id="again">Refresh</button></p><div class="thumbs" id="randoms"></div></details></div>`;

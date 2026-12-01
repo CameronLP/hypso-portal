@@ -19,10 +19,8 @@
    affected, and start it as a job like a request. A profile in use is never changed: changed settings are a new profile, so the old
    results stay until they are removed on purpose. **Provenance tags** for that: put these into each capture's record and the
    catalog (schema), show them as tags and in the list, and filter by them ("older than", "other than the newest").
-5. **Explode view with many captures** (proposal, not decided): up to 12 as now (ring of pictures). More: the ring shows the 12 nearest
-   the chosen time with a wheel or swipe to go through the rest ("13 to 24 of 60"), newest first, the outline and RGB of the one
-   pointed at on the map; a button "All as tiles" puts them all into the right side bar (Captures), filtered to that place. Very many
-   (over 100): straight to the side bar, with the timeline set to their dates.
+5. **Many captures in one place**: done 2026-12-01 (ring up to 12; more in the right side bar with a timeline of the place, arrow keys; fainter
+   outlines, counts on the map, outlines of the others hidden on request).
 6. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
    inactive accounts and of the admins' log decided.
 
@@ -35,12 +33,17 @@
    or ferries, shown on the maps with their current position and recent track, so that captures can be planned for them and matched
    to them. Open: which platforms, where their positions come from (for example AIS for ships) and under which terms. Goes with
    item 2 (live HYPSO positions: when does HYPSO next pass them?) and item 7 of hypso-prod's `PLAN.md` (sites of several networks, moving platforms).
+15. **Other satellites for a HYPSO capture**: links to data of the same place and day, such as Sentinel-2, Sentinel-3 OLCI, PACE OCI,
+   Landsat 8/9, VIIRS or MODIS, on the capture's page: sensor, time difference, share of the outline covered, cloud, quicklook if there is one,
+   link to the product. Found by outline and time in the public catalogues (CDSE for Sentinel, NASA CMR/Earthdata for PACE, VIIRS, MODIS and Landsat),
+   once per capture and kept in `~/HYPSO/reports`; only the outline and the time are sent. Filter "with a PACE / Sentinel overpass within N
+   hours". hypso-calval already finds PACE matchups: use the same search. Open: which sensors, the largest time difference.
 
-## Before the first push (this repository is public)
+## Public repository
 
-- Internal server addresses in `portal/server_captures.py`: move to a configuration file outside the repository, or decide to publish them.
+- Branch `l1c-levels` pushed 2026-12-01; `main` unchanged.
+- Internal server addresses in `portal/server_captures.py` are public since then: keep, or move to a configuration file.
 - Personal paths in `AGENTS.md`.
-- Afterwards: `./setup.sh` of hypso-prod installs the branch named in its `repos.toml`; it skips the portal until it is there.
 
 ## Open from earlier work
 

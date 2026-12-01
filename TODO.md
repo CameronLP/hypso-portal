@@ -98,6 +98,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    (through the portal's server, kept in a cache), so that one sees what is asked for.
 30. **Rescan: describe the actions**: one line under each on what it reads and writes, how long it takes and when it is needed. Perhaps rename the
    section "Actions".
+31. **Explore: save the view** of the map, flat (2D) and globe (3D): centre, zoom, tilt, base map, product and options, to come back to. To settle:
+   whether a picture (PNG) of the view is meant too.
+32. **Details side bar: enlarge the picture** of the capture.
 
 ## Public repository
 

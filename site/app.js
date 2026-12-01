@@ -329,7 +329,7 @@ async function explorer(f, fixed) {
     <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button></div></div>
-    <section class="results" aria-label="Results"><div class="row"><b id="count"></b><button type="button" id="add"></button></div><div id="detail"></div><div class="thumbs" id="list"></div></section></div>`;
+    <section class="results" aria-label="Results"><div class="row"><b id="count"></b><span class="row"><button type="button" id="csv" title="What was found, as a CSV file">CSV</button><a class="button" id="aslist" href="#/list">List</a><button type="button" id="add"></button></span></div><div id="detail"></div><div class="thumbs" id="list"></div></section></div>`;
   const map = makeMap($(".map")); await ready(map);
   if (!document.body.contains(map.getContainer())) return;
   let chosen = null, shown = [], found = [], timer = null;
@@ -342,6 +342,7 @@ async function explorer(f, fixed) {
   function draw() {
     showOn(map, shown); overlay.set({ list: shown });
     $("#count").textContent = `${shown.length} of ${fixed ? all.filter(c => c.datasets.some(d => d.dataset === fixed)).length : all.length} captures`;
+    $("#csv").onclick = () => saveCsv(shown); $("#aslist").href = "#/list" + (FILTERS.some(k => f[k]) ? "?" + new URLSearchParams(FILTERS.filter(k => f[k]).map(k => [k, f[k]])) : "");
     const add = $("#add"), usable = shown.filter(c => c.processed), allIn = usable.length && usable.every(c => basket.items.has(c.name));
     add.textContent = allIn ? "Remove all from order" : `Add all ${usable.length} to order`; add.disabled = !usable.length;
     add.onclick = () => { toggleBasket(usable.map(c => c.name), !allIn); update(); };
@@ -646,6 +647,60 @@ function join(token) {
   page.innerHTML = formBox("Welcome", [["password", "Choose a password (10 characters or more)", "password", "new-password"], ["again", "Once more", "password", "new-password"]], "Set password and sign in");
   onForm($("form"), async f => { if (f.password !== f.again) throw Error("the two differ"); await api("join", { token, password: f.password }); history.replaceState(null, "", "#/account"); if (state.required) return location.reload(); await whoAmI(); route(); });
 }
+// ---------------------------------------------------------------- list: all captures as a table, sortable, and as CSV
+const factOf = (c, k) => state.facts[c.name]?.composition?.[k];
+const COLUMNS = [                             // key, title, value (number, string or null), how it is shown, shown at first
+  ["name", "Granule", c => c.name, null, true], ["place", "Place", place, null, true], ["time", "UTC time", c => stamp(c).slice(0, 19), null, true], ["local", "Local time", c => localTime(c).slice(0, 19), null, false],
+  ["satellite", "Satellite", c => c.satellite, null, true], ["target", "Target", c => c.target, null, false], ["sites", "Matchup sites", c => c.sites.map(s => s.network + ": " + s.name.replace(/_/g, " ")).join("; "), null, true], ["datasets", "Datasets", c => c.datasets.map(d => d.dataset).join("; "), null, false],
+  ["processed", "Processed", c => c.processed ? "yes" : "no", null, true], ["matchups", "Matchups", c => c.matchups, null, true], ["lat", "Latitude", c => c.lat, v => v.toFixed(3), false], ["lon", "Longitude", c => c.lon, v => v.toFixed(3), false],
+  ["clear", "Clear water", c => factOf(c, "clear_water"), percent, true], ["usable", "Water usable", c => state.facts[c.name]?.usable, percent, false], ["cloud", "Cloud", c => factOf(c, "cloud") ?? c.cloud, percent, true], ["land", "Land", c => factOf(c, "land") ?? c.land, percent, false], ["saturated", "Saturated", c => factOf(c, "saturated") ?? c.saturated, percent, false], ["corrupted", "Corrupted", c => factOf(c, "corrupted") ?? c.corrupted, percent, true],
+  ["sun", "Sun zenith", c => c.solar_zenith, v => v.toFixed(1) + "°", true], ["view", "View zenith", c => c.sensor_zenith, v => v.toFixed(1) + "°", true], ["georef", "Georeferencing", c => c.georeferencing, null, false],
+  ["chl", "Chl-a median (mg m⁻³)", c => state.facts[c.name]?.water?.chlor_a_yoc?.median, v => +v.toPrecision(3), false], ["tsm", "TSM median (g m⁻³)", c => state.facts[c.name]?.water?.tsm_yoc?.median, v => +v.toPrecision(3), false], ["aod", "AOD 560 median", c => state.facts[c.name]?.water?.aod_560?.median, v => +v.toPrecision(3), false],
+  ["levels", "Levels", c => [...c.levels].sort().join(" "), null, false], ["methods", "Methods", c => [...c.methods].map(m => METHODS[m] || m).sort().join(", "), null, false], ["files", "Files", c => c.files.length, null, false], ["bytes", "Size", c => c.processed ? filesOf(c).reduce((n, p) => n + p.size, 0) : null, size, true],
+];
+const blank = v => v == null || v === "" || (typeof v === "number" && !isFinite(v));
+function sorted(list, key, down) {            // what has no value is last, whichever the direction
+  const col = COLUMNS.find(k => k[0] === key) || COLUMNS[2], cmp = new Intl.Collator("en", { numeric: true }).compare;
+  return list.map(c => [col[2](c), c]).sort(([a, x], [b, y]) => blank(a) || blank(b) ? blank(a) - blank(b) || y.ms - x.ms : ((typeof a === "number" && typeof b === "number" ? a - b : cmp(String(a), String(b))) * (down ? -1 : 1)) || y.ms - x.ms).map(x => x[1]);
+}
+function toCsv(list) {
+  const cell = v => { if (blank(v)) return ""; if (typeof v === "number") return String(v); v = String(v); if (/^[=+@\t\r-]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  return [COLUMNS.map(k => cell(k[1])), ...list.map(c => COLUMNS.map(k => cell(k[2](c))))].map(r => r.join(",")).join("\r\n") + "\r\n";
+}
+const csvName = list => `hypso_captures_${orderId(list.map(c => c.name))}.csv`;
+function saveCsv(list) { saveText(csvName(list), "\ufeff" + toCsv(list)); }
+function listPage(f) {
+  const saved = read("columns", null), on = new Set(Array.isArray(saved) ? saved : COLUMNS.filter(k => k[4]).map(k => k[0])); on.add("name");
+  let key = COLUMNS.some(k => k[0] === f.sort) ? f.sort : "time", down = f.dir ? f.dir === "down" : key === "time", room = 200, found = [];
+  const all = state.captures;
+  page.innerHTML = `<div class="listing"><form class="bar" aria-label="Filters"><input name="q" value="${esc(f.q)}" placeholder="Place, target, name or date" aria-label="Search">
+      <select name="dataset" aria-label="Dataset"><option value="">all datasets</option>${state.datasets.map(d => `<option value="${esc(d.name)}" ${f.dataset === d.name ? "selected" : ""}>${esc(d.title)}</option>`).join("")}</select>
+      <select name="sat" aria-label="Satellite"><option value="">both satellites</option>${uniq(all, c => [c.satellite]).map(v => `<option ${f.sat === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <select name="site" aria-label="Matchup site"><option value="">any site or none</option>${uniq(all, c => c.networks).map(v => `<option ${f.site === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <input type="date" name="from" aria-label="From" value="${esc(f.from)}"><input type="date" name="to" aria-label="To" value="${esc(f.to)}"><input name="cloud" type="number" min="0" max="100" placeholder="cloud ≤ %" aria-label="Cloud at most" value="${esc(f.cloud)}">
+      <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed</label><label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> matchup</label></form>
+    <div class="bar"><b id="count"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${on.has(k[0]) ? "checked" : ""} ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details>
+      <button type="button" id="csv">CSV</button><button type="button" id="add"></button><a class="button" id="onmap">Show on map</a></div>
+    <div class="sheet" tabindex="0" aria-label="Captures"><table></table></div></div>`;
+  const form = $("form.bar"), sheet = $(".sheet"), tab = $(".sheet table"), kept = { bbox: f.bbox, level: f.level, method: f.method, georef: f.georef };
+  const current = () => { const o = {}; for (const [k, v] of new FormData(form)) if (v) o[k] = v; for (const k in kept) if (kept[k]) o[k] = kept[k]; return o; };
+  function draw() {
+    const cur = current(), cols = COLUMNS.filter(k => on.has(k[0])); found = sorted(all.filter(c => matches(c, cur)), key, down);
+    const q = new URLSearchParams(cur); history.replaceState(null, "", "#/list?" + new URLSearchParams({ ...cur, sort: key, dir: down ? "down" : "up" })); $("#onmap").href = "#/captures" + (String(q) ? "?" + q : "");
+    const usable = found.filter(c => c.processed), full = usable.length && usable.every(c => basket.items.has(c.name));
+    $("#count").textContent = `${found.length} of ${all.length} captures`; $("#add").textContent = full ? "Remove all from order" : `Add all ${usable.length} to order`; $("#add").disabled = !usable.length; $("#csv").disabled = !found.length;
+    $("#add").onclick = () => { toggleBasket(usable.map(c => c.name), !full); draw(); };
+    tab.innerHTML = `<thead><tr><th class="pickcol"><span class="sr">In order</span></th>${cols.map(k => `<th aria-sort="${k[0] === key ? (down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k[0]}">${esc(k[1])}<i>${k[0] === key ? (down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead>
+      <tbody>${found.slice(0, room).map(c => `<tr><td class="pickcol"><input type="checkbox" data-pick="${esc(c.name)}" aria-label="${esc(c.name)} in order" ${basket.items.has(c.name) ? "checked" : ""} ${c.processed ? "" : "disabled"}></td>${cols.map(k => { const v = k[2](c), t = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}">${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}</tr>`).join("")}</tbody>${found.length > room ? `<tfoot><tr><td colspan="${cols.length + 1}"><button type="button" id="more">Show ${Math.min(500, found.length - room)} more of ${found.length - room}</button></td></tr></tfoot>` : ""}`;
+    const more = $("#more"); if (more) more.onclick = () => { room += 500; draw(); };
+  }
+  tab.onclick = e => { const b = e.target.closest("[data-sort]"); if (!b) return; const k = b.dataset.sort; if (k === key) down = !down; else { key = k; const v = found.map(COLUMNS.find(x => x[0] === k)[2]).find(x => !blank(x)); down = typeof v === "number" || k === "time" || k === "local"; } draw(); $(`[data-sort="${k}"]`).focus({ preventScroll: true }); };
+  tab.onchange = e => { const n = e.target.dataset.pick; if (n) { toggleBasket([n], e.target.checked); const y = sheet.scrollTop, x = sheet.scrollLeft; draw(); sheet.scrollTo(x, y); $(`[data-pick="${CSS.escape(n)}"]`)?.focus({ preventScroll: true }); } };
+  form.oninput = () => { room = 200; draw(); }; form.onsubmit = e => e.preventDefault(); $("#csv").onclick = () => saveCsv(found);
+  page.querySelectorAll("[data-col]").forEach(i => i.onchange = () => { i.checked ? on.add(i.dataset.col) : on.delete(i.dataset.col); try { localStorage.setItem("hypso.columns", JSON.stringify([...on])); } catch { /* */ } draw(); });
+  draw();
+}
+
 // ---------------------------------------------------------------- requests: processing of captures, and new targets. A person decides on
 // them (python -m portal.accounts requests); nothing starts by itself.
 const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${what}</h1><p>${state.user ? "Your account cannot make requests (viewer)." : `Requests need an account. <a href="#/account">Sign in</a>, or ask the ${LAB} for an invitation.`}</p></div>`; };
@@ -739,6 +794,7 @@ function home() {
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="entries"><a class="entry" href="#/captures"><b>Explore all captures</b>Map, globe, filters and download</a><a class="entry" href="#/datasets"><b>Datasets</b>Captures grouped for a purpose, with their results</a></div>
+    <p><a class="button" href="#/list">List of all captures</a></p>
     <p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>
     <h2>Datasets</h2><div class="cards">${state.datasets.map(datasetCard).join("")}</div>
     <h2>Newest captures</h2><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`).join("")}</div></div>`;
@@ -754,6 +810,7 @@ function route() {
   const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : "#/cite";
   $("#cite-link").href = about;                // from a capture: that capture's citation
   if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
+  else if (p[0] === "list") listPage(f);
   else if (p[0] === "account") account();
   else if (p[0] === "request" && p[1] === "target") requestTarget();
   else if (p[0] === "request") requestProcessing(p[2]);

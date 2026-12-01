@@ -107,5 +107,6 @@ The report looks up a TLE: from Space-Track with `SPACETRACK_IDENTITY` and `SPAC
 
 ## License and contact
 
-Copyright NTNU SmallSat Lab. Open access for scientific and educational use. [hypso.space](https://hypso.space),
+The code is under the MIT license ([LICENSE](LICENSE)), copyright Cameron Penne. The files in `site/vendor` are other people's work under their own
+licenses. The data shown by a portal is not covered: open access for scientific and educational use. [hypso.space](https://hypso.space),
 [NTNU SmallSat Lab](https://www.ntnu.edu/smallsat).

@@ -94,6 +94,10 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
     cloud, quality), the same groups in the side bar.
 28. **OC-SMART with the sun too low**: 17 Oslofjord captures (sun lower than 75° from the zenith) are recorded as failed because no pixel is left;
     the workflow should skip them with that reason. One HYPSO-1 capture (`oslofjord_2025-08-19T09-50-32Z`) could not be georeferenced.
+29. **Request processing: RGBs from the server**: the page shows the RGB of a capture that is not processed yet, loaded from the capture servers
+   (through the portal's server, kept in a cache), so that one sees what is asked for.
+30. **Rescan: describe the actions**: one line under each on what it reads and writes, how long it takes and when it is needed. Perhaps rename the
+   section "Actions".
 
 ## Public repository
 

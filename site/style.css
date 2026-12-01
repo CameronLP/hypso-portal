@@ -210,3 +210,4 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 .pair { gap:0; } .pair button { margin:0; } .pair.views button:last-child { border-left:0; }
 .sidebtn { font-weight:600; } .sidebtn.on { background:color-mix(in srgb, var(--accent) 18%, var(--card)); border-color:var(--accent); color:var(--accent); } @media (max-width:900px) { #hide-results { display:none; } .sidebtn.on { background:var(--card); border-color:var(--line); } }
 .mapbox:fullscreen .mapbar, .mapbox:fullscreen .grip, .mapbox:fullscreen .maplibregl-ctrl-top-right, .mapbox:fullscreen .time, .mapbox:fullscreen #showtime { display:none; } [data-view=show] .mapbox:fullscreen .maplibregl-ctrl-bottom-right { top:0; }
+.showmenu select { margin-left:1.5rem; font-size:.85rem; } .showmenu select:disabled { opacity:.5; }

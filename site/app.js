@@ -155,11 +155,17 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   return map;
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
-const extras = () => ({ grid: false, labels: false, sites: true, ...read("extras", {}) });
+const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", ...read("extras", {}) });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
+const GRID_SIZES = GRID_STEPS.map(g => g[1]), DENSITIES = [["sparse", "Sparse"], ["normal", "Normal"], ["dense", "Dense"], ["very", "Very dense"], ...GRID_SIZES.map(v => [String(v), `every ${v}°`])];
+function gridStep(map) {                     // by zoom and density, or fixed; never more than about 60 lines across the view
+  const z = map.getZoom(), d = extras().density, b = map.getBounds(), k = { sparse: -1, normal: 0, dense: 1, very: 2 }[d], at = GRID_STEPS.findIndex(g => z < g[0]);
+  const want = k == null ? +d || 10 : GRID_SIZES[Math.max(0, Math.min(GRID_SIZES.length - 1, at + k))], least = Math.min(180, Math.max(b.getEast() - b.getWest(), b.getNorth() - b.getSouth())) / 60;
+  return Math.max(want, Math.min(...GRID_SIZES.filter(v => v >= least)));
+}
 function gridLines(map) {
-  const z = map.getZoom(), step = GRID_STEPS.find(g => z < g[0])[1], all = z < 5.4, b = map.getBounds(), down = v => Math.floor(v / step) * step, up = v => Math.ceil(v / step) * step, f = v => +v.toFixed(1);
+  const step = gridStep(map), all = step >= 5, b = map.getBounds(), down = v => Math.floor(v / step) * step, up = v => Math.ceil(v / step) * step, f = v => +v.toFixed(1);
   let w = -180, e = 180, so = -90 + step, n = 90 - step; if (!all) { const cx = map.getCenter().lng, half = Math.min(60, Math.max(b.getEast() - cx, cx - b.getWest()) + step); w = down(cx - half); e = up(cx + half); so = Math.max(-85, down(b.getSouth() - step)); n = Math.min(85, up(b.getNorth() + step)); }
   const fine = Math.min(step, 2), out = [], line = (coords, label) => out.push({ type: "Feature", properties: { label }, geometry: { type: "LineString", coordinates: coords } }), run = (a, z) => { const r = []; for (let v = a; v < z - 1e-9; v += fine) r.push(v); r.push(z); return r; };
   for (let x = w; x < e + (all ? -1e-9 : 1e-9); x += step) { const k = ((f(x) + 540) % 360) - 180, v = Math.abs(f(k)); line(run(all ? -85 : so, all ? 85 : n).map(y => [x, y]), v === 0 || v === 180 ? `${v}°` : `${v}° ${k < 0 ? "W" : "E"}`); }
@@ -208,10 +214,12 @@ function setOutlines(map, { hide = outlinesHidden(), only = null, line = 1 } = {
 // the menu of what a map shows; the choices hold for all maps and are kept in this browser
 const showSites = map => map && map.getLayer("sites") && map.setLayoutProperty("sites", "visibility", extras().sites ? "visible" : "none");   // not the explorer, which has its Sites menu
 const SITES_TOO = `<label class="check"><input type="checkbox" data-show="sites"> cal/val sites</label>`;
-const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines</label>` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label></div></details>`;
+const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines</label>` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check"><input type="checkbox" data-show="labels"> names of places</label></div></details>`;
 function wireShow(box, outlines, sitesOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
   d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); if (k === "sites") showSites(sitesOn()); } }; });
+  const dens = $("[data-density]", d); dens.value = extras().density; dens.disabled = !extras().grid; dens.onchange = () => { save("extras", { ...extras(), density: dens.value }); maps.forEach(showExtras); };
+  $("[data-show=grid]", d).addEventListener("change", e => { dens.disabled = !e.target.checked; });
   const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; }; document.addEventListener("click", out);
 }
 function showOn(map, list) {

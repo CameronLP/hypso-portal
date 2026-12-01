@@ -211,6 +211,9 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
         { id: "peek-line", type: "line", source: "peek", paint: { "line-color": "#00e5ff", "line-width": 3 } },
         { id: "sites", type: "circle", source: "sites", minzoom: 4, paint: { "circle-color": "#fff", "circle-radius": 4, "circle-stroke-color": "#d11149", "circle-stroke-width": 2.5 } }] } });
   map.addControl(new maplibregl.NavigationControl(), "top-right");
+  // the coordinates under the mouse
+  const where = document.createElement("div"); where.className = "where-mouse"; where.hidden = true; el.appendChild(where);
+  map.on("mousemove", e => { const { lng, lat } = e.lngLat.wrap(); where.hidden = !extras().coords || !isFinite(lat); if (!where.hidden) where.textContent = `${degrees(lat, "N", "S")}, ${degrees(lng, "E", "W")}`; }); map.on("mouseout", () => { where.hidden = true; });
   const fold = () => el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); map.once("load", () => setTimeout(fold, 30)); map.once("idle", fold);   // the credits: a click on the dot
   const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
   map.on("mouseenter", "sites", e => tip.setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${esc(e.features[0].properties.network)}</b><br>${esc(e.features[0].properties.name)}`).addTo(map));
@@ -220,7 +223,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
 const kept = () => { const x = read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; return x; };   // the old usual colour
-const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, gridText: true, space: true, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, ...kept() });
+const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, gridText: true, space: true, coords: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, ...kept() });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
 const GRID_SIZES = GRID_STEPS.map(g => g[1]), DENSITIES = [["sparse", "Sparse"], ["normal", "Normal"], ["dense", "Dense"], ["very", "Very dense"], ...GRID_SIZES.map(v => [String(v), `every ${v}°`])];
@@ -249,7 +252,7 @@ function addExtras(map) {
   layer("name-place", "p", 3.5, 24, [["<=", ["get", "rank"], ["step", zoom, 1, 4.5, 2, 5.2, 3, 6, 4, 7, 10]]], { "text-size": 12, "text-anchor": "left", "text-offset": [0.5, 0] });
   map.addLayer({ id: "place-dot", type: "circle", source: "names", minzoom: 3.5, filter: ["all", ["==", ["get", "kind"], "p"], ["<=", ["get", "rank"], ["step", zoom, 1, 4.5, 2, 5.2, 3, 6, 4, 7, 10]]], paint: { "circle-radius": 2.2, "circle-color": "#1b2a36", "circle-stroke-color": "#fff", "circle-stroke-width": 1 } }, "name-sea");
   map.on("moveend", () => extras().grid && map.getSource("grid").setData(gridLines(map)));
-  showExtras(map); showColours(map); showSpace(map);
+  showExtras(map); showColours(map); showSpace(map); showMe(map);
 }
 async function showExtras(map) {
   const x = extras(); if (!map.getSource("grid")) return;
@@ -269,16 +272,21 @@ function wireFold(bar) {
   b.onclick = () => set(!bar.classList.contains("folded")); set(read("viewFold", false));
 }
 function wireGlobe(button, map) { let on = read("globe", true); const label = () => { button.textContent = on ? "Flat map" : "3D globe"; button.title = on ? "Show as a flat map" : "Show as a globe"; }; label(); button.onclick = () => { on = !on; setGlobe(map(), on); label(); }; }
-// behind the globe: in dark mode stars drawn here (always the same ones), in light mode a pale sky; and a thin atmosphere
+// space behind the globe: stars drawn here (always the same ones), and a thin atmosphere
 let stars = "";
 function starSky() {
   if (stars) return stars; const c = document.createElement("canvas"), n = 900, x = c.getContext("2d"); c.width = c.height = n; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   x.fillStyle = "#04070f"; x.fillRect(0, 0, n, n); for (let i = 0; i < 520; i++) { const b = rnd(), r = b > 0.97 ? 1.5 : b > 0.8 ? 1 : 0.6; x.globalAlpha = 0.25 + 0.75 * rnd(); x.fillStyle = ["#ffffff", "#cfe0ff", "#fff1d6"][Math.floor(rnd() * 3)]; x.beginPath(); x.arc(rnd() * n, rnd() * n, r, 0, 7); x.fill(); }
   return stars = `url(${c.toDataURL("image/png")})`;
 }
+// one's own position: off at first; the browser asks, and it stays in the browser
+function showMe(map, ask) {
+  const on = extras().me && navigator.geolocation && window.isSecureContext; if (!on) { if (map.me) { map.removeControl(map.me); map.me = null; } return; }
+  if (!map.me) { map.me = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showAccuracyCircle: true, fitBoundsOptions: { maxZoom: 7 } }); map.addControl(map.me, "top-right"); if (ask) setTimeout(() => map.me && map.me.trigger(), 400); }
+}
 function showSpace(map) {
-  const on = !!map.isGlobe && extras().space, el = map.getContainer(), night = isDark(); el.classList.toggle("space", on && night); el.classList.toggle("daysky", on && !night); el.style.backgroundImage = on && night ? starSky() : "";
-  try { map.setSky(on ? { "sky-color": night ? "#04070f" : "#dbe8f2", "horizon-color": night ? "#8fc2ff" : "#9ec9e8", "fog-color": night ? "#8fc2ff" : "#9ec9e8", "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.7, 4, 0.5, 6, 0] } : { "atmosphere-blend": 0 }); } catch { /* */ }
+  const on = !!map.isGlobe && extras().space, el = map.getContainer(); el.classList.toggle("space", on); el.style.backgroundImage = on ? starSky() : "";
+  try { map.setSky(on ? { "sky-color": "#04070f", "horizon-color": "#8fc2ff", "fog-color": "#8fc2ff", "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.7, 4, 0.5, 6, 0] } : { "atmosphere-blend": 0 }); } catch { /* */ }
 }
 function setColour(map, key) { if (key) map.colourBy = key; showColours(map); }
 function showColours(map) {                   // outlines by satellite, date ... or in a colour of one's own; the chosen capture's outline
@@ -307,11 +315,11 @@ const colourBox = (key, what) => `<input type="color" data-colour="${key}" aria-
 const SHADE = `<label class="check"><input type="checkbox" data-show="shade"> shaded area ${colourBox("shadeColour", "Colour of the shaded area")}</label><label class="check strength">strength <input type="range" data-strength min="0.2" max="4" step="0.1" aria-label="Strength of the shading"></label>`;
 const OWN = { pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, shadeColour: null, chosenColour: "#ffb300" };   // the usual colours
 const COLOUR = `<label class="check sub">coloured by <select id="colour"><option value="satellite">satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></label>`;
-const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> sky behind the globe</label></div></details>`;
+const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> space behind the globe</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}</div></details>`;
 const fillColours = d => d.querySelectorAll("[data-colour]").forEach(i => { const v = extras()[i.dataset.colour]; i.value = v || "#6d4bd1"; $(`[data-colourreset=${i.dataset.colour}]`, d).hidden = v === OWN[i.dataset.colour]; });
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
-  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(showColours); maps.forEach(showSpace); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts") dotsOn(); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
+  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(showColours); maps.forEach(showSpace); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts") dotsOn(); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
   const put = (k, v) => { save("extras", { ...extras(), [k]: v }); fillColours(d); k === "dotColour" ? dotsOn && dotsOn() : maps.forEach(showColours); };
   d.querySelectorAll("[data-colour]").forEach(i => i.oninput = () => put(i.dataset.colour, i.value)); d.querySelectorAll("[data-colourreset]").forEach(b => b.onclick = e => { e.preventDefault(); put(b.dataset.colourreset, OWN[b.dataset.colourreset]); }); fillColours(d);
   const st = $("[data-strength]", d); if (st) { st.value = extras().shadeStrength; st.oninput = () => { save("extras", { ...extras(), shadeStrength: +st.value }); outlines(); }; }
@@ -499,7 +507,15 @@ function explodeView(map, { choose, hover, toggled = () => {} }) {
   const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
   let list = [], now = null, locked = false, frame = 0, big = new Set(), on = null, pointedAt = null;
   // pointing at a capture: only its own line stays, so that nothing lies over its picture on the map
-  const point = name => { pointedAt = name; layer.classList.toggle("pointing", !!name); layer.querySelectorAll("g[data-n]").forEach(g => g.classList.toggle("at", g.dataset.n === name)); };
+  const edge = (c, x, y, q) => {                // where the line from (x, y) to the centre q meets the capture's outline
+    const g = state.footprints.get(c.name); let best = 1; if (!g) return q;
+    for (const poly of g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]) { const r = poly[0].map(v => map.project(v)); for (let i = 1; i < r.length; i++) { const a = r[i - 1], b = r[i], dx = q.x - x, dy = q.y - y, ex = b.x - a.x, ey = b.y - a.y, d = dx * ey - dy * ex; if (!d) continue; const t = ((a.x - x) * ey - (a.y - y) * ex) / d, u = ((a.x - x) * dy - (a.y - y) * dx) / d; if (t >= 0 && t <= 1 && u >= 0 && u <= 1) best = Math.min(best, t); } }
+    return { x: x + (q.x - x) * best, y: y + (q.y - y) * best };
+  };
+  const point = name => {
+    pointedAt = name; if (now?.at) layer.querySelectorAll("g[data-n]").forEach((g, k) => { const l = g.querySelector("line"), dot = g.querySelector("circle"), q = { x: +dot.getAttribute("cx"), y: +dot.getAttribute("cy") }, e = g.dataset.n === name ? edge(list[k], +l.getAttribute("x2"), +l.getAttribute("y2"), q) : q; l.setAttribute("x1", e.x); l.setAttribute("y1", e.y); });
+    layer.classList.toggle("pointing", !!name); layer.querySelectorAll("g[data-n]").forEach(g => g.classList.toggle("at", g.dataset.n === name));
+  };
   const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); list.forEach(c => hover(c.name, false)); list = []; now = null; locked = false; toggled(); };
   const enlarge = names => { big = names; point(names.size === 1 ? [...names][0] : null); layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("big", big.has(e.dataset.n))); };   // e.g. from the timeline
   const mark = name => { on = name; layer.querySelectorAll(".burst").forEach(e => e.classList.toggle("on", e.dataset.n === on)); };
@@ -579,7 +595,7 @@ const uniq = (list, get) => [...new Set(list.flatMap(get))].filter(Boolean).sort
 const options = (values, now, names = {}) => `<option value="">any</option>` + values.map(v => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(names[v] || v)}</option>`).join("");
 
 async function explorer(f, fixed, start = "map") {
-  if (f.corrupt == null) f.corrupt = CORRUPT; if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
+  const find = f.at; delete f.at; if (f.corrupt == null) f.corrupt = CORRUPT; if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
   if (fixed) f.dataset = fixed;
   const D = fixed && state.datasets.find(d => d.name === fixed);
   const all = state.captures, years = all.map(c => c.ms).filter(Number.isFinite), lo = Math.min(...years), hi = Math.max(...years);
@@ -724,7 +740,7 @@ async function explorer(f, fixed, start = "map") {
   function choose(c, fly) {
     if (view === "show") return c && slides.jump(c);
     chosen = c; overlay.set({ chosen: c, peek: null });
-    detail(c); burst.mark(c?.name); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
+    map.getContainer().classList.toggle("haschosen", !!c); detail(c); burst.mark(c?.name); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
     if (c) { hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
   }
@@ -852,7 +868,8 @@ async function explorer(f, fixed, start = "map") {
     if (v !== "show" && chosen) { overlay.set({ chosen }); if (before === "show") { detail(chosen); const b = bounds([chosen]); if (v === "map" && !b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8, animate: false }); } if (v === "table") table.mark(true); }
   }
   document.querySelectorAll(".views [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
-  useProduct(productNow()); setView(start); update(true); if (view === "show") slides.enter(null);
+  useProduct(productNow()); setView(start); update(true);
+  if (find && state.byName.has(find)) { const c = state.byName.get(find); if (!shown.includes(c)) { $("#corrupt").value = "100"; update(); } if (shown.includes(c)) choose(c, true); } if (view === "show") slides.enter(null);
 }
 
 
@@ -981,7 +998,7 @@ async function capturePage(name, dataset, tab = "overview") {
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
-  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div><div class="row"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label>${datasetMenu([c.name])}${orderButton(c)}</div></div></div>
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div><div class="row"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label><a class="button" href="#/captures?${new URLSearchParams({ at: c.name })}" title="Where it is on the map, among the other captures">Show in Explore</a>${datasetMenu([c.name])}${orderButton(c)}</div></div></div>
     <nav class="side" aria-label="Parts of this capture"><a class="backto" href="${esc(state.lastExplore || (dataset ? "#/datasets/" + encodeURIComponent(dataset) : "#/captures"))}">‹ ${state.lastExplore ? "Back to the captures" : dataset ? esc(state.datasets.find(d => d.name === dataset)?.title || dataset) : "All captures"}</a>${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
   document.title = `${title(c)} - ${c.name}`;
@@ -1817,7 +1834,7 @@ document.addEventListener("click", e => { if (e.target.closest("header nav a, .s
 const dark = matchMedia("(prefers-color-scheme: dark)"), picker = $("#theme");
 function setTheme(mode) {
   document.documentElement.dataset.theme = mode === "auto" ? (dark.matches ? "dark" : "light") : mode;
-  for (const m of maps) if (m.getLayer("sea")) { darkBase(m); showSpace(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
+  for (const m of maps) if (m.getLayer("sea")) { darkBase(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
 }
 picker.value = ["light", "dark"].includes(read("theme", "auto")) ? read("theme", "auto") : "auto";
 picker.onchange = () => { try { localStorage.setItem("hypso.theme", JSON.stringify(picker.value)); } catch { /* */ } setTheme(picker.value); };

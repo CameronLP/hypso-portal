@@ -21,6 +21,7 @@ from portal.reports import MARKER, report_dir
 
 SITE = Path(__file__).resolve().parents[1] / "site"
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
+REPORT_FILES = ("places.json", "sites.json")
 mimetypes.add_type("image/webp", ".webp")
 
 
@@ -78,8 +79,8 @@ class Handler(SimpleHTTPRequestHandler):
         elif parts == ["reports", "available.json"]:
             self.send_json(available_reports(self.catalog, self.reports), body)
             return
-        elif parts == ["reports", "places.json"]:
-            path = self.reports / "places.json"
+        elif len(parts) == 2 and parts[0] == "reports" and parts[1] in REPORT_FILES:
+            path = self.reports / parts[1]
         elif parts[:1] == ["reports"] and len(parts) >= 4:
             path = find_report(self.catalog, self.reports, parts[1], parts[2], "/".join(parts[3:]))
         elif not parts:

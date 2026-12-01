@@ -4,6 +4,13 @@ const page = $("#page");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const size = b => b == null ? "" : b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(0) + " MB" : (b / 1e3).toFixed(0) + " kB";
 const day = t => (t || "").slice(0, 10);
+// what a capture is for calibration and validation: its matchup sites by network, and whether matchups were made
+const netClass = n => "net-" + n.toLowerCase().replace(/[^a-z]+/g, "-");
+function tags(c, long) {
+  const t = long ? c.sites.map(s => `<span class="badge ${netClass(s.network)}">${esc(s.network)}: ${esc(s.name.replace(/_/g, " "))}</span>`) : c.networks.map(n => `<span class="badge ${netClass(n)}" title="${esc(c.sites.filter(s => s.network === n).map(s => s.name.replace(/_/g, " ")).join(", "))}">${esc(n)}</span>`);
+  if (c.matchups) t.push(`<span class="badge has-matchup">${c.matchups} matchup${c.matchups > 1 ? "s" : ""}</span>`);
+  return t.length ? `<span class="badges">${t.join("")}</span>` : "";
+}
 const stamp = c => Number.isFinite(c.ms) ? new Date(c.ms).toISOString().slice(0, 19).replace("T", " ") + " UTC" : "";
 const title = c => `${place(c)} | ${stamp(c)}`;
 function localTime(c) {                      // clock time at the capture's centre (time zone looked up offline)
@@ -13,10 +20,10 @@ function localTime(c) {                      // clock time at the capture's cent
     return `${o.year}-${o.month}-${o.day} ${o.hour}:${o.minute}:${o.second} ${o.timeZoneName.replace("GMT", "UTC")} (${zone.replace(/_/g, " ")})`;
   } catch { return ""; }
 }
-const place = c => state.places[c.name] || c.target;
+const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {} };
+const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {} };
 let maps = [];
 
 // ---------------------------------------------------------------- data
@@ -36,6 +43,8 @@ async function load() {
   for (const x of f.features) state.footprints.set(x.id, x.geometry);
   state.reports = new Set(await fetch("reports/available.json").then(r => r.ok ? r.json() : []).catch(() => []));   // a site without reports still works
   state.places = await fetch("reports/places.json").then(r => r.ok ? r.json() : {}).then(x => x.captures || {}).catch(() => ({}));
+  await fetch("reports/sites.json").then(r => r.ok ? r.json() : {}).then(x => { state.sites = x.sites || []; state.siteOf = x.captures || {}; state.sitePlaces = x.places || {}; }).catch(() => {});
+  for (const x of state.captures) { x.sites = (state.siteOf[x.name] || []).map(k => state.sites[k]); x.networks = [...new Set(x.sites.map(v => v.network))]; }
   state.land = unwrapped(topojson.feature(w, w.objects.land || w.objects.countries));
 }
 // rings across the date line (Fiji, Chukotka) as continuous longitudes, else they are drawn around the whole globe
@@ -95,7 +104,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
     style: { version: 8, projection: { type: globe ? "globe" : "mercator" }, sources: {
         land: { type: "geojson", data: state.land, attribution: "Natural Earth, place names © OpenStreetMap contributors" },
         osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 18, attribution: "© OpenStreetMap contributors" },
-        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 5 }, one: { type: "geojson", data: empty() } },
+        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 5 }, one: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
       layers: [{ id: "sea", type: "background", paint: { "background-color": css("--sea") } },
         { id: "land", type: "fill", source: "land", paint: { "fill-color": css("--land"), "fill-outline-color": css("--line") } },
         { id: "osm", type: "raster", source: "osm", layout: { visibility: "none" } },
@@ -103,8 +112,12 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
         { id: "fp-line", type: "line", source: "fp", minzoom: 2.5, paint: { "line-color": COLORS[colour], "line-width": 1.2 } },
         { id: "cluster", type: "circle", source: "pt", maxzoom: 6, filter: ["has", "point_count"], paint: { "circle-color": "#0b6e8f", "circle-opacity": 0.85, "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 50, 20] } },
         { id: "point", type: "circle", source: "pt", maxzoom: 6, filter: ["!", ["has", "point_count"]], paint: { "circle-color": COLORS[colour], "circle-radius": 4.5, "circle-stroke-color": "#fff", "circle-stroke-width": 1 } },
-        { id: "one-line", type: "line", source: "one", paint: { "line-color": "#ffd23f", "line-width": 3 } }] } });
+        { id: "one-line", type: "line", source: "one", paint: { "line-color": "#ffd23f", "line-width": 3 } },
+        { id: "sites", type: "circle", source: "sites", minzoom: 4, paint: { "circle-color": "#fff", "circle-radius": 4, "circle-stroke-color": "#d11149", "circle-stroke-width": 2.5 } }] } });
   map.addControl(new maplibregl.NavigationControl(), "top-right");
+  const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
+  map.on("mouseenter", "sites", e => tip.setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${esc(e.features[0].properties.network)}</b><br>${esc(e.features[0].properties.name)}`).addTo(map));
+  map.on("mouseleave", "sites", () => tip.remove());
   maps.push(map);
   return map;
 }
@@ -164,8 +177,39 @@ function wireRgb(o) {
 }
 const rgbStart = () => ({ mode: "one", opacity: 1, ...read("rgb", {}) });
 
+// Explode view: captures that overlap where the map was clicked, spread out around that point with their pictures.
+const EXPLODE_MAX = 24;
+function explodeView(map, { choose, hover }) {
+  const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
+  let centre = null, list = [];
+  const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; list.forEach(c => hover(c.name, false)); list = []; centre = null; };
+  function open(lngLat, captures) {
+    close(); centre = lngLat; list = captures.slice(0, EXPLODE_MAX); layer.hidden = false;
+    const W = layer.clientWidth, H = layer.clientHeight, top = 110, bottom = 70, small = W < 600, w = small ? 64 : 92, h = small ? 72 : 100, n = list.length, p = map.project(lngLat);
+    // rings around the point, pushed inside the map: as many per ring as fit side by side
+    const spots = []; for (let ring = 1, left = n; left > 0; ring++) { const r = (small ? 92 : 135) + (ring - 1) * (h + 14), fit = Math.max(1, Math.floor(2 * Math.PI * r / (Math.max(w, h) + 12))), m = Math.min(left, fit); for (let k = 0; k < m; k++) { const a = -Math.PI / 2 + 2 * Math.PI * k / m + (ring % 2 ? 0 : Math.PI / m); spots.push([r * Math.cos(a), r * Math.sin(a)]); } left -= m; }
+    const ex = k => spots.reduce(([a, b], s) => [Math.min(a, s[k]), Math.max(b, s[k])], [0, 0]), [l, r] = ex(0), [t, b] = ex(1);
+    const sx = Math.min(1, Math.max(0.3, (W - w - 16) / (r - l || 1))), sy = Math.min(1, Math.max(0.3, (H - top - bottom - h) / (b - t || 1)));
+    const clamp = (v, a, z) => Math.max(a, Math.min(z, v)), mx = clamp(p.x, w / 2 + 8 - l * sx, W - w / 2 - 8 - r * sx), my = clamp(p.y, top + h / 2 - t * sy, H - bottom - h / 2 - b * sy);
+    const at = spots.map(([x, y]) => [mx + x * sx, my + y * sy]);
+    layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y]) => `<line x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
+      ${list.map((c, k) => `<button type="button" class="burst" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
+      <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-close aria-label="Close">×</button></div>`;
+    layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
+    layer.querySelector("[data-close]").onclick = close;
+  }
+  map.on("movestart", close); map.on("resize", close);
+  window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
+  return { open, close };
+}
+// every capture whose outline holds the point, newest first
+function capturesAt(list, lngLat) {
+  const holds = (ring, x, y) => { let odd = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const w = v => ((v - ring[0][0] + 540) % 360) - 180, xi = w(ring[i][0]) - w(x), xj = w(ring[j][0]) - w(x), yi = ring[i][1] - y, yj = ring[j][1] - y; if ((yi > 0) !== (yj > 0) && 0 < xj - yj * (xi - xj) / (yi - yj)) odd = !odd; } return odd; };
+  return list.filter(c => { const g = state.footprints.get(c.name); return g && (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]).some(p => holds(p[0], lngLat.lng, lngLat.lat)); }).sort((a, b) => b.ms - a.ms);
+}
+
 // ---------------------------------------------------------------- filters: in the address, so a search can be shared
-const FILTERS = ["q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "bbox"];
+const FILTERS = ["q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "bbox"];
 function matches(c, f) {
   if (f.q && !f.q.toLowerCase().split(/\s+/).every(w => (c.name + " " + c.target + " " + place(c) + " " + (c.satellite || "")).toLowerCase().includes(w))) return false;
   if (f.sat && c.satellite !== f.sat) return false;
@@ -178,6 +222,7 @@ function matches(c, f) {
   if (f.georef && c.georeferencing !== f.georef) return false;
   if (f.processed && !c.processed) return false;
   if (f.matchup && !(f.dataset ? c.datasets.some(d => d.dataset === f.dataset && d.matchups) : c.matchups)) return false;
+  if (f.site && !c.networks.includes(f.site)) return false;
   if (f.bbox) {
     const [w, s, e, n] = f.bbox.split(",").map(Number);
     if (c.lon == null || c.lat < s || c.lat > n || !(w <= e ? c.lon >= w && c.lon <= e : c.lon >= w || c.lon <= e)) return false;
@@ -202,6 +247,7 @@ async function explorer(f, fixed) {
       <label for="level">Level</label><select id="level" name="level">${options(uniq(all, c => [...c.levels]), f.level)}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
       <label for="georef">Georeferencing</label><select id="georef" name="georef">${options(uniq(all, c => [c.georeferencing]), f.georef)}</select>
+      <label for="site">Matchup site</label><select id="site" name="site">${options(uniq(all, c => c.networks), f.site)}</select>
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
@@ -228,7 +274,7 @@ async function explorer(f, fixed) {
     const add = $("#add"), usable = shown.filter(c => c.processed), allIn = usable.length && usable.every(c => basket.items.has(c.name));
     add.textContent = allIn ? "Remove all from order" : `Add all ${usable.length} to order`; add.disabled = !usable.length;
     add.onclick = () => { toggleBasket(usable.map(c => c.name), !allIn); update(); };
-    const list = $("#list"); list.innerHTML = shown.slice(0, 300).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small> ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("") + (shown.length > 300 ? `<p class="mute">and ${shown.length - 300} more: narrow the search</p>` : "");
+    const list = $("#list"); list.innerHTML = shown.slice(0, 300).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("") + (shown.length > 300 ? `<p class="mute">and ${shown.length - 300} more: narrow the search</p>` : "");
     list.querySelectorAll("[data-n]").forEach(b => { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, true); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); });
     if (fit && shown.length) { const b = bounds(shown); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 6, animate: false }); }
   }
@@ -256,11 +302,23 @@ async function explorer(f, fixed) {
   };
   const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
   for (const layer of ["fp-fill", "point"]) {
-    map.on("click", layer, e => choose(state.byName.get(e.features[0].properties.name), false));
     map.on("mousemove", layer, e => { const c = state.byName.get(e.features[0].properties.name); map.getCanvas().style.cursor = "pointer"; popup.setLngLat(e.lngLat).setHTML(`<b>${esc(title(c))}</b><br>${esc(c.name)}${c.hasImages ? `<br><img alt="" width="120" src="${url(c, "images/thumb.webp")}">` : ""}`).addTo(map); });
     map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; popup.remove(); });
   }
-  map.on("click", "cluster", async e => { const c = e.features[0]; map.easeTo({ center: c.geometry.coordinates, zoom: await map.getSource("pt").getClusterExpansionZoom(c.properties.cluster_id) + 0.5 }); });
+  const burst = explodeView(map, { choose: c => choose(c, false), hover });
+  map.on("click", async e => {                // one capture: choose it; several: explode view
+    burst.close();
+    const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "point"] }), group = here.find(f => f.properties.cluster_id != null);
+    if (group) {
+      const src = map.getSource("pt"), all = (await src.getClusterLeaves(group.properties.cluster_id, 500, 0)).map(f => state.byName.get(f.properties.name)).sort((a, b) => b.ms - a.ms);
+      const b = bounds(all.filter(c => c.lon != null)), centres = all.map(c => [c.lon, c.lat]), near = centres.every(q => Math.hypot(q[0] - centres[0][0], q[1] - centres[0][1]) < 1.5);
+      if (near || map.getZoom() >= 6) burst.open(new maplibregl.LngLat(...group.geometry.coordinates), all);
+      else { let z; try { z = await src.getClusterExpansionZoom(group.properties.cluster_id); } catch { z = map.getZoom() + 2; } map.easeTo({ center: group.geometry.coordinates, zoom: z + 0.5 }); }
+      return;
+    }
+    const under = map.getZoom() >= 2.5 ? capturesAt(shown, e.lngLat) : [], dot = here.find(f => f.layer.id === "point"), list = [...new Set([...(dot ? [state.byName.get(dot.properties.name)] : []), ...under])];
+    if (list.length > 1) burst.open(e.lngLat, list); else if (list.length) choose(list[0], false);
+  });
   update(true);
 }
 
@@ -271,7 +329,7 @@ function facts(c) {
   return `<table><tr><th>Granule name</th><td>${esc(c.name)}</td></tr>${productStem(c) ? `<tr><th>Product name</th><td>${esc(productStem(c))}</td></tr>` : ""}<tr><th>UTC time</th><td>${esc(stamp(c))}</td></tr>${localTime(c) ? `<tr><th>Local time</th><td>${esc(localTime(c))}</td></tr>` : ""}<tr><th>Satellite</th><td>${esc(c.satellite || "unknown")}</td></tr><tr><th>Target</th><td>${esc(c.target)}</td></tr>
     ${c.processed ? `<tr><th>Centre</th><td>${c.lat}, ${c.lon}</td></tr><tr><th>Georeferencing</th><td>${esc(c.georeferencing)}${c.georeferencing === "direct" ? " (can be km off)" : ""}</td></tr>
     <tr><th>Sun, sensor zenith</th><td>${c.solar_zenith?.toFixed(0)}°, ${c.sensor_zenith?.toFixed(0)}°</td></tr><tr><th>Cloud, land, saturated</th><td>${pct(c.cloud)}, ${pct(c.land)}, ${pct(c.saturated)}</td></tr>${c.corrupted ? `<tr><th>Corrupted lines</th><td>${pct(c.corrupted)} of the capture (masked)</td></tr>` : ""}` : `<tr><th>Processing</th><td>not processed</td></tr>`}
-    <tr><th>Datasets</th><td>${c.datasets.map(d => `<a href="#/datasets/${encodeURIComponent(d.dataset)}">${esc(d.dataset)}</a>${d.matchups ? ` <span class="tag">${d.matchups} matchup${d.matchups > 1 ? "s" : ""}</span>` : ""}`).join(", ")}</td></tr></table>`;
+    ${c.sites.length ? `<tr><th>Matchup sites</th><td>${c.sites.map(s => `${esc(s.network)}: ${esc(s.name.replace(/_/g, " "))} (${s.lat.toFixed(3)}, ${s.lon.toFixed(3)})`).join("<br>")}</td></tr>` : ""}<tr><th>Datasets</th><td>${c.datasets.map(d => `<a href="#/datasets/${encodeURIComponent(d.dataset)}">${esc(d.dataset)}</a>${d.matchups ? ` <span class="tag">${d.matchups} matchup${d.matchups > 1 ? "s" : ""}</span>` : ""}`).join(", ")}</td></tr></table>`;
 }
 function fileTable(c, dataset) {
   return `<table><thead><tr><th>File</th><th>Release</th><th></th></tr></thead>${filesOf(c, dataset).sort((a, b) => a.file < b.file ? -1 : 1).map(p => `<tr><td><a href="${url(c, p.file, dataset)}" download>${esc(kind(p) || p.file)}</a></td><td>${esc(p.release_label || "")}</td><td class="n">${size(p.size)}</td></tr>`).join("")}</table>`;
@@ -279,7 +337,7 @@ function fileTable(c, dataset) {
 const orderButton = c => c.processed ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
-  return `<div class="panel card"><b>${esc(title(c))}</b><div class="sub mute">${esc(c.name)}</div><div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
+  return `<div class="panel card"><b>${esc(title(c))}</b><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
 function wirePanel(el, c, done) { const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
@@ -324,7 +382,7 @@ async function capturePage(name, dataset, tab = "overview") {
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab) || all[0];
-  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${esc(title(c))}</h2><div class="sub mute">${esc(c.name)}</div></div>${orderButton(c)}</div>
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${esc(title(c))}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div>${orderButton(c)}</div>
     <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div></div>
     <nav class="side" aria-label="Parts of this capture">${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
@@ -438,7 +496,7 @@ function home() {
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="entries"><a class="entry" href="#/captures"><b>Explore all captures</b>Map, globe, filters and download</a><a class="entry" href="#/datasets"><b>Datasets</b>Captures grouped for a purpose, with their results</a></div>
     <h2>Datasets</h2><div class="cards">${state.datasets.map(datasetCard).join("")}</div>
-    <h2>Newest captures</h2><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small></span></a>`).join("")}</div></div>`;
+    <h2>Newest captures</h2><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`).join("")}</div></div>`;
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };
 }
 const datasetsPage = () => { page.innerHTML = `<div class="home"><h1>Datasets</h1><div class="cards">${state.datasets.map(datasetCard).join("")}</div><p><a href="#/captures">All captures, whatever the dataset</a></p></div>`; };

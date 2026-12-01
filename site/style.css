@@ -82,3 +82,11 @@ details { border:1px solid var(--line); border-radius:8px; background:var(--card
 }
 @media (prefers-reduced-motion: reduce) { .side, .filters, #menu span { transition:none; } }
 .sub { font-size:.82rem; overflow-wrap:anywhere; }
+
+.badges { display:flex; flex-wrap:wrap; gap:.25rem; margin-top:.3rem; } .thumb span.badges { padding:0 0 .1rem; } .thumb span .badge { display:inline-block; padding:.08rem .5rem; } 
+.badge { font-size:.7rem; font-weight:600; border-radius:99px; padding:.08rem .5rem; background:#5d6d7c; color:#fff; white-space:nowrap; } .badge.net-aeronet-oc { background:#b3123f; } .badge.net-hypernets { background:#1f5fa8; } .badge.net-aeronet { background:#8a4b08; } .badge.net-custom { background:#5b3a8c; } .badge.has-matchup { background:#1f7a4d; }
+.explode { position:absolute; inset:0; z-index:3; pointer-events:none; overflow:hidden; } .explode[hidden] { display:none; } .explode svg { position:absolute; inset:0; } .explode line { stroke:var(--ink); stroke-opacity:.55; stroke-width:1.2; } .explode circle { fill:#ffd23f; stroke:#15222e; stroke-width:2; }
+.burst { position:absolute; pointer-events:auto; padding:0; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 3px 12px #0006; border-color:var(--ink); animation:burst .22s ease-out backwards; } .burst:hover, .burst:focus-visible { outline:3px solid #ffd23f; z-index:2; } .burst .pic { flex:1; min-height:0; position:relative; background:var(--sea); font-size:.65rem; color:var(--mute); } .burst .pic img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; } .burst .d { font-size:.66rem; text-align:center; padding:.08rem; }
+@keyframes burst { from { transform:translate(var(--dx),var(--dy)) scale(.2); opacity:0; } }
+.explode .count { position:absolute; left:50%; transform:translateX(-50%); bottom:4.2rem; pointer-events:auto; background:var(--card); border:1px solid var(--line); border-radius:99px; padding:.15rem .3rem .15rem .9rem; font-size:.82rem; white-space:nowrap; } .explode .count button { border:0; padding:.1rem .5rem; background:none; }
+@media (prefers-reduced-motion: reduce) { .burst { animation:none; } }

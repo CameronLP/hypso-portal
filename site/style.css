@@ -199,3 +199,5 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 /* accounts that may not order or download; the server refuses it too */
 .no-order #basket-button, .no-order #add, .no-order .sheet .pickcol, .no-order .ordering, .no-order a[href^="#/request"] { display:none; } .no-order .panel .actions { grid-template-columns:1fr; } .no-download a[download], .no-download #csv { display:none; }
 .grip { position:absolute; z-index:4; top:0; bottom:0; width:9px; cursor:col-resize; touch-action:none; } .grip.left { left:-4px; } .grip.right { right:-4px; } .grip:hover, .grip.on, .grip:focus-visible { background:color-mix(in srgb, var(--accent) 45%, transparent); outline:none; } .no-filters .grip.left, .no-results .grip.right { display:none; } @media (max-width:900px) { .grip { display:none; } }
+.sethead { align-items:center; margin:1rem 0 .5rem; } .sethead h2 { margin:0; } .sethead .cols > div { left:auto; right:0; } .sheet.setsheet { max-height:75vh; } .no-download #setcsv { display:none; } @media (max-width:900px) { .sethead .cols > div { grid-template-columns:max-content; } }
+.sheet.ordersheet thead th:nth-child(2) { left:auto; z-index:3; }

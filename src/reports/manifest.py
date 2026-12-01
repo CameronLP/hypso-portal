@@ -1,7 +1,7 @@
 """A capture's analysis as data (``page.json``), which the website shows on the capture's own page.
 
 The figures are files beside it; charts, tables and texts are in the JSON. Sections: toa, one per atmospheric correction
-method, compare, quality, geometry, metadata, provenance, cite.
+method, compare, quality, geometry, metadata, provenance.
 """
 from __future__ import annotations
 
@@ -215,7 +215,7 @@ def write_page(outdir, meta, granule_name, products, product_metadata, product_v
             return []
 
     titles = {"toa": "Top of atmosphere", **{m: METHODS.get(m, m) for m in methods}, "compare": "Compare methods",
-              "quality": "Quality", "geometry": "Geometry", "metadata": "Metadata", "provenance": "Provenance", "info": "About HYPSO", "cite": "Cite", "contact": "Contact"}
+              "quality": "Quality", "geometry": "Geometry", "metadata": "Metadata", "provenance": "Provenance"}
     sections = {key: {"id": key, "title": title, "figures": found.get(key, [])} for key, title in titles.items()}
     sections["quality"]["masks"] = plain(mask_summary) if mask_summary else None
     sections["quality"]["flags"] = flag_tables(qc_flags)
@@ -223,9 +223,6 @@ def write_page(outdir, meta, granule_name, products, product_metadata, product_v
     sections["metadata"]["blocks"] = text(h._build_capture_metadata_page, meta, granule_name)
     sections["metadata"]["products"] = product_tables(product_metadata, product_variables)
     sections["provenance"]["blocks"] = text(h._build_provenance_page, meta, product_metadata, products)
-    sections["cite"]["blocks"] = text(h._build_citation_page, meta, product_metadata, products, granule_name)
-    sections["info"]["blocks"] = text(h._build_info_page, meta, product_metadata, granule_name)
-    sections["contact"]["blocks"] = text(h._build_contact_page, meta, product_metadata)
     keep = [s for s in sections.values() if any(v for k, v in s.items() if k not in ("id", "title"))]
     path = outdir / "page.json"
     path.write_text(json.dumps({"format": FORMAT, "capture": granule_name, "sections": keep,

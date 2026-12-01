@@ -455,13 +455,13 @@ function captureTree(c, files, made) {
     { title: "Level 2", open: true, children: methods.map(m => ({ title: METHODS[m] || m, children: [...levels("L2").filter(p => p.method === m).sort((a, b) => kind(a) < kind(b) ? -1 : 1).map(pages),
         ...[["indices", "AOD"], ["comparison", "Comparison with L1C"]].filter(([k]) => figs(m).some(f => figureProduct(f, m) === k)).map(([k, t]) => leaf(`${m}_${k}`, t))] })) },
     ...(sec("compare") ? [{ title: "Comparison", open: true, children: [leaf("compare", "Methods")] }] : []),
-    ...(sec("info") || sec("cite") || sec("contact") ? [{ title: "Information", children: [["info", "About HYPSO"], ["cite", "Cite"], ["contact", "Contact"]].filter(([id]) => sec(id)).map(x => leaf(...x)) }] : [])].filter(n => n.id || n.children.length);
+    { title: "Information", children: [leaf("cite", "Cite this capture"), ...INFO.filter(([k]) => k !== "cite").map(([k, t]) => ({ ...leaf(k, t), href: `#/${k}` }))] }].filter(n => n.id || n.children.length);
 }
 const leaves = (nodes, up = []) => nodes.flatMap(n => n.children ? leaves(n.children, [...up, n.title]) : [{ ...n, up }]);
 function treeHtml(nodes, base, here) {
   const holds = n => n.id === here || (n.children || []).some(holds);
   return nodes.map(n => n.children ? `<details ${n.open || holds(n) ? "open" : ""}><summary>${esc(n.title)}</summary><div class="kids">${treeHtml(n.children, base, here)}</div></details>`
-    : `<a href="${base}${n.id === "overview" ? "" : "/" + n.id}" ${n.id === here ? 'aria-current="page"' : ""}>${esc(n.title)}</a>`).join("");
+    : `<a href="${n.href || base + (n.id === "overview" ? "" : "/" + n.id)}" ${n.id === here ? 'aria-current="page"' : ""}>${esc(n.title)}</a>`).join("");
 }
 async function capturePage(name, dataset, tab = "overview") {
   const c = state.byName.get(name); if (!c) return notFound();
@@ -470,7 +470,7 @@ async function capturePage(name, dataset, tab = "overview") {
   const base = x => `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(x.name)}`;
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
-  const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab) || all[0];
+  const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
   page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${esc(title(c))}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div>${orderButton(c)}</div>
     <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div></div>
     <nav class="side" aria-label="Parts of this capture">${treeHtml(tree, base(c), now.id)}</nav>
@@ -479,6 +479,7 @@ async function capturePage(name, dataset, tab = "overview") {
   wirePanel($(".capture-head"), c);
   const el = $("#tab"), sec = id => made && made.sections.find(x => x.id === id);
   if (now.id === "overview") return overview(el, c, dataset, made, from, base(c));
+  if (now.id === "cite") { el.innerHTML = `<div class="info">${captureCite(c, dataset)}</div>`; return wireCopy(el); }
   if (now.id === "downloads") return downloads(el, c, dataset, files, made, from);
   if (sec(now.id)) return showSection(el, now.id === "metadata" ? { ...sec("metadata"), products: [] } : sec(now.id), from);
   const method = made && made.sections.find(x => new RegExp(`^${x.id}_(indices|comparison)$`).test(now.id));
@@ -652,6 +653,41 @@ async function account() {
   page.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("orders/delete", { id: +b.dataset.del }); account(); });
 }
 
+// ---------------------------------------------------------------- about, information, contact, cite: the same everywhere; only Cite
+// is also specific to a capture (or a dataset) when opened from one
+const INSTITUTION = "Norwegian University of Science and Technology", LAB = "NTNU SmallSat Lab", HOME = "https://hypso.space";
+const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+const INFO = [["about", "About"], ["information", "Information"], ["contact", "Contact"], ["cite", "Cite"]];
+const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - HYPSO Data Portal`; };
+const PAGES = {
+  about: () => `<p>The HYPSO Data Portal shows the captures of the HYPSO satellites and lets you search, view, compare and download them: ${state.captures.length} captures, ${state.captures.filter(c => c.processed).length} processed, ${state.datasets.length} datasets.</p>
+    <p>HYPSO-1 and HYPSO-2 are Norwegian small satellites of the ${LAB} at the ${INSTITUTION} (NTNU). Their hyperspectral imager (HSI) records about 120 bands from visible to near-infrared light, for research on ocean colour, water quality and coastal waters.</p>
+    <h2>What is here</h2><ul><li>${`<a href="#/captures">Explore</a>`}: all captures on a map or globe, by place, date, cloud, level and site</li><li>${`<a href="#/datasets">Datasets</a>`}: captures grouped for a purpose, with their results</li><li>A page per capture: map, quick facts, every product, its quality, geometry, provenance and downloads</li><li>${`<a href="#/information">Information</a>`}: product levels, methods, masks and file names</li></ul>
+    <h2>Links</h2><ul><li>${ext(HOME, "HYPSO website")}</li><li>${ext("https://www.ntnu.edu/smallsat", LAB)}</li><li>${ext("https://github.com/NTNU-SmallSat-Lab/hypso-package", "hypso-package")}, the processing software</li></ul>`,
+  information: () => `<h2>Product levels</h2>${table([["L1A", "Raw sensor counts"], ["L1B", "Calibrated radiance"], ["L1C", "Top-of-atmosphere reflectance, georeferenced"], ["L2A", "After atmospheric correction: remote-sensing reflectance (RRS) or surface reflectance (RHOS), and the intermediate results (AUX)"], ["L2B", "Derived: chlorophyll-a and suspended matter (BGC), inherent optical properties (IOP)"]], ["Level", "Content"])}
+    <h2>Atmospheric correction</h2>${table([["OC-SMART", "RRS, BGC, IOP, AUX", "Made from calibration release V3.1v2spec (file label v31v2spec), which its networks need"], ["MACHI", "RHOS", "Calibration release of the main L1C"], ["DPS", "RHOS", "Calibration release of the main L1C"]], ["Method", "Products", "Calibration"])}
+    <h2>Masks</h2><p>Land, cloud, saturated and corrupted pixels are flagged (<code>pixel_flags</code>); Level 2 is masked where land, saturated or corrupted. Corrupted lines are found from the correlation of neighbouring bands; from shortly before the first bad line to the end of the capture everything is masked. The pictures (RGB) are not masked.</p>
+    <h2>File names</h2><p><code>HYPSO2_HSI.20260825T153759.mvco.L2A.RRS.ocsmart.nc</code>: satellite and instrument, time (UTC), target, level, product, method. A label such as <code>.v31v2spec</code> is another calibration release than the main one. Files are NetCDF-4.</p>
+    <h2>Quality of a capture</h2><p>In the quick facts every pixel is counted once: corrupted, else cloud, else land, else saturated, else clear water. The scene is rated by clear water among what is not land: excellent above 70%, good above 40%. Derived quantities are medians of the valid pixels and are not validated.</p>
+    <h2>Places and times</h2><p>A capture of a matchup site has that site's name; other names come from Nominatim (© OpenStreetMap contributors) for the point the satellite aimed at: "Near" within 60 km, "Off" farther out. Local time is the clock time at the centre of the capture. Georeferencing called "direct" can be kilometres off.</p>
+    <h2>Data policy</h2><p>Open access for scientific and educational use. Please <a href="#/cite">cite</a> the data.</p>`,
+  contact: () => `<p>For questions about the data, and for collaboration, please contact the ${LAB}; from a capture, give its granule name.</p>
+    <h2>Data provider</h2><p>${LAB}<br>${INSTITUTION} (NTNU)<br>Trondheim, Norway</p><ul><li>${ext(HOME, "HYPSO website")}</li><li>${ext("https://www.ntnu.edu/smallsat", LAB)}</li><li>${ext("https://www.ntnu.edu/", "NTNU")}</li></ul>
+    <h2>Problems with the software</h2><p>${ext("https://github.com/NTNU-SmallSat-Lab/hypso-package/issues", "hypso-package on GitHub")}</p>`,
+  cite: () => `<p>For one capture, open it and choose Cite there: it names the capture, its time and place. Generally:</p>${citations({ key: "hypso_data_portal", title: "HYPSO hyperspectral data", year: new Date().getUTCFullYear(), sat: "HYPSO-1 and HYPSO-2", when: "", note: "Accessed " + new Date().toISOString().slice(0, 10) })}`,
+};
+function citations({ key, title, year, sat, when, note }) {
+  const tex = v => String(v).replace(/[&%$#_{}]/g, "\\$&");
+  const list = [["BibTeX", `@misc{${key},\n  title = {${tex(title)}},\n  author = {{${INSTITUTION}}},\n  year = {${year}},\n  publisher = {${LAB}},\n  howpublished = {Dataset},\n  url = {${HOME}},\n  note = {${tex(note)}}\n}`],
+    ["APA", `${INSTITUTION}. (${year}). ${title} [Data set]. ${LAB}. ${HOME}`], ["Chicago", `${INSTITUTION}. "${title}." ${LAB}, ${when || year}. ${HOME}.`], ["IEEE", `${INSTITUTION}, "${title}," ${LAB}, ${when || year}. [Online]. Available: ${HOME}`], ["Plain text", `${title}. ${sat} hyperspectral imager, ${LAB}, ${INSTITUTION}. ${when ? when + ". " : ""}${HOME}`]];
+  return list.map(([t, text]) => `<div class="row"><h3>${t}</h3><button type="button" data-copy>Copy</button></div><pre>${esc(text)}</pre>`).join("") + `<h3>Acknowledgement</h3><pre>${esc(`This research used data from ${sat}, provided by the ${LAB} at the ${INSTITUTION} (NTNU).`)}</pre>`;
+}
+function wireCopy(el) { el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.parentElement.nextElementSibling.textContent); b.textContent = "Copied"; } catch { const r = document.createRange(); r.selectNodeContents(b.parentElement.nextElementSibling); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = "Selected"; } setTimeout(() => { b.textContent = "Copy"; }, 1500); }); }
+function captureCite(c, dataset) {
+  const products = c.processed ? [...new Set(filesOf(c, dataset).filter(p => p.level).map(p => [p.level, p.grp, METHODS[p.method] || p.method].filter(Boolean).join(" ")))].sort().join(", ") : "", at = c.lat == null ? "" : ` Centre ${Math.abs(c.lat).toFixed(3)}°${c.lat < 0 ? "S" : "N"}, ${Math.abs(c.lon).toFixed(3)}°${c.lon < 0 ? "W" : "E"}.`;
+  return `<p>This capture:</p>${citations({ key: c.name.replace(/[^A-Za-z0-9]+/g, "_"), title: `${c.satellite || "HYPSO"} hyperspectral capture ${c.name}, ${place(c)}`, year: new Date(c.ms).getUTCFullYear(), sat: c.satellite || "HYPSO", when: stamp(c), note: `Acquired ${stamp(c)}.${at}${products ? " Products: " + products + "." : ""}` })}<p><a href="#/cite">Citing HYPSO data in general</a></p>`;
+}
+
 // ---------------------------------------------------------------- home and datasets
 const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""}</p></div>`;
 function home() {
@@ -670,7 +706,10 @@ function route() {
   maps.forEach(m => m.remove()); maps = [];
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
-  if (p[0] === "account") account();
+  const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : "#/cite";
+  $("#cite-link").href = about;                // from a capture: that capture's citation
+  if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
+  else if (p[0] === "account") account();
   else if (p[0] === "join" && p[1]) join(p[1]);
   else if (!p.length) home();
   else if (p[0] === "captures" && p.length === 1) explorer(f);

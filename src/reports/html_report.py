@@ -3227,7 +3227,7 @@ def _build_citation_page(meta, product_metadata, products, granule_name=""):
     publisher_url = l1c_meta.get("publisher_url", "https://hypso.space")
     doi = l1c_meta.get("doi", "")
     
-    acquisition = meta.get("timestamp_acquired") or meta.get("timestamp_acquired_string", "")
+    acquisition = meta.get("timestamp_acquired_string") or meta.get("timestamp_acquired", "")   # the number is Unix time
     year = month = day = hour = minute = ""
     date_str = ""
     datetime_str = ""

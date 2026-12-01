@@ -1,5 +1,7 @@
 # TODO
 
+Next: item 20 (same controls in Explore and the slideshow).
+
 ## Requested
 
 1. **Historical TLE download**: in Data Downloads, a section with the TLE of the capture's satellite nearest to the capture
@@ -53,7 +55,7 @@
    compared, a legend with units on the map and in full screen, the value under the mouse, and the method named. A product menu beside
    "RGB: selected" in Explore, the same list in the slideshow, on the home page map and in the explode view. Disk space: estimate first
    (about 8 pictures per capture).
-20. **Same controls in Explore and the slideshow**: the 2D/3D switch is in the top bar of the slideshow ("3D globe", "2D map" among the pictures) but in the
+20. **IMPORTANT, next: same controls in Explore and the slideshow**: the 2D/3D switch is in the top bar of the slideshow ("3D globe", "2D map" among the pictures) but in the
    view options on the map in Explore. One place for each control in all views: what is shown on the map (globe or flat, base map, RGB or
    product with opacity, Show, Sites) in the view options on the map; what belongs to a view (order, speed, play; columns, CSV) in the top
    bar. The same names, icons and order, the same choices kept for both, also on the home page map and a capture's map.

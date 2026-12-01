@@ -62,6 +62,10 @@ Next: item 20 (same controls in Explore and the slideshow).
 21. **Phones: refine the layout**, page by page at 390 px and on a real phone: management (the accounts table is far too wide: one card per person), the
    request tables and logs, top bar of Explore and slideshow (several rows of controls), view options on the map, order window, dataset and
    home tables, capture page. Size of touch targets, what hover does now (large pictures, timeline) needs a touch equivalent.
+22. **Management of many users**: each account takes a tall row with all its switches, so the list is unusable with many. One line per account in the
+   same spreadsheet as the requests (name, full name, affiliation, role, approves, rights, order limits, state, last sign-in), with search,
+   filters (role, state, approvers), sorting and CSV; a click opens the account with its settings. Ticking several for one change (role, limits,
+   disable), and loading in parts. Tried with 500 made-up accounts. Goes with item 21 (phones).
 
 ## Public repository
 

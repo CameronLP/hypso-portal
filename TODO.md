@@ -1,6 +1,6 @@
 # TODO
 
-Next: items 21 and 22 (phones, many users), then 19 (products as pictures). Podman is TODO 13 of hypso-prod's `PLAN.md`.
+Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `PLAN.md`.
 
 ## Requested
 
@@ -49,12 +49,8 @@ Next: items 21 and 22 (phones, many users), then 19 (products as pictures). Podm
    start and provenance of each step, downloads per person (not wanted now), the server's own starts and errors.
 18. **Limits of the account request form**: e-mail notices (the admin sends the link by hand now); visitors can do more than viewers unless the
    server runs with `--visitors view`, so a base account is only a step up with that.
-19. **Products as pictures in Explore and the slideshow**, as alternatives to the RGBs: chlorophyll-a, TSM, AOD, Rrs or rhos at a chosen wavelength,
-   IOPs, band ratios, masks and flags, differences between methods. A picture per product and capture in Web Mercator as the RGBs have
-   (`swaths.py`, only where the product is valid), with a fixed colour scale per product (log for chlorophyll-a) so that captures can be
-   compared, a legend with units on the map and in full screen, the value under the mouse, and the method named. A product menu beside
-   "RGB: selected" in Explore, the same list in the slideshow, on the home page map and in the explode view. Disk space: estimate first
-   (about 8 pictures per capture).
+19. **Products as pictures** (done 2026-12-02: `portal.renders`, in Explore, slideshow, home page, tiles and capture page). Left: the value under the mouse,
+   differences between methods and band ratios, own ranges of the colour scales, 2-D plots of them in the capture pages.
 20. **Done 2026-12-01: same controls in Explore and the slideshow** (2D/3D, base map, opacity, Show, Sites on the map in all views); it was: the 2D/3D switch is in the top bar of the slideshow ("3D globe", "2D map" among the pictures) but in the
    view options on the map in Explore. One place for each control in all views: what is shown on the map (globe or flat, base map, RGB or
    product with opacity, Show, Sites) in the view options on the map; what belongs to a view (order, speed, play; columns, CSV) in the top

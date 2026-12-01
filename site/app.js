@@ -1350,6 +1350,20 @@ async function frontMap(list) {
   $("#lprev").onclick = () => go(-1); $("#lnext").onclick = () => go(1); $("#lplay").onclick = () => { playing = !playing; label(); wait(); };
   $("#lglobe").onclick = () => { globe = !globe; map.setProjection({ type: globe ? "globe" : "mercator" }); label(); try { localStorage.setItem("hypso.frontGlobe", JSON.stringify(globe)); } catch { /* */ } };
 }
+// on the home page: tiles or a table, per section, kept in this browser
+const asPair = name => `<span class="pair" role="group" aria-label="Show as" data-home="${name}"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="table" title="Table" aria-label="Table">☰</button></span>`;
+const HOME_COLUMNS = ["name", "place", "time", "satellite", "sites", "clear", "cloud", "corrupted", "matchups", "bytes"];
+function homeTable(el, cols, rows) {          // cols: [title, value, shown, link]; sorted by clicking a column
+  let key = null, down = false;
+  const draw = () => {
+    const cmp = new Intl.Collator("en", { numeric: true }).compare, list = key == null ? rows : [...rows].sort((a, b) => { const x = cols[key][1](a), y = cols[key][1](b); return blank(x) || blank(y) ? blank(x) - blank(y) : (typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y))) * (down ? -1 : 1); });
+    el.innerHTML = `<div class="sheet ordersheet setsheet" tabindex="0"><table><thead><tr>${cols.map((c, k) => `<th aria-sort="${k === key ? (down ? "descending" : "ascending") : "none"}"><button type="button" data-k="${k}">${esc(c[0])}<i>${k === key ? (down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${list.map(r => `<tr>${cols.map(c => { const v = c[1](r), t = blank(v) ? "" : c[2] ? c[2](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}" title="${esc(t)}">${c[3] ? `<a href="${c[3](r)}">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
+    el.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = +b.dataset.k; if (k === key) down = !down; else { key = k; down = rows.some(r => typeof cols[k][1](r) === "number"); } draw(); $(`[data-k="${k}"]`, el).focus({ preventScroll: true }); });
+  };
+  draw();
+}
+const captureTable = (el, list) => homeTable(el, HOME_COLUMNS.map(k => COLUMNS.find(c => c[0] === k)).map(c => [c[1], c[2], c[3], c[0] === "name" ? r => `#/captures/${encodeURIComponent(r.name)}` : null]), list);
+const datasetTable = (el, list) => homeTable(el, [["Dataset", d => d.title, null, d => `#/datasets/${encodeURIComponent(d.name)}`], ["Captures", d => d.captures], ["First", d => d.first && day(d.first)], ["Last", d => d.last && day(d.last)], ["Matchups", d => d.matchups], ["Profile", d => d.profile], ["Description", d => d.description]], list);
 const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""}</p></div>`;
 function home() {
   const processed = state.captures.filter(c => c.processed), latest = processed.find(c => c.hasImages);
@@ -1357,17 +1371,24 @@ function home() {
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="front"><div class="frontleft"><div class="entries"><a class="entry" href="#/captures">${icon("globe")}<span><b>Explore</b>Map and globe, filters and timeline</span></a><a class="entry" href="#/list">${icon("list")}<span><b>Table</b>All captures as a sortable table, with CSV</span></a><a class="entry" href="#/gallery">${icon("play")}<span><b>Slideshow</b>Captures one after the other, in order or at random</span></a><a class="entry" href="#/datasets">${icon("layers")}<span><b>Datasets</b>Captures grouped for a purpose</span></a></div>
     <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button>${showMenu(SITES_TOO)}</div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
-    <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="cards">${state.datasets.map(datasetCard).join("")}</div></details>
-    <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute" id="newcount"></span></summary><div class="row pager"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button></div><div class="thumbs" id="newtiles" tabindex="-1"></div></details>
-    <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><p><button type="button" id="again">Refresh</button></p><div class="thumbs" id="randoms"></div></details></div>`;
+    <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="row pager">${asPair("datasets")}</div><div id="homesets"></div></details>
+    <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute" id="newcount"></span></summary><div class="row pager"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button>${asPair("newest")}</div><div id="newtiles" tabindex="-1"></div></details>
+    <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><div class="row pager"><button type="button" id="again">Refresh</button>${asPair("random")}</div><div id="randoms"></div></details></div>`;
+  const how = { datasets: "tiles", newest: "tiles", random: "tiles", ...read("homeAs", {}) }; let page12 = [], random12 = [];
+  const put = name => {
+    const el = $({ datasets: "#homesets", newest: "#newtiles", random: "#randoms" }[name]), table = how[name] === "table", list = { datasets: state.datasets, newest: page12, random: random12 }[name];
+    page.querySelectorAll(`[data-home=${name}] button`).forEach(b => { b.classList.toggle("on", b.dataset.as === how[name]); b.setAttribute("aria-pressed", String(b.dataset.as === how[name])); });
+    if (table) (name === "datasets" ? datasetTable : captureTable)(el, list); else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileLink).join("")}</div>`;
+  };
+  page.querySelectorAll("[data-home] button").forEach(b => b.onclick = () => { const n = b.parentElement.dataset.home; how[n] = b.dataset.as; try { localStorage.setItem("hypso.homeAs", JSON.stringify(how)); } catch { /* */ } put(n); }); put("datasets");
   let from = 0; const PAGE = 12, turn = (to, by) => {  // newest captures, 12 at a time
     from = Math.max(0, Math.min(to, Math.floor(Math.max(0, processed.length - 1) / PAGE) * PAGE)); const list = processed.slice(from, from + PAGE);
-    $("#newtiles").innerHTML = list.map(tileLink).join(""); $("#newcount").textContent = list.length ? `${from + 1} to ${from + list.length} of ${processed.length} processed` : "none yet"; $("#newer").disabled = !from; $("#older").disabled = from + PAGE >= processed.length;
+    page12 = list; put("newest"); $("#newcount").textContent = list.length ? `${from + 1} to ${from + list.length} of ${processed.length} processed` : "none yet"; $("#newer").disabled = !from; $("#older").disabled = from + PAGE >= processed.length;
     if (by) $("#newtiles").focus({ preventScroll: true });   // a disabled button or a removed tile would lose the arrow keys
   };
   turn(0); $("#newer").onclick = () => turn(from - PAGE, true); $("#older").onclick = () => turn(from + PAGE, true);
   $("[data-fold=newest]").onkeydown = e => { const d = { ArrowLeft: -PAGE, ArrowRight: PAGE }[e.key]; if (d && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); turn(from + d, true); } };
-  const draw = () => { $("#randoms").innerHTML = shuffled(processed.filter(c => c.hasImages)).slice(0, 12).map(tileLink).join(""); }; draw(); $("#again").onclick = draw;
+  const draw = () => { random12 = shuffled(processed.filter(c => c.hasImages)).slice(0, 12); put("random"); }; draw(); $("#again").onclick = draw;
   if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners).slice(0, 12)).catch(fail);
   const open = read("folds", {});              // which are open is kept in this browser
   page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });

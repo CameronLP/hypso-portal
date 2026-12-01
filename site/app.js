@@ -66,27 +66,30 @@ function read(key, other) { try { return JSON.parse(localStorage.getItem("hypso.
 function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); } catch { /* private window */ } $("#basket-count").textContent = basket.items.size; }
 const kind = p => [p.level, p.grp, p.method, p.label].filter(Boolean).join(" ");
 function toggleBasket(names, on) { for (const n of names) on ? basket.items.add(n) : basket.items.delete(n); keep(); }
+// date (UTC) and a short number of what was chosen: the same files have the same number
+function orderId(names) { let h = 0x811c9dc5; for (const ch of [...names].sort().join("\n")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0; return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z_${h.toString(16).padStart(8, "0")}`; }
 function showBasket() {
   const box = $("#basket"), caps = [...basket.items].map(n => state.byName.get(n)).filter(Boolean);
   const kinds = [...new Set(caps.flatMap(c => filesOf(c).map(kind)))].sort();
   const chosen = caps.flatMap(c => filesOf(c).filter(p => basket.kinds.has(kind(p))).map(p => [c, p]));
   const total = chosen.reduce((n, [, p]) => n + p.size, 0), base = new URL(".", location.href.split("#")[0]).href;
-  const lines = ["#!/bin/sh", `# ${chosen.length} files, ${size(total)}. An interrupted download goes on when this is run again.`, "set -e",
+  const id = orderId(chosen.map(([c, p]) => p.sha256 || c.name + p.file));
+  const lines = ["#!/bin/sh", `# HYPSO Data Portal, order ${id}`, `# ${chosen.length} files, ${size(total)}. An interrupted download goes on when this is run again.`, "set -e",
     ...chosen.map(([c, p]) => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${base}${url(c, p.file)}'`),
     "cat > SHA256SUMS <<'EOF'", ...chosen.filter(([, p]) => p.sha256).map(([c, p]) => `${p.sha256}  ${c.name}/${p.file.split("/").pop()}`), "EOF", "sha256sum -c SHA256SUMS"].join("\n") + "\n";
   box.innerHTML = `<div class="row"><h2>Order</h2><button id="close">Close</button></div>
     ${caps.length ? "" : "<p class='mute'>Nothing chosen yet. Add captures in the explorer.</p>"}
     <p>${caps.length} captures: ${caps.map(c => `<a href="#/captures/${esc(c.name)}">${esc(c.name)}</a> <button data-drop="${esc(c.name)}" aria-label="Remove ${esc(c.name)}">×</button>`).join(" ")}</p>
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
-    <p><b>${chosen.length} files, ${size(total)}</b></p>
+    <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
     <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button></div>
     ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name of this order" maxlength="80" required><button>Save to my account</button><span class="problem" role="alert"></span></form>` : ""}
     <pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
   if ($("#save", box)) onForm($("#save", box), async f => { await api("orders", { name: f.name, items: [...basket.items], kinds: [...basket.kinds] }); $("#save .problem", box).textContent = "Saved."; });
   $("#close", box).onclick = () => box.close();
   $("#empty", box).onclick = () => { basket.items.clear(); keep(); showBasket(); };
-  $("#script", box).onclick = () => saveText("hypso_order.sh", lines);
-  $("#list", box).onclick = () => saveText("hypso_order.txt", chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n");
+  $("#script", box).onclick = () => saveText(`hypso_order_${id}.sh`, lines);
+  $("#list", box).onclick = () => saveText(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n");
   box.querySelectorAll("[data-kind]").forEach(i => i.onchange = () => { i.checked ? basket.kinds.add(i.dataset.kind) : basket.kinds.delete(i.dataset.kind); keep(); showBasket(); });
   box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => { toggleBasket([b.dataset.drop], false); showBasket(); });
   if (!box.open) box.showModal();
@@ -511,7 +514,7 @@ function downloads(el, c, dataset, files, made, from) {
     ${group("Footprint", (made?.downloads || []).map(d => plain(d.split(".").pop() === "wkt" ? "WKT" : "GeoJSON", from + encodeURIComponent(d), "outline of the capture")))}
     ${group("Analysis outputs", [...(made && made.sections.some(s => s.masks) ? [plain("Mask summary", src("masks/mask_summary.csv"), "CSV: pixels of each mask")] : []), ...csvs.map(f => plain(f.title, src(f.csv), "CSV"))])}`;
   el.querySelectorAll("summary a").forEach(a => a.onclick = e => e.stopPropagation());
-  $("#whole", el).onclick = () => { const root = new URL(".", location.href.split("#")[0]).href; saveText(`${c.name}.sh`, "#!/bin/sh\nset -e\n" + files.map(p => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${root}${url(c, p.file, dataset)}'`).join("\n") + "\n"); };
+  $("#whole", el).onclick = () => { const root = new URL(".", location.href.split("#")[0]).href; const id = orderId(files.map(p => p.sha256 || p.file)); saveText(`hypso_order_${id}_${c.name}.sh`, `#!/bin/sh\n# HYPSO Data Portal, order ${id}\nset -e\n` + files.map(p => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${root}${url(c, p.file, dataset)}'`).join("\n") + "\n"); };
 }
 const PARTS = [["clear_water", "Clear water"], ["land", "Land"], ["cloud", "Cloud"], ["saturated", "Saturated"], ["corrupted", "Corrupted"]];
 const percent = v => v == null ? "unknown" : v > 0 && v < 0.001 ? "<0.1%" : `${(100 * v).toFixed(v < 0.1 ? 1 : 0)}%`;

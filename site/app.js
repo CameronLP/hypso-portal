@@ -800,7 +800,7 @@ async function requestTarget() {
 }
 const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
 // ---------------------------------------------------------------- gallery: a slideshow, in order or at random
-const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["map", "Map picture"], ["swath", "As recorded"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["random", "Random"]];
+const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "3D globe"], ["flat", "2D map"], ["map", "Map picture"], ["swath", "As recorded"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["random", "Random"]];
 let gallery = null;                         // the running show, stopped on leaving
 function galleryPage(f) {
   const set = { order: "new", view: "map", speed: 5, ...read("gallery", {}) }; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (!VIEWS.some(v => v[0] === set.view)) set.view = "map"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
@@ -808,26 +808,47 @@ function galleryPage(f) {
   if (!all.length) { page.innerHTML = `<div class="home"><h1>Gallery</h1><p>No pictures ${Object.keys(f).length ? "for this search" : "yet"}. <a href="#/captures">Explore</a></p></div>`; return; }
   page.innerHTML = `<div class="gallery"><div class="stagebar bar"><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button>
       <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
-    <div class="stage" id="stage" tabindex="0" aria-roledescription="slideshow"><img id="gpic" alt=""><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div></div>`;
+    <div class="stage" id="stage" tabindex="0" aria-roledescription="slideshow"><div id="gmap" hidden></div><img id="gpic" alt=""><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div></div>`;
   let list = [], at = 0, timer = null, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
-  const src = c => url(c, set.view === "map" ? "images/map.webp" : "images/rgb.webp");
+  const src = c => url(c, set.view !== "swath" ? "images/map.webp" : "images/rgb.webp");
   const arrange = () => { const now = list[at]; list = set.order === "random" ? shuffled(all) : [...all].sort((a, b) => set.order === "new" ? b.ms - a.ms : set.order === "old" ? a.ms - b.ms : place(a).localeCompare(place(b)) || b.ms - a.ms); at = now ? list.indexOf(now) : 0; if (set.order === "random") at = 0; };
-  let shown = 0;
+  let shown = 0, map = null, over = null;
+  const onMap = () => set.view === "globe" || set.view === "flat", calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // the map or globe: flies from capture to capture, and lays its RGB in its place
+  async function fly(c, n) {
+    const box = $("#gmap"); box.hidden = false; $("#gpic").hidden = true;
+    if (!map) {
+      map = makeMap(box, { globe: set.view === "globe" }); map.keyboard.disable(); map.scrollZoom.disable(); await ready(map); if (!document.body.contains(box)) return;
+      for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none");
+      map.setPaintProperty("fp-line", "line-opacity", 0.35); showOn(map, all); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 });
+    }
+    if (!over) return;                          // still loading: the first picture comes when it is there
+    if (n !== shown) return;
+    map.setProjection({ type: set.view === "globe" ? "globe" : "mercator" }); map.resize();
+    const b = bounds([c]); if (b.isEmpty()) return go(1);
+    over.set({ chosen: c });
+    const pad = { top: 50, bottom: 150, left: 50, right: 50 }, cam = map.cameraForBounds(b, { padding: pad, maxZoom: 9 }), took = calm ? 0 : Math.min(4500, set.speed * 600);
+    caption(c); clearTimeout(timer); $(".gbar i").style.transition = "none"; $(".gbar i").style.width = "0";
+    if (took && cam) { map.flyTo({ ...cam, duration: took, curve: 1.5, essential: true }); let once = false; const end = () => { if (!once) { once = true; if (n === shown) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); run(); }
+  }
+  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = `${at + 1} of ${list.length}`; }
   function show() {
     const c = list[at], n = ++shown, img = new Image();
-    const put = () => { if (n !== shown || !document.body.contains($("#stage"))) return; const p = $("#gpic"); p.src = img.src; p.alt = `RGB of ${c.name}`; p.classList.remove("in"); void p.offsetWidth; p.classList.add("in"); $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = `${at + 1} of ${list.length}`; const b = list[(at + 1) % list.length]; new Image().src = src(b); run(); };
+    if (onMap()) { const next = list[(at + 1) % list.length]; new Image().src = src(next); return fly(c, n).catch(fail); }
+    $("#gmap").hidden = true; $("#gpic").hidden = false;
+    const put = () => { if (n !== shown || !document.body.contains($("#stage"))) return; const p = $("#gpic"); p.src = img.src; p.alt = `RGB of ${c.name}`; p.classList.remove("in"); void p.offsetWidth; p.classList.add("in"); caption(c); const b = list[(at + 1) % list.length]; new Image().src = src(b); run(); };
     img.onload = put; img.onerror = () => { if (n === shown && list.length > 1) go(1); }; img.src = src(c);
   }
   function go(d) { const before = at; at = (at + d + list.length) % list.length; if (d > 0 && at < before && set.order === "random") { const last = list[before]; arrange(); if (list[0] === last && list.length > 1) at = 1; } show(); }
   function run() { clearTimeout(timer); const i = $(".gbar i"); i.style.transition = "none"; i.style.width = "0"; if (!playing) return; void i.offsetWidth; i.style.transition = `width ${set.speed}s linear`; i.style.width = "100%"; timer = setTimeout(() => go(1), set.speed * 1000); }
   function play(on) { playing = on; $("#gplay").textContent = on ? "❚❚ Pause" : "▶ Play"; run(); }
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
-  $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); arrange(); show(); }; $("#gview").onchange = e => { set.view = e.target.value; keepSet(); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); run(); };
+  $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); arrange(); show(); }; $("#gview").onchange = e => { set.view = e.target.value; keepSet(); e.target.blur(); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); run(); };
   const stage = $("#stage"); $("#gfull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.().catch(() => {});
   const keys = e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f") $("#gfull").click(); };
   window.addEventListener("keydown", keys);
-  let x0 = null; stage.onpointerdown = e => { x0 = e.clientX; }; stage.onpointerup = e => { if (x0 != null && Math.abs(e.clientX - x0) > 60) go(e.clientX < x0 ? 1 : -1); x0 = null; };
+  let x0 = null; stage.onpointerdown = e => { x0 = e.clientX; }; stage.onpointerup = e => { if (!onMap() && x0 != null && Math.abs(e.clientX - x0) > 60) go(e.clientX < x0 ? 1 : -1); x0 = null; };
   const hide = () => { if (document.hidden) clearTimeout(timer); else run(); }; document.addEventListener("visibilitychange", hide);
   gallery = { stop() { clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); shown = -1; } };
   arrange(); play(playing); show();
@@ -967,7 +988,7 @@ function home() {
     <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div>
     <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="cards">${state.datasets.map(datasetCard).join("")}</div></details>
     <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute">${newest.length} of ${processed.length} processed</span></summary><div class="thumbs">${newest.map(tileLink).join("")}</div></details>
-    <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><p><button type="button" id="again">Others</button></p><div class="thumbs" id="randoms"></div></details></div>`;
+    <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><p><button type="button" id="again">Refresh</button></p><div class="thumbs" id="randoms"></div></details></div>`;
   const draw = () => { $("#randoms").innerHTML = shuffled(processed.filter(c => c.hasImages)).slice(0, 12).map(tileLink).join(""); }; draw(); $("#again").onclick = draw;
   const open = read("folds", {});              // which are open is kept in this browser
   page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
@@ -1017,7 +1038,10 @@ function setTheme(mode) {
 picker.value = ["light", "dark"].includes(read("theme", "auto")) ? read("theme", "auto") : "auto";
 picker.onchange = () => { try { localStorage.setItem("hypso.theme", JSON.stringify(picker.value)); } catch { /* */ } setTheme(picker.value); };
 dark.addEventListener("change", () => setTheme(picker.value)); setTheme(picker.value);
-function fail(e) { const box = $("#error"); box.textContent = e.message || e; box.hidden = false; }
+function fail(e) {
+  const box = $("#error"), text = String((e && e.message) || e || "unknown error");
+  box.innerHTML = `<span>${esc(text)}</span><button type="button" aria-label="Dismiss">×</button>`; box.hidden = false; $("button", box).onclick = () => { box.hidden = true; };
+}
 window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEventListener("error", e => fail(e.error || e.message));
 $("#basket-button").onclick = showBasket; window.addEventListener("hashchange", () => { const d = $("#basket"); if (d.open) d.close(); route(); });
 whoAmI().then(() => {

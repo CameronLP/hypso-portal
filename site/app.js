@@ -1956,9 +1956,16 @@ function setTheme(mode) {
   document.documentElement.dataset.theme = mode === "auto" ? (dark.matches ? "dark" : "light") : mode;
   for (const m of maps) if (m.getLayer("sea")) { darkBase(m); showColours(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
 }
-picker.value = ["light", "dark"].includes(read("theme", "auto")) ? read("theme", "auto") : "auto";
-picker.onchange = () => { try { localStorage.setItem("hypso.theme", JSON.stringify(picker.value)); } catch { /* */ } setTheme(picker.value); };
-dark.addEventListener("change", () => setTheme(picker.value)); setTheme(picker.value);
+const THEMES = ["auto", "light", "dark"], THEME_ICON = { auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>', light: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.500v2.500M2 12h2.500M19.5 12H22M4.9 4.900l1.8 1.800M17.3 17.300l1.8 1.800M4.9 19.100l1.8-1.800M17.3 6.700l1.8-1.8"/>', dark: '<path d="M20 14.200A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.200z"/>' };
+const THEME_TEXT = { auto: "as the device", light: "light", dark: "dark" };
+let mode = read("theme", "auto"); if (!THEMES.includes(mode)) mode = "auto";
+const modeNext = () => THEMES[(THEMES.indexOf(mode) + 1) % 3];
+function showMode() {
+  picker.innerHTML = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${THEME_ICON[mode]}</svg>`;
+  picker.title = `Colours: ${THEME_TEXT[mode]}. Click for ${THEME_TEXT[modeNext()]}`; picker.setAttribute("aria-label", picker.title); setTheme(mode);
+}
+picker.onclick = () => { mode = modeNext(); try { localStorage.setItem("hypso.theme", JSON.stringify(mode)); } catch { /* */ } showMode(); };
+dark.addEventListener("change", () => setTheme(mode)); showMode();
 function fail(e) {
   const box = $("#error"), text = String((e && e.message) || e || "unknown error");
   box.innerHTML = `<span>${esc(text)}</span><button type="button" aria-label="Dismiss">×</button>`; box.hidden = false; $("button", box).onclick = () => { box.hidden = true; };

@@ -192,6 +192,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
         { id: "fp-line", type: "line", source: "fp", minzoom: 2.5, paint: { "line-color": COLORS[colour], "line-width": 1.2 } },
         { id: "cluster", type: "circle", source: "pt", maxzoom: 5, filter: ["has", "point_count"], paint: { "circle-color": "#0b6e8f", "circle-opacity": 0.85, "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 50, 20] } },
         { id: "point", type: "circle", source: "pt", maxzoom: 5, filter: ["!", ["has", "point_count"]], paint: { "circle-color": COLORS[colour], "circle-radius": 4.5, "circle-stroke-color": "#fff", "circle-stroke-width": 1 } },
+        { id: "cluster-count", type: "symbol", source: "pt", maxzoom: 5, filter: ["has", "point_count"], layout: { "text-field": ["to-string", ["get", "point_count"]], "text-font": ["Open Sans Bold"], "text-size": 12, "text-allow-overlap": true, "text-ignore-placement": true }, paint: { "text-color": "#fff" } },
         { id: "one-line", type: "line", source: "one", paint: { "line-color": "#ffd23f", "line-width": 3 } },
         { id: "peek-halo", type: "line", source: "peek", paint: { "line-color": "#15222e", "line-width": 6, "line-opacity": 0.6 } },
         { id: "peek-line", type: "line", source: "peek", paint: { "line-color": "#00e5ff", "line-width": 3 } },
@@ -204,7 +205,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   return map;
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
-const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", ...read("extras", {}) });
+const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, dotColour: "#0b6e8f", ...read("extras", {}) });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
 const GRID_SIZES = GRID_STEPS.map(g => g[1]), DENSITIES = [["sparse", "Sparse"], ["normal", "Normal"], ["dense", "Dense"], ["very", "Very dense"], ...GRID_SIZES.map(v => [String(v), `every ${v}°`])];
@@ -264,9 +265,10 @@ function setOutlines(map, { hide = outlinesHidden(), only = null, line = 1 } = {
 const showSites = map => map && map.getLayer("sites") && map.setLayoutProperty("sites", "visibility", extras().sites ? "visible" : "none");   // not the explorer, which has its Sites menu
 const SITES_TOO = `<label class="check"><input type="checkbox" data-show="sites"> cal/val sites</label>`;
 const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines</label>` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check"><input type="checkbox" data-show="labels"> names of places</label></div></details>`;
-function wireShow(box, outlines, sitesOn) {
+function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
-  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); if (k === "sites") showSites(sitesOn()); } }; });
+  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts") dotsOn(); } }; });
+  const ink = $("[data-dot]", d); if (ink) { ink.value = extras().dotColour; const put = v => { save("extras", { ...extras(), dotColour: v }); ink.value = v; dotsOn(); }; ink.oninput = () => put(ink.value); $("[data-dotreset]", d).onclick = e => { e.preventDefault(); put("#0b6e8f"); }; }
   const dens = $("[data-density]", d); dens.value = extras().density; dens.disabled = !extras().grid; dens.onchange = () => { save("extras", { ...extras(), density: dens.value }); maps.forEach(showExtras); };
   $("[data-show=grid]", d).addEventListener("change", e => { dens.disabled = !e.target.checked; });
   const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; }; document.addEventListener("click", out);
@@ -475,7 +477,7 @@ async function explorer(f, fixed, start = "map") {
       <span class="tools" data-for="table" hidden><b id="tcount"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" class="csvbtn" id="tcsv">CSV</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}</span>
       <span class="tools" data-for="show" hidden><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button><select id="gorder" aria-label="Order"></select><select id="gproduct" aria-label="Product"></select><select id="gview" aria-label="Picture"></select><select id="gspeed" aria-label="Time per picture"></select><span class="mute" id="gcount"></span></span>
       <span class="grow"></span><button type="button" id="full">Full screen</button><button type="button" class="sidebtn" id="hide-results">Captures</button></div>
-    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="slide" hidden><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (the newest ${EXPLODE_MAX}). Off: in the side bar"><input type="checkbox" id="ring"> explode view</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="slide" hidden><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (the newest ${EXPLODE_MAX}). Off: in the side bar"><input type="checkbox" id="ring"> explode view</label><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures <input type="color" data-dot aria-label="Colour of the dots" title="Colour of the dots"><button type="button" class="small" data-dotreset title="The usual colour">reset</button></label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
@@ -510,9 +512,17 @@ async function explorer(f, fixed, start = "map") {
   function badges() {
     marks.forEach(m => m.remove()); marks = []; if (spot || view !== "map" || map.getZoom() < 5) return;
     const b = map.getBounds().toArray(), pad = 1, near = g => g.list.length > 1 && g.lat > b[0][1] - pad && g.lat < b[1][1] + pad && (b[1][0] - b[0][0] > 180 || ((g.lon - b[0][0] + pad + 720) % 360) < b[1][0] - b[0][0] + 2 * pad);
-    for (const g of groupsOf(shown).filter(near).sort((x, y) => y.list.length - x.list.length).slice(0, 60)) { const e = document.createElement("button"); e.type = "button"; e.className = "badgeon"; e.textContent = g.list.length; e.title = `${g.list.length} captures here`; e.onclick = v => { v.stopPropagation(); burst.close(); many(new maplibregl.LngLat(g.lon, g.lat), g.list); }; marks.push(new maplibregl.Marker({ element: e }).setLngLat([g.lon, g.lat]).addTo(map)); }
+    const { dots: withDots, counts } = extras(); if (!withDots && !counts) return;
+    for (const g of groupsOf(shown).filter(near).sort((x, y) => y.list.length - x.list.length).slice(0, 60)) { const e = document.createElement("button"); e.type = "button"; e.className = "badgeon"; e.textContent = counts ? g.list.length : ""; e.title = `${g.list.length} captures here`; e.onclick = v => { v.stopPropagation(); burst.close(); many(new maplibregl.LngLat(g.lon, g.lat), g.list); }; marks.push(new maplibregl.Marker({ element: e }).setLngLat([g.lon, g.lat]).addTo(map)); }
   }
   map.on("moveend", badges);
+  // dots and numbers of captures: shown or not, and the dots' colour
+  function dots() {
+    const x = extras(), on = view !== "show", c = x.dotColour, light = [1, 3, 5].reduce((n, k, i) => n + parseInt(c.slice(k, k + 2), 16) * [0.299, 0.587, 0.114][i], 0) > 150, ink = !x.dots || light ? "#15222e" : "#ffffff";
+    for (const [l, v] of [["cluster", x.dots], ["point", x.dots], ["cluster-count", x.counts]]) map.setLayoutProperty(l, "visibility", on && v ? "visible" : "none");
+    map.setPaintProperty("cluster", "circle-color", c); map.setPaintProperty("cluster-count", "text-color", ink); map.setPaintProperty("cluster-count", "text-halo-color", "#fff"); map.setPaintProperty("cluster-count", "text-halo-width", x.dots ? 0 : 2);
+    box.style.setProperty("--dot", c); box.style.setProperty("--dot-ink", ink); box.classList.toggle("no-dots", !x.dots); badges();
+  }
   const showAs = as => { $("#list").classList.toggle("lines", as === "lines"); document.querySelectorAll("[data-as]").forEach(b => { b.classList.toggle("on", b.dataset.as === as); b.setAttribute("aria-pressed", String(b.dataset.as === as)); }); try { localStorage.setItem("hypso.sideAs", JSON.stringify(as)); } catch { /* */ } };
   document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => showAs(b.dataset.as)); showAs(read("sideAs", "tiles"));
   // several captures at one place: a ring of pictures, or the side bar when they are too many for that
@@ -601,7 +611,7 @@ async function explorer(f, fixed, start = "map") {
     g.ondblclick = () => { setWidth(side, WIDTHS[side], true); map.resize(); };
     g.onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); setWidth(side, widths[side] + (side === "filters" ? d : -d), true); map.resize(); };
   }
-  wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); wireShow($(".mapbar"), outlines); outlines();
+  wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); wireShow($(".mapbar"), outlines, null, dots); outlines();
   const full = $("#full"); full.hidden = !box.requestFullscreen; full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : (view === "show" ? $(".mapbox") : box).requestFullscreen().catch(() => {});
   box.onfullscreenchange = () => { full.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; map.resize(); };
   const ring = $("#ring"); ring.checked = read("ring", true); ring.onchange = () => { try { localStorage.setItem("hypso.ring", JSON.stringify(ring.checked)); } catch { /* */ } burst.close(); };
@@ -650,7 +660,7 @@ async function explorer(f, fixed, start = "map") {
   const burst = explodeView(map, { choose: c => choose(c, false), hover, all: (at, list) => side(at, list) });
   map.on("click", async e => {                // one capture: choose it; several: explode view
     if (view !== "map") return; burst.close(); closeSpot();
-    const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "point"] }), group = here.find(f => f.properties.cluster_id != null);
+    const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "cluster-count", "point"] }), group = here.find(f => f.properties.cluster_id != null);
     if (group) {
       const src = map.getSource("pt"), all = (await src.getClusterLeaves(group.properties.cluster_id, 1e5, 0)).map(f => state.byName.get(f.properties.name)).sort((a, b) => b.ms - a.ms);
       const b = bounds(all.filter(c => c.lon != null)), centres = all.map(c => [c.lon, c.lat]), near = centres.every(q => Math.hypot(q[0] - centres[0][0], q[1] - centres[0][1]) < 1.5);
@@ -670,7 +680,7 @@ async function explorer(f, fixed, start = "map") {
     document.querySelectorAll(".tools").forEach(t => { t.hidden = t.dataset.for !== v; }); $(".tableview").hidden = v !== "table"; $(".slide").hidden = v !== "show";
     const kept = { filters: false, results: false, ...read("sides", {}) };   // the slideshow gets the whole width, the table the right side bar too
     hideSide("filters", v === "show" || kept.filters); hideSide("results", v === "show" || (v === "table" && !chosen) || (v === "map" && kept.results));
-    for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", v === "show" ? "none" : "visible");
+    map.setLayoutProperty("fp-fill", "visibility", v === "show" ? "none" : "visible"); dots();
     showTime(v === "map" && read("timeline", true) !== false, false);
     outlines(); if (before) { address(); draw(); } if (v === "show" && before) slides.enter(chosen);
     if (v !== "show" && chosen) { overlay.set({ chosen }); if (before === "show") { detail(chosen); const b = bounds([chosen]); if (v === "map" && !b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8, animate: false }); } if (v === "table") table.mark(true); }
@@ -1419,7 +1429,7 @@ async function frontMap(list) {
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (over) wait(); }; document.addEventListener("visibilitychange", hide);
   gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
   await ready(map); if (!document.body.contains(box)) return;
-  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 }), () => map); showSites(map); setBase(map, baseStart());
+  for (const l of ["cluster", "cluster-count", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 }), () => map); showSites(map); setBase(map, baseStart());
   showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 }); show(true);
   $("#lprev").onclick = () => go(-1); $("#lnext").onclick = () => go(1); $("#lplay").onclick = () => { playing = !playing; label(); wait(); };
   $("#lglobe").onclick = () => { globe = !globe; map.setProjection({ type: globe ? "globe" : "mercator" }); label(); try { localStorage.setItem("hypso.frontGlobe", JSON.stringify(globe)); } catch { /* */ } };

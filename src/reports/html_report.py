@@ -1013,7 +1013,7 @@ def _build_sidebar(nav_tree, current_page, base=""):
         if not has_children:
             # Leaf section (no children) — clickable title
             section_cls = "active" if section_id == current_page else ""
-            href = section.get("href", f"{base}{section_id}.html")
+            href = base + section.get("href", f"{section_id}.html")
             html += f'<div class="sidebar-links" style="padding-top:6px;">\n'
             html += f'<a href="{href}" class="{section_cls}" style="padding-left:16px; font-weight:600;"><span class="emoji">{icon}</span>{title}</a>\n'
             html += '</div>\n'
@@ -1648,8 +1648,8 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                         "title": f"Level 2A {qty}",
                         "icon": "",
                         "children": [
-                            {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/l2a_{qty.lower()}_variables.html"},
-                            {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/l2a_{qty.lower()}_metadata.html"},
+                            {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/l2a_{qty.lower()}_{ac_lower}_variables.html"},
+                            {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/l2a_{qty.lower()}_{ac_lower}_metadata.html"},
                         ],
                     })
         
@@ -1675,8 +1675,8 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                 "title": "Level 2A AUX",
                 "icon": "",
                 "children": [
-                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/aux_variables.html"},
-                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/aux_metadata.html"},
+                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/aux_{ac_lower}_variables.html"},
+                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/aux_{ac_lower}_metadata.html"},
                 ],
             })
         
@@ -1732,8 +1732,8 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                 "title": "Level 2B BGC",
                 "icon": "",
                 "children": [
-                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/bgc_variables.html"},
-                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/bgc_metadata.html"},
+                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/bgc_{ac_lower}_variables.html"},
+                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/bgc_{ac_lower}_metadata.html"},
                 ],
             })
         
@@ -1760,8 +1760,8 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                 "title": "Level 2B IOP",
                 "icon": "",
                 "children": [
-                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/iop_variables.html"},
-                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/iop_metadata.html"},
+                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/iop_{ac_lower}_variables.html"},
+                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/iop_{ac_lower}_metadata.html"},
                 ],
             })
         

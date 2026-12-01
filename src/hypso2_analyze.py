@@ -62,6 +62,19 @@ from reports.html_report import build_html
 from reports.explorer import generate_explorer_page
 
 
+def _place_product(src, dst):
+    """The product next to the report: a hard link (no extra space, no symlink), or a copy on another disk."""
+    import shutil
+    if dst.is_symlink():
+        dst.unlink()                # older versions linked symbolically
+    if dst.exists():
+        return
+    try:
+        os.link(src.resolve(), dst)
+    except OSError:
+        shutil.copy2(str(src), str(dst))
+
+
 def _ensure_coastline_cache():
     """Download Natural Earth 110m land polygons if not cached."""
     import urllib.request, os
@@ -854,27 +867,10 @@ def main():
     # Prepare data/ directory with symlinks to source NetCDFs for downloads page
     data_dir = outdir / "data"
     data_dir.mkdir(exist_ok=True)
-    for lvl in ("L1C", "L2A", "L2B"):
-        if lvl == "L1C" and products.get("L1C"):
-            src = products["L1C"]["path"]
-            dst = data_dir / src.name
-            if not dst.exists():
-                try:
-                    dst.symlink_to(src.resolve())
-                except OSError:
-                    import shutil
-                    shutil.copy2(str(src), str(dst))
-        elif lvl in ("L2A", "L2B"):
-            for qty, acs in products.get(lvl, {}).items():
-                for ac_name, prod in acs.items():
-                    src = prod["path"]
-                    dst = data_dir / src.name
-                    if not dst.exists():
-                        try:
-                            dst.symlink_to(src.resolve())
-                        except OSError:
-                            import shutil
-                            shutil.copy2(str(src), str(dst))
+    sources = [products[lvl]["path"] for lvl in ("L1A", "L1B", "L1C") if products.get(lvl)]
+    sources += [prod["path"] for lvl in ("L2A", "L2B") for acs in products.get(lvl, {}).values() for prod in acs.values()]
+    for src in sources:
+        _place_product(src, data_dir / src.name)
 
     # Extract per-product NetCDF metadata for HTML rendering
     print(f"\n{'='*50}\n  Extracting Product Metadata\n{'='*50}")

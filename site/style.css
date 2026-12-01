@@ -27,6 +27,7 @@ main { flex:1; min-height:0; overflow:auto; }
 .filters .two { display:grid; gap:.4rem; } .filters .check { color:var(--ink); display:flex; gap:.4rem; align-items:center; } .filters .check input { width:auto; }
 .mapbox { position:relative; min-height:0; } .mapbox .map { position:absolute; inset:0; }
 .mapbar { position:absolute; z-index:2; top:.6rem; left:.6rem; display:flex; gap:.4rem; flex-wrap:wrap; }
+.mapbar.folded > :not(#viewfold) { display:none; }
 .mapbar button.on { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
 .time { position:absolute; z-index:2; left:.6rem; right:.6rem; bottom:1.6rem; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:.35rem .6rem; display:flex; gap:.6rem; align-items:center; font-size:.82rem; }
 .time input { flex:1; padding:0; }

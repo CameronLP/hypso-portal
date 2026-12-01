@@ -1057,7 +1057,8 @@ function galleryPage(f) {
   async function fly(c, n) {
     const box = $("#gmap"); box.hidden = false; $("#gpic").hidden = true;
     if (!map) {
-      map = makeMap(box, { globe: set.view === "globe" }); map.keyboard.disable(); map.scrollZoom.disable(); await ready(map); if (!document.body.contains(box)) return;
+      map = makeMap(box, { globe: set.view === "globe" }); map.keyboard.disable(); for (const e of ["wheel", "dragstart", "touchstart"]) map.on(e, () => playing && play(false)); await ready(map);   // looking around pauses the show
+      if (!document.body.contains(box)) return;
       for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none");
       setOutlines(map, { line: 0.35 }); showSites(map); showOn(map, all); wireBase(map); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
     }

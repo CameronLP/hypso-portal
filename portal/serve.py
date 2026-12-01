@@ -28,6 +28,7 @@ from urllib.parse import unquote, urlsplit
 from portal.accounts import AccountError, Accounts
 from portal.admin import Jobs, system
 from portal.reports import MARKER, report_dir
+from portal.runs import Runs
 
 SITE = Path(__file__).resolve().parents[1] / "site"
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
@@ -83,6 +84,7 @@ class Handler(SimpleHTTPRequestHandler):
     reports: Path
     accounts: Accounts
     jobs: Jobs
+    runs: Runs
     root: Path
     require_login: bool = False
     secure: bool = False
@@ -99,7 +101,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = None
         if parts == ["api", "me"]:
             user = self.user()
-            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], **self.accounts.counts(user)},
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
                             "required": self.require_login}, body)
             return
         if parts[:2] == ["api", "admin"]:
@@ -108,7 +110,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "only admins"}, body, 403 if user else 401)
             elif parts == ["api", "admin"]:
                 a = self.accounts
-                self.send_json({"users": a.users(), "requests": a.with_profiles(a.requests()), "jobs": self.jobs.view(), "audit": a.audit(),
+                self.send_json({"users": a.users(), "requests": self.runs.with_progress(a.with_profiles(a.requests())), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
@@ -121,11 +123,11 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "decide"]:
             user = self.user()
             allowed = bool(user and user["approves"])
-            self.send_json(self.accounts.to_decide(user) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
+            self.send_json(self.runs.with_progress(self.accounts.to_decide(user)) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
             return
         if parts in (["api", "orders"], ["api", "requests"], ["api", "inbox"], ["api", "profile"], ["api", "my_data"]):
             user = self.user()
-            self.send_json(getattr(self.accounts, parts[1])(user) if user else {"error": "sign in first"}, body, 200 if user else 401)
+            self.send_json((self.runs.with_progress if parts[1] == "requests" else list if parts[1] != "profile" and parts[1] != "my_data" else dict)(getattr(self.accounts, parts[1])(user)) if user else {"error": "sign in first"}, body, 200 if user else 401)
             return
         if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user():
             self.send_json({"error": "sign in first"}, body, 401)
@@ -241,7 +243,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete"):
+            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -273,6 +275,22 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": True}, True)
             elif action == "decide":
                 a.decide(user, data.get("id"), data.get("approve"), data.get("note", ""))
+                told = None
+                if data.get("approve") and data.get("start") in ("now", "queue"):      # the approval stands also when the start fails
+                    try:
+                        self.start_request(user, data["id"], data["start"])
+                    except AccountError as error:
+                        told = f"Approved, but not started: {error}"
+                self.send_json({"ok": True, "told": told}, True)
+            elif action == "requests/start":
+                self.start_request(user, data.get("id"), word("mode"))
+                self.send_json({"ok": True}, True)
+            elif action == "requests/cancel":
+                if not a.may_start(user, a.request(data.get("id"))):
+                    raise AccountError("you may not do this")
+                self.runs.cancel(data["id"])
+                a.note(user["name"], "cancel", str(data["id"]))
+                self.runs.follow()
                 self.send_json({"ok": True}, True)
             elif action == "requests/withdraw":
                 a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
@@ -282,6 +300,17 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": True}, True)
         except AccountError as error:
             self.send_json({"error": str(error)}, True, 400)
+
+    def start_request(self, user: dict, number, mode: str) -> None:
+        if mode not in ("now", "queue"):
+            raise AccountError("start: now or queue")
+        request, before = self.accounts.claim_start(user, number, mode)
+        try:
+            self.runs.start(request, mode)
+        except Exception:
+            self.accounts.unclaim(number, before)
+            raise
+        self.accounts.note(user["name"], f"start {mode}", str(number))
 
     def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
         data = json.dumps(value).encode()
@@ -304,9 +333,10 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
                 accounts: Path = Path("~/HYPSO/portal/accounts.sqlite"), require_login: bool = False, secure: bool = False, tree: Path | None = None) -> ThreadingHTTPServer:
     catalog, reports = Path(catalog).expanduser(), Path(reports).expanduser()
     root = reports.parent
-    jobs = Jobs(tree or Path(__file__).resolve().parents[2], catalog, reports, root / "logs/portal")
-    handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root,
-                   "accounts": Accounts(accounts), "require_login": require_login, "secure": secure})
+    tree = tree or Path(__file__).resolve().parents[2]
+    jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
+    handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people),
+                   "accounts": people, "require_login": require_login, "secure": secure})
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -340,6 +370,7 @@ def main(argv=None) -> int:
         parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
     server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https)
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
+    threading.Thread(target=server.RequestHandlerClass.runs.follow_forever, daemon=True).start()
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()
     try:

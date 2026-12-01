@@ -12,21 +12,22 @@
    capture time, its ground track and the line of sight to the target, from the TLE of item 1. Check against the positions in
    the captures' own files. Same as item 10 of hypso-prod's `PLAN.md`.
 
-3. **Requests**:
-   - On approval choose: run now in the background; queue for later; approve but do not start yet (started by hand from the request
-     afterwards). Built on hypso-prod's `queue.sh`: an approved request becomes a capture list and a job with its methods; memory
-     limits and the profile rules apply; the request follows the job (queued, running, done, failed) and the person is told. Only
-     approvers with a separate "may start processing" privilege; nothing from a request text reaches a command.
-   - Batches: a request for all captures of an order exists (Order, "Request processing of these"); still to do: from a dataset and
-     from a search, progress per capture, splitting large batches, and one answer for part of a batch.
-   - Notices by e-mail (now: inbox in the portal; needs a mail server).
-4. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
+3. **Requests**: batches from a dataset and from a search; splitting large batches; unmasked processing (needs a profile); only the
+   methods asked for; notices by e-mail (now: inbox; needs a mail server).
+4. **Reprocessing by admins** when the calibration or an AC method changed: choose captures by provenance (calibration release,
+   calibration files, method versions and commits, package version, masking, profile, date of processing), see how many are
+   affected, and start it as a job like a request. A profile in use is never changed: changed settings are a new profile, so the old
+   results stay until they are removed on purpose. **Provenance tags** for that: put these into each capture's record and the
+   catalog (schema), show them as tags and in the list, and filter by them ("older than", "other than the newest").
+5. **Explode view with many captures** (more than about 12): see the proposal in the conversation of 2026-12-01: a ring for a few, a
+   scrollable strip with the map for many.
+6. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
    inactive accounts and of the admins' log decided.
 
 ## Open from earlier work
 
-5. Accounts: rights per dataset, login through Feide; https before other machines can connect.
-6. Site place names (`place` in hypso-calval's `configs/sites.yaml`) are to be checked.
-7. `section7platform_2025-03-04T09-02-13Z` and `section7platform_2025-02-02T09-06-35Z` had no Nominatim name: find out why.
-8. Old standalone report: `src/analysis/tiles.py` has the flag bits in the code; they must be read from the file, as in
+7. Accounts: rights per dataset, login through Feide; https before other machines can connect.
+8. Site place names (`place` in hypso-calval's `configs/sites.yaml`) are to be checked.
+9. `section7platform_2025-03-04T09-02-13Z` and `section7platform_2025-02-02T09-06-35Z` had no Nominatim name: find out why.
+10. Old standalone report: `src/analysis/tiles.py` has the flag bits in the code; they must be read from the file, as in
    `src/analysis/masks.py`.

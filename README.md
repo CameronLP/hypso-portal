@@ -55,6 +55,12 @@ By invitation; looking needs none unless the server runs with `--require-login`.
     python -m portal.accounts role NAME ROLE
     python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
 
+Approving a processing request: approve only (start it later from the request), queue it (hypso-prod's `queue.sh`, after the
+jobs that wait), or run it now beside the queue (at most 10 captures, one request at a time, 26 GB of memory free). Only admins,
+and approvers of processing with the privilege "start processing", can start anything. Requests are processed with the profile
+`standard` (OC-SMART, MACHI and DPS, masked), whatever methods were ticked; their captures come into the dataset "Requested
+captures". A request's folder is `<root>/requests/<number>`; its status follows the run and the person is told.
+
 Members can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
 privilege "publish datasets" (admins have it) visible to everyone. The datasets of hypso-prod are separate and are not changed here.
 

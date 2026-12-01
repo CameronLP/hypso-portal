@@ -43,11 +43,11 @@ CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, user INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
-COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0"},                  # added to databases made before
+COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0"},                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
-STATUSES = ("new", "accepted", "running", "done", "rejected")
+STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 
 
@@ -110,7 +110,7 @@ class Accounts:
 
     def users(self) -> list[dict]:
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, publishes, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
+            return [dict(r) for r in db.execute("SELECT name, role, enabled, approves, publishes, starts, password IS NOT NULL AS joined, last_login FROM users ORDER BY name")]
 
     def set_approver(self, name: str, kinds) -> None:
         if not isinstance(kinds, list) or any(k not in KINDS for k in kinds):
@@ -162,7 +162,7 @@ class Accounts:
         name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
-        if action in ("reset", "role", "enabled", "remove", "approver", "publisher") and name not in known:
+        if action in ("reset", "role", "enabled", "remove", "approver", "publisher", "starter") and name not in known:
             raise AccountError("no such account")
         if action in ("role", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
@@ -180,9 +180,9 @@ class Accounts:
             self.change(name, enabled=1 if data.get("enabled") else 0)
         elif action == "approver":
             self.set_approver(name, data.get("kinds"))
-        elif action == "publisher":
+        elif action in ("publisher", "starter"):
             with self._db() as db:
-                db.execute("UPDATE users SET publishes = ? WHERE name = ?", (1 if data.get("on") else 0, name))
+                db.execute(f"UPDATE users SET {'publishes' if action == 'publisher' else 'starts'} = ? WHERE name = ?", (1 if data.get("on") else 0, name))
         elif action == "remove":
             self.remove(name)
         elif action == "decide":
@@ -247,9 +247,10 @@ class Accounts:
         if not token:
             return None
         with self._db() as db:
-            row = db.execute("SELECT u.id, u.name, u.role, u.approves, u.publishes FROM sessions s JOIN users u ON u.id = s.user "
+            row = db.execute("SELECT u.id, u.name, u.role, u.approves, u.publishes, u.starts FROM sessions s JOIN users u ON u.id = s.user "
                              "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1", (digest(token), self.clock())).fetchone()
-        return {**dict(row), "approves": row["approves"].split(), "publishes": bool(row["publishes"]) or row["role"] == "admin"} if row else None
+        return {**dict(row), "approves": row["approves"].split(), "publishes": bool(row["publishes"]) or row["role"] == "admin",
+                "starts": bool(row["starts"]) or row["role"] == "admin"} if row else None
 
     def logout(self, token: str, everywhere: bool = False) -> None:
         with self._db() as db:
@@ -523,6 +524,36 @@ class Accounts:
                 raise AccountError("somebody has already answered this request")
             self._answered(db, request, "approved" if approve else "denied", note.strip(), user["name"])
         self.note(user["name"], "approve" if approve else "deny", str(request))
+
+    def request(self, number) -> dict:
+        found = next((r for r in self.requests() if r["id"] == number), None) if isinstance(number, int) and not isinstance(number, bool) else None
+        if found is None:
+            raise AccountError("no such request")
+        return found
+
+    def may_start(self, user: dict, request: dict) -> bool:
+        return bool(user["starts"]) and request["kind"] == "processing" and (user["role"] == "admin" or request["kind"] in user["approves"])
+
+    def claim_start(self, user: dict, number: int, mode: str) -> tuple[dict, str]:
+        """Before it is started: the request, and the status to go back to should that fail. Two people cannot both start it."""
+        request = self.request(number)
+        if not self.may_start(user, request):
+            raise AccountError("you may not start processing")
+        with self._db() as db:
+            if not db.execute("UPDATE requests SET status = ?, changed = ? WHERE id = ? AND status IN ('accepted', 'failed')",
+                              ("running" if mode == "now" else "queued", self.clock(), number)).rowcount:
+                raise AccountError("only approved requests that are not waiting or running can be started")
+        return request, request["status"]
+
+    def unclaim(self, number: int, status: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, number))
+
+    def run_status(self, number: int, status: str, note: str) -> None:
+        """What became of the run; the person is told."""
+        with self._db() as db:
+            if db.execute("UPDATE requests SET status = ?, changed = ?, unseen = 1 WHERE id = ? AND status != ?", (status, self.clock(), number, status)).rowcount:
+                self._answered(db, number, {"accepted": "approved, not started"}.get(status, status), note, "")
 
     def withdraw_request(self, user: dict, request) -> None:
         with self._db() as db:

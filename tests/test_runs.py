@@ -1,0 +1,126 @@
+import json
+import os
+import stat
+import time
+
+import pytest
+
+from portal import runs as module
+from portal.accounts import AccountError, Accounts
+from portal.runs import Runs
+
+ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2", "oslo_2025-03-05T10-38-05Z HYPSO-1"], "methods": ["dps"], "reason": "x"}
+
+
+@pytest.fixture
+def made(tmp_path, monkeypatch):
+    tree, root = tmp_path / "tree", tmp_path / "root"
+    (tree / "profiles").mkdir(parents=True)
+    (tree / "profiles/standard.yaml").write_text("")
+    for name in ("run_request.sh", "queue.sh"):                    # they only say how they were called
+        (tree / name).write_text(f'#!/bin/sh\necho "$@" >> "$HYPSO_ROOT/{name}.called"\n')
+        os.chmod(tree / name, stat.S_IRWXU)
+    root.mkdir()
+    accounts = Accounts(tmp_path / "a.sqlite")
+    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"))}
+    accounts.set_approver("pat", ["processing"])
+    monkeypatch.setattr(module, "free_gb", lambda: 40)
+    return Runs(tree, root, accounts), accounts, lambda n: accounts.user(people[n]), root
+
+
+def called(root, name):
+    for _ in range(100):
+        if (root / f"{name}.called").is_file():
+            return (root / f"{name}.called").read_text().split()
+        time.sleep(0.02)
+    return None
+
+
+def step(root, name, **steps):
+    folder = root / "library/standard/captures" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "state.json").write_text(json.dumps({k: {"status": v} for k, v in steps.items()}))
+
+
+def test_who_may_start_and_only_once(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    with pytest.raises(AccountError, match="may not start"):
+        accounts.claim_start(who("pat"), r, "queue")
+    accounts.decide(who("pat"), r, True, "")
+    with pytest.raises(AccountError):
+        accounts.claim_start(who("ann"), r, "queue")
+    accounts.manage(who("boss"), "starter", {"name": "pat", "on": True})
+    accounts.claim_start(who("pat"), r, "queue")
+    with pytest.raises(AccountError, match="only approved"):
+        accounts.claim_start(who("boss"), r, "now")
+
+
+def test_queue_follow_cancel(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    job, = (root / "queue").glob("*.job")
+    assert job.read_text().split() == [f"request-{r}", "0"] and called(root, "queue.sh") == ["run"]
+    assert (root / f"requests/{r}/captures.txt").read_text().splitlines() == ["oslo_2025-03-05T10-38-05Z HYPSO-1", "venice_2025-03-04T10-38-05Z HYPSO-2"]
+    assert runs.state(r) == "waiting"
+    with pytest.raises(AccountError):
+        runs.start(request, "queue")
+    runs.cancel(r)
+    runs.follow()
+    assert accounts.request(r)["status"] == "accepted" and not list((root / "queue").glob("*.job"))
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    (root / f"requests/{r}/state").write_text("running\n")
+    with pytest.raises(AccountError):
+        runs.cancel(r)
+    runs.follow()
+    assert accounts.request(r)["status"] == "running"
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
+    (root / f"requests/{r}/state").write_text("failed\n")
+    runs.follow()
+    assert accounts.request(r)["status"] == "failed" and "1 of 2 captures" in accounts.inbox(who("ann"))[0]["text"]
+    assert runs.with_progress(accounts.requests(who("ann")))[0]["progress"] == {"venice_2025-03-04T10-38-05Z": "done", "oslo_2025-03-05T10-38-05Z": "failed"}
+    request, before = accounts.claim_start(who("boss"), r, "queue")      # it can be tried again
+    assert before == "failed"
+    runs.start(request, "queue")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", record="done")
+    (root / f"requests/{r}/state").write_text("done\n")
+    runs.follow()
+    assert accounts.request(r)["status"] == "done"
+
+
+def test_now_has_limits(made, monkeypatch):
+    runs, accounts, who, root = made
+    r = {"id": 7, "kind": "processing", "data": ASK}
+    monkeypatch.setattr(module, "free_gb", lambda: 10)
+    with pytest.raises(AccountError, match="memory"):
+        runs.start(r, "now")
+    monkeypatch.setattr(module, "free_gb", lambda: 40)
+    for bad in ({**r, "kind": "target"}, {**r, "data": {**ASK, "mask": False}}, {**r, "data": {**ASK, "captures": ["x; rm -rf / HYPSO-2"]}}, {**r, "data": {**ASK, "captures": ["a_1 HYPSO-2"] * 11}}):
+        with pytest.raises(AccountError):
+            runs.start(bad, "now")
+    assert not (root / "requests/7/state").exists()
+    runs.start(r, "now")
+    assert called(root, "run_request.sh") == ["7"] and runs.state(7) == "running"
+    with pytest.raises(AccountError, match="another request"):
+        runs.start({**r, "id": 8}, "now")
+    with pytest.raises(AccountError):
+        runs.start({**r, "id": 9}, "shell")
+
+
+def test_a_run_that_died_is_noticed(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "now")
+    runs.start(request, "now")
+    runs.follow()
+    assert accounts.request(r)["status"] == "running"               # just started
+    old = time.time() - 600
+    os.utime(root / f"requests/{r}/state", (old, old))
+    runs.follow()
+    assert accounts.request(r)["status"] == "failed"

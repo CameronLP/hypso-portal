@@ -173,3 +173,5 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 .listing .setmenu > div { right:auto; left:0; } .setitem { position:relative; } .setitem .x { position:absolute; top:.2rem; right:.2rem; background:var(--card); border:1px solid var(--line); } .people { list-style:none; padding:0; } .people li { display:flex; gap:.6rem; align-items:center; margin:.25rem 0; } .pre { white-space:pre-wrap; } .fold h3 { margin:1rem 0 .3rem; } .info #edit { display:grid; gap:.35rem; max-width:520px; }
 
 .time[hidden] { display:none; } #showtime { position:absolute; z-index:2; left:50%; transform:translateX(-50%); bottom:.4rem; font-size:.82rem; } #showtime[hidden] { display:none; }
+
+.part-done { background:#2b8a3e; } .part-started { background:#1c7ed6; } .part-failed { background:#c92a2a; } .compo.run { height:12px; max-width:420px; } .badge.st-failed { background:#a33; } .badge.st-queued { background:#8a6d1a; } .plainlist { list-style:none; padding:0; margin:.3rem 0; max-height:220px; overflow:auto; } .startrow { justify-content:start; margin-top:.5rem; }

@@ -38,6 +38,11 @@
    link to the product. Found by outline and time in the public catalogues (CDSE for Sentinel, NASA CMR/Earthdata for PACE, VIIRS, MODIS and Landsat),
    once per capture and kept in `~/HYPSO/reports`; only the outline and the time are sent. Filter "with a PACE / Sentinel overpass within N
    hours". hypso-calval already finds PACE matchups: use the same search. Open: which sensors, the largest time difference.
+16. **Switch between calibration and AC configurations** (for research): the portal shows the same captures as processed with different
+   configurations set up in the pipeline (profiles): a switch in Explore and on the capture page, the configuration in the address,
+   two side by side (maps, spectra, differences, matchup statistics), and clear labels everywhere of what is shown. The pipeline part is
+   TODO 12 of hypso-prod's `PLAN.md`. The catalog, reports, swaths and facts must be kept per profile (folders already are). Goes with
+   items 3, 4 (provenance, reprocessing) and 7 (methods of a request).
 
 ## Public repository
 

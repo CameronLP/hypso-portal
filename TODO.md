@@ -59,6 +59,9 @@ Next: item 20 (same controls in Explore and the slideshow).
    view options on the map in Explore. One place for each control in all views: what is shown on the map (globe or flat, base map, RGB or
    product with opacity, Show, Sites) in the view options on the map; what belongs to a view (order, speed, play; columns, CSV) in the top
    bar. The same names, icons and order, the same choices kept for both, also on the home page map and a capture's map.
+21. **Phones: refine the layout**, page by page at 390 px and on a real phone: management (the accounts table is far too wide: one card per person), the
+   request tables and logs, top bar of Explore and slideshow (several rows of controls), view options on the map, order window, dataset and
+   home tables, capture page. Size of touch targets, what hover does now (large pictures, timeline) needs a touch equivalent.
 
 ## Public repository
 

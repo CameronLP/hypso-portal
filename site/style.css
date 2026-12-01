@@ -225,3 +225,4 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 .showmenu .strength { margin-left:1.5rem; font-size:.85rem; } .showmenu .strength input { width:110px; } [data-view=show] .check:has([data-show=shade]), [data-view=show] .strength { display:none; }
 .thumb.hi { outline:3px solid #00b8d4; outline-offset:-3px; }
 .burst { transition:transform .12s, box-shadow .12s; } .burst:hover, .burst.big { transform:scale(1.7); z-index:5; box-shadow:0 8px 26px #0009; } .burst.big { outline:3px solid #00e5ff; } .burst.on { outline:3px solid #ffd23f; z-index:3; } .explode.still .burst { animation:none; } .exploding .badgeon { visibility:hidden; } .explode .count { z-index:8; display:flex; align-items:center; } .explode .count [data-lock][aria-pressed=true] { color:var(--accent); font-weight:600; } .tableview tr.hi td { background:#00b8d433 !important; }
+.explorer .time { z-index:4; } .explode .count { bottom:9.2rem; }

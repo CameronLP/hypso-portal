@@ -58,3 +58,10 @@
 Capture pages (report merged into "Open this capture"), one page per product, light and dark, phones, accounts, roles, inbox, requests
 (target and processing) with approval, editing, run now and queue, orders, gallery, map gallery, list, CSV export, datasets of
 users, admin pages, deleting one's own account (not admins), home page map of the newest captures.
+
+Evening: explorer with map, table and slideshow in one page, side bars that resize, full screen, many captures in one place, explode view
+with lock, timeline (date and captures under the mouse, click chooses), Show menu (grid, names, colours, shading, dots), large
+pictures on pointing, tables on the home and dataset pages, roles viewer and downloader, limits of orders.
+
+Known gaps: order limits of visitors without an account are only in their browser; the order's curl script has no session, so it
+does not work with `--require-login` or `--visitors view`; the limits do not stop downloads file by file.

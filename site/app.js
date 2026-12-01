@@ -269,7 +269,7 @@ function wireFold(bar) {
   b.onclick = () => set(!bar.classList.contains("folded")); set(read("viewFold", false));
 }
 function wireGlobe(button, map) { let on = read("globe", true); const label = () => { button.textContent = on ? "Flat map" : "3D globe"; button.title = on ? "Show as a flat map" : "Show as a globe"; }; label(); button.onclick = () => { on = !on; setGlobe(map(), on); label(); }; }
-// space behind the globe: stars drawn here (always the same ones), and a thin atmosphere
+// behind the globe: in dark mode stars drawn here (always the same ones), in light mode a pale sky; and a thin atmosphere
 let stars = "";
 function starSky() {
   if (stars) return stars; const c = document.createElement("canvas"), n = 900, x = c.getContext("2d"); c.width = c.height = n; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -277,8 +277,8 @@ function starSky() {
   return stars = `url(${c.toDataURL("image/png")})`;
 }
 function showSpace(map) {
-  const on = !!map.isGlobe && extras().space, el = map.getContainer(); el.classList.toggle("space", on); el.style.backgroundImage = on ? starSky() : "";
-  try { map.setSky(on ? { "sky-color": "#04070f", "horizon-color": "#8fc2ff", "fog-color": "#8fc2ff", "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.7, 4, 0.5, 6, 0] } : { "atmosphere-blend": 0 }); } catch { /* */ }
+  const on = !!map.isGlobe && extras().space, el = map.getContainer(), night = isDark(); el.classList.toggle("space", on && night); el.classList.toggle("daysky", on && !night); el.style.backgroundImage = on && night ? starSky() : "";
+  try { map.setSky(on ? { "sky-color": night ? "#04070f" : "#dbe8f2", "horizon-color": night ? "#8fc2ff" : "#9ec9e8", "fog-color": night ? "#8fc2ff" : "#9ec9e8", "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.7, 4, 0.5, 6, 0] } : { "atmosphere-blend": 0 }); } catch { /* */ }
 }
 function setColour(map, key) { if (key) map.colourBy = key; showColours(map); }
 function showColours(map) {                   // outlines by satellite, date ... or in a colour of one's own; the chosen capture's outline
@@ -307,7 +307,7 @@ const colourBox = (key, what) => `<input type="color" data-colour="${key}" aria-
 const SHADE = `<label class="check"><input type="checkbox" data-show="shade"> shaded area ${colourBox("shadeColour", "Colour of the shaded area")}</label><label class="check strength">strength <input type="range" data-strength min="0.2" max="4" step="0.1" aria-label="Strength of the shading"></label>`;
 const OWN = { pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, shadeColour: null, chosenColour: "#ffb300" };   // the usual colours
 const COLOUR = `<label class="check sub">coloured by <select id="colour"><option value="satellite">satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></label>`;
-const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> space behind the globe</label></div></details>`;
+const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> sky behind the globe</label></div></details>`;
 const fillColours = d => d.querySelectorAll("[data-colour]").forEach(i => { const v = extras()[i.dataset.colour]; i.value = v || "#6d4bd1"; $(`[data-colourreset=${i.dataset.colour}]`, d).hidden = v === OWN[i.dataset.colour]; });
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
@@ -1815,7 +1815,7 @@ document.addEventListener("click", e => { if (e.target.closest("header nav a, .s
 const dark = matchMedia("(prefers-color-scheme: dark)"), picker = $("#theme");
 function setTheme(mode) {
   document.documentElement.dataset.theme = mode === "auto" ? (dark.matches ? "dark" : "light") : mode;
-  for (const m of maps) if (m.getLayer("sea")) { darkBase(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
+  for (const m of maps) if (m.getLayer("sea")) { darkBase(m); showSpace(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
 }
 picker.value = ["light", "dark"].includes(read("theme", "auto")) ? read("theme", "auto") : "auto";
 picker.onchange = () => { try { localStorage.setItem("hypso.theme", JSON.stringify(picker.value)); } catch { /* */ } setTheme(picker.value); };

@@ -69,6 +69,7 @@ const kind = p => [p.level, p.grp, p.method, p.label].filter(Boolean).join(" ");
 function toggleBasket(names, on) { for (const n of names) on ? basket.items.add(n) : basket.items.delete(n); keep(); }
 // date (UTC) and a short number of what was chosen: the same files have the same number
 function orderId(names) { let h = 0x811c9dc5; for (const ch of [...names].sort().join("\n")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0; return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z_${h.toString(16).padStart(8, "0")}`; }
+const orderSort = { key: "time", down: true };
 function showBasket() {
   const box = $("#basket"), caps = [...basket.items].map(n => state.byName.get(n)).filter(Boolean);
   const kinds = [...new Set(caps.flatMap(c => filesOf(c).map(kind)))].sort();
@@ -78,9 +79,14 @@ function showBasket() {
   const lines = ["#!/bin/sh", `# HYPSO Data Portal, order ${id}`, `# ${chosen.length} files, ${size(total)}. An interrupted download goes on when this is run again.`, "set -e",
     ...chosen.map(([c, p]) => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${base}${url(c, p.file)}'`),
     "cat > SHA256SUMS <<'EOF'", ...chosen.filter(([, p]) => p.sha256).map(([c, p]) => `${p.sha256}  ${c.name}/${p.file.split("/").pop()}`), "EOF", "sha256sum -c SHA256SUMS"].join("\n") + "\n";
+  const head = [["name", "Capture"], ["place", "Place"], ["time", "Time (UTC)"], ["satellite", "Satellite"], ["files", "Files"], ["size", "Size"]];
+  const rows = caps.map(c => { const mine = filesOf(c).filter(p => basket.kinds.has(kind(p))); return { c, name: c.name, place: place(c), time: stamp(c).replace(" UTC", ""), satellite: c.satellite || "", files: mine.length, size: mine.reduce((n, p) => n + p.size, 0) }; });
+  rows.sort((a, b) => { const x = a[orderSort.key], y = b[orderSort.key]; return (typeof x === "number" ? x - y : x.localeCompare(y)) * (orderSort.down ? -1 : 1); });
+  const at = $(".ordersheet", box), was = at && box.open ? [at.scrollTop, at.scrollLeft, box.scrollTop] : null;
   box.innerHTML = `<div class="row"><h2>Order</h2><button id="close">Close</button></div>
     ${caps.length ? "" : "<p class='mute'>Nothing chosen yet. Add captures in the explorer.</p>"}
-    <p>${caps.length} captures: ${caps.map(c => `<a href="#/captures/${esc(c.name)}">${esc(c.name)}</a> <button data-drop="${esc(c.name)}" aria-label="Remove ${esc(c.name)}">×</button>`).join(" ")}</p>
+    ${caps.length ? `<p><b>${caps.length} capture${caps.length === 1 ? "" : "s"}</b></p><div class="sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th ${k === orderSort.key ? `aria-sort="${orderSort.down ? "descending" : "ascending"}"` : ""}><button type="button" data-osort="${k}">${t}${k === orderSort.key ? (orderSort.down ? " ▾" : " ▴") : ""}</button></th>`).join("")}<th></th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td><a href="#/captures/${encodeURIComponent(r.c.name)}">${esc(r.c.name)}</a></td><td>${esc(r.place)}</td><td>${esc(r.time)}</td><td>${esc(r.satellite)}</td><td class="n">${r.files}</td><td class="n">${size(r.size)}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Remove from the order">×</button></td></tr>`).join("")}</tbody></table></div>` : ""}
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
     <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">Request processing of these</a>` : ""}</div>
@@ -93,6 +99,8 @@ function showBasket() {
   $("#script", box).onclick = () => saveText(`hypso_order_${id}.sh`, lines);
   $("#list", box).onclick = () => saveText(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n");
   box.querySelectorAll("[data-kind]").forEach(i => i.onchange = () => { i.checked ? basket.kinds.add(i.dataset.kind) : basket.kinds.delete(i.dataset.kind); keep(); showBasket(); });
+  box.querySelectorAll("[data-osort]").forEach(b => b.onclick = () => { const k = b.dataset.osort; if (orderSort.key === k) orderSort.down = !orderSort.down; else Object.assign(orderSort, { key: k, down: ["time", "files", "size"].includes(k) }); showBasket(); $(`[data-osort="${k}"]`, box).focus({ preventScroll: true }); });
+  if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; box.scrollTop = was[2]; }
   box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => { toggleBasket([b.dataset.drop], false); showBasket(); });
   if (!box.open) box.showModal();
 }

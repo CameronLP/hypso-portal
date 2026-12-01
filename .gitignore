@@ -22,6 +22,7 @@ output/
 data/
 captures/
 *.html
+!site/*.html
 *.tle
 
 # IDE

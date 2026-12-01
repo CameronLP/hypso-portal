@@ -1,0 +1,70 @@
+import http.client
+import sqlite3
+import threading
+
+import pytest
+
+from portal.serve import make_server
+
+
+@pytest.fixture
+def server(tmp_path):
+    folder = tmp_path / "lib" / "venice_1"
+    (folder / "images").mkdir(parents=True)
+    (folder / "a.L1C.nc").write_bytes(bytes(range(100)))
+    (folder / "images" / "thumb.webp").write_bytes(b"w")
+    (folder / "state.json").write_text("secret")
+    catalog = tmp_path / "catalog"
+    catalog.mkdir()
+    (catalog / "captures.json").write_text("{}")
+    (catalog / "private.json").write_text("{}")
+    db = sqlite3.connect(catalog / "catalog.sqlite")
+    db.executescript("CREATE TABLE products (folder TEXT, file TEXT); CREATE TABLE dataset_captures (dataset TEXT, capture TEXT, folder TEXT);")
+    for name in ("a.L1C.nc", "images/thumb.webp", "gone.nc"):
+        db.execute("INSERT INTO products VALUES (?, ?)", (str(folder), name))
+    db.execute("INSERT INTO dataset_captures VALUES ('d', 'venice_1', ?)", (str(folder),))
+    db.commit()
+    db.close()
+    s = make_server(catalog, port=0)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s.server_address[1]
+    s.shutdown()
+
+
+def get(port, path, method="GET", **headers):
+    c = http.client.HTTPConnection("127.0.0.1", port)
+    c.request(method, path, headers=headers)
+    r = c.getresponse()
+    return r.status, r.read(), dict(r.getheaders())
+
+
+def test_site_and_catalog(server):
+    assert get(server, "/")[0] == 200 and b"HYPSO" in get(server, "/")[1]
+    assert get(server, "/app.js")[0] == 200 and get(server, "/catalog/captures.json")[1] == b"{}"
+
+
+def test_listed_files(server):
+    status, body, headers = get(server, "/files/d/venice_1/a.L1C.nc")
+    assert status == 200 and len(body) == 100 and "attachment" in headers["Content-Disposition"]
+    assert get(server, "/files/d/venice_1/images/thumb.webp")[2]["Content-Type"] == "image/webp"
+    assert get(server, "/files/d/venice_1/a.L1C.nc", "HEAD")[1] == b""
+
+
+def test_downloads_can_go_on(server):
+    status, body, headers = get(server, "/files/d/venice_1/a.L1C.nc", Range="bytes=90-")
+    assert status == 206 and body == bytes(range(90, 100)) and headers["Content-Range"] == "bytes 90-99/100"
+    assert get(server, "/files/d/venice_1/a.L1C.nc", Range="bytes=-5")[1] == bytes(range(95, 100))
+    assert get(server, "/files/d/venice_1/a.L1C.nc", Range="bytes=200-")[0] == 416
+
+
+@pytest.mark.parametrize("path", ["/files/d/venice_1/state.json", "/files/x/venice_1/a.L1C.nc", "/files/d/other/a.L1C.nc", "/files/d/venice_1/gone.nc",
+                                  "/files/d/venice_1/../venice_1/a.L1C.nc", "/files/d/venice_1/%2e%2e/%2e%2e/secret", "/catalog/private.json",
+                                  "/catalog/catalog.sqlite", "/../portal/serve.py", "/%2e%2e/portal/serve.py", "/..%2fportal/serve.py", "/files/d/venice_1"])
+def test_nothing_else(server, path):
+    assert get(server, path)[0] == 404
+
+
+def test_only_this_machine(tmp_path):
+    s = make_server(tmp_path, port=0)
+    assert s.server_address[0] == "127.0.0.1"
+    s.server_close()

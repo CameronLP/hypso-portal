@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HYPSO captures</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">HYPSO captures</a>
+  <nav><a href="#/captures">Explore</a><a href="#/datasets">Datasets</a></nav>
+  <button id="basket-button" type="button">Order <span id="basket-count">0</span></button>
+</header>
+<main id="page"></main>
+<dialog id="basket" aria-label="Order"></dialog>
+<div id="error" role="alert" hidden></div>
+<script src="vendor/topojson-client.v3.min.js"></script>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js" type="module"></script>
+</body>
+</html>

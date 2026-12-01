@@ -94,3 +94,12 @@ Copyright © NTNU SmallSat Lab. Open access for scientific and educational use.
 - 🌐 [hypso.space](https://hypso.space)
 - 🛰️ [NTNU SmallSat Lab](https://www.ntnu.edu/smallsat)
 - 🏛️ [Norwegian University of Science and Technology](https://www.ntnu.edu/)
+
+## Website
+
+`site/` is the website (home, explorer with map and 3D globe, datasets, captures, order), `portal/serve.py` serves it with the catalog that
+hypso-workflow makes:
+
+    python -m portal.serve --catalog ~/HYPSO/catalog      # http://127.0.0.1:8123, this machine only
+
+Only files that the catalog lists can be downloaded. Everything is bundled; the street map layer is the only thing that needs the internet.

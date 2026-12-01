@@ -209,7 +209,7 @@ def test_jobs(tmp_path, monkeypatch):
     from portal.admin import Jobs
     jobs = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs", python=sys.executable)
     ok = [sys.executable, "-c", "print('fine')"]
-    monkeypatch.setattr(jobs, "commands", lambda: {n: ok if n != "facts" else [sys.executable, "-c", "raise SystemExit(3)"] for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders")})
+    monkeypatch.setattr(jobs, "commands", lambda: {n: ok if n != "facts" else [sys.executable, "-c", "raise SystemExit(3)"] for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")})
     assert jobs.start("nothing") == "no such job"
     assert jobs.start("index") is None
     assert jobs.start("all") is None

@@ -16,9 +16,9 @@ from pathlib import Path
 
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
-          "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products",
+          "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed",
           "pages": "Make analysis pages (at most 10)"}
-ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders")          # "all": one after another
+ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")          # "all": one after another
 
 
 def free_gb() -> float:
@@ -54,7 +54,7 @@ class Jobs:
         yaml = str(self.tree / "datasets/index.yaml")
         return {"index": [*index, "index", yaml], "reindex": [*index, "reindex", yaml], "servers": portal("server_captures"),
                 "sites": [self.python, "-m", "portal.sites", str(self.tree / "hypso-calval/configs/sites.yaml"), *catalog, "--reports", str(self.reports)],
-                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog),
+                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog),
                 "pages": portal("reports", *catalog, "--limit", "10")}
 
     def start(self, name: str) -> str | None:
@@ -95,9 +95,22 @@ class Jobs:
             pass
         job.update(state="failed" if failed else "done", ended=time.time(), now=", ".join(failed))
 
+    def last(self, name: str) -> float | None:
+        """When this was last done, also from the command line: the time of the file it writes."""
+        file = {"index": self.catalog / "captures.json", "servers": "server_captures", "all": None}.get(name, name)
+        try:
+            if name == "pages":
+                return max((p.stat().st_mtime for p in self.reports.glob("*/*/report.json")), default=None)
+            if name in ("reindex", "all") or file is None:
+                logs = sorted(self.logs.glob(f"*_{name}.log"))
+                return logs[-1].stat().st_mtime if logs else None
+            return (file if isinstance(file, Path) else self.reports / f"{file}.json").stat().st_mtime
+        except OSError:
+            return None
+
     def view(self) -> list[dict]:
         with self.lock:
-            return [{"name": n, "title": t, **{k: v for k, v in self.jobs.get(n, {"state": "", "started": None, "ended": None, "now": "", "text": ""}).items()}}
+            return [{"name": n, "title": t, "last": self.last(n), **{k: v for k, v in self.jobs.get(n, {"state": "", "started": None, "ended": None, "now": "", "text": ""}).items()}}
                     for n, t in {"all": "Rescan everything (all below except pages and rebuild)", **TITLES}.items()]
 
 

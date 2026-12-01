@@ -116,7 +116,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int) -> dict:
     outlines["features"] = [f for f in outlines["features"] if (f.get("properties") or {}).get("name", f.get("id")) in names]
     write(out / "catalog/footprints.json", outlines)
     write(out / "reports/available.json", made)
-    for name in ("places", "sites", "facts", "swaths", "renders"):
+    for name in ("places", "sites", "facts", "swaths", "renders", "provenance"):
         if not (reports / f"{name}.json").is_file():
             continue
         value = json.loads((reports / f"{name}.json").read_text())

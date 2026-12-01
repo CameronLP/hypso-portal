@@ -139,3 +139,6 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 
 .entries { grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); margin-bottom:1rem; } .entries.second { margin-bottom:1.6rem; } .entry:hover { text-decoration:none; filter:brightness(1.07); } .entry.quiet { background:var(--card); color:var(--ink); border:1px solid var(--line); padding:1rem 1.4rem; } .entry.quiet b { font-size:1.05rem; color:var(--accent); }
 .fold { padding:.2rem 1rem; margin:.7rem 0; } .fold summary { padding:.5rem 0; } .fold summary h2 { display:inline; margin:0 .6rem 0 .2rem; font-size:1.2rem; } .fold .cards, .fold .thumbs { margin:.4rem 0 1rem; } .fold .card, .fold .thumb { background:var(--bg); }
+
+.icon { width:1.4em; height:1.4em; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.entry { display:flex; gap:1rem; align-items:center; } .entry .icon { width:2.6rem; height:2.6rem; } .entry.quiet .icon { width:2rem; height:2rem; color:var(--accent); } .fold summary { display:flex; align-items:center; gap:.1rem; list-style:none; } .fold summary::-webkit-details-marker { display:none; } .fold summary .icon { color:var(--accent); margin-right:.4rem; } .fold summary::after { content:"\25B8"; margin-left:auto; color:var(--mute); } .fold[open] > summary::after { content:"\25BE"; }

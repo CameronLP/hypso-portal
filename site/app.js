@@ -82,7 +82,7 @@ function showBasket() {
     <p>${caps.length} captures: ${caps.map(c => `<a href="#/captures/${esc(c.name)}">${esc(c.name)}</a> <button data-drop="${esc(c.name)}" aria-label="Remove ${esc(c.name)}">×</button>`).join(" ")}</p>
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
-    <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button></div>
+    <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">Request processing of these</a>` : ""}</div>
     ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name of this order" maxlength="80" required><button>Save to my account</button><span class="problem" role="alert"></span></form>` : ""}
     <pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
   if ($("#save", box)) onForm($("#save", box), async f => { await api("orders", { name: f.name, items: [...basket.items], kinds: [...basket.kinds] }); $("#save .problem", box).textContent = "Saved."; });
@@ -491,11 +491,19 @@ async function pageOf(from) {
   if (lastPage.from !== from || !lastPage.page) lastPage = { from, page: await fetch(from + "page.json").then(r => r.ok ? r.json() : null).catch(() => null) };
   return lastPage.page;
 }
+// Variables: the many bands of one quantity (rhot_379, rhot_382 ...) are one closed section
+function variableSections(variables) {
+  const groups = new Map(), single = [];
+  for (const v of variables) { const m = /^(.+?)_?(\d+(?:\.\d+)?)(?:nm)?$/.exec(v[0]); if (m) { if (!groups.has(m[1])) groups.set(m[1], []); groups.get(m[1]).push([+m[2], v]); } else single.push(v); }
+  for (const [k, g] of groups) if (g.length < 5) { single.push(...g.map(x => x[1])); groups.delete(k); }
+  const head = ["Name", "Shape", "Type", "Units", "Description"], fold = (title, note, rows, open) => `<details ${open ? "open" : ""}><summary><b>${esc(title)}</b> <span class="mute">${esc(note)}</span></summary>${table(rows, head)}</details>`;
+  return [...groups].map(([k, g]) => { g.sort((a, b) => a[0] - b[0]); const v = g[0][1]; return fold(k, `${g.length} bands, ${g[0][0]} to ${g.at(-1)[0]} nm${v[3] ? ", " + v[3] : ""}, ${v[1]}`, g.map(x => x[1])); }).join("") + (single.length ? fold("Other variables", `${single.length}`, single) : "");
+}
 function productPage(el, c, dataset, now, files, sec, from) {
   const key = now.id.replace(/_(variables|metadata)$/, ""), wantsMeta = now.id.endsWith("_metadata"), p = files.find(x => productKey(x) === key && !(x.level.startsWith("L1") && x.label));
   const info = (sec("metadata")?.products || []).find(x => x.product === key), none = "<p class='mute'>The analysis of this capture has not been made yet.</p>";
   el.innerHTML = `<div class="row"><div><h3 style="margin:0">${esc(productName(key))}</h3><p class="mute">${esc(about(p))}</p></div><a class="button" href="${url(c, p.file, dataset)}" download>Download (${size(p.size)})</a></div><div id="figs"></div>
-    ${!info ? none : wantsMeta ? table(info.attributes, ["Attribute", "Value"]) : `<h3>Variables</h3>${table(info.variables, ["Name", "Shape", "Type", "Units", "Description"])}`}`;
+    ${!info ? none : wantsMeta ? table(info.attributes, ["Attribute", "Value"]) : `<h3>Variables</h3><p class="mute small">${info.variables.length} in all; open a section to list them.</p>${variableSections(info.variables)}`}`;
   if (wantsMeta || !info) return;
   const m = p.method, figs = key === "l1c" ? sec("toa")?.figures : key.startsWith("aux_") ? [...(sec("geometry")?.figures || []), ...(sec("quality")?.figures || []).filter(f => (f.src || "").startsWith("aux_products/"))] : m ? (sec(m)?.figures || []).filter(f => figureProduct(f, m) === key) : [];
   const flags = (sec("quality")?.flags || []).filter(f => f.product === key);
@@ -561,7 +569,7 @@ async function overview(el, c, dataset, made, from, base) {
     </div>
     <div><h3>About</h3>${facts(c)}${c.processed && !made ? "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>" : ""}${c.datasets.length > 1 && !dataset ? `<p class="mute">Files below are those of dataset ${esc(holder(c).dataset)}; open the capture in another dataset for its files.</p>` : ""}</div></div>
     ${quickFacts(c)}
-    <div class="capture"><div>${full ? `<figure ><a href="${full}" target="_blank" rel="noopener"><img alt="Swath as recorded" style="max-width:100%" src="${full}"></a><figcaption>Full RGB: the swath as recorded (no map projection: no coordinates can be read from it). Click for full size.</figcaption></figure>` : ""}</div><div><h3>Files</h3>${c.processed ? fileTable(c, dataset) : "<p class='mute'>Not processed.</p>"}
+    <div class="capture"><div>${full ? `<figure ><a href="${full}" target="_blank" rel="noopener"><img alt="Swath as recorded" style="max-width:100%" src="${full}"></a><figcaption>Full RGB: the swath as recorded (no map projection: no coordinates can be read from it). Click for full size.</figcaption></figure>` : ""}</div><div><h3>Files</h3>${c.processed ? fileTable(c, dataset) : `<p class="mute">Not processed. <a href="#/request/processing/${encodeURIComponent(c.name)}">Request processing</a></p>`}
     ${made && made.downloads.length ? `<p>Footprint: ${made.downloads.map(d => `<a href="${from}${encodeURIComponent(d)}" download>${esc(d.split(".").pop())}</a>`).join(", ")}</p>` : ""}</div></div>${previews(c, dataset, made, from, base)}`;
   if (c.lon == null) { $(".mapbox").hidden = true; return; }
   const map = makeMap($(".map")); await ready(map); if (!document.body.contains(map.getContainer())) return;
@@ -589,7 +597,7 @@ function showSection(el, s, from) {
     ${pics.length ? `<div class="figures">${pics.map(f => `<figure><a href="${src(f.src)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(f.title)}" src="${src(f.src)}"></a><figcaption><b>${esc(f.title)}</b>${f.text ? `<br>${esc(f.text)}` : ""}</figcaption></figure>`).join("")}</div>` : ""}
     ${(s.blocks || []).map(block).join("")}
     ${(s.flags || []).length ? `<h3>Flags</h3>${s.flags.map(t => `<details><summary>${esc(productName(t.product))}, ${t.kind === "pixel" ? "pixel flags" : "OC-SMART flags"}</summary>${table(t.rows, t.columns)}</details>`).join("")}` : ""}
-    ${(s.products || []).length ? `<h3>Products</h3>${s.products.map(p => `<details><summary>${esc(productName(p.product))}</summary><h4>Attributes</h4>${table(p.attributes)}<h4>Variables</h4>${table(p.variables, ["Name", "Shape", "Type", "Units", "Description"])}</details>`).join("")}` : ""}</div>`;
+    ${(s.products || []).length ? `<h3>Products</h3>${s.products.map(p => `<details><summary>${esc(productName(p.product))}</summary><h4>Attributes</h4>${table(p.attributes)}<h4>Variables</h4>${variableSections(p.variables)}</details>`).join("")}` : ""}</div>`;
   el.querySelectorAll(".chart").forEach(d => lineChart(d, charts[d.dataset.k].chart));
 }
 const LINES = ["--line1", "--line2", "--line3", "--line4", "--line5", "--line6"];
@@ -638,17 +646,53 @@ function join(token) {
   page.innerHTML = formBox("Welcome", [["password", "Choose a password (10 characters or more)", "password", "new-password"], ["again", "Once more", "password", "new-password"]], "Set password and sign in");
   onForm($("form"), async f => { if (f.password !== f.again) throw Error("the two differ"); await api("join", { token, password: f.password }); history.replaceState(null, "", "#/account"); if (state.required) return location.reload(); await whoAmI(); route(); });
 }
+// ---------------------------------------------------------------- requests: processing of captures, and new targets. A person decides on
+// them (python -m portal.accounts requests); nothing starts by itself.
+const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${what}</h1><p>${state.user ? "Your account cannot make requests (viewer)." : `Requests need an account. <a href="#/account">Sign in</a>, or ask the ${LAB} for an invitation.`}</p></div>`; };
+const mayRequest = () => state.user && state.user.role !== "viewer";
+const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];
+function requestProcessing(first) {
+  if (!mayRequest()) return needAccount("Request processing");
+  const start = first && state.byName.has(first) ? [first] : [...basket.items];
+  page.innerHTML = `<div class="home account wide"><h1>Request processing</h1><p class="mute">Atmospheric correction of captures. A person decides; you see the answer in your account.</p>
+    <form><label for="captures">Captures, one per line (those of your order are filled in)</label><textarea id="captures" name="captures" rows="8" spellcheck="false" required>${esc(start.join("\n"))}</textarea><p class="mute small" id="known"></p>
+    <fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" checked> ${t}</label>`).join("")}</fieldset>
+    <label class="check"><input type="checkbox" name="mask" checked> Mask land, saturated and corrupted pixels</label>
+    <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required></textarea><p class="problem" role="alert"></p><button class="primary">Send request</button></form></div>`;
+  const names = () => [...new Set($("#captures").value.split(/[\s,;]+/).filter(Boolean))], check = () => { const n = names(), k = n.filter(x => state.byName.has(x)), done = k.filter(x => state.byName.get(x).processed); $("#known").textContent = `${n.length} captures: ${k.length} known here, ${done.length} of them already processed${n.length > k.length ? `; not known: ${n.filter(x => !state.byName.has(x)).slice(0, 3).join(", ")}` : ""}`; };
+  $("#captures").oninput = check; check();
+  onForm($("form"), async f => { await api("requests", { kind: "processing", data: { captures: names(), methods: [...document.querySelectorAll("[name=m]:checked")].map(x => x.value), mask: $("[name=mask]").checked, reason: f.reason } }); location.hash = "#/account"; });
+}
+async function requestTarget() {
+  if (!mayRequest()) return needAccount("Request a target");
+  const today = new Date().toISOString().slice(0, 10), later = new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10);
+  page.innerHTML = `<div class="home account wide"><h1>Request a target</h1><p class="mute">A place that HYPSO should capture. A person decides; the satellites' passes and the weather limit what is possible.</p>
+    <div class="mapbox pick"><div class="map"></div></div><p class="mute small">Click the map to set the place.</p>
+    <form><label for="name">Name of the target</label><input id="name" name="name" maxlength="80" required>
+    <div class="pair"><div><label for="lat">Latitude</label><input id="lat" name="lat" type="number" min="-90" max="90" step="any" required></div><div><label for="lon">Longitude</label><input id="lon" name="lon" type="number" min="-180" max="180" step="any" required></div></div>
+    <div class="pair"><div><label for="from">First day</label><input id="from" name="from" type="date" value="${today}" required></div><div><label for="to">Last day</label><input id="to" name="to" type="date" value="${later}" required></div></div>
+    <div class="pair"><div><label for="satellite">Satellite</label><select id="satellite" name="satellite"><option value="any">either</option><option>HYPSO-1</option><option>HYPSO-2</option></select></div><div><label for="times">How many captures</label><input id="times" name="times" type="number" min="1" max="100" value="1" required></div><div><label for="cloud">Cloud at most (%)</label><input id="cloud" name="cloud" type="number" min="0" max="100" value="30" required></div></div>
+    <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required></textarea><p class="problem" role="alert"></p><button class="primary">Send request</button></form></div>`;
+  onForm($("form"), async f => { await api("requests", { kind: "target", data: { ...f, lat: +f.lat, lon: +f.lon, times: +f.times, cloud: +f.cloud } }); location.hash = "#/account"; });
+  const map = makeMap($(".map"), { globe: false }); await ready(map); if (!document.body.contains(map.getContainer())) return;
+  let mark; const put = () => { const a = +$("#lat").value, o = +$("#lon").value; if ($("#lat").value === "" || $("#lon").value === "" || Math.abs(a) > 90) return; mark = (mark || new maplibregl.Marker({ color: "#d11149" })).setLngLat([o, a]).addTo(map); };
+  map.on("click", e => { const w = e.lngLat.wrap(); $("#lat").value = w.lat.toFixed(4); $("#lon").value = w.lng.toFixed(4); put(); });
+  $("#lat").oninput = $("#lon").oninput = put;
+}
+const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
 async function account() {
   if (!state.user) return signIn();
-  const orders = await api("orders").catch(() => []);
+  const [orders, requests] = await Promise.all([api("orders").catch(() => []), api("requests").catch(() => [])]);
   if (!location.hash.startsWith("#/account")) return;
   page.innerHTML = `<div class="home account"><h1>${esc(state.user.name)}</h1><p class="mute">Role: ${esc(state.user.role)}</p>
     <h2>Saved orders</h2>${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>"}
+    <h2>Requests</h2>${mayRequest() ? `<p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>` : ""}${requests.length ? `<div class="downloads">${requests.map(r => `<div class="line"><span class="badge st-${esc(r.status)}">${esc(r.status)}</span> <b>${r.kind === "target" ? "Target" : "Processing"}</b> <span>${esc(requestText(r))}</span>${r.note ? `<span class="mute">${esc(r.note)}</span>` : ""}<span class="right"><span class="mute">${new Date(r.created * 1000).toISOString().slice(0, 10)}</span>${r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : ""}</span></div>`).join("")}</div>` : "<p class='mute'>None yet.</p>"}
     <h2>Password</h2><form id="pw"><label for="old">Old password</label><input id="old" name="old" type="password" autocomplete="current-password" required><label for="new">New password</label><input id="new" name="new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required><p class="problem" role="alert"></p><button>Change password</button></form>
     <h2>Sessions</h2><div class="row" style="justify-content:start"><button id="out">Sign out</button><button id="all">Sign out everywhere</button></div></div>`;
   onForm($("#pw"), async f => { await api("password", f); $("#pw").reset(); $("#pw .problem").textContent = "Changed. Other sessions were signed out."; });
   const leave = async everywhere => { await api("logout", { everywhere }); await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; };
   $("#out").onclick = () => leave(false); $("#all").onclick = () => leave(true);
+  page.querySelectorAll("[data-withdraw]").forEach(b => b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account(); });
   page.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); });
   page.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("orders/delete", { id: +b.dataset.del }); account(); });
 }
@@ -695,6 +739,7 @@ function home() {
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="entries"><a class="entry" href="#/captures"><b>Explore all captures</b>Map, globe, filters and download</a><a class="entry" href="#/datasets"><b>Datasets</b>Captures grouped for a purpose, with their results</a></div>
+    <p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>
     <h2>Datasets</h2><div class="cards">${state.datasets.map(datasetCard).join("")}</div>
     <h2>Newest captures</h2><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`).join("")}</div></div>`;
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };
@@ -710,6 +755,8 @@ function route() {
   $("#cite-link").href = about;                // from a capture: that capture's citation
   if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
   else if (p[0] === "account") account();
+  else if (p[0] === "request" && p[1] === "target") requestTarget();
+  else if (p[0] === "request") requestProcessing(p[2]);
   else if (p[0] === "join" && p[1]) join(p[1]);
   else if (!p.length) home();
   else if (p[0] === "captures" && p.length === 1) explorer(f);

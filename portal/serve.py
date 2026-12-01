@@ -89,9 +89,9 @@ class Handler(SimpleHTTPRequestHandler):
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"]}, "required": self.require_login}, body)
             return
-        if parts == ["api", "orders"]:
+        if parts in (["api", "orders"], ["api", "requests"]):
             user = self.user()
-            self.send_json(self.accounts.orders(user) if user else {"error": "sign in first"}, body, 200 if user else 401)
+            self.send_json((self.accounts.orders if parts[1] == "orders" else self.accounts.requests)(user) if user else {"error": "sign in first"}, body, 200 if user else 401)
             return
         if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user():
             self.send_json({"error": "sign in first"}, body, 401)
@@ -194,7 +194,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.token():
                     a.logout(self.token(), bool(data.get("everywhere")))
                 self.send_json({"ok": True}, True, cookie=self.cookie(None))
-            elif action not in ("password", "orders", "orders/delete"):
+            elif action not in ("password", "orders", "orders/delete", "requests", "requests/withdraw"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -202,6 +202,11 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": True}, True, cookie=self.cookie(a.change_password(user, word("old"), word("new"))))
             elif action == "orders":
                 self.send_json({"id": a.save_order(user, data.get("name"), data.get("items"), data.get("kinds"))}, True)
+            elif action == "requests":
+                self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"))}, True)
+            elif action == "requests/withdraw":
+                a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
+                self.send_json({"ok": True}, True)
             else:
                 a.delete_order(user, data.get("id") if isinstance(data.get("id"), int) else -1)
                 self.send_json({"ok": True}, True)

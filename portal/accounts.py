@@ -1,7 +1,7 @@
-"""User accounts of the portal: ``python -m portal.accounts invite|list|role|disable|enable|reset ...``.
+"""User accounts of the portal: ``python -m portal.accounts invite|list|role|disable|enable|reset|requests|decide ...``.
 
 Accounts exist by invitation only: ``invite NAME`` prints a one-time link with which that person sets their own password, so
-nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes) and saved orders; no
+nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes), saved orders and requests; no
 e-mail address. Roles: viewer (looks), member (also saves orders), admin (manages; for later).
 """
 from __future__ import annotations
@@ -29,7 +29,14 @@ CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, user INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), created REAL NOT NULL, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
     created REAL NOT NULL, items TEXT NOT NULL, kinds TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
+    data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);
 """
+STATUSES = ("new", "accepted", "running", "done", "rejected")
+METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
+
+
+DAY, CAPTURE = re.compile(r"\d{4}-\d{2}-\d{2}"), re.compile(r"[A-Za-z0-9_.-]{3,120}")
 
 
 class AccountError(Exception):
@@ -182,10 +189,73 @@ class Accounts:
             return db.execute("INSERT INTO orders (user, name, created, items, kinds) VALUES (?, ?, ?, ?, ?)",
                               (user["id"], name.strip(), self.clock(), json.dumps(items), json.dumps(kinds))).lastrowid
 
+    # ---- requests: kept for a person to decide; nothing starts by itself
+    def add_request(self, user: dict, kind, data) -> int:
+        if user["role"] == "viewer":
+            raise AccountError("viewers cannot make requests")
+        clean = check_request(kind, data)
+        with self._db() as db:
+            if db.execute("SELECT count(*) FROM requests WHERE user = ? AND status = 'new'", (user["id"],)).fetchone()[0] >= 50:
+                raise AccountError("50 open requests at most")
+            return db.execute("INSERT INTO requests (user, kind, data, created) VALUES (?, ?, ?, ?)",
+                              (user["id"], kind, json.dumps(clean), self.clock())).lastrowid
+
+    def requests(self, user: dict | None = None) -> list[dict]:
+        """One person's, or all (for who runs the portal)."""
+        with self._db() as db:
+            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note FROM requests r JOIN users u ON u.id = r.user "
+                              "WHERE ? IS NULL OR r.user = ? ORDER BY r.id DESC", (user and user["id"], user and user["id"])).fetchall()
+        return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
+
+    def withdraw_request(self, user: dict, request) -> None:
+        with self._db() as db:
+            if not db.execute("DELETE FROM requests WHERE id = ? AND user = ? AND status = 'new'", (request, user["id"])).rowcount:
+                raise AccountError("no such open request")
+
+    def set_request(self, request: int, status: str, note: str = "") -> None:
+        if status not in STATUSES:
+            raise AccountError("status: " + ", ".join(STATUSES))
+        with self._db() as db:
+            if not db.execute("UPDATE requests SET status = ?, note = ?, changed = ? WHERE id = ?", (status, note, self.clock(), request)).rowcount:
+                raise AccountError(f"no request {request}")
+
     def delete_order(self, user: dict, order) -> None:
         with self._db() as db:
             if not db.execute("DELETE FROM orders WHERE id = ? AND user = ?", (order, user["id"])).rowcount:
                 raise AccountError("no such order")
+
+
+def check_request(kind, data) -> dict:
+    """The request, cleaned; AccountError when something is missing or wrong."""
+    if not isinstance(data, dict):
+        raise AccountError("not a request")
+    text = lambda k, n: data[k].strip() if isinstance(data.get(k), str) and len(data[k]) <= n else None  # noqa: E731
+    day = lambda k: data.get(k) if isinstance(data.get(k), str) and DAY.fullmatch(data[k]) else None  # noqa: E731
+    reason = text("reason", 2000)
+    if not reason:
+        raise AccountError("please say what it is for (at most 2000 characters)")
+    if kind == "processing":
+        captures, methods = data.get("captures"), data.get("methods")
+        if not isinstance(captures, list) or not 1 <= len(captures) <= 500 or not all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in captures):
+            raise AccountError("choose 1 to 500 captures")
+        if not isinstance(methods, list) or not methods or any(m not in METHODS for m in methods):
+            raise AccountError("choose atmospheric correction methods: " + ", ".join(METHODS))
+        return {"captures": sorted(set(captures)), "methods": sorted(set(methods)), "mask": bool(data.get("mask", True)), "reason": reason}
+    if kind == "target":
+        name, lat, lon = text("name", 80), data.get("lat"), data.get("lon")
+        number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v  # noqa: E731
+        if not name or not number(lat) or not number(lon) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+            raise AccountError("a target needs a name, a latitude and a longitude")
+        start, end = day("from"), day("to")
+        if not start or not end or end < start:
+            raise AccountError("the dates must be from a first to a last day")
+        satellite = data.get("satellite") if data.get("satellite") in ("HYPSO-1", "HYPSO-2") else "any"
+        times, cloud = data.get("times"), data.get("cloud")
+        if not number(times) or not 1 <= times <= 100 or not number(cloud) or not 0 <= cloud <= 100:
+            raise AccountError("captures: 1 to 100; cloud: 0 to 100 percent")
+        return {"name": name, "lat": round(lat, 5), "lon": round(lon, 5), "from": start, "to": end, "satellite": satellite,
+                "times": int(times), "cloud": int(cloud), "reason": reason}
+    raise AccountError("no such request")
 
 
 class _Closing(sqlite3.Connection):
@@ -212,6 +282,11 @@ def main(argv=None) -> int:
     p = sub.add_parser("role")
     p.add_argument("name")
     p.add_argument("role", choices=ROLES)
+    sub.add_parser("requests", help="all requests")
+    p = sub.add_parser("decide", help="set a request's status")
+    p.add_argument("id", type=int)
+    p.add_argument("status", choices=STATUSES)
+    p.add_argument("note", nargs="?", default="")
     args = parser.parse_args(argv)
     accounts = Accounts(args.accounts)
     try:
@@ -224,6 +299,11 @@ def main(argv=None) -> int:
         elif args.command == "list":
             for u in accounts.users():
                 print(f"{u['name']:20} {u['role']:8} {'enabled' if u['enabled'] else 'DISABLED':9} {'joined' if u['joined'] else 'invited'}")
+        elif args.command == "requests":
+            for r in accounts.requests():
+                print(f"{r['id']:4} {time.strftime('%Y-%m-%d', time.gmtime(r['created']))} {r['user']:12} {r['kind']:10} {r['status']:9} {json.dumps(r['data'], ensure_ascii=False)}")
+        elif args.command == "decide":
+            accounts.set_request(args.id, args.status, args.note)
         elif args.command == "role":
             accounts.change(args.name, role=args.role)
         else:

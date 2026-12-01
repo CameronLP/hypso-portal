@@ -78,6 +78,8 @@ class Handler(SimpleHTTPRequestHandler):
         elif parts == ["reports", "available.json"]:
             self.send_json(available_reports(self.catalog, self.reports), body)
             return
+        elif parts == ["reports", "places.json"]:
+            path = self.reports / "places.json"
         elif parts[:1] == ["reports"] and len(parts) >= 4:
             path = find_report(self.catalog, self.reports, parts[1], parts[2], "/".join(parts[3:]))
         elif not parts:

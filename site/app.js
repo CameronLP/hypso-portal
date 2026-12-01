@@ -4,9 +4,10 @@ const page = $("#page");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const size = b => b == null ? "" : b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(0) + " MB" : (b / 1e3).toFixed(0) + " kB";
 const day = t => (t || "").slice(0, 10);
+const place = c => state.places[c.name] || c.target;
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set() };
+const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {} };
 let maps = [];
 
 // ---------------------------------------------------------------- data
@@ -25,6 +26,7 @@ async function load() {
   }
   for (const x of f.features) state.footprints.set(x.id, x.geometry);
   state.reports = new Set(await fetch("reports/available.json").then(r => r.ok ? r.json() : []).catch(() => []));   // a site without reports still works
+  state.places = await fetch("reports/places.json").then(r => r.ok ? r.json() : {}).then(x => x.captures || {}).catch(() => ({}));
   state.land = unwrapped(topojson.feature(w, w.objects.land || w.objects.countries));
 }
 // rings across the date line (Fiji, Chukotka) as continuous longitudes, else they are drawn around the whole globe
@@ -82,7 +84,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   const map = new maplibregl.Map({
     container: el, attributionControl: { compact: true }, maxZoom: 14, center: [10, 35], zoom: 1.4, canvasContextAttributes: { preserveDrawingBuffer: true },
     style: { version: 8, projection: { type: globe ? "globe" : "mercator" }, sources: {
-        land: { type: "geojson", data: state.land, attribution: "Natural Earth" },
+        land: { type: "geojson", data: state.land, attribution: "Natural Earth, place names © OpenStreetMap contributors" },
         osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 18, attribution: "© OpenStreetMap contributors" },
         fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 5 }, one: { type: "geojson", data: empty() } },
       layers: [{ id: "sea", type: "background", paint: { "background-color": css("--sea") } },
@@ -156,7 +158,7 @@ const rgbStart = () => ({ mode: "one", opacity: 1, ...read("rgb", {}) });
 // ---------------------------------------------------------------- filters: in the address, so a search can be shared
 const FILTERS = ["q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "bbox"];
 function matches(c, f) {
-  if (f.q && !f.q.toLowerCase().split(/\s+/).every(w => (c.name + " " + c.target + " " + (c.satellite || "")).toLowerCase().includes(w))) return false;
+  if (f.q && !f.q.toLowerCase().split(/\s+/).every(w => (c.name + " " + c.target + " " + place(c) + " " + (c.satellite || "")).toLowerCase().includes(w))) return false;
   if (f.sat && c.satellite !== f.sat) return false;
   if (f.dataset && !c.datasets.some(d => d.dataset === f.dataset)) return false;
   if (f.from && day(c.time) < f.from) return false;
@@ -217,7 +219,7 @@ async function explorer(f, fixed) {
     const add = $("#add"), usable = shown.filter(c => c.processed), allIn = usable.length && usable.every(c => basket.items.has(c.name));
     add.textContent = allIn ? "Remove all from order" : `Add all ${usable.length} to order`; add.disabled = !usable.length;
     add.onclick = () => { toggleBasket(usable.map(c => c.name), !allIn); update(); };
-    const list = $("#list"); list.innerHTML = shown.slice(0, 300).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(c.target)}<br>${esc(day(c.time))} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("") + (shown.length > 300 ? `<p class="mute">and ${shown.length - 300} more: narrow the search</p>` : "");
+    const list = $("#list"); list.innerHTML = shown.slice(0, 300).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))}<br>${esc(when(c.time).slice(0, 16))} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("") + (shown.length > 300 ? `<p class="mute">and ${shown.length - 300} more: narrow the search</p>` : "");
     list.querySelectorAll("[data-n]").forEach(b => { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, true); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); });
     if (fit && shown.length) { const b = bounds(shown); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 6, animate: false }); }
   }
@@ -246,7 +248,7 @@ async function explorer(f, fixed) {
   const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
   for (const layer of ["fp-fill", "point"]) {
     map.on("click", layer, e => choose(state.byName.get(e.features[0].properties.name), false));
-    map.on("mousemove", layer, e => { const c = state.byName.get(e.features[0].properties.name); map.getCanvas().style.cursor = "pointer"; popup.setLngLat(e.lngLat).setHTML(`<b>${esc(c.target)}</b><br>${esc(when(c.time))}${c.hasImages ? `<br><img alt="" width="120" src="${url(c, "images/thumb.webp")}">` : ""}`).addTo(map); });
+    map.on("mousemove", layer, e => { const c = state.byName.get(e.features[0].properties.name); map.getCanvas().style.cursor = "pointer"; popup.setLngLat(e.lngLat).setHTML(`<b>${esc(place(c))}</b><br>${esc(when(c.time))}${c.hasImages ? `<br><img alt="" width="120" src="${url(c, "images/thumb.webp")}">` : ""}`).addTo(map); });
     map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; popup.remove(); });
   }
   map.on("click", "cluster", async e => { const c = e.features[0]; map.easeTo({ center: c.geometry.coordinates, zoom: await map.getSource("pt").getClusterExpansionZoom(c.properties.cluster_id) + 0.5 }); });
@@ -254,9 +256,10 @@ async function explorer(f, fixed) {
 }
 
 // ---------------------------------------------------------------- one capture
+const productStem = c => (c.files.find(p => p.level === "L1C")?.file || "").split("/").pop().replace(/\.L1C.*$/, "");
 function facts(c) {
   const pct = v => v == null ? "unknown" : (100 * v).toFixed(0) + "%";
-  return `<table><tr><th>Time</th><td>${esc(when(c.time))}</td></tr><tr><th>Satellite</th><td>${esc(c.satellite || "unknown")}</td></tr><tr><th>Target</th><td>${esc(c.target)}</td></tr>
+  return `<table><tr><th>Granule name</th><td>${esc(c.name)}</td></tr>${productStem(c) ? `<tr><th>Product name</th><td>${esc(productStem(c))}</td></tr>` : ""}<tr><th>Time</th><td>${esc(when(c.time))}</td></tr><tr><th>Satellite</th><td>${esc(c.satellite || "unknown")}</td></tr><tr><th>Target</th><td>${esc(c.target)}</td></tr>
     ${c.processed ? `<tr><th>Centre</th><td>${c.lat}, ${c.lon}</td></tr><tr><th>Georeferencing</th><td>${esc(c.georeferencing)}${c.georeferencing === "direct" ? " (can be km off)" : ""}</td></tr>
     <tr><th>Sun, sensor zenith</th><td>${c.solar_zenith?.toFixed(0)}°, ${c.sensor_zenith?.toFixed(0)}°</td></tr><tr><th>Cloud, land, saturated</th><td>${pct(c.cloud)}, ${pct(c.land)}, ${pct(c.saturated)}</td></tr>${c.corrupted ? `<tr><th>Corrupted lines</th><td>${pct(c.corrupted)} of the capture (masked)</td></tr>` : ""}` : `<tr><th>Processing</th><td>not processed</td></tr>`}
     <tr><th>Datasets</th><td>${c.datasets.map(d => `<a href="#/datasets/${encodeURIComponent(d.dataset)}">${esc(d.dataset)}</a>${d.matchups ? ` <span class="tag">${d.matchups} matchup${d.matchups > 1 ? "s" : ""}</span>` : ""}`).join(", ")}</td></tr></table>`;
@@ -267,7 +270,7 @@ function fileTable(c, dataset) {
 const orderButton = c => c.processed ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
-  return `<div class="panel card"><b>${esc(c.name)}</b><div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
+  return `<div class="panel card"><b>${esc(place(c))}</b><div>${esc(when(c.time))}</div><div class="sub mute">${esc(c.name)}</div><div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
 function wirePanel(el, c, done) { const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
@@ -312,10 +315,11 @@ async function capturePage(name, dataset, tab = "overview") {
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab) || all[0];
-  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><h2>${esc(c.name)}</h2>${orderButton(c)}</div>
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${esc(place(c))}, ${esc(when(c.time))}</h2><div class="sub mute">${esc(c.name)}</div></div>${orderButton(c)}</div>
     <div class="row"><span>${dataset ? `in <a href="#/datasets/${encodeURIComponent(dataset)}">${esc(dataset)}</a>` : `<a href="#/captures">All captures</a>`}</span><span>${list[i - 1] ? `<a href="${base(list[i - 1])}">newer</a>` : ""} ${list[i + 1] ? `<a href="${base(list[i + 1])}">older</a>` : ""}</span></div></div>
     <nav class="side" aria-label="Parts of this capture">${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
+  document.title = `${place(c)}, ${when(c.time)} - ${c.name}`;
   wirePanel($(".capture-head"), c);
   const el = $("#tab"), sec = id => made && made.sections.find(x => x.id === id);
   if (now.id === "overview") return overview(el, c, dataset, made, from);
@@ -425,7 +429,7 @@ function home() {
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="entries"><a class="entry" href="#/captures"><b>Explore all captures</b>Map, globe, filters and download</a><a class="entry" href="#/datasets"><b>Datasets</b>Captures grouped for a purpose, with their results</a></div>
     <h2>Datasets</h2><div class="cards">${state.datasets.map(datasetCard).join("")}</div>
-    <h2>Newest captures</h2><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(c.target)}<br>${esc(day(c.time))}</span></a>`).join("")}</div></div>`;
+    <h2>Newest captures</h2><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))}<br>${esc(when(c.time).slice(0, 16))}</span></a>`).join("")}</div></div>`;
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };
 }
 const datasetsPage = () => { page.innerHTML = `<div class="home"><h1>Datasets</h1><div class="cards">${state.datasets.map(datasetCard).join("")}</div><p><a href="#/captures">All captures, whatever the dataset</a></p></div>`; };
@@ -434,7 +438,7 @@ const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><
 function route() {
   maps.forEach(m => m.remove()); maps = [];
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
-  page.scrollTop = 0; window.scrollTo(0, 0);
+  document.title = "HYPSO captures"; page.scrollTop = 0; window.scrollTo(0, 0);
   if (!p.length) home();
   else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);

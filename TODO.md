@@ -1,6 +1,14 @@
 # TODO
 
-Next: item 20 (same controls in Explore and the slideshow).
+## Plan of 2026-12-01 (evening), in this order
+
+- **A. Controls** (item 20 and 23), first, because the rest adds controls.
+- **B. Capture page** (item 24): independent and small.
+- **C. Timeline** (item 25): small.
+- **D. Slideshow** (item 26): speed, nearest, filters; several at once last, it is the largest.
+- Then items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `PLAN.md`.
+
+Each block: in a worktree, checked in a browser (also at 390 px, in full screen, light and dark), tests, then merged.
 
 ## Requested
 
@@ -66,6 +74,36 @@ Next: item 20 (same controls in Explore and the slideshow).
    same spreadsheet as the requests (name, full name, affiliation, role, approves, rights, order limits, state, last sign-in), with search,
    filters (role, state, approvers), sorting and CSV; a click opens the account with its settings. Ticking several for one change (role, limits,
    disable), and loading in parts. Tried with 500 made-up accounts. Goes with item 21 (phones).
+23. **Map controls** (all maps, with item 20)
+   - the colour menu ("colour: satellite") into the Show menu of Explore, beside the outline colours it competes with;
+   - the outline of the selected capture can be switched off too, beside "other captures' outlines" (then only its RGB is shown, and what is
+     pointed at keeps its outline);
+   - the map's information dot (credits) starts folded on every map, as on the home page; the credits stay one click away;
+   - capture page: the view options on the map can be folded, as in Explore, and stay so;
+   - space behind the globe: stars, from the portal itself (no picture from elsewhere), and a thin atmosphere; off in the flat map; a switch in
+     Show. Also in full screen, dark mode and the gallery. Check the labels' and credits' contrast.
+24. **Capture page**
+   - RGB pages (L1A, L1C, L2A): also the reprojected picture (north up), beside the one as recorded, with a switch or side by side. The pictures
+     are there (`<product>_map.webp`, for L1C `images/map.webp`); captures without it say so;
+   - Viewing Geometry: the loose lines "34.0° Solar Zenith", "16.3° Sensor Zenith", "423 m GSD", "19354.3 km² Area" as number blocks like the quick
+     facts (they are text blocks of `page.json`, so also for old captures), and the same for other such lines;
+   - pointing at a figure shows it large, as on the tiles, with the same switch (all figures of the analysis: geometry, masks, spectra, maps);
+   - Newer / Older: a tick "same target" that stays; then they go through the captures of that target only, and say how many there are;
+   - side bar: no "Information" section; "Cite this capture" moves out of it into the main list (About, Contact, Information are in the footer).
+25. **Timeline**
+   - a click on a bar always opens the list of its captures in the side bar (Captures), also when it is one; details only when a capture is
+     chosen there;
+   - zooming: it works with the wheel and by pinching, but nothing says so. Buttons + and -, "All" also resets the zoom, a short hint; the
+     zoomed part is kept when filters change; also for the small timeline of a place.
+26. **Slideshow**
+   - speed of the movement between captures (slow, normal, fast, jump), apart from the time per picture;
+   - order "nearest": always on to the nearest capture not shown yet, from the one it starts at (great-circle distance of the centres; at the
+     same place the next in time), then over again;
+   - filters, in the filters of all views and in the address: corrupted lines at most N % (now 24 of 216 captures have some), and region: country (from
+     the place names) and, for the sea, areas drawn as boxes (Mediterranean, Black Sea, North Sea, Oslofjord ...), several at once;
+   - several captures at once (last): 2, 3, 4 or all of one place or region in view, each with a label (place, date) and a line to its
+     outline; the labels do not overlap, and the picture of the next group replaces this one. On the map only, not for single pictures. Open:
+     for captures on top of each other (same place) side by side instead, each in its own small map.
 
 ## Public repository
 

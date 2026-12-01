@@ -128,15 +128,15 @@ function showBasket() {
 }
 function saveText(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); }
 
-// ---------------------------------------------------------------- pointing at a tile's picture shows it large; can be turned off
+// ---------------------------------------------------------------- pointing at a tile shows its picture large; can be turned off
 const zooms = () => read("zoom", true);
 const zoomButton = () => `<button type="button" class="zoombtn ${zooms() ? "on" : ""}" data-zoom aria-pressed="${zooms()}" title="Enlarge pictures when pointing at them" aria-label="Enlarge pictures when pointing at them"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M10.5 7.5v6M7.5 10.5h6"/></svg></button>`;
 let zoomBox = null, zoomAt = null, zoomTimer;
 function zoomOff() { clearTimeout(zoomTimer); zoomAt = null; if (zoomBox) zoomBox.remove(); zoomBox = null; }
 document.addEventListener("pointerover", e => {
-  const pic = e.target.closest?.(".thumb .pic"); if (pic === zoomAt) return; zoomOff();
+  const pic = e.target.closest?.(".thumb"); if (pic === zoomAt) return; zoomOff();
   if (!pic || e.pointerType !== "mouse" || !zooms()) return;
-  const tile = pic.closest(".thumb"), c = state.byName.get(tile.dataset.n || decodeURIComponent((tile.getAttribute("href") || "").split("/captures/")[1] || "")); if (!c || !c.hasImages) return;
+  const c = state.byName.get(pic.dataset.n || decodeURIComponent((pic.getAttribute("href") || "").split("/captures/")[1] || "")); if (!c || !c.hasImages) return;
   zoomAt = pic;
   zoomTimer = setTimeout(() => {
     const img = new Image(); img.alt = "";
@@ -343,9 +343,9 @@ function dateTicks(a, b, room) {
   return out;
 }
 function timeline(el, { onChange }) {
-  el.className = "timeline"; el.innerHTML = `<svg aria-hidden="true"></svg><div class="period"></div><div class="knob" role="slider" tabindex="0" aria-label="From"><span></span></div><div class="knob" role="slider" tabindex="0" aria-label="Until"><span></span></div>`;
+  el.className = "timeline"; el.innerHTML = `<svg aria-hidden="true"></svg><div class="period"></div><div class="knob" role="slider" tabindex="0" aria-label="From"><span></span></div><div class="knob" role="slider" tabindex="0" aria-label="Until"><span></span></div><div class="sum"></div><div class="at" hidden><span></span></div>`;
   const svg = $("svg", el), period = $(".period", el), knobs = [...el.querySelectorAll(".knob")], pad = 14, H = 58;
-  let times = [], full = [0, 1], view = [0, 1], sel = [null, null], zoomed = false, width = 300, queued = false;
+  const sum = $(".sum", el), mark = $(".at", el); let times = [], bars = [], full = [0, 1], view = [0, 1], sel = [null, null], zoomed = false, width = 300, queued = false;
   const X = t => pad + (t - view[0]) / (view[1] - view[0]) * (width - 2 * pad), T = x => view[0] + (x - pad) / (width - 2 * pad) * (view[1] - view[0]), lo = () => sel[0] ?? full[0], hi = () => sel[1] ?? full[1];
   const iso = t => new Date(t).toISOString().slice(0, 10), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const tell = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; onChange(sel[0], sel[1]); }); } };
@@ -353,18 +353,28 @@ function timeline(el, { onChange }) {
   function draw() {
     width = Math.max(140, el.clientWidth); svg.setAttribute("viewBox", `0 0 ${width} ${H}`); svg.setAttribute("width", width);
     const bins = Math.max(10, Math.floor(width / 6)), n = new Array(bins).fill(0); for (const t of times) { const k = Math.floor((X(t) - pad) / (width - 2 * pad) * bins); if (k >= 0 && k < bins) n[k]++; }
-    const top = Math.max(1, ...n), bw = (width - 2 * pad) / bins; let last = -1e9;
+    bars = n; const top = Math.max(1, ...n), bw = (width - 2 * pad) / bins; let last = -1e9;
     svg.innerHTML = n.map((v, k) => v ? `<rect x="${pad + k * bw}" y="${34 - 24 * v / top}" width="${Math.max(1, bw - 1)}" height="${24 * v / top}"/>` : "").join("") + `<line class="axis" x1="${pad}" x2="${width - pad}" y1="34" y2="34"/>`
       + dateTicks(view[0], view[1], width - 2 * pad).map(k => { const x = X(k.t), w = k.label.length * 6.2, fits = x - w / 2 > last + 4 && x + w / 2 < width && x - w / 2 > 0; if (fits) last = x + w / 2; return `<line class="${k.major ? "major" : ""}" x1="${x}" x2="${x}" y1="34" y2="${k.major ? 43 : 39}"/>${fits ? `<text class="${k.major ? "major" : ""}" x="${x}" y="54" text-anchor="middle">${k.label}</text>` : ""}`; }).join("");
     const a = clamp(X(lo()), pad, width - pad), b = clamp(X(hi()), pad, width - pad); period.style.left = a + "px"; period.style.width = Math.max(0, b - a) + "px";
     [[a, lo()], [b, hi()]].forEach(([x, t], k) => { const e = knobs[k]; e.style.left = x + "px"; $("span", e).textContent = iso(t); e.setAttribute("aria-valuetext", iso(t)); e.setAttribute("aria-valuenow", Math.round(t / DAY)); e.setAttribute("aria-valuemin", Math.round(full[0] / DAY)); e.setAttribute("aria-valuemax", Math.round(full[1] / DAY)); e.classList.toggle("off", X(t) < pad - 1 || X(t) > width - pad + 1); });
+    let inside = 0; for (const t of times) if (t >= lo() && t <= hi()) inside++;
+    sum.textContent = `${inside} capture${inside === 1 ? "" : "s"}`; const half = sum.offsetWidth / 2 || 40; sum.style.left = clamp((a + b) / 2, half, Math.max(half, width - half)) + "px";
     const close = b - a < 92; knobs[0].classList.toggle("left", close); knobs[1].classList.toggle("right", close);
   }
   function setView(a, b) { const least = DAY / 2, most = full[1] - full[0]; let w = clamp(b - a, Math.min(least, most), most); if (b - a !== w) { const m = (a + b) / 2; a = m - w / 2; } a = clamp(a, full[0], full[1] - w); view = [a, a + w]; zoomed = w < most * 0.999; draw(); }
   const here = e => e.clientX - el.getBoundingClientRect().left;
   el.addEventListener("wheel", e => { e.preventDefault(); const t = T(here(e)), k = Math.exp(clamp(e.deltaY, -120, 120) * 0.004); setView(t - (t - view[0]) * k, t + (view[1] - t) * k); }, { passive: false });
   el.addEventListener("dblclick", () => api.reset());
+  // a line under the mouse, with the date there and the captures of that bar; while a handle moves, the handle says it
+  function point(x) {
+    const on = x != null && x >= pad && x <= width - pad && !(drag && drag.knob >= 0); mark.hidden = !on; if (!on) return;
+    const w = (width - 2 * pad) / bars.length, k = clamp(Math.floor((x - pad) / w), 0, bars.length - 1), from = T(pad + k * w), to = T(pad + (k + 1) * w), n = bars[k], a = iso(from), b = iso(to - 1), hours = to - from < DAY;
+    const label = $("span", mark); label.textContent = `${hours ? new Date(T(x)).toISOString().slice(0, 16).replace("T", " ") : a === b ? a : `${a} to ${b}`}: ${n} capture${n === 1 ? "" : "s"}`; mark.style.left = x + "px";
+    const half = label.offsetWidth / 2; label.style.left = clamp(x, half, Math.max(half, width - half)) - x + "px";
+  }
   const fingers = new Map(); let drag = null;
+  el.addEventListener("pointermove", e => { if (e.pointerType === "mouse") point(here(e)); }); el.addEventListener("pointerleave", () => point(null));
   el.addEventListener("pointerdown", e => {
     if (e.button) return; el.setPointerCapture(e.pointerId); fingers.set(e.pointerId, here(e)); e.preventDefault();
     const k = knobs.findIndex(n => n.contains(e.target)); if (k >= 0) knobs[k].focus({ preventScroll: true });

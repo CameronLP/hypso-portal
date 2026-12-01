@@ -1,7 +1,10 @@
-xarray
-netCDF4
+# website and analysis pages
 numpy
-matplotlib
+scipy
+netCDF4
+xarray
 pandas
-PyQt6
+matplotlib
 pyshp
+PyYAML
+pytest

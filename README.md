@@ -1,114 +1,81 @@
 # HYPSO Data Portal
 
-**Web portal for browsing and visualising HYPSO hyperspectral imagery captures.**
+The website for HYPSO-1 and HYPSO-2 captures: home, explorer (map, 3D globe, timeline, filters), datasets, a page per capture
+(overview with quick facts, downloads, quality, geometry, provenance, every L1 and L2 product with its variables and metadata),
+orders and accounts. It also makes the analysis (figures, spectra, masks) that the capture pages show.
 
-Takes processed HYPSO-1/2 captures from the `hypso-package` pipeline and generates beautiful, interactive HTML reports with search, quality control, satellite geometry, and atmospheric correction comparisons.
+## Set up
 
-## Features
+The easy way is [hypso-prod](https://github.com/CameronLP/hypso-prod): its `setup.sh install` clones this repository, makes the
+Python environment and the data folders. Nothing more is needed; use its `.venv`.
 
-- 📊 **Interactive HTML Reports** — Per-capture overview with maps, spectra, and statistics
-- 🎭 **Quality & Masks** — Pixel classification (cloud, land, shadow) + per-product QC flags
-- 🛰️ **Satellite Geometry** — TLE propagation, viewing angles, sub-satellite position
-- 🌊 **Atmospheric Correction Comparison** — Side-by-side spectra from multiple AC processors
-- 🌐 **Location Resolution** — Reverse geocoding of capture coordinates (BigDataCloud / Nominatim)
-- 📚 **Citations** — BibTeX, APA, Chicago, IEEE, and plain-text formats
-- 📦 **Data Downloads** — All products with footprint exports and TLE elements
+By itself (Python 3.11 or newer):
 
-## Quick Start
+    git clone https://github.com/CameronLP/hypso-portal.git
+    cd hypso-portal
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+    .venv/bin/python -m pytest tests
 
-```bash
-# Clone the repository
-git clone https://github.com/CameronLP/hypso-portal.git
-cd hypso-portal
+## Run
 
-# Install dependencies
-pip install netCDF4 numpy matplotlib plotly Pillow
+    .venv/bin/python -m portal.serve          # http://localhost:8123; Ctrl+C stops
+    .venv/bin/python -m portal.serve --reload # starts again by itself when the server's code changes
+    .venv/bin/python -m portal.serve --help   # other folders, port, login
 
-# Optional: Space-Track credentials for historical TLEs
-cp .env.example .env
-# Edit .env with your space-track.org credentials
+(With hypso-prod: `../.venv/bin/python`.) The server answers this machine only. From another computer:
 
-# Generate a report
-python src/hypso2_analyze.py path/to/capture.zip
-```
+    ssh -L 8123:localhost:8123 <machine>      # then open http://localhost:8123
 
-## Architecture
+After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/*.py`: start the server again.
 
-```
-hypso-portal/
-├── src/
-│   ├── hypso2_analyze.py       # Main entry point — orchestrates analysis + report
-│   ├── reports/
-│   │   ├── html_report.py      # Multi-page HTML report builder
-│   │   └── figures.py          # Figure generation utilities
-│   ├── tle_fetcher.py          # TLE retrieval (Space-Track + Celestrak)
-│   └── lib/                    # Optional local packages (e.g. sgp4)
-├── captures/                   # Processed captures (not in git)
-├── plan/                       # Development plans and decisions
-└── .env.example                # Credential template
-```
+## What it shows, and what makes it
 
-## Report Structure
+| Files (in `~/HYPSO`) | Made by |
+|---|---|
+| `catalog/` (captures, datasets, outlines) | `hypso-workflow-catalog index <index.yaml>` (hypso-workflow) |
+| `reports/<profile>/<capture>/` analysis pages | `python -m portal.reports [--dataset D] [--capture C ...] [--limit N]`, 2 to 6 minutes per capture, about 3 GB of memory |
+| `reports/facts.json` quick facts | `python -m portal.facts`, seconds per capture |
+| `reports/places.json` place names | `python -m portal.places`, from Nominatim, one request per second and each place once |
+| `reports/sites.json` matchup sites, tags | `python -m portal.sites <hypso-calval>/configs/sites.yaml` |
+| `portal/accounts.sqlite` accounts | `python -m portal.accounts` |
 
-Each capture generates:
-
-```
-capture_name/
-├── index.html                  # Overview with map, stats, gallery
-├── quality.html                # Pixel masks + QC flags
-├── geometry.html               # Viewing geometry + satellite position
-├── metadata.html               # Full capture metadata
-├── provenance.html             # Processing history
-├── citation.html               # Citation in multiple formats
-├── downloads.html              # Product files + TLE
-├── info.html                   # Documentation + mission info
-├── contact.html                # Data provider contact
-├── masks/                      # Mask classification figures
-├── spectral_analysis/          # Spectral plots
-├── ocsmart/                    # OC-SMART products (per AC)
-└── *.tle                       # Two-line element set
-```
-
-## Environment Variables
-
-| Variable | Purpose |
-|----------|---------|
-| `SPACETRACK_IDENTITY` | Space-Track.org username |
-| `SPACETRACK_PASSWORD` | Space-Track.org password |
-
-> **Tip:** Register free at [space-track.org](https://www.space-track.org) for capture-time TLEs. Without credentials, the system falls back to Celestrak (latest TLE only).
-
-## Requirements
-
-- Python 3.10+
-- `netCDF4`, `numpy`, `matplotlib`, `plotly`, `Pillow`
-- Optional: `sgp4` (for satellite position propagation)
-- Optional: `requests` (for TLE fetch)
-
-## License
-
-Copyright © NTNU SmallSat Lab. Open access for scientific and educational use.
-
-## Contact
-
-- 🌐 [hypso.space](https://hypso.space)
-- 🛰️ [NTNU SmallSat Lab](https://www.ntnu.edu/smallsat)
-- 🏛️ [Norwegian University of Science and Technology](https://www.ntnu.edu/)
-
-## Website
-
-`site/` is the website (home, explorer with map and 3D globe, datasets, captures, order), `portal/serve.py` serves it with the catalog that
-hypso-workflow makes:
-
-    python -m portal.serve --catalog ~/HYPSO/catalog      # http://127.0.0.1:8123, this machine only
-
-Only files that the catalog lists can be downloaded. Everything is bundled; the street map layer is the only thing that needs the internet.
+Only the catalog is required; what else is missing is simply not shown. Run the commands again after new captures: each does
+only what is new. `refresh.sh` of hypso-prod does all of it while the processing queue runs. Only files that the catalog lists
+can be downloaded. Everything is bundled; the street map layer is the only thing that needs the internet.
 
 ## Accounts
 
-By invitation; looking needs none unless the server runs with `--require-login`. See `portal/accounts.py`.
+By invitation; looking needs none unless the server runs with `--require-login`.
 
-    python3 -m portal.accounts invite NAME [--role viewer|member|admin]   # prints a one-time link
-    python3 -m portal.accounts list|disable NAME|enable NAME|reset NAME|role NAME ROLE
+    python -m portal.accounts invite NAME [--role viewer|member|admin]   # prints a one-time link to give to that person
+    python -m portal.accounts list
+    python -m portal.accounts disable|enable|reset NAME
+    python -m portal.accounts role NAME ROLE
 
-The server listens on this machine only. For other machines put https in front and add `--host ... --behind-https`.
+For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
+
+## Code
+
+| | |
+|---|---|
+| `site/` | the website: `index.html`, `app.js`, `style.css`; `vendor/` MapLibre, topojson, Natural Earth, tz-lookup |
+| `portal/` | server, accounts, analysis pages, facts, places, sites |
+| `src/` | the analysis and the older reports: `hypso2_analyze.py`, `analysis/`, `reports/` |
+| `tests/` | `python -m pytest tests` |
+
+Open work: `TODO.md`.
+
+## Older tools
+
+A report of one capture as separate HTML pages, and a desktop viewer:
+
+    python src/hypso2_analyze.py <capture folder or zip> -o <folder>
+    pip install -r requirements-gui.txt && python src/hypso2_gui.py <zip>
+
+The report looks up a TLE: from Space-Track with `SPACETRACK_IDENTITY` and `SPACETRACK_PASSWORD` in the environment or in
+`.env` (see `.env.example`), else the current one from Celestrak, which can be far from the capture.
+
+## License and contact
+
+Copyright NTNU SmallSat Lab. Open access for scientific and educational use. [hypso.space](https://hypso.space),
+[NTNU SmallSat Lab](https://www.ntnu.edu/smallsat).

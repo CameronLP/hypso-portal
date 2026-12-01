@@ -103,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
-                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user)}, body)
+                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking()}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -111,7 +111,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "only admins"}, body, 403 if user else 401)
             elif parts == ["api", "admin"]:
                 a = self.accounts
-                self.send_json({"users": a.users(), "limits": a.order_defaults(), "jobs": self.jobs.view(), "audit": a.audit(),
+                self.send_json({"users": a.users(), "limits": a.order_defaults(), "asking": a.asking(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
@@ -240,6 +240,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.token():
                     a.logout(self.token(), bool(data.get("everywhere")))
                 self.send_json({"ok": True}, True, cookie=self.cookie(None))
+            elif action == "ask_account":
+                a.ask_account(user, data, self.client_address[0] if not self.secure else "")
+                self.send_json({"ok": True}, True)
             elif action.startswith("admin/"):
                 if user is None or user["role"] != "admin":
                     self.send_json({"error": "only admins"}, True, 403 if user else 401)

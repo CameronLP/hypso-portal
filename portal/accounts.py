@@ -46,10 +46,13 @@ CREATE TABLE IF NOT EXISTS set_items (collection INTEGER NOT NULL REFERENCES set
 CREATE TABLE IF NOT EXISTS set_people (collection INTEGER NOT NULL REFERENCES sets(id), user INTEGER NOT NULL REFERENCES users(id), edit INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (collection, user));
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), time REAL NOT NULL, text TEXT NOT NULL,
     link TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS account_requests (id INTEGER PRIMARY KEY, user INTEGER REFERENCES users(id), name TEXT NOT NULL, role TEXT NOT NULL,
+    data TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
+ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # what may be asked for; kept for days; open at most; per address and hour
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
                      "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
@@ -86,6 +89,7 @@ def check_password(password: str, stored: str | None) -> bool:
 class Accounts:
     def __init__(self, path, clock=time.time):
         self.path, self.clock, self.lock, self.failures = Path(path).expanduser(), clock, threading.Lock(), {}
+        self.asked: dict = {}
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self._db() as db:
             db.executescript(SCHEMA)
@@ -147,7 +151,7 @@ class Accounts:
             for (mine,) in db.execute("SELECT id FROM sets WHERE owner = ?", (row["id"],)).fetchall():
                 self._drop_set(db, mine)
             db.execute("DELETE FROM set_people WHERE user = ?", (row["id"],))
-            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles"):
+            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests"):
                 db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
 
@@ -192,6 +196,13 @@ class Accounts:
         elif action in ("publisher", "starter"):
             with self._db() as db:
                 db.execute(f"UPDATE users SET {'publishes' if action == 'publisher' else 'starts'} = ? WHERE name = ?", (1 if data.get("on") else 0, name))
+        elif action == "options":
+            with self._db() as db:
+                db.execute("INSERT INTO options (name, value) VALUES ('account_requests', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", (1 if data.get("account_requests") else 0,))
+            name = f"account requests {'on' if data.get('account_requests') else 'off'}"
+        elif action == "account_answer":
+            out |= self._answer_account(admin, data)
+            name = out.pop("who")
         elif action == "limits":
             values = {k: self._limit(k, data.get(k)) for k in ORDER_LIMITS}
             if None in values.values():
@@ -214,6 +225,88 @@ class Accounts:
         else:
             raise AccountError("no such action")
         self.note(admin["name"], action, f"{name} {data.get('role') or ''} {' '.join(data['kinds']) if action == 'approver' else ''}".strip())
+        return out
+
+    # ---- asking for an account (anybody), or for a higher role (signed in); admins answer
+    def asking(self) -> bool:
+        with self._db() as db:
+            row = db.execute("SELECT value FROM options WHERE name = 'account_requests'").fetchone()
+        return bool(row["value"]) if row else True
+
+    def ask_account(self, user: dict | None, data: dict, address: str = "") -> None:
+        if not self.asking():
+            raise AccountError("accounts cannot be asked for here")
+        text = lambda k, n: data[k].strip() if isinstance(data.get(k), str) and len(data[k]) <= n else ""  # noqa: E731
+        role, reason = data.get("role"), text("reason", 1000)
+        if role not in ASK_ROLES or not reason:
+            raise AccountError("please say what you want to do with it (at most 1000 characters)")
+        if user is None:
+            if data.get("website"):                                      # a field that people do not see: filled in by programs
+                return
+            name, clean = text("name", 32).lower(), {k: text(k, PROFILE[k]) for k in ("full_name", "affiliation", "contact_email")}
+            if not NAME.fullmatch(name):
+                raise AccountError("name: 2 to 32 of a-z 0-9 . _ -, starting with a letter or digit")
+            if not clean["full_name"] or not EMAIL.fullmatch(clean["contact_email"]):
+                raise AccountError("please give your full name and an e-mail address, so that an admin can answer")
+            now = self.clock()
+            with self.lock:                                              # in memory only
+                self.asked = {k: t for k, t in ((k, [x for x in t if now - x < 3600]) for k, t in self.asked.items()) if t}
+                if len(self.asked.get(address, [])) >= (ASK_HOUR if address else 10 * ASK_HOUR):
+                    raise AccountError("too many requests; please try again in an hour")
+                self.asked.setdefault(address, []).append(now)
+        else:
+            order = ("viewer", "downloader", "member", "admin")
+            if order.index(role) <= order.index(user["role"]):
+                raise AccountError("your account may do that already")
+            name, clean = user["name"], {}
+        with self._db() as db:
+            db.execute("DELETE FROM account_requests WHERE created < ?", (self.clock() - ASK_DAYS * 86400,))
+            if user is not None:
+                db.execute("DELETE FROM account_requests WHERE user = ?", (user["id"],))          # the newest counts
+            elif db.execute("SELECT count(*) FROM account_requests WHERE user IS NULL").fetchone()[0] >= ASK_OPEN:
+                raise AccountError("too many requests are waiting; please write to us instead")
+            db.execute("INSERT INTO account_requests (user, name, role, data, created) VALUES (?, ?, ?, ?, ?)",
+                       (user and user["id"], name, role, json.dumps({**clean, "reason": reason}, ensure_ascii=False), self.clock()))
+            admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE role = 'admin' AND enabled = 1")]
+            self._tell(db, admins, f"{name} asks to become {role}" if user else f"{clean['full_name']} asks for an account ({role})", "#/admin/users")
+            if user is not None:
+                self._tell(db, [user["id"]], f"Your wish to become {role} was received", "#/account")
+
+    def account_requests(self) -> list[dict]:
+        with self._db() as db:
+            db.execute("DELETE FROM account_requests WHERE created < ?", (self.clock() - ASK_DAYS * 86400,))
+            rows = db.execute("SELECT a.id, a.name, a.role, a.data, a.created, a.user IS NOT NULL AS has, u.role AS now FROM account_requests a LEFT JOIN users u ON u.id = a.user ORDER BY a.id").fetchall()
+        return [{**json.loads(r["data"]), "id": r["id"], "name": r["name"], "role": r["role"], "created": r["created"], "has": bool(r["has"]), "now": r["now"]} for r in rows]
+
+    def _answer_account(self, admin: dict, data: dict) -> dict:
+        """Approved: an invitation to hand over, or the higher role. Either way the request itself is deleted."""
+        row = next((r for r in self.account_requests() if r["id"] == data.get("id") and not isinstance(data.get("id"), bool)), None)
+        if row is None:
+            raise AccountError("no such request: perhaps answered already")
+        note, out = data["note"].strip()[:500] if isinstance(data.get("note"), str) else "", {"who": f"{'approved' if data.get('approve') else 'denied'} {row['name']}"}
+        if data.get("approve"):
+            role = data.get("role", row["role"])
+            if role not in ASK_ROLES:
+                raise AccountError("roles: " + ", ".join(ASK_ROLES))
+            if row["has"]:
+                if row["now"] == "admin":
+                    raise AccountError("this is an admin now")
+                self.change(row["name"], role=role)
+            else:
+                name = (data["name"] if isinstance(data.get("name"), str) and data["name"].strip() else row["name"]).strip().lower()
+                if name in {u["name"] for u in self.users()}:
+                    raise AccountError(f"the name {name} is taken: give another")
+                out["token"], out["name"] = self.invite(name, role), name
+                with self._db() as db:
+                    new = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+                    db.execute("INSERT OR IGNORE INTO profiles (user, profile) VALUES (?, ?)", (new, json.dumps({k: row[k] for k in ("full_name", "affiliation", "contact_email") if row.get(k)}, ensure_ascii=False)))
+                out["who"] += f" as {name}"
+            out["who"] += f", {role}"
+        with self._db() as db:
+            db.execute("DELETE FROM account_requests WHERE id = ?", (row["id"],))
+            if row["has"]:
+                person = db.execute("SELECT id FROM users WHERE name = ?", (row["name"],)).fetchone()
+                self._tell(db, [person["id"]], (f"You are {data.get('role', row['role'])} now" if data.get("approve") else f"Your wish to become {row['role']} was denied") + (f". {note}" if note else ""), "#/account")
         return out
 
     # ---- signing in
@@ -491,7 +584,7 @@ class Accounts:
         """Everything kept about this person, without hashes."""
         with self._db() as db:
             audit = [dict(r) for r in db.execute("SELECT time, action, detail FROM audit WHERE admin = ?", (user["name"],))]
-        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "datasets": [x for x in self.sets(user) if x["mine"]], "actions as admin or approver": audit}
+        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "actions as admin or approver": audit}
 
     def delete_me(self, user: dict, password: str) -> None:
         with self._db() as db:

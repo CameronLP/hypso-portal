@@ -125,7 +125,7 @@ function setBase(map, key) {
   if (!BASES[key]) key = "plain";
   if (map.getLayer("base")) map.removeLayer("base"); if (map.getSource("base")) map.removeSource("base");
   const b = BASES[key];
-  if (b.tiles) { map.addSource("base", { type: "raster", tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.by }); map.addLayer({ id: "base", type: "raster", source: "base" }, "fp-fill"); }
+  if (b.tiles) { map.addSource("base", { type: "raster", tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.by }); map.addLayer({ id: "base", type: "raster", source: "base" }, "fp-fill"); }   // below everything else
 }
 const baseStart = () => BASES[read("base", "plain")] ? read("base", "plain") : "plain";
 const baseControl = () => `<select id="base" aria-label="Base map">${Object.entries(BASES).map(([k, b]) => `<option value="${k}" ${k === baseStart() ? "selected" : ""}>${b.title}</option>`).join("")}</select>`;
@@ -150,8 +150,40 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
   map.on("mouseenter", "sites", e => tip.setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${esc(e.features[0].properties.network)}</b><br>${esc(e.features[0].properties.name)}`).addTo(map));
   map.on("mouseleave", "sites", () => tip.remove());
-  maps.push(map);
+  maps.push(map); ready(map).then(() => maps.includes(map) && addExtras(map));
   return map;
+}
+// latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
+const extras = () => ({ grid: false, labels: false, ...read("extras", {}) });
+let names = null;                              // loaded when first wanted
+const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
+function gridLines(map) {
+  const z = map.getZoom(), step = GRID_STEPS.find(g => z < g[0])[1], all = z < 5.4, b = map.getBounds(), down = v => Math.floor(v / step) * step, up = v => Math.ceil(v / step) * step, f = v => +v.toFixed(1);
+  let w = -180, e = 180, so = -90 + step, n = 90 - step; if (!all) { const cx = map.getCenter().lng, half = Math.min(60, Math.max(b.getEast() - cx, cx - b.getWest()) + step); w = down(cx - half); e = up(cx + half); so = Math.max(-85, down(b.getSouth() - step)); n = Math.min(85, up(b.getNorth() + step)); }
+  const fine = Math.min(step, 2), out = [], line = (coords, label) => out.push({ type: "Feature", properties: { label }, geometry: { type: "LineString", coordinates: coords } }), run = (a, z) => { const r = []; for (let v = a; v < z - 1e-9; v += fine) r.push(v); r.push(z); return r; };
+  for (let x = w; x < e + (all ? -1e-9 : 1e-9); x += step) { const k = ((f(x) + 540) % 360) - 180, v = Math.abs(f(k)); line(run(all ? -85 : so, all ? 85 : n).map(y => [x, y]), v === 0 || v === 180 ? `${v}°` : `${v}° ${k < 0 ? "W" : "E"}`); }
+  for (let y = so; y <= n + 1e-9; y += step) { const v = Math.abs(f(y)); line(run(w, e).map(x => [x, y]), v ? `${v}° ${y < 0 ? "S" : "N"}` : "0°"); }
+  return { type: "FeatureCollection", features: out };
+}
+function addExtras(map) {
+  if (map.getSource("grid")) return;
+  map.addSource("grid", { type: "geojson", data: empty() }); map.addSource("names", { type: "geojson", data: empty(), attribution: "Names: Natural Earth" });
+  const font = ["Open Sans Regular"], text = { "text-color": "#1b2a36", "text-halo-color": "#ffffffd9", "text-halo-width": 1.6 }, zoom = ["zoom"];
+  map.addLayer({ id: "grid", type: "line", source: "grid", paint: { "line-color": "#4b6373", "line-opacity": 0.55, "line-width": 0.8 } });
+  map.addLayer({ id: "grid-text", type: "symbol", source: "grid", layout: { "symbol-placement": "line", "symbol-spacing": 320, "text-field": ["get", "label"], "text-font": font, "text-size": 11, "text-max-angle": 60 }, paint: text });
+  const layer = (id, kind, min, max, filter, layout, paint = {}) => map.addLayer({ id, type: "symbol", source: "names", minzoom: min, maxzoom: max, filter: ["all", ["==", ["get", "kind"], kind], ...filter], layout: { "text-field": ["get", "name"], "text-font": font, "symbol-sort-key": ["get", "rank"], "text-max-width": 8, "text-padding": 4, ...layout }, paint: { ...text, ...paint } });
+  layer("name-sea", "s", 0, 9, [["<=", ["get", "rank"], ["step", zoom, 1, 3, 3, 4.5, 5, 6, 9]]], { "text-size": 12, "text-letter-spacing": 0.08 }, { "text-color": "#2c6a8c" });
+  layer("name-country", "c", 1, 7, [["<=", ["get", "rank"], ["+", zoom, 1.5]]], { "text-size": ["interpolate", ["linear"], zoom, 1, 10, 5, 14], "text-transform": "uppercase", "text-letter-spacing": 0.05 });
+  layer("name-place", "p", 3.5, 24, [["<=", ["get", "rank"], ["step", zoom, 1, 4.5, 2, 5.2, 3, 6, 4, 7, 10]]], { "text-size": 12, "text-anchor": "left", "text-offset": [0.5, 0] });
+  map.addLayer({ id: "place-dot", type: "circle", source: "names", minzoom: 3.5, filter: ["all", ["==", ["get", "kind"], "p"], ["<=", ["get", "rank"], ["step", zoom, 1, 4.5, 2, 5.2, 3, 6, 4, 7, 10]]], paint: { "circle-radius": 2.2, "circle-color": "#1b2a36", "circle-stroke-color": "#fff", "circle-stroke-width": 1 } }, "name-sea");
+  map.on("moveend", () => extras().grid && map.getSource("grid").setData(gridLines(map)));
+  showExtras(map);
+}
+async function showExtras(map) {
+  const x = extras(); if (!map.getSource("grid")) return;
+  for (const l of ["grid", "grid-text"]) map.setLayoutProperty(l, "visibility", x.grid ? "visible" : "none"); if (x.grid) map.getSource("grid").setData(gridLines(map));
+  for (const l of ["name-sea", "name-country", "name-place", "place-dot"]) map.setLayoutProperty(l, "visibility", x.labels ? "visible" : "none");
+  if (x.labels) { names ||= fetch("vendor/labels.json").then(r => r.json()).then(l => ({ type: "FeatureCollection", features: l.map(([kind, name, lon, lat, rank]) => ({ type: "Feature", properties: { kind, name, rank }, geometry: { type: "Point", coordinates: [lon, lat] } })) })).catch(() => { names = null; return empty(); }); const data = await names; if (maps.includes(map)) map.getSource("names").setData(data); }
 }
 const empty = () => ({ type: "FeatureCollection", features: [] });
 const ready = map => map.isStyleLoaded() ? Promise.resolve() : new Promise(r => map.once("load", r));
@@ -172,8 +204,13 @@ function setOutlines(map, { hide = outlinesHidden(), only = null, line = 1 } = {
   map.setPaintProperty("fp-fill", "fill-opacity", hide ? 0 : hover(inside(["coalesce", ["get", "fill"], 0.18], 0.02)));
   map.setPaintProperty("fp-line", "line-opacity", hide ? 0 : inside(["*", line, ["coalesce", ["get", "line"], 1]], 0.06));
 }
-function wireOutlines(box, apply) { const i = $("input.outl:not(#ring)", box); if (!i) return; i.checked = outlinesHidden(); i.onchange = () => { try { localStorage.setItem("hypso.outlinesHidden", JSON.stringify(i.checked)); } catch { /* */ } apply(); i.blur(); }; }
-const outlineControl = `<label class="fade"><input type="checkbox" class="outl"> only selected outline</label>`;
+// the menu of what a map shows; the choices hold for all maps and are kept in this browser
+const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines</label>` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label></div></details>`;
+function wireShow(box, outlines) {
+  const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
+  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); } }; });
+  const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; }; document.addEventListener("click", out);
+}
 function showOn(map, list) {
   const look = new Map(); for (const g of groupsOf(list)) for (const c of g.list) look.set(c.name, { fill: Math.max(0.012, Math.min(0.18, 1 - 0.6 ** (1 / g.list.length))), line: Math.max(0.2, Math.min(1, 2.5 / Math.sqrt(g.list.length))) });
   map.getSource("fp").setData({ type: "FeatureCollection", features: list.filter(c => state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: { ...props(c), ...look.get(c.name) }, geometry: state.footprints.get(c.name) })) });
@@ -370,7 +407,7 @@ async function explorer(f, fixed) {
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
-    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${outlineControl}<label class="fade" title="Where captures overlap: a ring of pictures on the map (up to ${EXPLODE_MAX}). Off: always in the side bar"><input type="checkbox" class="outl" id="ring"> explode view</label>${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (up to ${EXPLODE_MAX}). Off: always in the side bar"><input type="checkbox" id="ring"> explode view</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select><button type="button" id="full">Full screen</button></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
@@ -473,10 +510,10 @@ async function explorer(f, fixed) {
     if (!spot || !["ArrowLeft", "ArrowRight"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest?.(".timeline, .modes") || $("#basket").open) return;
     e.preventDefault(); e.stopPropagation(); stepBy(e.key === "ArrowRight" ? 1 : -1);
   }, true);
-  wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireOutlines($(".mapbar"), outlines); outlines();
+  wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireShow($(".mapbar"), outlines); outlines();
   const full = $("#full"); full.hidden = !box.requestFullscreen; full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen().catch(() => {});
   box.onfullscreenchange = () => { full.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; map.resize(); };
-  const ring = $("#ring"); ring.checked = read("ring", true); ring.onchange = () => { try { localStorage.setItem("hypso.ring", JSON.stringify(ring.checked)); } catch { /* */ } burst.close(); ring.blur(); };
+  const ring = $("#ring"); ring.checked = read("ring", true); ring.onchange = () => { try { localStorage.setItem("hypso.ring", JSON.stringify(ring.checked)); } catch { /* */ } burst.close(); };
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
   $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
   $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = ""); update(true); };
@@ -742,7 +779,7 @@ function previews(c, dataset, made, from, base) {
 }
 async function overview(el, c, dataset, made, from, base) {
   el.innerHTML = `<div class="capture"><div>
-    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one"])}</div></div>
+    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one"])}${showMenu("", false)}</div></div>
     </div>
     <div><h3>About</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed. <a href="#/request/processing/${encodeURIComponent(c.name)}">Request processing</a></p>`}</div></div>
     ${quickFacts(c)}
@@ -752,7 +789,7 @@ async function overview(el, c, dataset, made, from, base) {
   const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
   let globe = read("globe", true); const gb = $("#globe"), label = () => { gb.textContent = globe ? "Flat map" : "3D globe"; }; label();
   gb.onclick = () => { globe = !globe; setGlobe(map, globe); label(); };
-  wireBase(map);
+  wireBase(map); wireShow($(".mapbar"));
 }
 
 // ---------------------------------------------------------------- the analysis of a capture
@@ -986,7 +1023,7 @@ function galleryPage(f) {
   let all = every.filter(c => has(c, set.product)); if (!all.length) { set.product = "l1c"; all = every; }
   if (!all.length) { page.innerHTML = `<div class="home"><h1>Gallery</h1><p>No pictures ${Object.keys(f).length ? "for this search" : "yet"}. <a href="#/captures">Explore</a></p></div>`; return; }
   page.innerHTML = `<div class="gallery"><div class="stagebar bar"><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button>
-      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><span id="gbase" hidden>${baseControl()}${outlineControl}</span><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
+      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><span id="gbase" hidden>${baseControl()}${showMenu()}</span><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
     <div class="stage" id="stage" tabindex="0" aria-roledescription="slideshow"><div id="gmap" hidden></div><img id="gpic" alt=""><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div></div>`;
   let list = [], at = 0, timer = null, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
@@ -1025,7 +1062,7 @@ function galleryPage(f) {
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
   $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); arrange(); show(); }; $("#gview").onchange = e => { set.view = e.target.value; keepSet(); e.target.blur(); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); run(); };
   $("#gproduct").onchange = e => { set.product = e.target.value; keepSet(); e.target.blur(); const now = list[at]; all = every.filter(c => has(c, set.product)); list = []; arrange(); const i = list.indexOf(now); if (i >= 0) at = i; if (over) { over.reset(); showOn(map, all); } show(); };
-  wireOutlines($("#gbase"), () => map && over && setOutlines(map, { line: 0.35 }));
+  wireShow($("#gbase"), () => map && over && setOutlines(map, { line: 0.35 }));
   const stage = $("#stage"); $("#gfull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.().catch(() => {});
   const keys = e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f") $("#gfull").click(); };
   window.addEventListener("keydown", keys);
@@ -1252,7 +1289,7 @@ async function frontMap(list) {
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (over) wait(); }; document.addEventListener("visibilitychange", hide);
   gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
   await ready(map); if (!document.body.contains(box)) return;
-  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireOutlines(box, () => setOutlines(map, { line: 0.35 })); setBase(map, baseStart());
+  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 })); setBase(map, baseStart());
   showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 }); show(true);
   $("#lprev").onclick = () => go(-1); $("#lnext").onclick = () => go(1); $("#lplay").onclick = () => { playing = !playing; label(); wait(); };
   $("#lglobe").onclick = () => { globe = !globe; map.setProjection({ type: globe ? "globe" : "mercator" }); label(); try { localStorage.setItem("hypso.frontGlobe", JSON.stringify(globe)); } catch { /* */ } };
@@ -1263,7 +1300,7 @@ function home() {
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="front"><div class="frontleft"><div class="entries"><a class="entry" href="#/captures">${icon("globe")}<span><b>Explore</b>Map and globe, filters and timeline</span></a><a class="entry" href="#/list">${icon("list")}<span><b>List</b>All captures as a sortable table, with CSV</span></a><a class="entry" href="#/gallery">${icon("play")}<span><b>Gallery</b>Slideshow of captures, in order or at random</span></a><a class="entry" href="#/datasets">${icon("layers")}<span><b>Datasets</b>Captures grouped for a purpose</span></a></div>
-    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button>${outlineControl}</div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
+    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button>${showMenu()}</div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
     <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="cards">${state.datasets.map(datasetCard).join("")}</div></details>
     <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute" id="newcount"></span></summary><div class="row pager"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button></div><div class="thumbs" id="newtiles" tabindex="-1"></div></details>
     <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><p><button type="button" id="again">Refresh</button></p><div class="thumbs" id="randoms"></div></details></div>`;

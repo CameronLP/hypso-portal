@@ -266,7 +266,7 @@ function fileTable(c, dataset) {
 const orderButton = c => c.processed ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
-  return `<div class="panel card"><div class="row"><b>${esc(c.name)}</b>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}<p><a href="${link}">Open this capture</a></p></div>`;
+  return `<div class="panel card"><b>${esc(c.name)}</b><div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
 function wirePanel(el, c, done) { const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
@@ -441,6 +441,15 @@ function route() {
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1]);
   else notFound();
 }
+// ---------------------------------------------------------------- light and dark: auto follows the system
+const dark = matchMedia("(prefers-color-scheme: dark)"), picker = $("#theme");
+function setTheme(mode) {
+  document.documentElement.dataset.theme = mode === "auto" ? (dark.matches ? "dark" : "light") : mode;
+  for (const m of maps) if (m.getLayer("sea")) { m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
+}
+picker.value = ["light", "dark"].includes(read("theme", "auto")) ? read("theme", "auto") : "auto";
+picker.onchange = () => { try { localStorage.setItem("hypso.theme", JSON.stringify(picker.value)); } catch { /* */ } setTheme(picker.value); };
+dark.addEventListener("change", () => setTheme(picker.value)); setTheme(picker.value);
 function fail(e) { const box = $("#error"); box.textContent = e.message || e; box.hidden = false; }
 window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEventListener("error", e => fail(e.error || e.message));
 $("#basket-button").onclick = showBasket; window.addEventListener("hashchange", () => { const d = $("#basket"); if (d.open) d.close(); route(); });

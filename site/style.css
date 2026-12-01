@@ -1,5 +1,6 @@
 :root { --bg:#f4f6f8; --card:#fff; --ink:#15222e; --mute:#5d6d7c; --line:#d9e0e6; --accent:#0b6e8f; --accent-ink:#fff; --sea:#cfe0ea; --land:#eef0ea; --line1:#0b6e8f; --line2:#c2410c; --line3:#1f7a4d; --line4:#8b3fa0; --line5:#a16207; --line6:#be123c; }
-@media (prefers-color-scheme: dark) { :root { --bg:#0f171e; --card:#17222c; --ink:#e6edf3; --mute:#93a4b3; --line:#2a3947; --accent:#3fa7c9; --accent-ink:#06151c; --sea:#12202b; --land:#243341; --line1:#4fb8da; --line2:#f0894f; --line3:#5fc48f; --line4:#c48ad8; --line5:#e0b341; --line6:#f27a93; } }
+:root[data-theme="dark"] { --bg:#0f171e; --card:#17222c; --ink:#e6edf3; --mute:#93a4b3; --line:#2a3947; --accent:#3fa7c9; --accent-ink:#06151c; --sea:#12202b; --land:#243341; --line1:#4fb8da; --line2:#f0894f; --line3:#5fc48f; --line4:#c48ad8; --line5:#e0b341; --line6:#f27a93; color-scheme:dark; }
+:root[data-theme="light"] { color-scheme:light; }
 * { box-sizing: border-box; }
 body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); height:100vh; display:flex; flex-direction:column; }
 a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
@@ -38,7 +39,6 @@ table { border-collapse:collapse; width:100%; font-size:.84rem; } td, th { paddi
 dialog { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); width:min(760px,94vw); max-height:88vh; overflow:auto; } dialog::backdrop { background:#0008; }
 pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:.6rem; overflow:auto; max-height:240px; font-size:.78rem; }
 #error { position:fixed; inset:auto 1rem 1rem; background:#8c2323; color:#fff; padding:.6rem 1rem; border-radius:8px; z-index:9; }
-.maplibregl-popup-content { color:#15222e; }
 @media (max-width:900px) { .explorer { grid-template-columns:1fr; grid-template-rows:auto 55vh auto; height:auto; } .filters, .results { border:0; } .capture, .entries { grid-template-columns:1fr; } body { height:auto; min-height:100vh; } }
 
 .mapbar .fade{display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;margin:0}.mapbar .fade input{width:80px}
@@ -56,3 +56,8 @@ details { border:1px solid var(--line); border-radius:8px; background:var(--card
 .button { border:1px solid var(--line); border-radius:6px; padding:.25rem .6rem; background:var(--card); white-space:nowrap; } .downloads .line { border:1px solid var(--line); border-radius:8px; background:var(--card); padding:.4rem .7rem; margin:.4rem 0; }
 .downloads summary, .downloads .line { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; } .right { margin-left:auto; display:flex; gap:.7rem; align-items:center; font-variant-numeric:tabular-nums; } .downloads p { overflow-wrap:anywhere; }
 @media (max-width:900px) { .capture-page { grid-template-columns:minmax(0,1fr); } .side { position:static; max-height:none; border:0; } }
+.maplibregl-popup-content { background:var(--card); color:var(--ink); } .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color:var(--card); } .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color:var(--card); } .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color:var(--card); } .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color:var(--card); }
+[data-theme="dark"] .maplibregl-ctrl-group { background:var(--card); } [data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter:invert(1); } [data-theme="dark"] .maplibregl-ctrl-attrib { background:#0008; color:var(--ink); } [data-theme="dark"] .maplibregl-ctrl-attrib a { color:var(--ink); }
+#theme { white-space:nowrap; }
+.button.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); } .button:hover { text-decoration:none; filter:brightness(1.08); }
+.panel .actions { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; margin:.5rem 0; } .panel .actions .button, .panel .actions button { padding:.5rem .6rem; text-align:center; font-weight:600; } .panel .actions button { background:var(--card); color:var(--accent); } .panel .actions > :only-child { grid-column:1 / -1; }

@@ -3,12 +3,18 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HYPSO captures</title>
+<script>
+// before anything is drawn: the chosen mode, or the system's
+(function () { var m = null; try { m = JSON.parse(localStorage.getItem("hypso.theme")); } catch (e) {} if (m !== "light" && m !== "dark") m = "auto";
+  document.documentElement.dataset.theme = m === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : m; })();
+</script>
 <link rel="stylesheet" href="vendor/maplibre-gl.css"><link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <a class="brand" href="#/">HYPSO captures</a>
   <nav><a href="#/captures">Explore</a><a href="#/datasets">Datasets</a></nav>
+  <select id="theme" aria-label="Colour mode"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>
   <button id="basket-button" type="button">Order <span id="basket-count">0</span></button>
 </header>
 <main id="page"></main>

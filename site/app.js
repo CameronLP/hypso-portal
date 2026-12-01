@@ -71,6 +71,7 @@ function toggleBasket(names, on) { for (const n of names) on ? basket.items.add(
 function orderId(names) { let h = 0x811c9dc5; for (const ch of [...names].sort().join("\n")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0; return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z_${h.toString(16).padStart(8, "0")}`; }
 const orderSort = { key: "time", down: true };
 function showBasket() {
+  if (state.may !== "order") return;
   const box = $("#basket"), caps = [...basket.items].map(n => state.byName.get(n)).filter(Boolean);
   const kinds = [...new Set(caps.flatMap(c => filesOf(c).map(kind)))].sort();
   const chosen = caps.flatMap(c => filesOf(c).filter(p => basket.kinds.has(kind(p))).map(p => [c, p]));
@@ -90,7 +91,7 @@ function showBasket() {
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
     <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">Request processing of these</a>` : ""}</div>
-    ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}
+    ${state.user && state.may === "order" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}
     <pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
   if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; } } catch (err) { note.textContent = err.message; } };
   wireSetMenu(box, () => [...basket.items]);
@@ -154,7 +155,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   return map;
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
-const extras = () => ({ grid: false, labels: false, ...read("extras", {}) });
+const extras = () => ({ grid: false, labels: false, sites: true, ...read("extras", {}) });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
 function gridLines(map) {
@@ -205,10 +206,12 @@ function setOutlines(map, { hide = outlinesHidden(), only = null, line = 1 } = {
   map.setPaintProperty("fp-line", "line-opacity", hide ? 0 : inside(["*", line, ["coalesce", ["get", "line"], 1]], 0.06));
 }
 // the menu of what a map shows; the choices hold for all maps and are kept in this browser
+const showSites = map => map && map.getLayer("sites") && map.setLayoutProperty("sites", "visibility", extras().sites ? "visible" : "none");   // not the explorer, which has its Sites menu
+const SITES_TOO = `<label class="check"><input type="checkbox" data-show="sites"> cal/val sites</label>`;
 const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines</label>` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label></div></details>`;
-function wireShow(box, outlines) {
+function wireShow(box, outlines, sitesOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
-  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); } }; });
+  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); if (k === "sites") showSites(sitesOn()); } }; });
   const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; }; document.addEventListener("click", out);
 }
 function showOn(map, list) {
@@ -385,6 +388,8 @@ function matches(c, f) {
   }
   return true;
 }
+const degrees = (v, pos, neg) => `${Math.abs(v).toFixed(3)}° ${v < 0 ? neg : pos}`;
+const latlon = c => c.lat == null || c.lon == null ? "" : `${degrees(c.lat, "N", "S")}, ${degrees(c.lon, "E", "W")}`;   // centre of the capture
 const uniq = (list, get) => [...new Set(list.flatMap(get))].filter(Boolean).sort();
 const options = (values, now, names = {}) => `<option value="">any</option>` + values.map(v => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(names[v] || v)}</option>`).join("");
 
@@ -407,7 +412,7 @@ async function explorer(f, fixed) {
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
-    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (up to ${EXPLODE_MAX}). Off: always in the side bar"><input type="checkbox" id="ring"> explode view</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="viewfold" aria-expanded="true"></button><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${showMenu(`<label class="check" title="Where captures overlap: a ring of pictures on the map (up to ${EXPLODE_MAX}). Off: always in the side bar"><input type="checkbox" id="ring"> explode view</label>`)}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select><button type="button" id="full">Full screen</button></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
@@ -507,9 +512,24 @@ async function explorer(f, fixed) {
   window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) { if (chosen) choose(null); else closeSpot(); } });
   window.addEventListener("keydown", function arrows(e) {   // through the captures of the open place; before the map moves by them
     if (!document.body.contains(box)) return window.removeEventListener("keydown", arrows, true);
-    if (!spot || !["ArrowLeft", "ArrowRight"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest?.(".timeline, .modes") || $("#basket").open) return;
+    if (!spot || !["ArrowLeft", "ArrowRight"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest?.(".timeline, .modes, .grip") || $("#basket").open) return;
     e.preventDefault(); e.stopPropagation(); stepBy(e.key === "ArrowRight" ? 1 : -1);
   }, true);
+  // the width of the side bars: dragging their inner edge, or the arrow keys on it; kept in this browser
+  const WIDTHS = { filters: 250, results: 360 }, widths = { ...WIDTHS, ...read("widths", {}) };
+  const setWidth = (side, v, keep) => {
+    const other = side === "filters" ? "results" : "filters", room = box.clientWidth - (hidden[other] ? 0 : widths[other]) - 320;
+    widths[side] = Math.round(Math.max(170, Math.min(v, Math.max(170, room)))); box.style.setProperty("--w-" + side, widths[side] + "px"); if (keep) { try { localStorage.setItem("hypso.widths", JSON.stringify(widths)); } catch { /* */ } }
+  };
+  for (const [side, g] of [["filters", $(".grip.left")], ["results", $(".grip.right")]]) {
+    const at = e => side === "filters" ? e.clientX - box.getBoundingClientRect().left : box.getBoundingClientRect().right - e.clientX;
+    let off = null; setWidth(side, widths[side]);
+    g.onpointerdown = e => { if (e.button) return; off = at(e) - widths[side]; g.setPointerCapture(e.pointerId); g.classList.add("on"); e.preventDefault(); };
+    g.onpointermove = e => { if (off != null) setWidth(side, at(e) - off); };
+    g.onpointerup = g.onpointercancel = () => { if (off == null) return; off = null; g.classList.remove("on"); setWidth(side, widths[side], true); map.resize(); };
+    g.ondblclick = () => { setWidth(side, WIDTHS[side], true); map.resize(); };
+    g.onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); setWidth(side, widths[side] + (side === "filters" ? d : -d), true); map.resize(); };
+  }
   wireSetMenu($("#many"), () => tiles().map(c => c.name)); wireShow($(".mapbar"), outlines); outlines();
   const full = $("#full"); full.hidden = !box.requestFullscreen; full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen().catch(() => {});
   box.onfullscreenchange = () => { full.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; map.resize(); };
@@ -585,7 +605,7 @@ function fileTable(c, dataset) {
 // datasets of users
 const setOf = id => state.sets.find(x => String(x.id) === String(id));
 async function loadSets() { const list = await api("sets").catch(() => []); state.sets = list.map(x => ({ ...x, names: new Set(x.captures) })); }
-const mayMakeSets = () => state.user && state.user.role !== "viewer";
+const mayMakeSets = () => state.user && state.may === "order";
 function datasetMenu(names, label = "Add to dataset") { // a menu that adds captures to a dataset one may edit, or makes a new one
   if (!mayMakeSets() || !names) return "";
   return `<details class="setmenu"><summary>${label}</summary><div></div></details>`;
@@ -630,7 +650,7 @@ function datasetsPage() {
     ${mayMakeSets() ? `<form class="row save" id="newset"><input name="name" placeholder="Name of a new dataset" maxlength="80" required><input name="description" placeholder="Description" maxlength="2000">${state.user.publishes ? `<label class="check"><input type="checkbox" name="everyone" value="1"> for everyone</label>` : ""}<button class="primary">Make dataset</button><span class="problem" role="alert"></span></form>` : ""}<p><a href="#/captures">All captures, whatever the dataset</a></p></div>`;
   if ($("#newset")) onForm($("#newset"), async f => { const r = await api("sets/add", { name: f.name, description: f.description, everyone: !!f.everyone, captures: [] }); await loadSets(); location.hash = `#/sets/${r.id}`; });
 }
-const orderButton = c => c.processed ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
+const orderButton = c => c.processed && state.may === "order" ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
   return `<div class="panel card"><div class="row nowrap"><b>${esc(title(c))}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${datasetMenu([c.name])}${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
@@ -725,6 +745,7 @@ function productPage(el, c, dataset, now, files, sec, from) {
   if ((figs && figs.length) || flags.length) showSection($("#figs", el), { figures: figs || [], flags }, from);
 }
 function downloads(el, c, dataset, files, made, from) {
+  if (state.may === "view") { el.innerHTML = `<p class="mute">This account can view captures but not download files. An admin of the portal can change that.</p>`; return; }
   const group = (title, items) => items.length ? `<h3>${title}</h3><div class="downloads">${items.join("")}</div>` : "";
   const file = p => `<details><summary><span class="tag">${esc(p.level)}</span> <b>${esc([p.grp || p.level, p.label].filter(Boolean).join(" "))}</b> ${p.method ? `<span class="tag">${esc(METHODS[p.method] || p.method)}</span>` : ""}<span class="right">${size(p.size)} <a class="button" href="${url(c, p.file, dataset)}" download>Download</a></span></summary>
     <p>${esc(about(p))}${p.release_label ? `. Calibration release ${esc(p.release_label)}` : ""}</p><p class="mute">${esc(p.file.split("/").pop())}${p.sha256 ? `<br>sha256 ${esc(p.sha256)}` : ""}</p></details>`;
@@ -732,7 +753,7 @@ function downloads(el, c, dataset, files, made, from) {
   const by = l => files.filter(p => p.level === l).sort((a, b) => a.file < b.file ? -1 : 1).map(file), total = files.reduce((n, p) => n + p.size, 0);
   const csvs = made ? [...new Map(made.sections.flatMap(s => s.figures || []).filter(f => f.csv).map(f => [f.csv, f])).values()] : [];
   const src = f => from + f.split("/").map(encodeURIComponent).join("/");
-  el.innerHTML = `<div class="row"><p>${files.length} files, ${size(total)}. Several captures at once: <b>Add to order</b>, then Order.</p><button type="button" class="primary" id="whole" ${files.length ? "" : "disabled"}>Script for all files (curl)</button></div>
+  el.innerHTML = `<div class="row"><p>${files.length} files, ${size(total)}. <span class="ordering">Several captures at once: <b>Add to order</b>, then Order.</span></p><button type="button" class="primary" id="whole" ${files.length ? "" : "disabled"}>Script for all files (curl)</button></div>
     ${group("Level 1", [...by("L1A"), ...by("L1B"), ...by("L1C")])}${group("Level 2A", by("L2A"))}${group("Level 2B", by("L2B"))}
     ${group("Images", c.hasImages ? [plain("RGB map", url(c, "images/map.webp", dataset), "Web Mercator, north up"), plain("Full RGB", url(c, "images/rgb.webp", dataset), "the swath as recorded"), plain("Thumbnail", url(c, "images/thumb.webp", dataset), "")] : [])}
     ${group("Footprint", (made?.downloads || []).map(d => plain(d.split(".").pop() === "wkt" ? "WKT" : "GeoJSON", from + encodeURIComponent(d), "outline of the capture")))}
@@ -779,7 +800,7 @@ function previews(c, dataset, made, from, base) {
 }
 async function overview(el, c, dataset, made, from, base) {
   el.innerHTML = `<div class="capture"><div>
-    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one"])}${showMenu("", false)}</div></div>
+    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one"])}${showMenu(SITES_TOO, false)}</div></div>
     </div>
     <div><h3>About</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed. <a href="#/request/processing/${encodeURIComponent(c.name)}">Request processing</a></p>`}</div></div>
     ${quickFacts(c)}
@@ -789,7 +810,7 @@ async function overview(el, c, dataset, made, from, base) {
   const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
   let globe = read("globe", true); const gb = $("#globe"), label = () => { gb.textContent = globe ? "Flat map" : "3D globe"; }; label();
   gb.onclick = () => { globe = !globe; setGlobe(map, globe); label(); };
-  wireBase(map); wireShow($(".mapbar"));
+  wireBase(map); wireShow($(".mapbar"), null, () => map); showSites(map);
 }
 
 // ---------------------------------------------------------------- the analysis of a capture
@@ -864,7 +885,7 @@ async function inboxPage() {
 }
 async function whoAmI() {
   const before = state.user?.name;
-  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required);
+  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
   document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in";
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
@@ -904,7 +925,7 @@ function toCsv(list) {
   return [COLUMNS.map(k => cell(k[1])), ...list.map(c => COLUMNS.map(k => cell(k[2](c))))].map(r => r.join(",")).join("\r\n") + "\r\n";
 }
 const csvName = list => `hypso_captures_${orderId(list.map(c => c.name))}.csv`;
-function saveCsv(list) { saveText(csvName(list), "\ufeff" + toCsv(list)); }
+function saveCsv(list) { if (state.may === "view") return; saveText(csvName(list), "\ufeff" + toCsv(list)); }
 function listPage(f) {
   const saved = read("columns", null), on = new Set(Array.isArray(saved) ? saved : COLUMNS.filter(k => k[4]).map(k => k[0])); on.add("name");
   let key = COLUMNS.some(k => k[0] === f.sort) ? f.sort : "time", down = f.dir ? f.dir === "down" : key === "time", room = 200, found = [];
@@ -940,8 +961,8 @@ function listPage(f) {
 
 // ---------------------------------------------------------------- requests: processing of captures, and new targets. A person decides on
 // them (python -m portal.accounts requests); nothing starts by itself.
-const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${what}</h1><p>${state.user ? "Your account cannot make requests (viewer)." : `Requests need an account. <a href="#/account">Sign in</a>, or ask the ${LAB} for an invitation.`}</p></div>`; };
-const mayRequest = () => state.user && state.user.role !== "viewer";
+const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${what}</h1><p>${state.user ? `Your account (${esc(state.user.role)}) cannot make requests. An admin can change that.` : `Requests need an account. <a href="#/account">Sign in</a>, or ask the ${LAB} for an invitation.`}</p></div>`; };
+const mayRequest = () => state.user && state.may === "order";
 const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];
 let onServers = null;                        // the captures on the HYPSO servers: { name, sat, time, target }, newest first
 async function serverCaptures() {
@@ -994,7 +1015,7 @@ async function editRequest(id) {
   const r = [...own, ...managed].find(x => String(x.id) === String(id)); if (!r || !canEdit(r)) { page.innerHTML = `<div class="home account"><h1>Edit request</h1><p>This request does not exist, or cannot be changed (any more) by you. <a href="#/account/requests">Requests</a></p></div>`; return; }
   return r.kind === "target" ? requestTarget(r) : requestProcessing(null, r);
 }
-const canEdit = r => { const u = state.user; if (!u) return false; if (r.user === u.name && r.status === "new") return u.role !== "viewer"; return (u.role === "admin" || (u.approves.includes(r.kind) && r.user !== u.name)) && ["new", "accepted", "failed"].includes(r.status); };
+const canEdit = r => { const u = state.user; if (!u) return false; if (r.user === u.name && r.status === "new") return state.may === "order"; return (u.role === "admin" || (u.approves.includes(r.kind) && r.user !== u.name)) && ["new", "accepted", "failed"].includes(r.status); };
 const editButton = r => canEdit(r) ? `<a class="button" href="#/request/edit/${r.id}">Edit</a>` : "";
 async function requestTarget(edit) {
   if (!mayRequest() && !edit) return needAccount("Request a target");
@@ -1023,7 +1044,7 @@ function galleryPage(f) {
   let all = every.filter(c => has(c, set.product)); if (!all.length) { set.product = "l1c"; all = every; }
   if (!all.length) { page.innerHTML = `<div class="home"><h1>Gallery</h1><p>No pictures ${Object.keys(f).length ? "for this search" : "yet"}. <a href="#/captures">Explore</a></p></div>`; return; }
   page.innerHTML = `<div class="gallery"><div class="stagebar bar"><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button>
-      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><span id="gbase" hidden>${baseControl()}${showMenu()}</span><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
+      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><span id="gbase" hidden>${baseControl()}${showMenu(SITES_TOO)}</span><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
     <div class="stage" id="stage" tabindex="0" aria-roledescription="slideshow"><div id="gmap" hidden></div><img id="gpic" alt=""><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div></div>`;
   let list = [], at = 0, timer = null, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
@@ -1037,7 +1058,7 @@ function galleryPage(f) {
     if (!map) {
       map = makeMap(box, { globe: set.view === "globe" }); map.keyboard.disable(); map.scrollZoom.disable(); await ready(map); if (!document.body.contains(box)) return;
       for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none");
-      setOutlines(map, { line: 0.35 }); showOn(map, all); wireBase(map); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
+      setOutlines(map, { line: 0.35 }); showSites(map); showOn(map, all); wireBase(map); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
     }
     if (!over) return;                          // still loading: the first picture comes when it is there
     if (n !== shown) return;
@@ -1048,7 +1069,7 @@ function galleryPage(f) {
     caption(c); clearTimeout(timer); $(".gbar i").style.transition = "none"; $(".gbar i").style.width = "0";
     if (took && cam) { map.flyTo({ ...cam, duration: took, curve: 1.5, essential: true }); let once = false; const end = () => { if (!once) { once = true; if (n === shown) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); run(); }
   }
-  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? c.name : `${at + 1} of ${list.length}`; }
+  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? c.name : `${at + 1} of ${list.length}`; }
   function show() {
     const c = list[at], n = ++shown, img = new Image(); $("#gbase").hidden = !onMap();
     if (onMap()) { const next = list[(at + 1) % list.length]; new Image().src = src(next); return fly(c, n).catch(fail); }
@@ -1062,7 +1083,7 @@ function galleryPage(f) {
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
   $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); arrange(); show(); }; $("#gview").onchange = e => { set.view = e.target.value; keepSet(); e.target.blur(); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); run(); };
   $("#gproduct").onchange = e => { set.product = e.target.value; keepSet(); e.target.blur(); const now = list[at]; all = every.filter(c => has(c, set.product)); list = []; arrange(); const i = list.indexOf(now); if (i >= 0) at = i; if (over) { over.reset(); showOn(map, all); } show(); };
-  wireShow($("#gbase"), () => map && over && setOutlines(map, { line: 0.35 }));
+  wireShow($("#gbase"), () => map && over && setOutlines(map, { line: 0.35 }), () => map);
   const stage = $("#stage"); $("#gfull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.().catch(() => {});
   const keys = e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f") $("#gfull").click(); };
   window.addEventListener("keydown", keys);
@@ -1129,9 +1150,9 @@ async function adminPage(tab = "users") {
   const link = token => `${location.href.split("#")[0]}#/join/${token}`;
   const showLink = (who, token) => { const box = $("#link"); box.innerHTML = `<p>Give this link to <b>${esc(who)}</b>. It works once, for 7 days. Anyone who has it can set the password.</p><div class="row nowrap"><pre>${esc(link(token))}</pre><button type="button" data-copy-link>Copy</button></div>`; $("[data-copy-link]").onclick = async e => { try { await navigator.clipboard.writeText(link(token)); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select it"; } }; box.hidden = false; };
   if (tab === "users") {
-    el.innerHTML = `<form class="row save" id="inv"><input name="name" placeholder="Name (a-z 0-9 . _ -)" required maxlength="32"><select name="role" aria-label="Role"><option>member</option><option>viewer</option><option>admin</option></select><button class="primary">Invite</button><span class="problem" role="alert"></span></form><div id="link" class="card" hidden></div>
-      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Approves, may</th><th>State</th><th>Last sign in</th><th></th></tr></thead><tbody>${d.users.map(u => `<tr data-u="${esc(u.name)}"><td><b>${esc(u.name)}</b>${u.name === state.user.name ? " (you)" : ""}</td><td>${u.name === state.user.name ? esc(u.role) : `<select data-role aria-label="Role of ${esc(u.name)}">${["viewer", "member", "admin"].map(r => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`}</td><td>${["processing", "target"].map(k => `<label class="check small"><input type="checkbox" data-approve value="${k}" ${u.approves.split(" ").includes(k) ? "checked" : ""}> ${k}</label>`).join("")}<label class="check small"><input type="checkbox" data-publish ${u.publishes || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> publish datasets</label><label class="check small"><input type="checkbox" data-starter ${u.starts || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> start processing</label></td><td>${u.enabled ? (u.joined ? "active" : "invited") : "<b>disabled</b>"}</td><td>${esc(ago(u.last_login))}</td><td class="acts">${u.name === state.user.name ? "" : `<button data-reset>Reset link</button> <button data-en="${u.enabled ? 0 : 1}">${u.enabled ? "Disable" : "Enable"}</button> <button data-rm>Remove</button>`}</td></tr>`).join("")}</tbody></table></div>
-      <p class="mute small">Viewer: looks. Member: also saves orders and makes requests. Admin: also this page. Approves: whoever is ticked is told of new requests of that kind (a number beside their name at the top) and approves or denies them, whatever their role; not their own. Start processing: approvers of processing with this can also queue or run what was approved. Disabling ends the account's sessions. Removing deletes its orders and requests.</p>`;
+    el.innerHTML = `<form class="row save" id="inv"><input name="name" placeholder="Name (a-z 0-9 . _ -)" required maxlength="32"><select name="role" aria-label="Role"><option>member</option><option>downloader</option><option>viewer</option><option>admin</option></select><button class="primary">Invite</button><span class="problem" role="alert"></span></form><div id="link" class="card" hidden></div>
+      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Approves, may</th><th>State</th><th>Last sign in</th><th></th></tr></thead><tbody>${d.users.map(u => `<tr data-u="${esc(u.name)}"><td><b>${esc(u.name)}</b>${u.name === state.user.name ? " (you)" : ""}</td><td>${u.name === state.user.name ? esc(u.role) : `<select data-role aria-label="Role of ${esc(u.name)}">${["viewer", "downloader", "member", "admin"].map(r => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`}</td><td>${["processing", "target"].map(k => `<label class="check small"><input type="checkbox" data-approve value="${k}" ${u.approves.split(" ").includes(k) ? "checked" : ""}> ${k}</label>`).join("")}<label class="check small"><input type="checkbox" data-publish ${u.publishes || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> publish datasets</label><label class="check small"><input type="checkbox" data-starter ${u.starts || u.role === "admin" ? "checked" : ""} ${u.role === "admin" ? "disabled" : ""}> start processing</label></td><td>${u.enabled ? (u.joined ? "active" : "invited") : "<b>disabled</b>"}</td><td>${esc(ago(u.last_login))}</td><td class="acts">${u.name === state.user.name ? "" : `<button data-reset>Reset link</button> <button data-en="${u.enabled ? 0 : 1}">${u.enabled ? "Disable" : "Enable"}</button> <button data-rm>Remove</button>`}</td></tr>`).join("")}</tbody></table></div>
+      <p class="mute small">Viewer: looks only, no downloads, orders or requests. Downloader: looks and downloads, no orders or requests. Member: also orders, requests and datasets. Admin: also this page. Approves: whoever is ticked is told of new requests of that kind (a number beside their name at the top) and approves or denies them, whatever their role; not their own. Start processing: approvers of processing with this can also queue or run what was approved. Disabling ends the account's sessions. Removing deletes its orders and requests.</p>`;
     onForm($("#inv"), async f => { const r = await api("admin/invite", f); await adminPage("users"); showLink(f.name, r.token); });
     el.querySelectorAll("tr[data-u]").forEach(tr => { const n = tr.dataset.u, q = s => $(s, tr); if (q("[data-role]")) q("[data-role]").onchange = e => act("role", { name: n, role: e.target.value }); if (q("[data-starter]")) q("[data-starter]").onchange = e => act("starter", { name: n, on: e.target.checked }); if (q("[data-publish]")) q("[data-publish]").onchange = e => act("publisher", { name: n, on: e.target.checked }); tr.querySelectorAll("[data-approve]").forEach(b => b.onchange = () => act("approver", { name: n, kinds: [...tr.querySelectorAll("[data-approve]:checked")].map(x => x.value) }, async () => { await whoAmI(); adminPage(tab); })); if (q("[data-reset]")) q("[data-reset]").onclick = () => act("reset", { name: n }, r => showLink(n, r.token)); if (q("[data-en]")) q("[data-en]").onclick = e => act("enabled", { name: n, enabled: +e.target.dataset.en }); if (q("[data-rm]")) q("[data-rm]").onclick = () => { if (confirm(`Remove ${n}, with its orders and requests?`)) act("remove", { name: n }); }; });
   } else if (tab === "jobs") {
@@ -1276,7 +1297,7 @@ async function frontMap(list) {
   let at = 0, timer = null, playing = !calm, turn = 0, globe = read("frontGlobe", true), over = null;
   const map = makeMap($(".map", box), { globe }); map.scrollZoom.disable(); map.keyboard.disable(); map.touchZoomRotate.disableRotation();
   const fold = () => $(".maplibregl-ctrl-attrib", box)?.classList.remove("maplibregl-compact-show"); map.once("load", () => setTimeout(fold, 50));
-  const bar = $(".gbar i", box), caption = c => { const a = $("#lcap"); a.href = `#/captures/${encodeURIComponent(c.name)}`; a.innerHTML = `<small>${at ? `${at + 1} of the ${list.length} newest captures` : "Most recent capture"}</small><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span><small>${esc(c.name)}</small>${tags(c)}`; };
+  const bar = $(".gbar i", box), caption = c => { const a = $("#lcap"); a.href = `#/captures/${encodeURIComponent(c.name)}`; a.innerHTML = `<small>${at ? `${at + 1} of the ${list.length} newest captures` : "Most recent capture"}</small><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span><small>${esc(c.name)}</small>${latlon(c) ? `<small>${latlon(c)}</small>` : ""}${tags(c)}`; };
   const wait = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; if (!playing || list.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${FRONT_SECONDS}s linear`; bar.style.width = "100%"; timer = setTimeout(() => go(1), FRONT_SECONDS * 1000); };
   function show(first) {
     const c = list[at], n = ++turn, pad = { top: 50, bottom: 150, left: 30, right: 30 }, b = bounds([c]), next = list[(at + 1) % list.length]; caption(c); over.set({ chosen: c }); new Image().src = url(next, "images/map.webp");
@@ -1289,7 +1310,7 @@ async function frontMap(list) {
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (over) wait(); }; document.addEventListener("visibilitychange", hide);
   gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
   await ready(map); if (!document.body.contains(box)) return;
-  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 })); setBase(map, baseStart());
+  for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 }), () => map); showSites(map); setBase(map, baseStart());
   showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 }); show(true);
   $("#lprev").onclick = () => go(-1); $("#lnext").onclick = () => go(1); $("#lplay").onclick = () => { playing = !playing; label(); wait(); };
   $("#lglobe").onclick = () => { globe = !globe; map.setProjection({ type: globe ? "globe" : "mercator" }); label(); try { localStorage.setItem("hypso.frontGlobe", JSON.stringify(globe)); } catch { /* */ } };
@@ -1300,7 +1321,7 @@ function home() {
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="front"><div class="frontleft"><div class="entries"><a class="entry" href="#/captures">${icon("globe")}<span><b>Explore</b>Map and globe, filters and timeline</span></a><a class="entry" href="#/list">${icon("list")}<span><b>List</b>All captures as a sortable table, with CSV</span></a><a class="entry" href="#/gallery">${icon("play")}<span><b>Gallery</b>Slideshow of captures, in order or at random</span></a><a class="entry" href="#/datasets">${icon("layers")}<span><b>Datasets</b>Captures grouped for a purpose</span></a></div>
-    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button>${showMenu()}</div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
+    <div class="entries second"><a class="entry quiet" href="#/request/target">${icon("target")}<span><b>Request a target</b>A place that HYPSO should capture</span></a><a class="entry quiet" href="#/request/processing">${icon("process")}<span><b>Request processing</b>Atmospheric correction of captures</span></a></div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map"><div class="map"></div><div class="lbar"><button type="button" id="lprev" aria-label="Newer">‹</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" aria-label="Older">›</button><button type="button" id="lglobe"></button>${showMenu(SITES_TOO)}</div><a class="lcap" id="lcap"></a><div class="gbar"><i></i></div></section>` : ""}</div>
     <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="cards">${state.datasets.map(datasetCard).join("")}</div></details>
     <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute" id="newcount"></span></summary><div class="row pager"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button></div><div class="thumbs" id="newtiles" tabindex="-1"></div></details>
     <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><p><button type="button" id="again">Refresh</button></p><div class="thumbs" id="randoms"></div></details></div>`;

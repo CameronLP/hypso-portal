@@ -2,7 +2,7 @@
 
 Accounts exist by invitation only: ``invite NAME`` prints a one-time link with which that person sets their own password, so
 nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes), saved
-orders, requests, messages, and what the person chooses to write into their profile and settings. Roles: viewer (looks), member (also saves orders and makes requests), admin (manages).
+orders, requests, messages, and what the person chooses to write into their profile and settings. Roles: viewer (looks only), downloader (also downloads), member (also orders and requests), admin (manages).
 Besides, anybody can be an approver of processing or target requests: told of new ones, and approves or denies them; and may be allowed to
 publish datasets (make them visible to everyone), as admins are.
 """
@@ -20,7 +20,13 @@ import threading
 import time
 from pathlib import Path
 
-ROLES = ("viewer", "member", "admin")
+ROLES = ("viewer", "downloader", "member", "admin")
+
+
+def may(role: str) -> str:
+    """What a role may do with captures: view, download (and view), or order (and download, request)."""
+    return {"viewer": "view", "downloader": "download"}.get(role, "order")
+
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,31}")
 SESSION_DAYS, INVITE_DAYS, MIN_PASSWORD, MAX_PASSWORD = 30, 7, 10, 200
 SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
@@ -308,8 +314,8 @@ class Accounts:
         return value
 
     def add_set(self, user: dict, data: dict) -> int:
-        if user["role"] == "viewer":
-            raise AccountError("viewers cannot make datasets")
+        if may(user["role"]) != "order":
+            raise AccountError("your account cannot make datasets")
         (name, text), captures = self._set_texts(data), self._set_captures(data.get("captures", []))
         if data.get("everyone") and not user["publishes"]:
             raise AccountError("you may not make datasets for everyone")
@@ -376,8 +382,8 @@ class Accounts:
 
     def save_order(self, user: dict, name, items, kinds) -> int:
         ok = lambda x, n: isinstance(x, list) and len(x) <= n and all(isinstance(v, str) and len(v) <= 120 for v in x)  # noqa: E731
-        if user["role"] == "viewer":
-            raise AccountError("viewers cannot save orders")
+        if may(user["role"]) != "order":
+            raise AccountError("your account cannot save orders")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not ok(items, 5000) or not items or not ok(kinds, 100):
             raise AccountError("an order needs a name and captures")
         with self._db() as db:
@@ -468,8 +474,8 @@ class Accounts:
 
     # ---- requests: kept for a person to decide; nothing starts by itself
     def add_request(self, user: dict, kind, data, known=None) -> int:
-        if user["role"] == "viewer":
-            raise AccountError("viewers cannot make requests")
+        if may(user["role"]) != "order":
+            raise AccountError("your account cannot make requests")
         clean = check_request(kind, data, known)
         with self._db() as db:
             if db.execute("SELECT count(*) FROM requests WHERE user = ? AND status = 'new'", (user["id"],)).fetchone()[0] >= 50:
@@ -530,7 +536,7 @@ class Accounts:
     def may_edit(self, user: dict, request: dict) -> bool:
         """One's own while nobody has answered; who manages such requests (not their own), until processing is under way or over."""
         if request["user"] == user["name"] and request["status"] == "new":
-            return user["role"] != "viewer"
+            return may(user["role"]) == "order"
         manages = user["role"] == "admin" or (request["kind"] in user["approves"] and request["user"] != user["name"])
         return manages and request["status"] in ("new", "accepted", "failed")
 

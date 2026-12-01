@@ -25,7 +25,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from portal.accounts import AccountError, Accounts
+from portal.accounts import AccountError, Accounts, may
 from portal.admin import Jobs, system
 from portal.reports import MARKER, report_dir
 from portal.runs import Runs
@@ -87,6 +87,7 @@ class Handler(SimpleHTTPRequestHandler):
     runs: Runs
     root: Path
     require_login: bool = False
+    visitors: str = "order"
     secure: bool = False
     protocol_version = "HTTP/1.1"
 
@@ -102,7 +103,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
-                            "required": self.require_login}, body)
+                            "required": self.require_login, "may": self.may(user)}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -153,6 +154,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path is None or not path.is_file():
             self.send_error(404)
             return
+        # view only: pictures and pages, no data files
+        if parts and ((parts[0] == "files" and not parts[3:4] == ["images"]) or (parts[0] in ("reports", "swaths") and path.suffix not in (".png", ".webp", ".jpg", ".svg", ".json", ".html"))) and self.may(self.user()) == "view":
+            self.send_json({"error": "your account can view but not download"}, body, 403)
+            return
         size = path.stat().st_size
         start, end, status = 0, size - 1, 200
         match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
@@ -193,6 +198,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def user(self):
         return self.accounts.user(self.token())
+
+    def may(self, user) -> str:
+        return may(user["role"]) if user else self.visitors
 
     def cookie(self, token: str | None) -> str:
         age = 30 * 86400 if token else 0
@@ -333,13 +341,13 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path = Path("~/HYPSO/reports"),
-                accounts: Path = Path("~/HYPSO/portal/accounts.sqlite"), require_login: bool = False, secure: bool = False, tree: Path | None = None) -> ThreadingHTTPServer:
+                accounts: Path = Path("~/HYPSO/portal/accounts.sqlite"), require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order") -> ThreadingHTTPServer:
     catalog, reports = Path(catalog).expanduser(), Path(reports).expanduser()
     root = reports.parent
     tree = tree or Path(__file__).resolve().parents[2]
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
     handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people),
-                   "accounts": people, "require_login": require_login, "secure": secure})
+                   "accounts": people, "require_login": require_login, "secure": secure, "visitors": visitors})
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -366,12 +374,13 @@ def main(argv=None) -> int:
     parser.add_argument("--port", type=int, default=8123)
     parser.add_argument("--accounts", type=Path, default=Path("~/HYPSO/portal/accounts.sqlite"))
     parser.add_argument("--require-login", action="store_true", help="nothing is shown without an account")
+    parser.add_argument("--visitors", choices=("view", "download", "order"), default="order", help="what is possible without an account (requests never are)")
     parser.add_argument("--behind-https", action="store_true", help="a proxy in front of this serves https")
     parser.add_argument("--reload", action="store_true", help="start again when the server's code changes (development)")
     args = parser.parse_args(argv)
     if args.host not in ("127.0.0.1", "localhost", "::1") and not args.behind_https:
         parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
-    server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https)
+    server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors)
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
     threading.Thread(target=server.RequestHandlerClass.runs.follow_forever, daemon=True).start()
     if args.reload:

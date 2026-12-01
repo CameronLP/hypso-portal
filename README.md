@@ -47,9 +47,11 @@ can be downloaded. Everything is bundled; only the base maps of others (OpenStre
 
 ## Accounts
 
-By invitation; looking needs none unless the server runs with `--require-login`.
+By invitation; looking needs none unless the server runs with `--require-login`. Roles: viewer (looks only), downloader (also
+downloads), member (also orders, requests, datasets), admin. Visitors without an account may download unless the server runs with
+`--visitors view` (or `--require-login`): without one of these a viewer only has to sign out to download.
 
-    python -m portal.accounts invite NAME [--role viewer|member|admin]   # prints a one-time link to give to that person
+    python -m portal.accounts invite NAME [--role viewer|downloader|member|admin]   # prints a one-time link to give to that person
     python -m portal.accounts list
     python -m portal.accounts disable|enable|reset NAME
     python -m portal.accounts role NAME ROLE
@@ -75,7 +77,7 @@ For other machines put https in front of the server and add `--host ADDRESS --be
 
 | | |
 |---|---|
-| `site/` | the website: `index.html`, `app.js`, `style.css`; `vendor/` MapLibre, topojson, Natural Earth, tz-lookup |
+| `site/` | the website: `index.html`, `app.js`, `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
 | `portal/` | server, accounts, analysis pages, facts, places, sites |
 | `src/` | the analysis and the older reports: `hypso2_analyze.py`, `analysis/`, `reports/` |
 | `tests/` | `python -m pytest tests` |

@@ -36,7 +36,7 @@ STATUSES = ("new", "accepted", "running", "done", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 
 
-DAY, CAPTURE = re.compile(r"\d{4}-\d{2}-\d{2}"), re.compile(r"[A-Za-z0-9_.-]{3,120}")
+DAY, CAPTURE = re.compile(r"\d{4}-\d{2}-\d{2}"), re.compile(r"[A-Za-z0-9_.-]{3,120} HYPSO-[12]")      # as in a capture list: name satellite
 
 
 class AccountError(Exception):
@@ -190,10 +190,10 @@ class Accounts:
                               (user["id"], name.strip(), self.clock(), json.dumps(items), json.dumps(kinds))).lastrowid
 
     # ---- requests: kept for a person to decide; nothing starts by itself
-    def add_request(self, user: dict, kind, data) -> int:
+    def add_request(self, user: dict, kind, data, known=None) -> int:
         if user["role"] == "viewer":
             raise AccountError("viewers cannot make requests")
-        clean = check_request(kind, data)
+        clean = check_request(kind, data, known)
         with self._db() as db:
             if db.execute("SELECT count(*) FROM requests WHERE user = ? AND status = 'new'", (user["id"],)).fetchone()[0] >= 50:
                 raise AccountError("50 open requests at most")
@@ -225,8 +225,8 @@ class Accounts:
                 raise AccountError("no such order")
 
 
-def check_request(kind, data) -> dict:
-    """The request, cleaned; AccountError when something is missing or wrong."""
+def check_request(kind, data, known=None) -> dict:
+    """The request, cleaned; AccountError when something is missing or wrong. known(satellite, name): is there such a capture?"""
     if not isinstance(data, dict):
         raise AccountError("not a request")
     text = lambda k, n: data[k].strip() if isinstance(data.get(k), str) and len(data[k]) <= n else None  # noqa: E731
@@ -238,6 +238,9 @@ def check_request(kind, data) -> dict:
         captures, methods = data.get("captures"), data.get("methods")
         if not isinstance(captures, list) or not 1 <= len(captures) <= 500 or not all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in captures):
             raise AccountError("choose 1 to 500 captures")
+        missing = [c for c in captures if known and not known(*reversed(c.split(" ")))]
+        if missing:
+            raise AccountError(f"not on the servers: {', '.join(missing[:5])}")
         if not isinstance(methods, list) or not methods or any(m not in METHODS for m in methods):
             raise AccountError("choose atmospheric correction methods: " + ", ".join(METHODS))
         return {"captures": sorted(set(captures)), "methods": sorted(set(methods)), "mask": bool(data.get("mask", True)), "reason": reason}

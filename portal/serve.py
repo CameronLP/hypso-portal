@@ -68,6 +68,15 @@ def available_reports(catalog: Path, reports: Path) -> list[str]:
     return [f"{d}/{c}" for d, c, folder in rows if report_dir(reports, folder, c) in made]
 
 
+def known_captures(reports: Path):
+    """known(satellite, name) from the list of portal.server_captures; None without a list (nothing is checked then)."""
+    try:
+        lists = {k: set(v) for k, v in json.loads((reports / "server_captures.json").read_text())["captures"].items()}
+    except (OSError, ValueError, KeyError):
+        return None
+    return lambda satellite, name: name in lists.get(satellite, ())
+
+
 class Handler(SimpleHTTPRequestHandler):
     catalog: Path
     reports: Path
@@ -203,7 +212,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "orders":
                 self.send_json({"id": a.save_order(user, data.get("name"), data.get("items"), data.get("kinds"))}, True)
             elif action == "requests":
-                self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"))}, True)
+                self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
             elif action == "requests/withdraw":
                 a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
                 self.send_json({"ok": True}, True)

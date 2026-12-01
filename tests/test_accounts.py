@@ -80,17 +80,21 @@ def test_requests(accounts):
     ann = accounts.user(accounts.join(accounts.invite("ann"), "a long password"))
     bob = accounts.user(accounts.join(accounts.invite("bob", "viewer"), "a long password"))
     a = accounts.add_request(ann, "target", TARGET)
-    b = accounts.add_request(ann, "processing", {"captures": ["venice_2025-03-04T10-38-05Z"], "methods": ["dps"], "reason": "test"})
+    b = accounts.add_request(ann, "processing", {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2"], "methods": ["dps"], "reason": "test"})
     assert [r["id"] for r in accounts.requests(ann)] == [b, a] and accounts.requests(bob) == [] and len(accounts.requests()) == 2
     for kind, change in (("target", {"lat": 95}), ("target", {"lon": float("nan")}), ("target", {"lat": True}), ("target", {"to": "2026-01-01"}), ("target", {"reason": ""}),
                          ("target", {"name": "x" * 99}), ("processing", {}), ("nothing", {})):
         with pytest.raises(AccountError):
             accounts.add_request(ann, kind, {**TARGET, **change})
-    for captures, methods in (([], ["dps"]), (["../x y"], ["dps"]), (["venice_1"], ["rm"]), ("venice_1", ["dps"])):
+    for captures, methods in (([], ["dps"]), (["../x y"], ["dps"]), (["venice_1 HYPSO-2"], ["rm"]), ("venice_1 HYPSO-2", ["dps"]), (["venice_1"], ["dps"]), (["venice_1 HYPSO-3"], ["dps"])):
         with pytest.raises(AccountError):
             accounts.add_request(ann, "processing", {"captures": captures, "methods": methods, "reason": "x"})
     with pytest.raises(AccountError):
         accounts.add_request(bob, "target", TARGET)
+    ask = {"captures": ["venice_1 HYPSO-2"], "methods": ["dps"], "reason": "x"}
+    with pytest.raises(AccountError, match="not on the servers"):
+        accounts.add_request(ann, "processing", ask, lambda satellite, name: satellite == "HYPSO-1")
+    accounts.withdraw_request(ann, accounts.add_request(ann, "processing", ask, lambda satellite, name: (satellite, name) == ("HYPSO-2", "venice_1")))
     with pytest.raises(AccountError):
         accounts.withdraw_request(bob, a)
     accounts.set_request(a, "accepted", "planned")

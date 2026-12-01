@@ -142,3 +142,6 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 
 .icon { width:1.4em; height:1.4em; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
 .entry { display:flex; gap:1rem; align-items:center; } .entry .icon { width:2.6rem; height:2.6rem; } .entry.quiet .icon { width:2rem; height:2rem; color:var(--accent); } .fold summary { display:flex; align-items:center; gap:.1rem; list-style:none; } .fold summary::-webkit-details-marker { display:none; } .fold summary .icon { color:var(--accent); margin-right:.4rem; } .fold summary::after { content:"\25B8"; margin-left:auto; color:var(--mute); } .fold[open] > summary::after { content:"\25BE"; }
+
+.pickpage { max-width:1200px; } .picker { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:1rem; margin-bottom:1rem; } .picklist { list-style:none; margin:.3rem 0 0; padding:0; height:330px; overflow:auto; border:1px solid var(--line); border-radius:8px; } .picklist li { padding:.2rem .5rem; border-bottom:1px solid var(--line); font-size:.86rem; } button.small { font-size:.8rem; padding:.2rem .5rem; } .account .picker input, .account .picker select { width:100%; }
+.picklist .check input { width:auto; } @media (max-width:900px) { .picker { grid-template-columns:minmax(0,1fr); } .picklist { height:240px; } }

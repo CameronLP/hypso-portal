@@ -37,6 +37,7 @@ After an update of the site: reload the page with Ctrl+Shift+R; after an update 
 | `reports/facts.json` quick facts | `python -m portal.facts`, seconds per capture |
 | `reports/places.json` place names | `python -m portal.places`, from Nominatim, one request per second and each place once |
 | `reports/sites.json` matchup sites, tags | `python -m portal.sites <hypso-calval>/configs/sites.yaml` |
+| `reports/server_captures.json` captures on the HYPSO servers, for requests | `python -m portal.server_captures`, seconds, needs hypso-workflow |
 | `portal/accounts.sqlite` accounts | `python -m portal.accounts` |
 
 Only the catalog is required; what else is missing is simply not shown. Run the commands again after new captures: each does

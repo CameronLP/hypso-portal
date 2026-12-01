@@ -706,17 +706,48 @@ function listPage(f) {
 const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${what}</h1><p>${state.user ? "Your account cannot make requests (viewer)." : `Requests need an account. <a href="#/account">Sign in</a>, or ask the ${LAB} for an invitation.`}</p></div>`; };
 const mayRequest = () => state.user && state.user.role !== "viewer";
 const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];
-function requestProcessing(first) {
+let onServers = null;                        // the captures on the HYPSO servers: { name, sat, time, target }, newest first
+async function serverCaptures() {
+  if (!onServers) {
+    const x = await fetch("reports/server_captures.json").then(r => { if (!r.ok) throw Error("the list of the servers' captures is not there yet"); return r.json(); });
+    onServers = Object.entries(x.captures).flatMap(([sat, names]) => names.map(name => { const m = /^(.*)_(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)Z$/.exec(name); return { name, sat, target: m ? m[1] : name, time: m ? `${m[2]} ${m[3]}:${m[4]}:${m[5]}` : "" }; })).sort((a, b) => a.time < b.time ? 1 : -1);
+    onServers.made = x.made;
+  }
+  return onServers;
+}
+async function requestProcessing(first) {
   if (!mayRequest()) return needAccount("Request processing");
-  const start = first && state.byName.has(first) ? [first] : [...basket.items];
-  page.innerHTML = `<div class="home account wide"><h1>Request processing</h1><p class="mute">Atmospheric correction of captures. A person decides; you see the answer in your account.</p>
-    <form><label for="captures">Captures, one per line (those of your order are filled in)</label><textarea id="captures" name="captures" rows="8" spellcheck="false" required>${esc(start.join("\n"))}</textarea><p class="mute small" id="known"></p>
-    <fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" checked> ${t}</label>`).join("")}</fieldset>
+  const at = location.hash; let all; try { all = await serverCaptures(); } catch (e) { page.innerHTML = `<div class="home account"><h1>Request processing</h1><p>${esc(e.message)}</p></div>`; return; }
+  if (location.hash !== at) return;
+  const key = c => `${c.name} ${c.sat}`, byKey = new Map(all.map(c => [key(c), c])), chosen = new Set();
+  const start = first ? [first] : [...basket.items]; for (const n of start) { const c = state.byName.get(n), sat = c && c.satellite, k = all.find(x => x.name === n && (!sat || x.sat === sat)); if (k) chosen.add(key(k)); }
+  const count = sat => all.filter(c => c.sat === sat).length;
+  page.innerHTML = `<div class="home account wide pickpage"><h1>Request processing</h1><p class="mute">Choose captures from the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. A person decides; you see the answer in your account.</p>
+    <div class="picker"><section class="card" aria-label="Captures on the servers"><div class="pair" id="find"><input name="q" placeholder="Target, name or date" aria-label="Search"><select name="sat" aria-label="Satellite"><option value="">both satellites</option><option>HYPSO-1</option><option>HYPSO-2</option></select><input type="date" name="from" aria-label="From"><input type="date" name="to" aria-label="To"></div>
+      <p class="row small"><span id="hits" class="mute"></span><button type="button" id="all" class="small"></button></p><ul class="picklist" id="hitlist"></ul></section>
+    <section class="card" aria-label="Chosen"><p class="row"><b id="nchosen"></b><button type="button" id="none" class="small">Remove all</button></p><ul class="picklist" id="chosen"></ul></section></div>
+    <form><fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" checked> ${t}</label>`).join("")}</fieldset><p class="mute small" id="h1note"></p>
     <label class="check"><input type="checkbox" name="mask" checked> Mask land, saturated and corrupted pixels</label>
     <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required></textarea><p class="problem" role="alert"></p><button class="primary">Send request</button></form></div>`;
-  const names = () => [...new Set($("#captures").value.split(/[\s,;]+/).filter(Boolean))], check = () => { const n = names(), k = n.filter(x => state.byName.has(x)), done = k.filter(x => state.byName.get(x).processed); $("#known").textContent = `${n.length} captures: ${k.length} known here, ${done.length} of them already processed${n.length > k.length ? `; not known: ${n.filter(x => !state.byName.has(x)).slice(0, 3).join(", ")}` : ""}`; };
-  $("#captures").oninput = check; check();
-  onForm($("form"), async f => { await api("requests", { kind: "processing", data: { captures: names(), methods: [...document.querySelectorAll("[name=m]:checked")].map(x => x.value), mask: $("[name=mask]").checked, reason: f.reason } }); location.hash = "#/account"; });
+  let hits = [];
+  const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; };
+  const item = (c, on) => { const x = here(c); return `<li><label class="check"><input type="checkbox" data-k="${esc(key(c))}" ${on ? "checked" : ""}><span><b>${esc(c.target)}</b> ${esc(c.time)} UTC <span class="tag">${esc(c.sat)}</span> ${x && x.processed ? '<span class="tag">processed here</span>' : ""}</span></label></li>`; };
+  function draw() {
+    const v = n => $(`#find [name=${n}]`).value, words = v("q").toLowerCase().split(/\s+/).filter(Boolean);
+    hits = all.filter(c => (!v("sat") || c.sat === v("sat")) && (!v("from") || c.time.slice(0, 10) >= v("from")) && (!v("to") || c.time.slice(0, 10) <= v("to")) && words.every(w => (c.name + " " + c.time + " " + place(here(c) || { name: c.name, target: c.target })).toLowerCase().includes(w)));
+    $("#hits").textContent = `${hits.length.toLocaleString("en")} captures${hits.length > 200 ? ", newest 200 shown" : ""}`; const some = hits.slice(0, 200); $("#all").textContent = `Choose these ${some.length}`; $("#all").disabled = !some.length;
+    $("#hitlist").innerHTML = some.map(c => item(c, chosen.has(key(c)))).join(""); side();
+  }
+  function side() {
+    $("#nchosen").textContent = `${chosen.size} chosen`; $("#none").disabled = !chosen.size; const list = [...chosen].map(k => byKey.get(k)).sort((a, b) => a.time < b.time ? 1 : -1);
+    $("#chosen").innerHTML = list.slice(0, 500).map(c => item(c, true)).join("") || "<li class='mute'>None yet: search on the left.</li>";
+    $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: atmospheric correction is not developed yet. The request is kept, but may only give Level 1." : "";
+  }
+  const toggle = e => { const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $("#hitlist").scrollTop; draw(); $("#hitlist").scrollTop = y; };
+  $("#find").oninput = draw; $("#hitlist").onchange = toggle; $("#chosen").onchange = toggle;
+  $("#all").onclick = () => { hits.slice(0, 200).forEach(c => chosen.add(key(c))); draw(); }; $("#none").onclick = () => { chosen.clear(); draw(); };
+  if (!chosen.size && first) $("#find [name=q]").value = first; draw();
+  onForm($("form"), async f => { if (!chosen.size) throw Error("choose captures first"); if (chosen.size > 500) throw Error("500 captures at most"); await api("requests", { kind: "processing", data: { captures: [...chosen], methods: [...document.querySelectorAll("[name=m]:checked")].map(x => x.value), mask: $("[name=mask]").checked, reason: f.reason } }); location.hash = "#/account"; });
 }
 async function requestTarget() {
   if (!mayRequest()) return needAccount("Request a target");

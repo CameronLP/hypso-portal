@@ -243,12 +243,13 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     map.getSource("one").setData(o.chosen && state.footprints.has(o.chosen.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.chosen.name) } : empty());
     const want = wanted(), names = new Set(want.map(c => c.name));
     for (const n of [...have]) if (!names.has(n)) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); }
+    const seen = c => o.peek && c === o.peek ? 1 : o.peek && o.list.length && want.length > 1 && c !== o.chosen ? o.opacity * 0.5 : o.opacity;   // the one pointed at stands out
     for (const c of want) {
       const id = "rgb " + c.name;
       if (!have.has(c.name)) {
         map.addSource(id, { type: "image", url: new URL(picture ? picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
-        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.opacity } }, "fp-line"); have.add(c.name);
-      } else map.setPaintProperty(id, "raster-opacity", o.opacity);
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": seen(c) } }, "fp-line"); have.add(c.name);
+      } else map.setPaintProperty(id, "raster-opacity", seen(c));
     }
     for (const c of [o.chosen, o.peek]) if (c && have.has(c.name)) map.moveLayer("rgb " + c.name, "fp-line");   // on top: the one pointed at, then the chosen one
     map.getSource("peek").setData(o.peek && state.footprints.has(o.peek.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.peek.name) } : empty());

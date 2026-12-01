@@ -26,6 +26,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from portal.accounts import AccountError, Accounts, may
+from portal import logs
 from portal.admin import Jobs, system
 from portal.reports import MARKER, report_dir
 from portal.runs import Runs
@@ -103,7 +104,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
-                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking()}, body)
+                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts"))}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -111,8 +112,12 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "only admins"}, body, 403 if user else 401)
             elif parts == ["api", "admin"]:
                 a = self.accounts
-                self.send_json({"users": a.users(), "limits": a.order_defaults(), "asking": a.asking(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
+                self.send_json({"users": a.users(), "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
+            elif parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
+                self.send_json(self.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(self.root), body)
+            elif parts[:3] == ["api", "admin", "log"] and len(parts) == 5 and (text := logs.read(self.root, parts[3], parts[4])) is not None:
+                self.send_json({"text": text}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
             return
@@ -130,7 +135,7 @@ class Handler(SimpleHTTPRequestHandler):
             user = self.user()
             self.send_json((self.runs.with_progress if parts[1] == "requests" else list if parts[1] != "profile" and parts[1] != "my_data" else dict)(getattr(self.accounts, parts[1])(user)) if user else {"error": "sign in first"}, body, 200 if user else 401)
             return
-        if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user():
+        if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user() and not self.key_opens(parts):
             self.send_json({"error": "sign in first"}, body, 401)
             return
         if parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES:
@@ -155,7 +160,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         # view only: pictures and pages, no data files
-        if parts and ((parts[0] == "files" and not parts[3:4] == ["images"]) or (parts[0] in ("reports", "swaths") and path.suffix not in (".png", ".webp", ".jpg", ".svg", ".json", ".html"))) and self.may(self.user()) == "view":
+        if parts and ((parts[0] == "files" and not parts[3:4] == ["images"]) or (parts[0] in ("reports", "swaths") and path.suffix not in (".png", ".webp", ".jpg", ".svg", ".json", ".html"))) and self.may(self.user()) == "view" and not self.key_opens(parts):
             self.send_json({"error": "your account can view but not download"}, body, 403)
             return
         size = path.stat().st_size
@@ -198,6 +203,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def user(self):
         return self.accounts.user(self.token())
+
+    def key_opens(self, parts) -> bool:
+        """A script's download key, in a header, for a file of one of its captures."""
+        return len(parts) >= 4 and parts[0] == "files" and self.accounts.key_opens(self.headers.get("X-Download-Key"), parts[2])
 
     def may(self, user) -> str:
         return may(user["role"]) if user else self.visitors
@@ -254,7 +263,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "orders/place", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -264,7 +273,11 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"id": a.save_order(user, data.get("name"), data.get("items"), data.get("kinds"))}, True)
             elif action == "orders/place":
                 a.place_order(user, data.get("items"), data.get("kinds"))
-                self.send_json({"ok": True, "limits": a.order_limits(user)}, True)
+                self.send_json({"ok": True, "limits": a.order_limits(user), "key": a.download_key(user, data["items"])}, True)
+            elif action == "orders/key":                               # the script of one capture
+                if not isinstance(data.get("items"), list) or len(data["items"]) != 1 or not isinstance(data["items"][0], str):
+                    raise AccountError("one capture")
+                self.send_json({"key": a.download_key(user, data["items"])}, True)
             elif action == "requests":
                 self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
             elif action == "seen":
@@ -315,8 +328,27 @@ class Handler(SimpleHTTPRequestHandler):
             else:
                 a.delete_order(user, data.get("id") if isinstance(data.get("id"), int) else -1)
                 self.send_json({"ok": True}, True)
+            self.record(action, user, data)
         except AccountError as error:
+            if action == "login":
+                self.record("failed sign-in", next(({"name": u["name"]} for u in a.users() if u["name"] == word("name").strip().lower()), {"name": "(unknown name)"}), {})
             self.send_json({"error": str(error)}, True, 400)
+
+    def record(self, action: str, user, data: dict) -> None:
+        """What was done, for the log: names and numbers, never what was written."""
+        n = lambda k: len(data[k]) if isinstance(data.get(k), list) else 0  # noqa: E731
+        what = {"login": ("sign in", ""), "failed sign-in": ("failed sign-in", ""), "join": ("password set by invitation", ""), "logout": ("sign out", "everywhere" if data.get("everywhere") else ""),
+                "password": ("password changed", ""), "orders": ("order saved", f"{n('items')} captures"), "orders/place": ("order taken out", f"{n('items')} captures"), "orders/delete": ("order deleted", ""),
+                "requests": ("request made", str(data.get("kind"))), "requests/withdraw": ("request withdrawn", str(data.get("id"))), "ask_account": ("account or role requested", ""),
+                "sets/add": ("dataset made", f"{n('captures')} captures"), "sets/change": ("dataset changed", str(data.get("id"))), "sets/items": ("dataset changed", f"{data.get('id')}: {n('add')} added, {n('remove')} removed"),
+                "sets/share": ("dataset no longer shared" if data.get("off") else "dataset shared", f"{data.get('id')} with {data.get('user')}"), "sets/delete": ("dataset deleted", str(data.get("id"))),
+                "profile": ("profile changed", ""), "settings": ("settings changed", "")}.get(action)
+        if what:
+            name = data["name"].strip().lower()[:32] if action == "login" else user["name"] if user else "(visitor)"
+            try:
+                self.accounts.act(name, *what)
+            except sqlite3.Error as error:                             # the action itself is done
+                print(f"log: {error}", file=sys.stderr)
 
     def start_request(self, user: dict, number, mode: str) -> None:
         if mode not in ("now", "queue"):
@@ -357,6 +389,17 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     return ThreadingHTTPServer((host, port), handler)
 
 
+def keep_clean(people: Accounts, root: Path, pause: float = 3600) -> None:
+    """Every hour: delete what is older than the admins have set."""
+    while True:
+        try:
+            people.purge()
+            logs.purge(root, people.option("log_job_days"))
+        except (OSError, sqlite3.Error) as error:
+            print(f"clean-up: {error}", file=sys.stderr)
+        time.sleep(pause)
+
+
 def restart_on_change() -> None:
     here = Path(__file__).parent
     stamp = lambda: {p: p.stat().st_mtime for p in here.glob("*.py")}  # noqa: E731
@@ -389,6 +432,7 @@ def main(argv=None) -> int:
     server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors)
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
     threading.Thread(target=server.RequestHandlerClass.runs.follow_forever, daemon=True).start()
+    threading.Thread(target=keep_clean, args=(server.RequestHandlerClass.accounts, server.RequestHandlerClass.root), daemon=True).start()
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()
     try:

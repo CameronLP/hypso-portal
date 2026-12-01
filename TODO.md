@@ -43,16 +43,16 @@
    two side by side (maps, spectra, differences, matchup statistics), and clear labels everywhere of what is shown. The pipeline part is
    TODO 12 of hypso-prod's `PLAN.md`. The catalog, reports, swaths and facts must be kept per profile (folders already are). Goes with
    items 3, 4 (provenance, reprocessing) and 7 (methods of a request).
-17. **Logs** for admins, in the portal, searchable and as CSV like the request tables:
-   - processing: each job and capture with its steps, start, end, duration, result and error, what started it (queue, request, admin), provenance;
-     links to the full log files; failures and slow steps stand out. From `state.json`, `run.status` and the logs of `queue.sh` and `run_dataset.sh`;
-   - users: sign-ins and failed ones, orders taken out, downloads, requests made and answered, datasets made, shared and published, changes of
-     accounts and settings. Now only the actions of admins and approvers are kept (Management, Log, the newest 50 shown);
-   - the server: starts, errors, rescans.
-   To decide: what is kept about people, for how long, who sees it, and whether downloads are logged per person. The privacy page must
-   say it before it is switched on (it says now that no access log is written). Old entries removed by themselves.
+17. **Logs**: done 2026-12-01 (Management, Log: steps of captures, jobs with the end of their logs, what people did, automatic deletion). Left:
+   start and provenance of each step, downloads per person (not wanted now), the server's own starts and errors.
 18. **Limits of the account request form**: e-mail notices (the admin sends the link by hand now); visitors can do more than viewers unless the
    server runs with `--visitors view`, so a base account is only a step up with that.
+19. **Products as pictures in Explore and the slideshow**, as alternatives to the RGBs: chlorophyll-a, TSM, AOD, Rrs or rhos at a chosen wavelength,
+   IOPs, band ratios, masks and flags, differences between methods. A picture per product and capture in Web Mercator as the RGBs have
+   (`swaths.py`, only where the product is valid), with a fixed colour scale per product (log for chlorophyll-a) so that captures can be
+   compared, a legend with units on the map and in full screen, the value under the mouse, and the method named. A product menu beside
+   "RGB: selected" in Explore, the same list in the slideshow, on the home page map and in the explode view. Disk space: estimate first
+   (about 8 pictures per capture).
 
 ## Public repository
 
@@ -78,5 +78,5 @@ Evening: explorer with map, table and slideshow in one page, side bars that resi
 with lock, timeline (date and captures under the mouse, click chooses), Show menu (grid, names, colours, shading, dots), large
 pictures on pointing, tables on the home and dataset pages, roles viewer and downloader, limits of orders.
 
-Known gaps: order limits of visitors without an account are only in their browser; the order's curl script has no session, so it
-does not work with `--require-login` or `--visitors view`; the limits do not stop downloads file by file.
+Known gaps: order limits of visitors without an account are only in their browser; the limits do not stop downloads file by file;
+with downloads by script switched off, the links of single files still work with any program where visitors may download.

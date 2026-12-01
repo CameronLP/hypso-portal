@@ -63,6 +63,11 @@ downloads), member (also orders, requests, datasets), admin. Visitors without an
     python -m portal.accounts role NAME ROLE
     python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
 
+Management, Log (admins): the steps of every capture, the jobs with the end of their logs, and what people did, with CSV. Under Settings there: switch off
+recording what people do, and automatic deletion (what people did 180 days at first; the rest is kept until a number of days is set). Management, Accounts:
+switch downloads by script (curl) on or off; a script of a signed-in person carries a key for its captures, valid for 7 days, so it also
+works with `--require-login` and `--visitors view`.
+
 Requests are managed under Requests in the account of who approves that kind (admins: all). Approving a processing request: approve only (start it later from the request), queue it (hypso-prod's `queue.sh`, after the
 jobs that wait), or run it now beside the queue (at most 10 captures, one request at a time, 26 GB of memory free). Only admins,
 and approvers of processing with the privilege "start processing", can start anything. Requests are processed with the profile

@@ -48,15 +48,19 @@ CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, user INTEGER NOT NU
     link TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS account_requests (id INTEGER PRIMARY KEY, user INTEGER REFERENCES users(id), name TEXT NOT NULL, role TEXT NOT NULL,
     data TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS download_keys (key TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires REAL NOT NULL, captures TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
+OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650)}    # default, largest; days: 0 keeps
+KEY_DAYS, KEYS = 7, 200                                                # a download key of a script: valid for days, at most per person
 ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
                      "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''"},                  # added to databases made before
-           "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL"}}
+           "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL"},
+           "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
@@ -151,8 +155,9 @@ class Accounts:
             for (mine,) in db.execute("SELECT id FROM sets WHERE owner = ?", (row["id"],)).fetchall():
                 self._drop_set(db, mine)
             db.execute("DELETE FROM set_people WHERE user = ?", (row["id"],))
-            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests"):
+            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys"):
                 db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
+            db.execute("DELETE FROM audit WHERE admin = ? AND kind = 'user'", (name.lower(),))
             db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
 
     def admins(self) -> int:
@@ -164,9 +169,55 @@ class Accounts:
         with self._db() as db:
             db.execute("INSERT INTO audit (time, admin, action, detail) VALUES (?, ?, ?, ?)", (self.clock(), admin, action, detail[:300]))
 
+    def act(self, name: str, action: str, detail: str = "") -> None:
+        """What somebody did, if that is recorded. Deleted after the days that admins have set, and with the account."""
+        if not self.option("log_users"):
+            return
+        with self._db() as db:
+            db.execute("INSERT INTO audit (time, admin, action, detail, kind) VALUES (?, ?, ?, ?, 'user')", (self.clock(), name, action, detail[:300]))
+            db.execute("DELETE FROM audit WHERE kind = 'user' AND id <= (SELECT max(id) FROM audit) - 50000")      # a flood of attempts does not fill the disk
+        self.purge()
+
+    def purge(self) -> None:
+        """Delete what is older than set."""
+        with self._db() as db:
+            for kind in ("user", "admin"):
+                days = self.option(f"log_{kind}_days")
+                if days:
+                    db.execute("DELETE FROM audit WHERE kind = ? AND time < ?", (kind, self.clock() - days * 86400))
+            db.execute("DELETE FROM download_keys WHERE expires < ?", (self.clock(),))
+
     def audit(self, n: int = 50) -> list[dict]:
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT time, admin, action, detail FROM audit ORDER BY id DESC LIMIT ?", (n,))]
+            return [dict(r) for r in db.execute("SELECT time, admin, action, detail, kind FROM audit ORDER BY id DESC LIMIT ?", (n,))]
+
+    def options(self) -> dict:
+        with self._db() as db:
+            kept = {r["name"]: r["value"] for r in db.execute("SELECT name, value FROM options")}
+        return {k: kept.get(k, v[0]) for k, v in OPTIONS.items()}
+
+    def option(self, name: str) -> int:
+        return self.options()[name]
+
+    # ---- downloads by a script: its key stands for the person, for the captures it was made for, for some days
+    def download_key(self, user: dict, captures: list[str]) -> str:
+        if not self.option("scripts"):
+            raise AccountError("downloads by script are switched off")
+        if may(user["role"]) == "view":
+            raise AccountError("your account cannot download")
+        key = secrets.token_urlsafe(32)
+        with self._db() as db:
+            db.execute("DELETE FROM download_keys WHERE expires < ?", (self.clock(),))
+            db.execute("INSERT INTO download_keys VALUES (?, ?, ?, ?)", (digest(key), user["id"], self.clock() + KEY_DAYS * 86400, json.dumps(sorted(set(captures)))))
+            db.execute("DELETE FROM download_keys WHERE user = ? AND key NOT IN (SELECT key FROM download_keys WHERE user = ? ORDER BY expires DESC LIMIT ?)", (user["id"], user["id"], KEYS))
+        return key
+
+    def key_opens(self, key: str | None, capture: str) -> bool:
+        if not key or len(key) > 100 or not self.option("scripts"):
+            return False
+        with self._db() as db:
+            row = db.execute("SELECT k.captures, u.role FROM download_keys k JOIN users u ON u.id = k.user WHERE k.key = ? AND k.expires > ? AND u.enabled = 1", (digest(key), self.clock())).fetchone()
+        return bool(row) and may(row["role"]) != "view" and capture in json.loads(row["captures"])
 
     def manage(self, admin: dict, action: str, data: dict) -> dict:
         """What the admin page does to accounts and requests. An admin cannot lock themself or the last admin out."""
@@ -197,9 +248,13 @@ class Accounts:
             with self._db() as db:
                 db.execute(f"UPDATE users SET {'publishes' if action == 'publisher' else 'starts'} = ? WHERE name = ?", (1 if data.get("on") else 0, name))
         elif action == "options":
+            values = {k: int(v) if isinstance(v, (bool, int)) else -1 for k, v in data.items() if k in OPTIONS}
+            if not values or any(not 0 <= v <= OPTIONS[k][1] for k, v in values.items()):
+                raise AccountError("settings are switches, or days from 0 (keep) to 3650")
             with self._db() as db:
-                db.execute("INSERT INTO options (name, value) VALUES ('account_requests', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", (1 if data.get("account_requests") else 0,))
-            name = f"account requests {'on' if data.get('account_requests') else 'off'}"
+                db.executemany("INSERT INTO options (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", values.items())
+            name = ", ".join(f"{k} {v}" for k, v in values.items())
+            self.purge()
         elif action == "account_answer":
             out |= self._answer_account(admin, data)
             name = out.pop("who")
@@ -229,9 +284,7 @@ class Accounts:
 
     # ---- asking for an account (anybody), or for a higher role (signed in); admins answer
     def asking(self) -> bool:
-        with self._db() as db:
-            row = db.execute("SELECT value FROM options WHERE name = 'account_requests'").fetchone()
-        return bool(row["value"]) if row else True
+        return bool(self.option("account_requests"))
 
     def ask_account(self, user: dict | None, data: dict, address: str = "") -> None:
         if not self.asking():
@@ -522,6 +575,8 @@ class Accounts:
         ok = lambda x, n: isinstance(x, list) and 0 < len(x) <= n and all(isinstance(v, str) and len(v) <= 120 for v in x)  # noqa: E731
         if may(user["role"]) != "order":
             raise AccountError("your account cannot order")
+        if not self.option("scripts"):
+            raise AccountError("downloads by script are switched off")
         if not ok(items, 5000) or not ok(kinds, 100):
             raise AccountError("an order needs captures and files")
         self._check_size(user, items)

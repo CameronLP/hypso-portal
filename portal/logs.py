@@ -1,0 +1,139 @@
+"""What the processing did, for admins: the steps of every capture (``state.json``), the runs of the datasets (``run.status``) and the log
+files of the jobs. Only reads, except purge(), which deletes old log files of jobs when an admin has set a number of days."""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+JOB = re.compile(r"(\d{8}T\d{6})_([A-Za-z0-9._-]+?)(?:_(\d+))?\.log")
+FOLDER, TAIL, MOST = re.compile(r"\d{4}-\d{2}|portal"), 64 * 1024, 3000
+BAD = re.compile(r" ERROR[ :]| CRITICAL[ :]|^Traceback", re.M)
+_seen: dict = {}                                                       # path -> (mtime, value): a file is read again only when it has changed
+
+
+def _cached(path: Path, read):
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    if _seen.get(path, (None,))[0] != stamp:
+        try:
+            _seen[path] = (stamp, read(path))
+        except (OSError, ValueError, AttributeError):
+            return None
+    return _seen[path][1]
+
+
+def _tail(path: Path) -> str:
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - TAIL))
+        return f.read().decode("utf-8", "replace")
+
+
+def _utc(local: str) -> str:
+    """The local time of a log as UTC."""
+    for pattern in ("%Y%m%dT%H%M%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(local, pattern).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+    return local
+
+
+def steps(root: Path) -> list[dict]:
+    """Every step of every capture, newest first."""
+    out = []
+    for path in Path(root).glob("library/*/captures/*/state.json"):
+        state = _cached(path, lambda p: json.loads(p.read_text()))
+        for step, v in (state.items() if isinstance(state, dict) else ()):
+            if not isinstance(v, dict):
+                continue
+            note = next((str(v[k]) for k in ("error", "reason", "message") if v.get(k)), "")
+            if not note and v.get("valid_pixels") is not None:
+                note = f"{v['valid_pixels']} valid pixels"
+            if v.get("corrupted_pixels"):
+                note += f"{', ' if note else ''}{v['corrupted_pixels']} corrupted pixels"
+            out.append({"time": str(v.get("time_utc", "")).replace("T", " ").rstrip("Z"), "capture": path.parent.name, "profile": path.parents[2].name, "step": step,
+                        "status": str(v.get("status", "")), "seconds": v.get("seconds"), "note": note[:500]})
+    return sorted(out, key=lambda r: r["time"], reverse=True)
+
+
+def runs(root: Path) -> list[dict]:
+    """The steps of the runs of datasets. A return code of 0 is what the script wrote, not a check of the results."""
+    out = []
+    for path in Path(root).glob("datasets/*/run.status"):
+        last = None
+        for line in _cached(path, lambda p: p.read_text().splitlines()) or []:
+            when, text = line[:19], line[19:].strip()
+            if text.startswith("rc=") and last:
+                last |= {"end": _utc(when), "state": "ended" if text == "rc=0" else text}
+                last["seconds"] = _between(last["start"], last["end"])
+                last = None
+            elif text:
+                if last:                                              # the next began, or a new run, and this never ended
+                    last["state"] = "stopped"
+                    last = None
+                if text.startswith("==="):
+                    continue
+                last = {"start": _utc(when), "end": "", "job": text, "dataset": path.parent.name, "state": "running", "seconds": None, "errors": None, "file": ""}
+                out.append(last)
+    return out
+
+
+def _between(a: str, b: str):
+    try:
+        return int((datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds())
+    except ValueError:
+        return None
+
+
+def files(root: Path) -> list[Path]:
+    return [p for d in (Path(root) / "logs").glob("*") if d.is_dir() and FOLDER.fullmatch(d.name) for p in d.glob("*.log") if JOB.fullmatch(p.name) and not p.is_symlink()]
+
+
+def jobs(root: Path, proc: Path = Path("/proc")) -> list[dict]:
+    """The log files of jobs and the runs of datasets, newest first."""
+    out = runs(root)
+    for path in sorted(files(root), key=lambda p: p.name, reverse=True)[:MOST]:
+        start, name, number = JOB.fullmatch(path.name).groups()
+        errors = _cached(path, lambda p: len(BAD.findall(_tail(p))))
+        if errors is None:
+            continue
+        tool, _, dataset = name.partition("_")
+        end = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        alive = bool(number) and _is_job(proc / number)
+        start = _utc(start)
+        out.append({"start": start, "end": "" if alive else end, "job": tool, "dataset": dataset, "state": "running" if alive else "errors in the log" if errors else "ended",
+                    "seconds": None if alive else max(0, _between(start, end) or 0), "errors": errors, "file": f"{path.parent.name}/{path.name}"})
+    return sorted(out, key=lambda r: r["start"], reverse=True)
+
+
+def _is_job(folder: Path) -> bool:
+    try:
+        return b"hypso" in (folder / "cmdline").read_bytes()
+    except OSError:
+        return False
+
+
+def read(root: Path, folder: str, name: str) -> str | None:
+    """The end of one log file; None when there is no such file."""
+    if not FOLDER.fullmatch(folder) or not JOB.fullmatch(name):
+        return None
+    path = Path(root) / "logs" / folder / name
+    return _tail(path) if path.is_file() and not path.is_symlink() else None
+
+
+def purge(root: Path, days: int, now: float | None = None) -> int:
+    """Delete log files of jobs that have not changed for so many days (0: none). Never anything else."""
+    if days < 1:
+        return 0
+    old, done = (time.time() if now is None else now) - days * 86400, 0
+    for path in files(root):
+        if path.stat().st_mtime < old:
+            path.unlink(missing_ok=True)
+            done += 1
+    return done

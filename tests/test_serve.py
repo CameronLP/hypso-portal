@@ -104,3 +104,17 @@ def test_what_roles_may(server, tmp_path):
         for act in (lambda: people.save_order(user, "x", ["c_1"], ["L1C"]), lambda: people.add_request(user, "target", {}), lambda: people.add_set(user, {"name": "x"})):
             with pytest.raises(Exception, match="your account cannot"):
                 act()
+
+
+def test_a_script_downloads_with_its_key(server, tmp_path):
+    from portal.accounts import Accounts
+    people = Accounts(tmp_path / "accounts.sqlite")
+    ann = people.user(people.join(people.invite("ann"), "a long password"))
+    key = people.download_key(ann, ["venice_1"])
+    s = make_server(tmp_path / "catalog", port=0, reports=tmp_path / "reports", accounts=tmp_path / "accounts.sqlite", require_login=True, visitors="view")
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    port, data = s.server_address[1], "/files/d/venice_1/a.L1C.nc"
+    assert get(port, data)[0] == 401 and get(port, data, **{"X-Download-Key": "no"})[0] == 401
+    assert get(port, data, **{"X-Download-Key": key})[0] == 200
+    assert get(port, "/catalog/captures.json", **{"X-Download-Key": key})[0] == 401
+    s.shutdown()

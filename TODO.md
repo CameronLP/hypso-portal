@@ -92,11 +92,10 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    - several captures at once (last): 2, 3, 4 or all of one place or region in view, each with a label (place, date) and a line to its
      outline; the labels do not overlap, and the picture of the next group replaces this one. On the map only, not for single pictures. Open:
      for captures on top of each other (same place) side by side instead, each in its own small map.
-27. **Explode view with very many captures at a place**: now the newest 24 beside the map and all in the side bar. Idea (user): recursive. The columns show
-   groups instead of captures (by year, then month, then day; or by satellite, season, cloud or product quality), each as a stack with its number
-   and its best picture; a click explodes the group in place, with the way back at the top, until a group has at most 24. Groups follow the
-   timeline, and pointing at one highlights its outlines. Choose the steps so that a level has 4 to 24 groups. Try with 500, 5,000 made-up captures
-   (also at several near places, where the groups could be places first). Same for the gallery strip (groups as sections) and the side bar.
+27. **Explode view with very many captures** (done 2026-12-02: groups by place, year, month, dates that open in place). Left: other groupings (satellite, season,
+    cloud, quality), the same groups in the side bar.
+28. **OC-SMART with the sun too low**: 17 Oslofjord captures (sun lower than 75° from the zenith) are recorded as failed because no pixel is left;
+    the workflow should skip them with that reason. One HYPSO-1 capture (`oslofjord_2025-08-19T09-50-32Z`) could not be georeferenced.
 
 ## Public repository
 

@@ -21,7 +21,7 @@ from portal.reports import MARKER, report_dir
 
 SITE = Path(__file__).resolve().parents[1] / "site"
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
-REPORT_FILES = ("places.json", "sites.json")
+REPORT_FILES = ("places.json", "sites.json", "facts.json")
 mimetypes.add_type("image/webp", ".webp")
 
 

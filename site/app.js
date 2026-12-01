@@ -23,7 +23,7 @@ function localTime(c) {                      // clock time at the capture's cent
 const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {} };
+const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {} };
 let maps = [];
 
 // ---------------------------------------------------------------- data
@@ -44,6 +44,7 @@ async function load() {
   state.reports = new Set(await fetch("reports/available.json").then(r => r.ok ? r.json() : []).catch(() => []));   // a site without reports still works
   state.places = await fetch("reports/places.json").then(r => r.ok ? r.json() : {}).then(x => x.captures || {}).catch(() => ({}));
   await fetch("reports/sites.json").then(r => r.ok ? r.json() : {}).then(x => { state.sites = x.sites || []; state.siteOf = x.captures || {}; state.sitePlaces = x.places || {}; }).catch(() => {});
+  state.facts = await fetch("reports/facts.json").then(r => r.ok ? r.json() : {}).then(x => x.captures || {}).catch(() => ({}));
   for (const x of state.captures) { x.sites = (state.siteOf[x.name] || []).map(k => state.sites[k]); x.networks = [...new Set(x.sites.map(v => v.network))]; }
   state.land = unwrapped(topojson.feature(w, w.objects.land || w.objects.countries));
 }
@@ -104,7 +105,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
     style: { version: 8, projection: { type: globe ? "globe" : "mercator" }, sources: {
         land: { type: "geojson", data: state.land, attribution: "Natural Earth, place names © OpenStreetMap contributors" },
         osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 18, attribution: "© OpenStreetMap contributors" },
-        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 5 }, one: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
+        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 5 }, one: { type: "geojson", data: empty() }, peek: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
       layers: [{ id: "sea", type: "background", paint: { "background-color": css("--sea") } },
         { id: "land", type: "fill", source: "land", paint: { "fill-color": css("--land"), "fill-outline-color": css("--line") } },
         { id: "osm", type: "raster", source: "osm", layout: { visibility: "none" } },
@@ -113,6 +114,8 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
         { id: "cluster", type: "circle", source: "pt", maxzoom: 6, filter: ["has", "point_count"], paint: { "circle-color": "#0b6e8f", "circle-opacity": 0.85, "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 50, 20] } },
         { id: "point", type: "circle", source: "pt", maxzoom: 6, filter: ["!", ["has", "point_count"]], paint: { "circle-color": COLORS[colour], "circle-radius": 4.5, "circle-stroke-color": "#fff", "circle-stroke-width": 1 } },
         { id: "one-line", type: "line", source: "one", paint: { "line-color": "#ffd23f", "line-width": 3 } },
+        { id: "peek-halo", type: "line", source: "peek", paint: { "line-color": "#15222e", "line-width": 6, "line-opacity": 0.6 } },
+        { id: "peek-line", type: "line", source: "peek", paint: { "line-color": "#00e5ff", "line-width": 3 } },
         { id: "sites", type: "circle", source: "sites", minzoom: 4, paint: { "circle-color": "#fff", "circle-radius": 4, "circle-stroke-color": "#d11149", "circle-stroke-width": 2.5 } }] } });
   map.addControl(new maplibregl.NavigationControl(), "top-right");
   const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
@@ -140,15 +143,15 @@ function bounds(list) {
 // "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
 const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines", one: "RGB: selected", all: "RGB: all in view" };
 function rgbOverlay(map, dataset, { mode, opacity }) {
-  const o = { mode, opacity, chosen: null, list: [] }, have = new Set();
+  const o = { mode, opacity, chosen: null, peek: null, list: [] }, have = new Set();
   const usable = c => c && c.map_corners && c.hasImages;
   function wanted() {
     if (o.mode === "outline") return [];
-    const one = usable(o.chosen) ? [o.chosen] : [];
+    const one = [...new Set([o.peek, o.chosen])].filter(usable);
     if (o.mode === "one" || map.getZoom() < 3) return one;
     const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
     const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
-    return [...one, ...o.list.filter(c => usable(c) && c !== o.chosen && seen(c)).sort((x, y) => d(x) - d(y))].slice(0, RGB_MAX);
+    return [...one, ...o.list.filter(c => usable(c) && !one.includes(c) && seen(c)).sort((x, y) => d(x) - d(y))].slice(0, RGB_MAX);
   }
   o.draw = () => {
     map.getSource("one").setData(o.chosen && state.footprints.has(o.chosen.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.chosen.name) } : empty());
@@ -160,8 +163,9 @@ function rgbOverlay(map, dataset, { mode, opacity }) {
         map.addSource(id, { type: "image", url: new URL(url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
         map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.opacity } }, "fp-line"); have.add(c.name);
       } else map.setPaintProperty(id, "raster-opacity", o.opacity);
-      if (c === o.chosen) map.moveLayer(id, "fp-line");            // the chosen one on top
     }
+    for (const c of [o.chosen, o.peek]) if (c && have.has(c.name)) map.moveLayer("rgb " + c.name, "fp-line");   // on top: the one pointed at, then the chosen one
+    map.getSource("peek").setData(o.peek && state.footprints.has(o.peek.name) ? { type: "Feature", properties: {}, geometry: state.footprints.get(o.peek.name) } : empty());
   };
   o.set = change => { Object.assign(o, change); o.draw(); };
   map.on("moveend", () => { if (o.mode === "all") o.draw(); });
@@ -278,7 +282,9 @@ async function explorer(f, fixed) {
     list.querySelectorAll("[data-n]").forEach(b => { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, true); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); });
     if (fit && shown.length) { const b = bounds(shown); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 6, animate: false }); }
   }
-  function hover(name, on) { map.setFeatureState({ source: "fp", id: name }, { hover: on }); }
+  // pointing at a capture (tile, list or explode view): its outline, and its RGB unless only outlines are shown
+  let peekTimer;
+  function hover(name, on) { map.setFeatureState({ source: "fp", id: name }, { hover: on }); clearTimeout(peekTimer); peekTimer = setTimeout(() => overlay.set({ peek: on ? state.byName.get(name) : null }), on ? 0 : 60); }
   function choose(c, fly) {
     chosen = c; overlay.set({ chosen: c });
     $("#detail").innerHTML = c ? panel(c, fixed) : "";
@@ -389,7 +395,7 @@ async function capturePage(name, dataset, tab = "overview") {
   document.title = `${title(c)} - ${c.name}`;
   wirePanel($(".capture-head"), c);
   const el = $("#tab"), sec = id => made && made.sections.find(x => x.id === id);
-  if (now.id === "overview") return overview(el, c, dataset, made, from);
+  if (now.id === "overview") return overview(el, c, dataset, made, from, base(c));
   if (now.id === "downloads") return downloads(el, c, dataset, files, made, from);
   if (sec(now.id)) return showSection(el, now.id === "metadata" ? { ...sec("metadata"), products: [] } : sec(now.id), from);
   const method = made && made.sections.find(x => new RegExp(`^${x.id}_(indices|comparison)$`).test(now.id));
@@ -427,13 +433,50 @@ function downloads(el, c, dataset, files, made, from) {
   el.querySelectorAll("summary a").forEach(a => a.onclick = e => e.stopPropagation());
   $("#whole", el).onclick = () => { const root = new URL(".", location.href.split("#")[0]).href; saveText(`${c.name}.sh`, "#!/bin/sh\nset -e\n" + files.map(p => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${root}${url(c, p.file, dataset)}'`).join("\n") + "\n"); };
 }
-async function overview(el, c, dataset, made, from) {
+const PARTS = [["clear_water", "Clear water"], ["land", "Land"], ["cloud", "Cloud"], ["saturated", "Saturated"], ["corrupted", "Corrupted"]];
+const percent = v => v == null ? "unknown" : v > 0 && v < 0.001 ? "<0.1%" : `${(100 * v).toFixed(v < 0.1 ? 1 : 0)}%`;
+const bar = (share, kind = "") => `<span class="meter"><i class="${kind}" style="width:${Math.max(0, Math.min(100, 100 * share)).toFixed(1)}%"></i></span>`;
+// the quick facts of a capture: cards, scene composition, verdicts, water quality (facts.json; none for an unprocessed capture)
+function quickFacts(c) {
+  const f = state.facts[c.name]; if (!f) return "";
+  const s = f.composition, num = (v, d = 0) => v == null ? null : v.toFixed(d), card = (value, label) => value == null ? "" : `<div class="stat"><b>${value}</b><span>${label}</span></div>`;
+  const cards = [card(`${f.lines} × ${f.samples}`, "Pixels"), card(f.bands, "Bands"), card(f.area_km2 ? Math.round(f.area_km2).toLocaleString("en") : null, "Area (km²)"), card(f.gsd_along_m ? `${num(f.gsd_along_m)} × ${num(f.gsd_across_m)}` : null, "Pixel size, along × across (m)"),
+    card(percent(s.clear_water), "Clear water"), card(percent(s.cloud), "Cloud"), card(c.solar_zenith == null ? null : `${num(c.solar_zenith)}°`, "Sun zenith"), card(c.sensor_zenith == null ? null : `${num(c.sensor_zenith)}°`, "View zenith"), card(f.exposure_ms ? `${num(f.exposure_ms, 1)} ms` : null, "Exposure"), card(f.clear_pixels.toLocaleString("en"), "Clear water pixels")].join("");
+  const u = f.usable, scene = u == null ? ["No water", "bad"] : u > 0.7 ? ["Excellent", "ok"] : u > 0.4 ? ["Good", "warn"] : ["Poor", "bad"];
+  const level = (v, ok, warn) => v == null ? "" : v < ok ? "ok" : v < warn ? "warn" : "bad", v = [];
+  const verdict = (kind, title, text, share) => { if (kind) v.push(`<div class="verdict ${kind}"><b>${title}</b><span>${text}</span>${share == null ? "" : bar(share, kind)}</div>`); };
+  verdict(u == null ? "bad" : scene[1], "Water", u == null ? "No water in this capture" : `${percent(u)} of what is not land is clear water`, u ?? 0);
+  verdict(level(s.cloud, 0.1, 0.3), "Cloud", `${percent(s.cloud)}: ${s.cloud < 0.1 ? "mostly clear" : s.cloud < 0.3 ? "partly cloudy" : "heavily clouded"}`, s.cloud);
+  verdict(level(c.solar_zenith, 45, 65), "Sun", `Zenith ${num(c.solar_zenith)}°: ${c.solar_zenith < 45 ? "good light" : c.solar_zenith < 65 ? "low sun, some caution" : "very low sun"}`);
+  verdict(level(c.sensor_zenith, 40, 60), "View", `Zenith ${num(c.sensor_zenith)}°: ${c.sensor_zenith < 40 ? "near nadir to moderate" : c.sensor_zenith < 60 ? "oblique" : "very oblique"}`);
+  verdict(s.saturated < 0.02 ? "ok" : s.saturated < 0.1 ? "warn" : "bad", "Saturation", `${percent(s.saturated)} saturated`, s.saturated);
+  verdict(s.corrupted === 0 ? "ok" : s.corrupted < 0.3 ? "warn" : "bad", "Data", s.corrupted ? `${percent(s.corrupted)} corrupted lines (masked)` : "No corrupted lines", s.corrupted || null);
+  verdict(c.georeferencing === "indirect" ? "ok" : "warn", "Position", c.georeferencing === "indirect" ? "Indirect georeferencing" : `${esc(c.georeferencing || "unknown")} georeferencing: can be km off`);
+  const shown = PARTS.filter(([k]) => s[k] > 0), q = f.water || {}, water = [["chlor_a_yoc", "Chlorophyll-a (YOC)", "mg m⁻³"], ["tsm_yoc", "Suspended matter (YOC)", "g m⁻³"], ["aod_560", "Aerosol optical depth, 560 nm", ""]].filter(([k]) => q[k]);
+  const methods = Object.entries(f.coverage || {});
+  return `<section class="facts" aria-label="Quick facts"><div class="stats">${cards}</div>
+    <div class="blocks"><div class="block"><div class="row"><h3>Scene composition</h3><b class="${scene[1]}-text">${scene[0]}</b></div>
+      <div class="compo" role="img" aria-label="${esc(shown.map(([k, t]) => `${t} ${percent(s[k])}`).join(", "))}">${shown.map(([k, t]) => `<i class="part-${k}" style="width:${(100 * s[k]).toFixed(2)}%" title="${t}: ${percent(s[k])}"></i>`).join("")}</div>
+      <div class="key">${shown.map(([k, t]) => `<span><i class="part-${k}"></i>${t} <b>${percent(s[k])}</b></span>`).join("")}</div>
+      <p class="mute small">Every pixel once (corrupted before cloud, land, saturated). Rated by clear water among what is not land: excellent above 70%, good above 40%.</p></div>
+    ${methods.length ? `<div class="block"><h3>Atmospheric correction coverage</h3>${methods.map(([m, x]) => `<div class="cover"><span>${esc(METHODS[m] || m)}</span>${bar(x, "plain")}<b>${percent(x)}</b></div>`).join("")}<p class="mute small">Valid pixels at 560 nm as a share of clear water pixels.</p></div>` : ""}
+    ${water.length ? `<div class="block"><h3>Water and air (OC-SMART)</h3>${water.map(([k, t, unit]) => `<div class="qty"><span>${t}</span><b>${+q[k].median.toPrecision(3)} <small>${unit}</small></b><small class="mute">5 to 95%: ${+q[k].p5.toPrecision(2)} to ${+q[k].p95.toPrecision(2)}</small></div>`).join("")}<p class="mute small">Median of the valid pixels. Not validated.</p></div>` : ""}</div>
+    <h3>Capture quality</h3><div class="verdicts">${v.join("")}</div></section>`;
+}
+// pictures of the analysis, each leading to its product's page
+function previews(c, dataset, made, from, base) {
+  if (!made) return "";
+  const sec = id => made.sections.find(x => x.id === id), pick = [], add = (id, page, re, n = 1) => (sec(id)?.figures || []).filter(f => f.src && re.test(f.src)).slice(0, n).forEach(f => pick.push([f, page]));
+  add("toa", "l1c_variables", /rgb_natural/); add("ocsmart", "l2a_rrs_ocsmart_variables", /Rrs_rgb_natural/); add("ocsmart", "bgc_ocsmart_variables", /chlor_a_yoc_map/); add("ocsmart", "bgc_ocsmart_variables", /tsm_yoc_map/); add("dps", "l2a_rhos_dps_variables", /rhos_rgb_natural/); add("machi", "l2a_rhos_machi_variables", /rhos_rgb_natural/); add("quality", "quality", /mask_overlay/); add("ocsmart", "ocsmart_indices", /aod_map/);
+  return pick.length ? `<h3>Analysis previews</h3><div class="previews">${pick.map(([f, page]) => `<a href="${base}/${page}"><img loading="lazy" alt="" src="${from}${f.src.split("/").map(encodeURIComponent).join("/")}"><span>${esc(page === "quality" ? "Masks" : page.includes("dps") ? "DPS RGB" : page.includes("machi") ? "MACHI RGB" : f.title)}</span></a>`).join("")}</div>` : "";
+}
+async function overview(el, c, dataset, made, from, base) {
   const full = c.hasImages ? url(c, "images/rgb.webp", dataset) : "";
-  el.innerHTML = `<div class="capture"><div>
+  el.innerHTML = `${quickFacts(c)}<div class="capture"><div>
     <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one"])}</div></div>
     ${full ? `<figure style="margin-top:1rem"><a href="${full}" target="_blank" rel="noopener"><img alt="Swath as recorded" style="max-width:100%" src="${full}"></a><figcaption>Full RGB: the swath as recorded (no map projection: no coordinates can be read from it). Click for full size.</figcaption></figure>` : ""}</div>
     <div><h3>About</h3>${facts(c)}${c.processed && !made ? "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>" : ""}${c.datasets.length > 1 && !dataset ? `<p class="mute">Files below are those of dataset ${esc(holder(c).dataset)}; open the capture in another dataset for its files.</p>` : ""}<h3>Files</h3>${c.processed ? fileTable(c, dataset) : "<p class='mute'>Not processed.</p>"}
-    ${made && made.downloads.length ? `<p>Footprint: ${made.downloads.map(d => `<a href="${from}${encodeURIComponent(d)}" download>${esc(d.split(".").pop())}</a>`).join(", ")}</p>` : ""}</div></div>`;
+    ${made && made.downloads.length ? `<p>Footprint: ${made.downloads.map(d => `<a href="${from}${encodeURIComponent(d)}" download>${esc(d.split(".").pop())}</a>`).join(", ")}</p>` : ""}</div></div>${previews(c, dataset, made, from, base)}`;
   if (c.lon == null) { $(".mapbox").hidden = true; return; }
   const map = makeMap($(".map")); await ready(map); if (!document.body.contains(map.getContainer())) return;
   const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });

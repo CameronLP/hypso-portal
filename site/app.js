@@ -105,16 +105,30 @@ const COLORS = {
   date: ["interpolate", ["linear"], ["get", "ms"], Date.UTC(2022, 0), "#2b3f8c", Date.UTC(2026, 11), "#f0b429"],
   matchups: ["case", [">", ["get", "matchups"], 0], "#b83280", "#777"],
 };
+// base maps: "plain" comes with the portal; the others are tiles that the browser loads from elsewhere, so only when chosen
+const BASES = {
+  plain: { title: "Plain map" },
+  osm: { title: "Street map (OSM)", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], maxzoom: 18, by: "© OpenStreetMap contributors" },
+  topo: { title: "Topographic (OpenTopoMap)", tiles: ["a", "b", "c"].map(k => `https://${k}.tile.opentopomap.org/{z}/{x}/{y}.png`), maxzoom: 16, by: "© OpenStreetMap contributors, SRTM; style © OpenTopoMap (CC-BY-SA)" },
+  blue: { title: "Blue Marble (NASA)", tiles: ["https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg"], maxzoom: 8, by: "NASA GIBS, Blue Marble" },
+};
+function setBase(map, key) {
+  if (!BASES[key]) key = "plain";
+  if (map.getLayer("base")) map.removeLayer("base"); if (map.getSource("base")) map.removeSource("base");
+  const b = BASES[key];
+  if (b.tiles) { map.addSource("base", { type: "raster", tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.by }); map.addLayer({ id: "base", type: "raster", source: "base" }, "fp-fill"); }
+}
+const baseStart = () => BASES[read("base", "plain")] ? read("base", "plain") : "plain";
+const baseControl = () => `<select id="base" aria-label="Base map">${Object.entries(BASES).map(([k, b]) => `<option value="${k}" ${k === baseStart() ? "selected" : ""}>${b.title}</option>`).join("")}</select>`;
+function wireBase(map) { setBase(map, baseStart()); $("#base").onchange = e => { setBase(map, e.target.value); try { localStorage.setItem("hypso.base", JSON.stringify(e.target.value)); } catch { /* */ } }; }
 function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {}) {
   const map = new maplibregl.Map({
     container: el, attributionControl: { compact: true }, maxZoom: 14, center: [10, 35], zoom: 1.4, canvasContextAttributes: { preserveDrawingBuffer: true },
     style: { version: 8, projection: { type: globe ? "globe" : "mercator" }, sources: {
         land: { type: "geojson", data: state.land, attribution: "Natural Earth, place names © OpenStreetMap contributors" },
-        osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 18, attribution: "© OpenStreetMap contributors" },
         fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 5 }, one: { type: "geojson", data: empty() }, peek: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
       layers: [{ id: "sea", type: "background", paint: { "background-color": css("--sea") } },
         { id: "land", type: "fill", source: "land", paint: { "fill-color": css("--land"), "fill-outline-color": css("--line") } },
-        { id: "osm", type: "raster", source: "osm", layout: { visibility: "none" } },
         { id: "fp-fill", type: "fill", source: "fp", minzoom: 2.5, paint: { "fill-color": COLORS[colour], "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.5, 0.18] } },
         { id: "fp-line", type: "line", source: "fp", minzoom: 2.5, paint: { "line-color": COLORS[colour], "line-width": 1.2 } },
         { id: "cluster", type: "circle", source: "pt", maxzoom: 6, filter: ["has", "point_count"], paint: { "circle-color": "#0b6e8f", "circle-opacity": 0.85, "circle-radius": ["step", ["get", "point_count"], 11, 10, 15, 50, 20] } },
@@ -330,7 +344,7 @@ async function explorer(f, fixed) {
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
       <p class="mute" id="boxnote"></p><button type="button" class="primary only-small" id="show">Show captures</button></form>
-    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one", "all"])}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
+    <div class="mapbox"><div class="map"></div><button type="button" class="edge left" id="hide-filters" aria-label="Hide or show the filters"></button><button type="button" class="edge right" id="hide-results" aria-label="Hide or show the captures"></button><div class="mapbar"><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one", "all"])}${state.sites.length ? `<details class="sites"><summary>Sites</summary><div class="sitebox"></div></details>` : ""}<button type="button" id="box">Use this view as area</button>
       <select id="colour" aria-label="Colour by"><option value="satellite">colour: satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></div>
       <div class="time"><button type="button" id="play" aria-label="Play">▶</button><div id="timeline"></div><button type="button" id="alltime" title="All dates">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" role="tab" id="mode-many">Captures</button><button type="button" role="tab" id="mode-one">Details</button><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
@@ -396,7 +410,7 @@ async function explorer(f, fixed) {
   let globe = read("globe", true); const gb = $("#globe");
   const label = () => { gb.textContent = globe ? "Flat map" : "3D globe"; }; label();
   gb.onclick = () => { globe = !globe; setGlobe(map, globe); label(); };
-  $("#osm").onclick = e => { const on = map.getLayoutProperty("osm", "visibility") === "none"; map.setLayoutProperty("osm", "visibility", on ? "visible" : "none"); e.target.classList.toggle("on", on); };
+  wireBase(map);
   $("#colour").onchange = e => setColour(map, e.target.value);
   $("#box").onclick = () => { const b = map.getBounds(); f.bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(3)).join(","); update(); };
   const stop = () => { clearInterval(timer); timer = null; $("#play") && ($("#play").textContent = "▶"); };
@@ -653,7 +667,7 @@ function previews(c, dataset, made, from, base) {
 }
 async function overview(el, c, dataset, made, from, base) {
   el.innerHTML = `<div class="capture"><div>
-    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button><button type="button" id="osm">Street map</button>${rgbControls(["outline", "one"])}</div></div>
+    <div class="mapbox"><div class="map"></div><div class="mapbar"><button type="button" id="globe"></button>${baseControl()}${rgbControls(["outline", "one"])}</div></div>
     </div>
     <div><h3>About</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed. <a href="#/request/processing/${encodeURIComponent(c.name)}">Request processing</a></p>`}</div></div>
     ${quickFacts(c)}
@@ -663,7 +677,7 @@ async function overview(el, c, dataset, made, from, base) {
   const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
   let globe = read("globe", true); const gb = $("#globe"), label = () => { gb.textContent = globe ? "Flat map" : "3D globe"; }; label();
   gb.onclick = () => { globe = !globe; setGlobe(map, globe); label(); };
-  $("#osm").onclick = e => { const on = map.getLayoutProperty("osm", "visibility") === "none"; map.setLayoutProperty("osm", "visibility", on ? "visible" : "none"); e.target.classList.toggle("on", on); };
+  wireBase(map);
 }
 
 // ---------------------------------------------------------------- the analysis of a capture
@@ -886,7 +900,7 @@ function galleryPage(f) {
   let all = every.filter(c => has(c, set.product)); if (!all.length) { set.product = "l1c"; all = every; }
   if (!all.length) { page.innerHTML = `<div class="home"><h1>Gallery</h1><p>No pictures ${Object.keys(f).length ? "for this search" : "yet"}. <a href="#/captures">Explore</a></p></div>`; return; }
   page.innerHTML = `<div class="gallery"><div class="stagebar bar"><button type="button" id="gprev" aria-label="Previous">‹</button><button type="button" id="gplay" class="primary"></button><button type="button" id="gnext" aria-label="Next">›</button>
-      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
+      <select id="gorder" aria-label="Order">${opts(ORDERS, set.order)}</select><select id="gproduct" aria-label="Product">${PRODUCTS.map(([k, t]) => { const n = every.filter(c => has(c, k)).length; return `<option value="${k}" ${k === set.product ? "selected" : ""} ${n ? "" : "disabled"}>${t} (${n})</option>`; }).join("")}</select><select id="gview" aria-label="Picture">${opts(VIEWS, set.view)}</select><span id="gbase" hidden>${baseControl()}</span><select id="gspeed" aria-label="Time per picture">${opts(SPEEDS, set.speed)}</select><button type="button" id="gfull">Full screen</button><span class="mute" id="gcount" aria-live="off"></span></div>
     <div class="stage" id="stage" tabindex="0" aria-roledescription="slideshow"><div id="gmap" hidden></div><img id="gpic" alt=""><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div></div></div>`;
   let list = [], at = 0, timer = null, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
@@ -900,7 +914,7 @@ function galleryPage(f) {
     if (!map) {
       map = makeMap(box, { globe: set.view === "globe" }); map.keyboard.disable(); map.scrollZoom.disable(); await ready(map); if (!document.body.contains(box)) return;
       for (const l of ["cluster", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none");
-      map.setPaintProperty("fp-line", "line-opacity", 0.35); showOn(map, all); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
+      map.setPaintProperty("fp-line", "line-opacity", 0.35); showOn(map, all); wireBase(map); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1, picture: src });
     }
     if (!over) return;                          // still loading: the first picture comes when it is there
     if (n !== shown) return;
@@ -913,7 +927,7 @@ function galleryPage(f) {
   }
   function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(title(c))}</a>`; $("#gsub").textContent = [c.name, c.satellite, state.facts[c.name] ? `clear water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? c.name : `${at + 1} of ${list.length}`; }
   function show() {
-    const c = list[at], n = ++shown, img = new Image();
+    const c = list[at], n = ++shown, img = new Image(); $("#gbase").hidden = !onMap();
     if (onMap()) { const next = list[(at + 1) % list.length]; new Image().src = src(next); return fly(c, n).catch(fail); }
     $("#gmap").hidden = true; $("#gpic").hidden = false;
     const put = () => { if (n !== shown || !document.body.contains($("#stage"))) return; const p = $("#gpic"); p.src = img.src; p.alt = `RGB of ${c.name}`; p.classList.remove("in"); void p.offsetWidth; p.classList.add("in"); caption(c); const b = list[(at + 1) % list.length]; new Image().src = src(b); run(); };
@@ -1069,7 +1083,7 @@ const INFO = [["about", "About"], ["information", "Information"], ["contact", "C
 const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - HYPSO Data Portal`; };
 const PAGES = {
   privacy: () => `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
-    <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except the street map if you switch it on.</p>
+    <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except base maps of others if you choose one.</p>
     <h2>Who is responsible</h2><p>The ${LAB} at the ${INSTITUTION} (NTNU), Trondheim, Norway. See <a href="#/contact">Contact</a>.</p>
     <h2>What is kept when you only look</h2><p>On the server: nothing about you. The portal's own server writes no access log. A web server in front of it may keep one, under the rules of who runs it.</p>
     <p>In your browser (local storage, never sent to the server): your order, and settings such as colour mode, map and globe, side bars, columns and gallery. Delete them in your browser's settings.</p>
@@ -1087,7 +1101,7 @@ const PAGES = {
       ["What admins and approvers do (time, their name, action, account or request concerned)", "Accountability", "Kept, also after an account is removed"]], ["What", "Why", "How long"])}
     <p>Wrong passwords are counted per name, and per network address when the portal is reached directly, for 15 minutes in memory, to slow down guessing. They are not stored.</p>
     <h2>Cookies</h2><p>One, <code>session</code>, set when you sign in and needed to stay signed in. It cannot be read by scripts and is not sent to other sites. Without an account there are no cookies.</p>
-    <h2>Other services</h2><ul><li>Street map (off at first): your browser then loads map tiles from OpenStreetMap, which sees your network address. See ${ext("https://osmfoundation.org/wiki/Privacy_Policy", "their policy")}.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
+    <h2>Other services</h2><ul><li>Base maps (the plain one at first, which comes from this server): if you choose another, your browser loads its tiles from OpenStreetMap (${ext("https://osmfoundation.org/wiki/Privacy_Policy", "policy")}), OpenTopoMap (${ext("https://opentopomap.org/about", "about")}) or NASA GIBS (${ext("https://www.nasa.gov/privacy/", "policy")}), who see your network address. The choice is remembered.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
     <h2>Who sees it, and your rights</h2><p>Data of accounts are seen by the portal's admins, requests also by the approvers, and nothing is given to others. In your account you can see, correct and download what is kept about you, and delete the account. You can also ask the ${LAB}, and you can complain to the Norwegian Data Protection Authority (${ext("https://www.datatilsynet.no/en/", "Datatilsynet")}). An admin can remove your account with everything in it, too.</p>
     <h2>Please do not</h2><p>write personal or confidential details into requests: they are read by the people who run the portal.</p>`,
   about: () => `<p>The HYPSO Data Portal shows the captures of the HYPSO satellites and lets you search, view, compare and download them: ${state.captures.length} captures, ${state.captures.filter(c => c.processed).length} processed, ${state.datasets.length} datasets.</p>

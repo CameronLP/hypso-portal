@@ -171,7 +171,7 @@ const COLORS = {
   matchups: ["case", [">", ["get", "matchups"], 0], "#b83280", "#777"],
 };
 const ON_DARK = ["match", ["get", "satellite"], "HYPSO-1", "#ffb066", "HYPSO-2", "#b9a3ff", "#ccc"];   // the satellites' colours on dark maps
-// base maps: "plain" comes with the portal; the others are tiles that the browser loads from elsewhere (Blue Marble at first; see the privacy page)
+// base maps: "plain" comes with the portal; the others are tiles that the browser loads from elsewhere, so only when chosen
 const BASES = {
   plain: { title: "Plain map" },
   osm: { title: "Street map (OSM)", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], maxzoom: 18, by: "© OpenStreetMap contributors" },
@@ -191,7 +191,7 @@ function setBase(map, key) {
   if (b.tiles) { map.addSource("base", { type: "raster", tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.by }); map.addLayer({ id: "base", type: "raster", source: "base" }, "fp-fill"); darkBase(map); }
   showColours(map);   // below everything else
 }
-const baseStart = () => BASES[read("base", "blue")] ? read("base", "blue") : "blue";
+const baseStart = () => BASES[read("base", "plain")] ? read("base", "plain") : "plain";
 const baseControl = () => `<select id="base" aria-label="Base map">${Object.entries(BASES).map(([k, b]) => `<option value="${k}" ${k === baseStart() ? "selected" : ""}>${b.title}</option>`).join("")}</select>`;
 function wireBase(map) { setBase(map, baseStart()); $("#base").onchange = e => { setBase(map, e.target.value); try { localStorage.setItem("hypso.base", JSON.stringify(e.target.value)); } catch { /* */ } }; }
 function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {}) {
@@ -1660,8 +1660,8 @@ const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const INFO = [["about", "About"], ["information", "Information"], ["contact", "Contact"], ["cite", "Cite"], ["privacy", "Privacy"]];
 const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - HYPSO Data Portal`; };
 const PAGES = {
-  privacy: () => state.demo ? `<p>This is a static copy of the portal. Its accounts are simulated: made-up people, no passwords, and what you enter stays in this browser (Reset at the bottom deletes it). It sets no cookies and sends nothing. Choices such as the colours or the last view are kept in your browser only. Your browser loads the tiles of the base map from NASA (Blue Marble, at first), or from OpenStreetMap or OpenTopoMap if you choose those, who then see your address; only the plain map comes from here. The web server that holds this copy may keep its usual logs.</p>` : `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
-    <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except the tiles of the base maps (the plain map has none).</p>
+  privacy: () => state.demo ? `<p>This is a static copy of the portal. Its accounts are simulated: made-up people, no passwords, and what you enter stays in this browser (Reset at the bottom deletes it). It sets no cookies and sends nothing. Choices such as the colours or the last view are kept in your browser only. If you choose another base map than the plain one, your browser loads its tiles from OpenStreetMap, OpenTopoMap or NASA, who then see your address. The web server that holds this copy may keep its usual logs.</p>` : `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
+    <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except base maps of others if you choose one.</p>
     <h2>Who is responsible</h2><p>The ${LAB} at the ${INSTITUTION} (NTNU), Trondheim, Norway. See <a href="#/contact">Contact</a>.</p>
     <h2>What is kept when you only look</h2><p>On the server: nothing about you. The portal's own server writes no access log. A web server in front of it may keep one, under the rules of who runs it.</p>
     <p>In your browser (local storage, never sent to the server): your order, and settings such as colour mode, map and globe, side bars, columns and gallery. Delete them in your browser's settings.</p>
@@ -1683,7 +1683,7 @@ const PAGES = {
       ["What admins and approvers do (time, their name, action, account or request concerned)", "Accountability", "As set by the admins (at first kept), also after an account is removed"]], ["What", "Why", "How long"])}
     <p>Wrong passwords are counted per name, and per network address when the portal is reached directly, for 15 minutes in memory, to slow down guessing. They are not stored.</p>
     <h2>Cookies</h2><p>One, <code>session</code>, set when you sign in and needed to stay signed in. It cannot be read by scripts and is not sent to other sites. Without an account there are no cookies.</p>
-    <h2>Other services</h2><ul><li>Base maps: at first Blue Marble, whose tiles your browser loads from NASA GIBS, who then see your address. If you choose another, they come from OpenStreetMap (${ext("https://osmfoundation.org/wiki/Privacy_Policy", "policy")}), OpenTopoMap (${ext("https://opentopomap.org/about", "about")}) or NASA GIBS (${ext("https://www.nasa.gov/privacy/", "policy")}), who see your network address. The choice is remembered.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
+    <h2>Other services</h2><ul><li>Base maps (the plain one at first, which comes from this server): if you choose another, your browser loads its tiles from OpenStreetMap (${ext("https://osmfoundation.org/wiki/Privacy_Policy", "policy")}), OpenTopoMap (${ext("https://opentopomap.org/about", "about")}) or NASA GIBS (${ext("https://www.nasa.gov/privacy/", "policy")}), who see your network address. The choice is remembered.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
     <h2>Who sees it, and your rights</h2><p>Data of accounts are seen by the portal's admins, requests also by the approvers, and nothing is given to others. In your account you can see, correct and download what is kept about you, and delete the account (admins: ask another admin). You can also ask the ${LAB}, and you can complain to the Norwegian Data Protection Authority (${ext("https://www.datatilsynet.no/en/", "Datatilsynet")}). An admin can remove your account with everything in it, too.</p>
     <h2>Please do not</h2><p>write personal or confidential details into requests: they are read by the people who run the portal.</p>`,
   about: () => `<p class="slop"><b>Disclaimer: this whole website is slop-coded.</b> It was written by an AI and has not been reviewed line by line. Check anything that matters before you rely on it.</p><p>The HYPSO Data Portal shows the captures of the HYPSO satellites and lets you search, view, compare and download them: ${state.captures.length} captures, ${state.captures.filter(c => c.processed).length} processed, ${state.datasets.length} datasets.</p>
@@ -1732,14 +1732,16 @@ const shuffled = list => { const a = [...list]; for (let i = a.length - 1; i > 0
 const tileLink = c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`;
 // the newest captures on a map on the home page, one after the other
 const FRONT_SECONDS = 9;
-async function frontMap(list, changed) {
+async function frontMap(every, changed) {
+  // the newest ones that have what is to be shown; the RGB when none has
+  const having = k => every.filter(c => hasPicture(c, k)).slice(0, 12); let key = having(productNow()).length ? productNow() : "l1c", list = having(key);
   const box = $(".latest"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches; if (!list.length) { box.hidden = true; return; }
   let at = 0, timer = null, playing = !calm, turn = 0, globe = read("globe", true), over = null;
   const map = makeMap($(".map", box), { globe }); map.scrollZoom.disable(); map.keyboard.disable(); map.touchZoomRotate.disableRotation();
   const bar = $(".gbar i", box), caption = c => { const a = $("#lcap"); a.href = `#/captures/${encodeURIComponent(c.name)}`; a.innerHTML = `<span class="l"><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span></span><span class="r"><small>${at ? `${at + 1} of the ${list.length} newest` : "Most recent capture"}</small>${tags(c)}</span>`; a.title = [c.name, latlon(c)].filter(Boolean).join(", "); };
   const wait = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; if (!playing || list.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${FRONT_SECONDS}s linear`; bar.style.width = "100%"; timer = setTimeout(() => go(1), FRONT_SECONDS * 1000); };
   function show(first) {
-    map.resize(); const c = list[at], n = ++turn, pad = { top: 24, bottom: 105, left: 24, right: 24 }, b = bounds([c]), next = list[(at + 1) % list.length]; caption(c); over.set({ chosen: c }); new Image().src = url(next, "images/map.webp");
+    map.resize(); const c = list[at], n = ++turn, pad = { top: 24, bottom: 105, left: 24, right: 24 }, b = bounds([c]), next = list[(at + 1) % list.length]; caption(c); over.set({ chosen: c }); new Image().src = pictureUrl(next, key);
     const cam = map.cameraForBounds(b, { padding: pad, maxZoom: 7 }); clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0";
     if (first || calm || !cam) { map.fitBounds(b, { padding: pad, maxZoom: 7, animate: false }); wait(); } else { map.flyTo({ ...cam, duration: 4000, curve: 1.5, essential: true }); setTimeout(() => { if (n === turn && document.body.contains(box)) wait(); }, 4200); }
   }
@@ -1751,7 +1753,9 @@ async function frontMap(list, changed) {
   await ready(map); if (!document.body.contains(box)) return;
   for (const l of ["cluster", "cluster-count", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 }), () => map); showSites(map); wireBase(map);
   showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 });
-  const use = k => { over.reset(); over.picture = k === "l1c" ? null : c => pictureUrl(c, hasPicture(c, k) ? k : "l1c"); showLegend($(".maplegend", box), k); over.draw(); }, sel = $("#lproduct"); sel.innerHTML = productOptions(productNow(), list); sel.onchange = () => { try { localStorage.setItem("hypso.product", JSON.stringify(sel.value)); } catch { /* */ } use(sel.value); if (changed) changed(); }; use(productNow()); show(true);
+  const use = k => { over.reset(); over.picture = k === "l1c" ? null : c => pictureUrl(c, k); showLegend($(".maplegend", box), k); };
+  const sel = $("#lproduct"); sel.innerHTML = productOptions(key, every); sel.onchange = () => { key = sel.value; try { localStorage.setItem("hypso.product", JSON.stringify(key)); } catch { /* */ } const now = list[at]; list = having(key); at = Math.max(0, list.indexOf(now)); showOn(map, list); use(key); show(true); if (changed) changed(); };
+  use(key); show(true);
   $("#lprev").onclick = () => go(-1); $("#lnext").onclick = () => go(1); $("#lplay").onclick = () => { playing = !playing; label(); wait(); };
   wireGlobe($("#lglobe"), () => map); wireWide($(".front"), () => map, () => show(true));
 }
@@ -1796,7 +1800,7 @@ function home() {
   turn(0); $("#newer").onclick = () => turn(from - PAGE, true); $("#older").onclick = () => turn(from + PAGE, true);
   $("[data-fold=newest]").onkeydown = e => { const d = { ArrowLeft: -PAGE, ArrowRight: PAGE }[e.key]; if (d && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); turn(from + d, true); } };
   const draw = () => { random12 = shuffled(processed.filter(c => c.hasImages)).slice(0, 12); put("random"); }; draw(); $("#again").onclick = draw;
-  if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)).slice(0, 12), () => ["newest", "random"].forEach(put)).catch(fail);
+  if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)), () => ["newest", "random"].forEach(put)).catch(fail);
   const open = read("folds", {});              // which are open is kept in this browser
   page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };

@@ -43,7 +43,7 @@ After an update of the site: reload the page with Ctrl+Shift+R; after an update 
 
 Only the catalog is required; what else is missing is simply not shown. Run the commands again after new captures: each does
 only what is new. `refresh.sh` of hypso-prod does all of it while the processing queue runs. Only files that the catalog lists
-can be downloaded. Everything is bundled; only the base maps of others (Blue Marble of NASA, the first one; OpenStreetMap, OpenTopoMap) need the internet.
+can be downloaded. Everything is bundled; only the base maps of others (OpenStreetMap, OpenTopoMap, NASA) need the internet.
 
 ## Demo without a server
 

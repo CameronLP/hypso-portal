@@ -197,7 +197,7 @@ def test_admin_api_is_for_admins(server):
         assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "admin"}, cookie)[0] == status
         assert call(server, "POST", "/api/admin/run", {"job": "index"}, cookie)[0] == status
     status, body, _ = call(server, "GET", "/api/admin", cookie=boss)
-    assert status == 200 and {"users", "requests", "jobs", "audit", "system"} <= set(json.loads(body)) and b"scrypt" not in body
+    assert status == 200 and {"users", "jobs", "audit", "system"} <= set(json.loads(body)) and b"scrypt" not in body
     assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "member"}, boss, origin="http://evil.example")[0] == 403
     assert call(server, "POST", "/api/admin/run", {"job": "rm -rf"}, boss)[0] == 400
     assert call(server, "GET", "/api/admin/users", cookie=boss)[0] == 404
@@ -232,7 +232,7 @@ def test_approvers(accounts):
     own = accounts.add_request(pat(), "target", TARGET)
     texts = lambda who: [m["text"] for m in accounts.inbox(who())]  # noqa: E731
     assert accounts.counts(pat()) == {"decide": 1, "answers": 0, "inbox": 2} and accounts.counts(pru())["decide"] == 2 and accounts.counts(ann())["decide"] == 0 and accounts.counts(boss())["decide"] == 0
-    assert [x["id"] for x in accounts.to_decide(pat())] == [r]
+    assert [x["id"] for x in accounts.to_decide(pat())] == [r] and {x["id"] for x in accounts.to_decide(boss())} == {r, own}
     for who, args in ((ann, (r, True, "")), (boss, (r, True, "")), (pat, (own, True, "")), (pat, (r, False, " ")), (pat, (r, "yes", "")), (pat, (True, True, "")), (pat, (99, True, ""))):
         with pytest.raises(AccountError):
             accounts.decide(who(), *args)

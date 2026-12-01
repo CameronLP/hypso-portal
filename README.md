@@ -55,7 +55,7 @@ By invitation; looking needs none unless the server runs with `--require-login`.
     python -m portal.accounts role NAME ROLE
     python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
 
-Approving a processing request: approve only (start it later from the request), queue it (hypso-prod's `queue.sh`, after the
+Requests are managed under Requests in the account of who approves that kind (admins: all). Approving a processing request: approve only (start it later from the request), queue it (hypso-prod's `queue.sh`, after the
 jobs that wait), or run it now beside the queue (at most 10 captures, one request at a time, 26 GB of memory free). Only admins,
 and approvers of processing with the privilege "start processing", can start anything. Requests are processed with the profile
 `standard` (OC-SMART, MACHI and DPS, masked), whatever methods were ticked; their captures come into the dataset "Requested
@@ -65,7 +65,7 @@ Members can make datasets of captures: private, shared with named people (to loo
 privilege "publish datasets" (admins have it) visible to everyone. The datasets of hypso-prod are separate and are not changed here.
 
 The first admin is made with `invite NAME --role admin`. Admins have a management page (from their account): invite, role,
-disable, reset and remove accounts; all requests and their answers; rescans (library, server lists, sites, places, facts, RGBs,
+disable, reset and remove accounts, and their privileges; rescans (library, server lists, sites, places, facts, RGBs,
 a few analysis pages) and the state of the processing. Rescans only read and describe; they never start processing. What admins
 do is logged.
 

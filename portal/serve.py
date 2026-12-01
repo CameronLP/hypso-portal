@@ -110,7 +110,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "only admins"}, body, 403 if user else 401)
             elif parts == ["api", "admin"]:
                 a = self.accounts
-                self.send_json({"users": a.users(), "requests": self.runs.with_progress(a.with_profiles(a.requests())), "jobs": self.jobs.view(), "audit": a.audit(),
+                self.send_json({"users": a.users(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
@@ -122,7 +122,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parts == ["api", "decide"]:
             user = self.user()
-            allowed = bool(user and user["approves"])
+            allowed = bool(user and (user["approves"] or user["role"] == "admin"))
             self.send_json(self.runs.with_progress(self.accounts.to_decide(user)) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
             return
         if parts in (["api", "orders"], ["api", "requests"], ["api", "inbox"], ["api", "profile"], ["api", "my_data"]):

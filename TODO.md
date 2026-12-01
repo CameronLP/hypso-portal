@@ -19,8 +19,10 @@
    affected, and start it as a job like a request. A profile in use is never changed: changed settings are a new profile, so the old
    results stay until they are removed on purpose. **Provenance tags** for that: put these into each capture's record and the
    catalog (schema), show them as tags and in the list, and filter by them ("older than", "other than the newest").
-5. **Explode view with many captures** (more than about 12): see the proposal in the conversation of 2026-12-01: a ring for a few, a
-   scrollable strip with the map for many.
+5. **Explode view with many captures** (proposal, not decided): up to 12 as now (ring of pictures). More: the ring shows the 12 nearest
+   the chosen time with a wheel or swipe to go through the rest ("13 to 24 of 60"), newest first, the outline and RGB of the one
+   pointed at on the map; a button "All as tiles" puts them all into the right side bar (Captures), filtered to that place. Very many
+   (over 100): straight to the side bar, with the timeline set to their dates.
 6. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
    inactive accounts and of the admins' log decided.
 

@@ -976,12 +976,12 @@ const requestDetail = r => `${progressBlock(r)}${personLine(r)}${r.kind === "pro
 const requestHead = r => `<summary><span class="badge st-${esc(r.status)}">${esc(r.status)}</span> <b>${r.kind === "target" ? "Target" : "Processing"}</b> ${esc(requestText(r))} <span class="mute">${esc(r.user)}, ${esc(ago(r.created))}</span></summary>`;
 // Requests as a table: sorted by a click on a column, found by words, status and kind; a click on a row opens its details
 const REQUEST_COLUMNS = [["id", "No.", r => r.id], ["status", "Status", r => r.status], ["kind", "Kind", r => r.kind], ["what", "What", r => requestText(r)], ["user", "From", r => r.user], ["created", "Date", r => r.created], ["reason", "Reason", r => r.data.reason], ["by", "Answered by", r => r.decided_by], ["note", "Note", r => r.note]];
-function requestTable(el, list, { title = "Requests", key, actions = () => "", wire = () => {}, own = false, opened = [] }) {
-  const cols = REQUEST_COLUMNS.filter(c => !own || c[0] !== "user"), set = { sort: "created", down: true, folded: false, ...read("req." + key, {}) }, open = new Set(opened);
-  el.innerHTML = `<details class="fold reqs" ${set.folded ? "" : "open"}><summary><h2>${title}</h2><span class="mute">${list.length}</span></summary><div class="row reqbar"><input type="search" placeholder="Find" aria-label="Find in requests"><select data-f="status" aria-label="Status"><option value="">all statuses</option>${[...new Set(list.map(r => r.status))].sort().map(v => `<option>${esc(v)}</option>`).join("")}</select><select data-f="kind" aria-label="Kind"><option value="">both kinds</option><option>processing</option><option>target</option></select><button type="button" data-csv>CSV</button></div><div class="sheet reqsheet"><table></table></div></details>`;
+function requestTable(el, list, { title = "Requests", key, actions = () => "", wire = () => {}, own = false, opened = [], fresh = 0, kinds = true }) {
+  const cols = REQUEST_COLUMNS.filter(c => (!own || c[0] !== "user") && (kinds || c[0] !== "kind")), set = { sort: "created", down: true, folded: false, ...read("req." + key, {}) }, open = new Set(opened);
+  el.innerHTML = `<details class="fold reqs" ${set.folded ? "" : "open"}><summary><h2>${title}</h2><span class="mute">${list.length}</span>${fresh ? ` <span class="badge bell">${fresh} new</span>` : ""}</summary><div class="row reqbar"><input type="search" placeholder="Find" aria-label="Find in requests"><select data-f="status" aria-label="Status"><option value="">all statuses</option>${[...new Set(list.map(r => r.status))].sort().map(v => `<option>${esc(v)}</option>`).join("")}</select>${kinds ? `<select data-f="kind" aria-label="Kind"><option value="">both kinds</option><option>processing</option><option>target</option></select>` : ""}<button type="button" data-csv>CSV</button></div><div class="sheet reqsheet"><table></table></div></details>`;
   const fold = $("details.reqs", el), tab = $(".reqsheet table", el), keep = () => { try { localStorage.setItem("hypso.req." + key, JSON.stringify(set)); } catch { /* */ } };
   fold.ontoggle = e => { if (e.target === fold) { set.folded = !fold.open; keep(); } };
-  const found = () => { const q = $("input[type=search]", el).value.toLowerCase().split(/\s+/).filter(Boolean), v = n => $(`[data-f=${n}]`, el).value, get = (cols.find(c => c[0] === set.sort) || cols[0])[2], cmp = new Intl.Collator("en", { numeric: true }).compare;
+  const found = () => { const q = $("input[type=search]", el).value.toLowerCase().split(/\s+/).filter(Boolean), v = n => $(`[data-f=${n}]`, el)?.value || "", get = (cols.find(c => c[0] === set.sort) || cols[0])[2], cmp = new Intl.Collator("en", { numeric: true }).compare;
     return list.filter(r => (!v("status") || r.status === v("status")) && (!v("kind") || r.kind === v("kind")) && q.every(w => (cols.map(c => c[2](r)).join(" ") + " " + (r.data.captures || []).join(" ")).toLowerCase().includes(w))).sort((a, b) => { const x = get(a) ?? "", y = get(b) ?? ""; return (typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y))) * (set.down ? -1 : 1) || b.id - a.id; }); };
   const cell = (r, k, v) => k === "status" ? `<span class="badge st-${esc(v)}">${esc(v)}</span>${own && r.unseen ? ' <span class="badge bell">new</span>' : ""}` : k === "created" ? esc(new Date(v * 1000).toISOString().slice(0, 16).replace("T", " ")) : esc(v);
   function draw() {
@@ -995,18 +995,11 @@ function requestTable(el, list, { title = "Requests", key, actions = () => "", w
   $(".reqbar", el).oninput = draw; $("[data-csv]", el).onclick = () => { const q = v => { v = String(v ?? ""); if (/^[=+@\t\r-]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }; saveText(`hypso_requests_${new Date().toISOString().slice(0, 10)}.csv`, "\ufeff" + [[...cols.map(c => c[1]), "Captures"], ...found().map(r => [...cols.map(c => c[0] === "created" ? new Date(r.created * 1000).toISOString() : c[2](r)), (r.data.captures || []).join("; ")])].map(r => r.map(q).join(",")).join("\r\n") + "\r\n"); };
   draw();
 }
-async function decidePage() {                // approvers: approve or deny the requests of others
-  if (!state.user?.approves.length) { page.innerHTML = `<div class="home account"><h1>Requests to decide</h1><p>${state.user ? "An admin decides who approves requests." : '<a href="#/account">Sign in</a> first.'}</p></div>`; return; }
-  const at = location.hash, list = await api("decide"); if (location.hash !== at) return;
-  page.innerHTML = `<div class="home account wideinfo"><h1>Requests to decide</h1><p class="mute">You approve: ${esc(state.user.approves.join(", "))} requests. Open a row to see the reason and to answer.</p><div id="reqs"></div></div>`;
-  decideTable($("#reqs"), list);
-}
-async function adminPage(tab = "requests") {
+async function adminPage(tab = "users") {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Management</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
-  const at = location.hash, tabs = [["requests", "Requests"], ["users", "Accounts"], ["jobs", "Rescan"], ["system", "State"], ["audit", "Log"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
+  const at = location.hash, tabs = [["users", "Accounts"], ["jobs", "Rescan"], ["system", "State"], ["audit", "Log"]]; if (!tabs.some(t => t[0] === tab)) tab = "users";
   const d = await api("admin"); if (location.hash !== at) return;
-  const open = d.requests.filter(r => r.status === "new").length;
-  page.innerHTML = `<div class="home info wideinfo"><nav class="tabs" aria-label="Management">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}${k === "requests" && open ? ` <span class="badge st-accepted">${open}</span>` : ""}</a>`).join("")}</nav><h1>Management</h1><p class="problem" role="alert"></p><div id="adm"></div></div>`;
+  page.innerHTML = `<div class="home info wideinfo"><nav class="tabs" aria-label="Management">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>Management</h1><p class="problem" role="alert"></p><div id="adm"></div></div>`;
   document.title = "Management - HYPSO Data Portal";
   const el = $("#adm"), bad = $(".problem"), act = async (action, data, after) => { bad.textContent = ""; try { const r = await api("admin/" + action, data); after ? after(r) : adminPage(tab); } catch (e) { bad.textContent = e.message; } };
   const link = token => `${location.href.split("#")[0]}#/join/${token}`;
@@ -1017,10 +1010,6 @@ async function adminPage(tab = "requests") {
       <p class="mute small">Viewer: looks. Member: also saves orders and makes requests. Admin: also this page. Approves: whoever is ticked is told of new requests of that kind (a number beside their name at the top) and approves or denies them, whatever their role; not their own. Start processing: approvers of processing with this can also queue or run what was approved. Disabling ends the account's sessions. Removing deletes its orders and requests.</p>`;
     onForm($("#inv"), async f => { const r = await api("admin/invite", f); await adminPage("users"); showLink(f.name, r.token); });
     el.querySelectorAll("tr[data-u]").forEach(tr => { const n = tr.dataset.u, q = s => $(s, tr); if (q("[data-role]")) q("[data-role]").onchange = e => act("role", { name: n, role: e.target.value }); if (q("[data-starter]")) q("[data-starter]").onchange = e => act("starter", { name: n, on: e.target.checked }); if (q("[data-publish]")) q("[data-publish]").onchange = e => act("publisher", { name: n, on: e.target.checked }); tr.querySelectorAll("[data-approve]").forEach(b => b.onchange = () => act("approver", { name: n, kinds: [...tr.querySelectorAll("[data-approve]:checked")].map(x => x.value) }, async () => { await whoAmI(); adminPage(tab); })); if (q("[data-reset]")) q("[data-reset]").onclick = () => act("reset", { name: n }, r => showLink(n, r.token)); if (q("[data-en]")) q("[data-en]").onclick = e => act("enabled", { name: n, enabled: +e.target.dataset.en }); if (q("[data-rm]")) q("[data-rm]").onclick = () => { if (confirm(`Remove ${n}, with its orders and requests?`)) act("remove", { name: n }); }; });
-  } else if (tab === "requests") {
-    requestTable(el, d.requests, { key: "admin", opened: d.requests.filter(r => r.status === "new").slice(0, 1).map(r => r.id),
-      actions: r => `<form class="row save" data-id="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "failed", "rejected"].map(s => `<option ${s === r.status ? "selected" : ""}>${s}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button></form>${startActions(r)}`,
-      wire: (t, r) => { wireStart(t, r, () => adminPage("requests")); const f = $("form[data-id]", t); f.onsubmit = e => { e.preventDefault(); act("decide", { id: r.id, status: f.status.value, note: f.note.value }); }; } });
   } else if (tab === "jobs") {
     const draw = js => { el.innerHTML = `<p class="mute">Rescans read what is there; nothing here starts processing of captures. They run in the background; you can leave.</p>${js.map(j => `<div class="line jobline"><button data-job="${j.name}" ${j.state === "running" ? "disabled" : ""} class="${j.name === "all" ? "primary" : ""}">${j.state === "running" ? "Running" : "Start"}</button><div><b>${esc(j.title)}</b>${j.state ? `<div class="mute small">${j.state === "running" ? `since ${esc(ago(j.started))}${j.now && j.now !== j.name ? ", " + esc(j.now) : ""}` : `${esc(j.state)} ${esc(ago(j.ended))}${j.now ? ": " + esc(j.now) : ""}`}</div>${j.text && j.state !== "running" ? `<details><summary class="small">log</summary><pre>${esc(j.text)}</pre></details>` : ""}` : ""}</div></div>`).join("")}`; el.querySelectorAll("[data-job]").forEach(b => b.onclick = () => act("run", { job: b.dataset.job }, () => setTimeout(poll, 300))); };
     const poll = async () => { if (location.hash !== at && location.hash !== "#/admin/jobs") return; const x = await api("admin").catch(() => null); if (!x || !document.body.contains(el)) return; draw(x.jobs); if (x.jobs.some(j => j.state === "running")) setTimeout(poll, 3000); };
@@ -1031,15 +1020,24 @@ async function adminPage(tab = "requests") {
   } else el.innerHTML = d.audit.length ? table(d.audit.map(a => [new Date(a.time * 1000).toISOString().slice(0, 19).replace("T", " "), a.admin, a.action, a.detail]), ["UTC", "Admin", "Action", "Detail"]) : "<p class='mute'>Nothing yet.</p>";
 }
 const PROFILE_FIELDS = [["full_name", "Full name", "text", "name", 100], ["affiliation", "Affiliation", "text", "organization", 150], ["position", "Position", "text", "organization-title", 100], ["contact_email", "Contact e-mail", "email", "email", 254], ["phone", "Phone", "tel", "tel", 40], ["website", "Website", "url", "url", 200]];
-function decideTable(el, list) {
-  requestTable(el, list, { title: "Requests to decide", key: "decide", opened: list.filter(r => r.status === "new").slice(0, 1).map(r => r.id),
-    actions: r => r.status === "new" ? `<form data-id="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${canStart(r) && r.data.mask ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: ${canStart(r) ? "unmasked processing is started by hand" : "somebody with that right starts it"}.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>` : startActions(r),
-    wire: (t, r) => { wireStart(t, r, route); const f = $("form[data-id]", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { const x = await api("decide", { id: r.id, approve: yes, note: f.note.value, start: f.start?.value }); if (x.told) fail(x.told); await whoAmI(); route(); } catch (err) { $(".problem", f).textContent = err.message; } }; } });
+// Requests of one kind for who approves them, or an admin: answer new ones, start and follow processing, set a status (admins)
+function manageTable(el, list, kind) {
+  const u = state.user, approver = u.approves.includes(kind), admin = u.role === "admin", again = () => account("requests");
+  const answer = r => `<form data-answer="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${canStart(r) && r.data.mask ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: ${canStart(r) ? "unmasked processing is started by hand" : "somebody with that right starts it"}.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>`;
+  const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
+  const mine = list.filter(r => r.kind === kind), fresh = mine.filter(r => r.status === "new");
+  requestTable(el, mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, opened: approver ? fresh.filter(r => r.user !== u.name).slice(0, 1).map(r => r.id) : [], fresh: fresh.length, kinds: false,
+    actions: r => (r.status === "new" && approver && r.user !== u.name ? answer(r) : startActions(r)) + (admin ? status(r) : ""),
+    wire: (t, r) => {
+      wireStart(t, r, again);
+      const f = $("[data-answer]", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { const x = await api("decide", { id: r.id, approve: yes, note: f.note.value, start: f.start?.value }); if (x.told) fail(x.told); await whoAmI(); again(); } catch (err) { $(".problem", f).textContent = err.message; } };
+      const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
+    } });
 }
 async function account(tab = "requests") {
   if (!state.user) return signIn();
   const tabs = [["requests", "Requests"], ["orders", "Saved orders"], ["profile", "Profile"], ["settings", "Settings"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
-  const at = location.hash, u = state.user, [me, orders, requests, decide] = await Promise.all([api("profile"), tab === "orders" ? api("orders") : [], tab === "requests" ? api("requests") : [], tab === "requests" && u.approves.length ? api("decide") : []]);
+  const at = location.hash, u = state.user, [me, orders, requests, decide] = await Promise.all([api("profile"), tab === "orders" ? api("orders") : [], tab === "requests" ? api("requests") : [], tab === "requests" && (u.approves.length || u.role === "admin") ? api("decide") : []]);
   if (location.hash !== at) return;
   const p = me.profile;
   page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${esc(u.name)}, ${esc(u.role)}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Manage the portal</a>` : ""}</div>
@@ -1047,8 +1045,9 @@ async function account(tab = "requests") {
   document.title = `${tabs.find(t => t[0] === tab)[1]} - HYPSO Data Portal`;
   const el = $("#acc"), said = (f, text) => { $(".problem", f).textContent = text; };
   if (tab === "requests") {
-    el.innerHTML = `${mayRequest() ? `<p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>` : ""}${u.approves.length ? '<div id="todecide"></div>' : ""}<div id="reqs"></div>`;
-    if (u.approves.length) decideTable($("#todecide"), decide);
+    const manages = ["processing", "target"].filter(k => u.role === "admin" || u.approves.includes(k));
+    el.innerHTML = `${mayRequest() ? `<p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>` : ""}<div id="reqs"></div>${manages.length ? `<h2>Manage requests</h2><p class="mute">Open a row to see the reason and to answer.</p>${manages.map(k => `<div id="manage-${k}"></div>`).join("")}` : ""}`;
+    for (const k of manages) manageTable($("#manage-" + k), decide, k);
     requestTable($("#reqs"), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : "", wire: t => { const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account("requests"); }; } });
     if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
   } else if (tab === "orders") {
@@ -1174,7 +1173,7 @@ function route() {
   else if (p[0] === "gallery") galleryPage(f);
   else if (p[0] === "sets") setPage(p[1]);
   else if (p[0] === "inbox") inboxPage();
-  else if (p[0] === "decide") decidePage();
+  else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/requests");
   else if (p[0] === "admin") adminPage(p[1]);
   else if (p[0] === "account") account(p[1]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();

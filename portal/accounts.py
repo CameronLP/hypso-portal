@@ -479,8 +479,8 @@ class Accounts:
             people = db.execute("SELECT id, role, approves FROM users WHERE enabled = 1 AND id != ?", (user["id"],)).fetchall()
             approvers = [p["id"] for p in people if kind in p["approves"].split()]
             admins = [p["id"] for p in people if p["role"] == "admin" and p["id"] not in approvers]
-            self._tell(db, approvers, f"New request {new} from {user['name']}: {self._what(kind, clean)}", "#/decide")
-            self._tell(db, admins, f"New request {new} from {user['name']}: {self._what(kind, clean)}" + ("" if approvers else " (nobody approves such requests yet)"), "#/admin/requests")
+            self._tell(db, approvers, f"New request {new} from {user['name']}: {self._what(kind, clean)}", "#/account/requests")
+            self._tell(db, admins, f"New request {new} from {user['name']}: {self._what(kind, clean)}" + ("" if approvers else " (nobody approves such requests yet)"), "#/account/requests")
             self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}", "#/account")
             return new
 
@@ -492,7 +492,9 @@ class Accounts:
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
     def to_decide(self, user: dict) -> list[dict]:
-        """The requests of others that this person decides on."""
+        """The requests of others that this person decides on; admins manage all."""
+        if user["role"] == "admin":
+            return self.with_profiles(self.requests())
         return [r for r in self.with_profiles(self.requests()) if r["kind"] in user["approves"] and r["user"] != user["name"]]
 
     def counts(self, user: dict) -> dict:

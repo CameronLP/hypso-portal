@@ -3,7 +3,7 @@
 Routes: ``/`` the site; ``/catalog/<file>.json`` the catalog's JSON; ``/files/<dataset>/<capture>/<file>`` a file that
 the catalog lists for that capture; ``/reports/<dataset>/<capture>/<file>`` its analysis (``page.json``
 and figures, made by ``python -m portal.reports``); ``/reports/available.json`` which
-captures have a report. Nothing else on the disk can be reached: the file's place comes from the catalog,
+captures have a report; ``/swaths/<dataset>/<capture>/<product>.webp`` their RGBs as recorded (``portal.swaths``). Nothing else on the disk can be reached: the file's place comes from the catalog,
 never from the address. Only this machine can connect unless ``--host`` says otherwise.
 
 Accounts (``portal.accounts``): ``/api/...``. Looking needs no account unless ``--require-login``. Another ``--host`` than this
@@ -114,11 +114,13 @@ class Handler(SimpleHTTPRequestHandler):
             return
         elif len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1]):
             path = self.reports / parts[1]
+        elif parts[:1] == ["swaths"] and len(parts) == 4:
+            path = find_report(self.catalog, self.reports / "swaths", parts[1], parts[2], parts[3])
         elif parts[:1] == ["reports"] and len(parts) >= 4:
             path = find_report(self.catalog, self.reports, parts[1], parts[2], "/".join(parts[3:]))
         elif not parts:
             path = SITE / "index.html"
-        elif parts[0] not in ("catalog", "files", "reports", "api") and ".." not in parts:
+        elif parts[0] not in ("catalog", "files", "reports", "swaths", "api") and ".." not in parts:
             path = (SITE / Path(*parts)).resolve()
             path = path if path.is_relative_to(SITE) else None
         if path is None or not path.is_file():

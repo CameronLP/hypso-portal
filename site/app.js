@@ -877,12 +877,28 @@ async function pageOf(from) {
   return lastPage.page;
 }
 // Variables: the many bands of one quantity (rhot_379, rhot_382 ...) are one closed section
-function variableSections(variables) {
-  const groups = new Map(), single = [];
-  for (const v of variables) { const m = /^(.+?)_?(\d+(?:\.\d+)?)(?:nm)?$/.exec(v[0]); if (m) { if (!groups.has(m[1])) groups.set(m[1], []); groups.get(m[1]).push([+m[2], v]); } else single.push(v); }
-  for (const [k, g] of groups) if (g.length < 5) { single.push(...g.map(x => x[1])); groups.delete(k); }
-  const head = ["Name", "Shape", "Type", "Units", "Description"], fold = (title, note, rows, open) => `<details ${open ? "open" : ""}><summary><b>${esc(title)}</b> <span class="mute">${esc(note)}</span></summary>${table(rows, head)}</details>`;
-  return [...groups].map(([k, g]) => { g.sort((a, b) => a[0] - b[0]); const v = g[0][1]; return fold(k, `${g.length} bands, ${g[0][0]} to ${g.at(-1)[0]} nm${v[3] ? ", " + v[3] : ""}, ${v[1]}`, g.map(x => x[1])); }).join("") + (single.length ? fold("Other variables", `${single.length}`, single) : "");
+// metadata and variables as a spreadsheet: sorted by a click on a column, found by any word, long values wrapped, and as CSV
+const cellText = v => v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+function dataSheet(el, head, rows, { name = "table", group = -1, wrap = [] } = {}) {
+  const groups = group < 0 ? [] : uniq(rows, r => [r[group]]), tools = rows.length > 12, cmp = new Intl.Collator("en", { numeric: true }).compare; let key = -1, down = false, word = "", only = "";
+  const numeric = head.map((_, k) => rows.some(r => typeof r[k] === "number") && rows.every(r => blank(r[k]) || typeof r[k] === "number"));
+  el.classList.add("datasheet"); el.innerHTML = `${tools ? `<div class="row sheetbar"><input type="search" placeholder="Find" aria-label="Find in ${esc(name)}">${groups.length > 1 ? `<select aria-label="${esc(head[group])}"><option value="">all ${rows.length}</option>${groups.map(g => `<option value="${esc(g)}">${esc(g)} (${rows.filter(r => r[group] === g).length})</option>`).join("")}</select>` : ""}<span class="mute small" data-n></span><button type="button" class="csvbtn">CSV</button></div>` : ""}<div class="sheet" tabindex="0" aria-label="${esc(name)}"><table></table></div>`;
+  const found = () => { const q = word.toLowerCase().split(/\s+/).filter(Boolean), list = rows.filter(r => (!only || r[group] === only) && q.every(w => r.map(cellText).join(" ").toLowerCase().includes(w))); return key < 0 ? list : [...list].sort((a, b) => { const x = a[key], y = b[key]; return blank(x) || blank(y) ? blank(x) - blank(y) : (typeof x === "number" && typeof y === "number" ? x - y : cmp(cellText(x), cellText(y))) * (down ? -1 : 1); }); };
+  const draw = () => {
+    const list = found(); if (tools) $("[data-n]", el).textContent = list.length === rows.length ? `${rows.length} rows` : `${list.length} of ${rows.length} rows`;
+    $("table", el).innerHTML = `<thead><tr>${head.map((h, k) => `<th aria-sort="${k === key ? (down ? "descending" : "ascending") : "none"}"><button type="button" data-k="${k}">${esc(h)}<i>${k === key ? (down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${list.map(r => `<tr>${r.map((v, k) => { const t = cellText(v); return `<td class="${numeric[k] ? "n" : ""} ${wrap.includes(k) || t.length > 40 ? "long" : ""}">${/^https?:\/\/\S+$/.test(t) ? `<a href="${esc(t)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}</tr>`).join("") || `<tr><td colspan="${head.length}" class="mute">None.</td></tr>`}</tbody>`;
+  };
+  $("table", el).onclick = e => { const b = e.target.closest("[data-k]"); if (!b) return; const k = +b.dataset.k; if (k === key) { if (down) { key = -1; down = false; } else down = true; } else { key = k; down = false; } draw(); $(`[data-k="${k}"]`, el).focus({ preventScroll: true }); };
+  if (tools) { $("input", el).oninput = e => { word = e.target.value; draw(); }; const g = $("select", el); if (g) g.onchange = () => { only = g.value; draw(); }; $(".csvbtn", el).onclick = () => { if (state.may === "view") return; const cell = v => { v = cellText(v); if (/^[=+@\t\r-]/.test(v) && !isFinite(+v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }; saveText(`${name.replace(/[^A-Za-z0-9_.-]+/g, "_")}.csv`, "\ufeff" + [head, ...found()].map(r => r.map(cell).join(",")).join("\r\n") + "\r\n"); }; }
+  draw();
+}
+// places for sheets in a page that is written as text: mark() where one goes, fill() when the text is in the page
+function sheetPlaces() { const list = []; return { mark: (...a) => `<div data-sheet="${list.push(a) - 1}"></div>`, fill: el => el.querySelectorAll("[data-sheet]").forEach(d => dataSheet(d, ...list[+d.dataset.sheet])) }; }
+// [group, name, band in nm, shape, type, units, description]; a group is five or more variables that differ by the wavelength only
+const VARIABLE_HEAD = ["Group", "Name", "Wavelength (nm)", "Shape", "Type", "Units", "Description"];
+function variableRows(variables) {
+  const bands = new Map(), part = v => /^(.+?)_?(\d+(?:\.\d+)?)(?:nm)?$/.exec(v[0]); for (const v of variables) { const m = part(v); if (m) bands.set(m[1], (bands.get(m[1]) || 0) + 1); }
+  return variables.map(v => { const m = part(v), in5 = m && bands.get(m[1]) >= 5; return [in5 ? m[1] : "other", v[0], in5 ? +m[2] : null, ...v.slice(1)]; });
 }
 function rgbPage(el, c, dataset, key, p) {
   const src = key === "l1c" ? (c.hasImages ? url(c, "images/rgb.webp", dataset) : "") : state.swaths[c.name]?.products.includes(key) ? `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${key}.webp` : "";
@@ -894,8 +910,10 @@ function productPage(el, c, dataset, now, files, sec, from) {
   if (now.id.endsWith("_rgb")) { const k = now.id.slice(0, -4); return rgbPage(el, c, dataset, k, files.find(x => productKey(x) === k && !(x.level.startsWith("L1") && x.label))); }
   const key = now.id.replace(/_(variables|metadata)$/, ""), wantsMeta = now.id.endsWith("_metadata"), p = files.find(x => productKey(x) === key && !(x.level.startsWith("L1") && x.label));
   const info = (sec("metadata")?.products || []).find(x => x.product === key), none = "<p class='mute'>The analysis of this capture has not been made yet.</p>";
+  const sheets = sheetPlaces();
   el.innerHTML = `<div class="row"><div><h3 style="margin:0">${esc(productName(key))}</h3><p class="mute">${esc(about(p))}</p></div><a class="button" href="${url(c, p.file, dataset)}" download>Download (${size(p.size)})</a></div><div id="figs"></div>
-    ${!info ? none : wantsMeta ? table(info.attributes, ["Attribute", "Value"]) : `<h3>Variables</h3><p class="mute small">${info.variables.length} in all; open a section to list them.</p>${variableSections(info.variables)}`}`;
+    ${!info ? none : wantsMeta ? sheets.mark(["Attribute", "Value"], info.attributes, { name: `${c.name} ${key} metadata` }) : info.variables.length ? `<h3>Variables</h3>${sheets.mark(VARIABLE_HEAD, variableRows(info.variables), { name: `${c.name} ${key} variables`, group: 0, wrap: [6] })}` : "<p class='mute'>The variables of this product are not listed.</p>"}`;
+  sheets.fill(el);
   if (wantsMeta || !info) return;
   const m = p.method, figs = key === "l1c" ? sec("toa")?.figures : key.startsWith("aux_") ? [...(sec("geometry")?.figures || []), ...(sec("quality")?.figures || []).filter(f => (f.src || "").startsWith("aux_products/"))] : m ? (sec(m)?.figures || []).filter(f => figureProduct(f, m) === key) : [];
   const flags = (sec("quality")?.flags || []).filter(f => f.product === key);
@@ -977,19 +995,20 @@ function reportBase(c, dataset) {
 }
 const cells = (row, tag) => row.map(v => `<${tag}${typeof v === "number" ? ' class="n"' : ""}>${esc(typeof v === "number" && !Number.isInteger(v) ? +v.toPrecision(5) : Array.isArray(v) ? v.join(", ") : v)}</${tag}>`).join("");
 const table = (rows, head) => `<div class="scroll"><table>${head ? `<thead><tr>${cells(head, "th")}</tr></thead>` : ""}<tbody>${rows.map(r => `<tr>${cells(r, "td")}</tr>`).join("")}</tbody></table></div>`;
-const block = b => b.type === "heading" ? `<h3>${esc(b.text)}</h3>` : b.type === "pre" ? `<pre>${esc(b.text)}</pre>` : b.type === "table" ? table(b.rows.slice(1), b.rows[0]) : `<p>${esc(b.text)}</p>`;
+const block = sheets => b => b.type === "heading" ? `<h3>${esc(b.text)}</h3>` : b.type === "pre" ? `<pre>${esc(b.text)}</pre>` : b.type === "table" ? sheets.mark(b.rows[0], b.rows.slice(1)) : `<p>${esc(b.text)}</p>`;
 const productName = p => p.replace(/^l1/, "L1").replace(/^l2a_(\w+?)_(\w+)$/, (_, q, m) => `L2A ${q.toUpperCase()} ${METHODS[m] || m}`).replace(/^(aux|bgc|iop)_(\w+)$/, (_, q, m) => `${q === "aux" ? "L2A" : "L2B"} ${q.toUpperCase()} ${METHODS[m] || m}`).replace(/^L1(.)$/, (_, l) => "L1" + l.toUpperCase());
 function showSection(el, s, from) {
+  const sheets = sheetPlaces();
   const charts = s.figures.filter(f => f.chart), pics = s.figures.filter(f => f.src), src = f => from + f.split("/").map(encodeURIComponent).join("/");
   const m = s.masks, kinds = m ? [["clear_water", "Clear water"], ["land", "Land"], ["cloud", "Cloud"], ["saturated", "Saturated"], ["corrupted", "Corrupted"], ["flagged", "Flagged in all"]].filter(([k]) => m[k + "_pixels"] != null) : [];
   el.innerHTML = `<div class="section">
-    ${kinds.length ? `<h3>Pixels</h3>${table(kinds.map(([k, t]) => [t, m[k + "_pixels"], `${m[k + "_percent"].toFixed(1)}%`]), ["", "Pixels", "Share"])}` : ""}
+    ${kinds.length ? `<h3>Pixels</h3>${sheets.mark(["Pixels of", "Pixels", "Share (%)"], kinds.map(([k, t]) => [t, m[k + "_pixels"], +m[k + "_percent"].toFixed(1)]))}` : ""}
     ${charts.length ? `<div class="charts">${charts.map((f, k) => `<figure><figcaption><b>${esc(f.title)}</b>${f.csv ? ` <a href="${src(f.csv)}" download>CSV</a>` : ""}</figcaption><div class="chart" data-k="${k}"></div></figure>`).join("")}</div>` : ""}
     ${pics.length ? `<div class="figures">${pics.map(f => `<figure><a href="${src(f.src)}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(f.title)}" src="${src(f.src)}"></a><figcaption><b>${esc(f.title)}</b>${f.text ? `<br>${esc(f.text)}` : ""}</figcaption></figure>`).join("")}</div>` : ""}
-    ${(s.blocks || []).map(block).join("")}
-    ${(s.flags || []).length ? `<h3>Flags</h3>${s.flags.map(t => `<details><summary>${esc(productName(t.product))}, ${t.kind === "pixel" ? "pixel flags" : "OC-SMART flags"}</summary>${table(t.rows, t.columns)}</details>`).join("")}` : ""}
-    ${(s.products || []).length ? `<h3>Products</h3>${s.products.map(p => `<details><summary>${esc(productName(p.product))}</summary><h4>Attributes</h4>${table(p.attributes)}<h4>Variables</h4>${variableSections(p.variables)}</details>`).join("")}` : ""}</div>`;
-  el.querySelectorAll(".chart").forEach(d => lineChart(d, charts[d.dataset.k].chart));
+    ${(s.blocks || []).map(block(sheets)).join("")}
+    ${(s.flags || []).length ? `<h3>Flags</h3>${s.flags.map(t => `<details><summary>${esc(productName(t.product))}, ${t.kind === "pixel" ? "pixel flags" : "OC-SMART flags"}</summary>${sheets.mark(t.columns, t.rows.map(r => r.map(v => typeof v === "number" && !Number.isInteger(v) ? +v.toFixed(3) : v)))}</details>`).join("")}` : ""}
+    ${(s.products || []).length ? `<h3>Products</h3>${s.products.map(p => `<details><summary>${esc(productName(p.product))}</summary><h4>Attributes</h4>${sheets.mark(["Attribute", "Value"], p.attributes, { name: p.product + " attributes" })}<h4>Variables</h4>${sheets.mark(VARIABLE_HEAD, variableRows(p.variables), { name: p.product + " variables", group: 0, wrap: [6] })}</details>`).join("")}` : ""}</div>`;
+  el.querySelectorAll(".chart").forEach(d => lineChart(d, charts[d.dataset.k].chart)); sheets.fill(el);
 }
 const LINES = ["--line1", "--line2", "--line3", "--line4", "--line5", "--line6"];
 function lineChart(el, { x, y, lines: given }) {      // lines with axes, and the values under the pointer

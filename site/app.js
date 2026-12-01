@@ -446,7 +446,7 @@ function timeline(el, { onChange, onPoint = () => {}, onPick = () => {} }) {
 
 // Explode view: captures that overlap where the map was clicked, spread out around that point with their pictures.
 const EXPLODE_MAX = 24;                      // the newest of them; all are in the side bar
-function explodeView(map, { choose, hover, all }) {
+function explodeView(map, { choose, hover }) {
   const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
   let list = [], now = null, locked = false, frame = 0, big = new Set(), on = null;
   const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); list.forEach(c => hover(c.name, false)); list = []; now = null; locked = false; };
@@ -468,9 +468,9 @@ function explodeView(map, { choose, hover, all }) {
     const at = spots.map(([x, y]) => [mx + x * sx, my + y * sy]);
     layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y]) => `<line x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}"/>`).join("")}<circle cx="${p.x}" cy="${p.y}" r="6"/></svg>
       ${list.map((c, k) => `<button type="button" class="burst ${big.has(c.name) ? "big" : ""} ${c.name === on ? "on" : ""}" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-n="${esc(c.name)}" title="${esc(title(c))}"><span class="pic">${thumb(c)}</span><span class="d">${esc(day(c.time))}</span></button>`).join("")}
-      <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-all>All in the side bar</button> <button type="button" data-lock aria-pressed="${locked}" title="${locked ? "Unlock: the ring closes when the map moves or a capture is chosen" : "Lock: the ring stays open when the map moves or a capture is chosen"}">${locked ? "Locked" : "Lock"}</button> <button type="button" data-close aria-label="Close">×</button></div>`;
+      <div class="count">${captures.length} captures here${captures.length > n ? `, newest ${n} shown` : ""} <button type="button" data-lock aria-pressed="${locked}" title="${locked ? "Unlock: the ring closes when the map moves or a capture is chosen" : "Lock: the ring stays open when the map moves or a capture is chosen"}">${locked ? "Locked" : "Lock"}</button> <button type="button" data-close aria-label="Close">×</button></div>`;
     layer.querySelectorAll(".burst").forEach(e => { const c = state.byName.get(e.dataset.n); e.onclick = () => { if (locked) mark(c.name); else close(); choose(c); }; e.onmouseenter = e.onfocus = () => hover(c.name, true); e.onmouseleave = e.onblur = () => hover(c.name, false); });
-    layer.querySelector("[data-close]").onclick = close; layer.querySelector("[data-lock]").onclick = () => { locked = !locked; draw(false); }; layer.querySelector("[data-all]").onclick = () => { close(); all(lngLat, captures); };
+    layer.querySelector("[data-close]").onclick = close; layer.querySelector("[data-lock]").onclick = () => { locked = !locked; draw(false); };
   }
   map.on("movestart", loosely); map.on("move", () => locked && loosely()); map.on("resize", loosely);
   window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
@@ -573,13 +573,13 @@ async function explorer(f, fixed, start = "map") {
   const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } }, onPoint: r => pointed(r, spot ? spot.shown : []), onPick: r => picked(r, spot ? spot.shown : []) });
   function spotPick() { spot.shown = spot.all.filter(c => (spot.from == null || c.ms >= spot.from) && (spot.to == null || c.ms <= spot.to)); }
   function spotFill() { spot.all = spot.get().sort((a, b) => b.ms - a.ms); if (!spot.all.length) return closeSpot(false); spotLine.data(spot.all.map(c => c.ms).filter(Number.isFinite)); spotPick(); outlines(); }
-  function openSpot(lngLat, get, label, time) {
+  function openSpot(lngLat, get, label, time, stay) {
     closeSpot(false); if (chosen) choose(null);
     const dot = document.createElement("div"); dot.className = "spotdot";
-    spot = { get, label: label || (n => `${n} captures at this place`), all: [], shown: [], from: null, to: null, marker: lngLat && !time ? new maplibregl.Marker({ element: dot }).setLngLat(lngLat).addTo(map) : null };
+    spot = { get, label: label || (n => `${n} captures here`), all: [], shown: [], from: null, to: null, marker: lngLat && !time ? new maplibregl.Marker({ element: dot }).setLngLat(lngLat).addTo(map) : null };
     $("#spotline").hidden = !!time;
     $("#spot").hidden = false; $("#many").classList.add("atspot"); spotLine.reset(); spotFill(); drawList(); hideSide("results", false); mode("many"); step(); badges();
-    if (innerWidth <= 900) $(".results").scrollIntoView({ behavior: "smooth" });
+    if (innerWidth <= 900 && !stay) $(".results").scrollIntoView({ behavior: "smooth" });
   }
   function closeSpot(redraw = true) { if (!spot) return; spot.marker?.remove(); spot = null; $("#spot").hidden = true; $("#many").classList.remove("atspot"); outlines(); badges(); if (redraw) { drawList(); step(); mode("many"); } }
   $("#spotclose").onclick = () => closeSpot();
@@ -602,8 +602,8 @@ async function explorer(f, fixed, start = "map") {
   const showAs = as => { $("#list").classList.toggle("lines", as === "lines"); document.querySelectorAll("[data-as]").forEach(b => { b.classList.toggle("on", b.dataset.as === as); b.setAttribute("aria-pressed", String(b.dataset.as === as)); }); try { localStorage.setItem("hypso.sideAs", JSON.stringify(as)); } catch { /* */ } };
   document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => showAs(b.dataset.as)); showAs(read("sideAs", "tiles"));
   // several captures at one place: a ring of pictures, or the side bar when they are too many for that
-  function many(lngLat, list, get) { const names = new Set(list.map(c => c.name)), current = get || (() => shown.filter(c => names.has(c.name))); if (read("ring", true)) return burst.open(lngLat, list, current); side(lngLat, list, get); }
-  function side(lngLat, list, get) { const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name)))); }
+  function many(lngLat, list, get) { const names = new Set(list.map(c => c.name)), current = get || (() => shown.filter(c => names.has(c.name))); side(lngLat, list, current, read("ring", true)); if (read("ring", true)) burst.open(lngLat, list, current); }
+  function side(lngLat, list, get, stay) { const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name))), null, false, stay); }
   const more = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) grow(room + TILES); }, { rootMargin: "600px" });
   function grow(to) {                          // tiles up to this number; more come when the end is scrolled to
     const list = $("#list"); if (!list) return more.disconnect(); const L = tiles(); list.querySelector(".end")?.remove();
@@ -730,7 +730,7 @@ async function explorer(f, fixed, start = "map") {
     fill(); apply();
     document.addEventListener("click", function out(e) { const m = $("details.sites"); if (!m) return document.removeEventListener("click", out); if (m.open && !m.contains(e.target)) m.open = false; });
   }
-  const burst = explodeView(map, { choose: c => choose(c, false), hover, all: (at, list) => side(at, list) });
+  const burst = explodeView(map, { choose: c => choose(c, false), hover });
   map.on("click", async e => {                // one capture: choose it; several: explode view
     if (view !== "map") return; const kept = burst.locked(); if (!kept) burst.close(); closeSpot();
     const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "cluster-count", "point"] }), group = here.find(f => f.properties.cluster_id != null);
@@ -738,7 +738,7 @@ async function explorer(f, fixed, start = "map") {
       const src = map.getSource("pt"), all = (await src.getClusterLeaves(group.properties.cluster_id, 1e5, 0)).map(f => state.byName.get(f.properties.name)).sort((a, b) => b.ms - a.ms);
       const b = bounds(all.filter(c => c.lon != null)), centres = all.map(c => [c.lon, c.lat]), near = centres.every(q => Math.hypot(q[0] - centres[0][0], q[1] - centres[0][1]) < 1.5);
       if (near || map.getZoom() >= 5) many(new maplibregl.LngLat(...group.geometry.coordinates), all);
-      else { let z; try { z = await src.getClusterExpansionZoom(group.properties.cluster_id); } catch { z = map.getZoom() + 2; } map.easeTo({ center: group.geometry.coordinates, zoom: z + 0.5 }); }
+      else { let z; try { z = await src.getClusterExpansionZoom(group.properties.cluster_id); } catch { z = map.getZoom() + 2; } map.easeTo({ center: group.geometry.coordinates, zoom: z + 0.5 }); side(new maplibregl.LngLat(...group.geometry.coordinates), all, null, true); }
       return;
     }
     const under = map.getZoom() >= 2.5 ? capturesAt(shown, e.lngLat) : [], dot = here.find(f => f.layer.id === "point"), list = [...new Set([...(dot ? [state.byName.get(dot.properties.name)] : []), ...under])];

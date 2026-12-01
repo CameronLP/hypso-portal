@@ -84,9 +84,10 @@ function showBasket() {
     <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
     <div class="row"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">Request processing of these</a>` : ""}</div>
-    ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as dataset</button><span class="problem" role="alert"></span></form>` : ""}
+    ${state.user && state.user.role !== "viewer" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}
     <pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
   if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; } } catch (err) { note.textContent = err.message; } };
+  wireSetMenu(box, () => [...basket.items]);
   $("#close", box).onclick = () => box.close();
   $("#empty", box).onclick = () => { basket.items.clear(); keep(); showBasket(); };
   $("#script", box).onclick = () => saveText(`hypso_order_${id}.sh`, lines);
@@ -395,7 +396,7 @@ async function explorer(f, fixed) {
   function choose(c, fly) {
     chosen = c; overlay.set({ chosen: c, peek: null });
     $("#detail").innerHTML = c ? panel(c, fixed) : ""; $("#nothing").hidden = !!c; step();
-    if (c) { wirePanel($("#detail"), c, () => update(), () => choose(null)); hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
+    if (c) { wirePanel($("#detail"), c, () => update(), () => choose(null)); wireSetMenu($("#detail"), [c.name]); hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
   }
   // the side bars can be hidden, so that the map gets the width; kept in this browser
@@ -484,7 +485,7 @@ function wireSetMenu(el, names) {
   const d = $(".setmenu", el); if (!d) return; const box = $("div", d), list = () => typeof names === "function" ? names() : names;
   const fill = () => {
     const mine = state.sets.filter(x => x.edit), ns = list();
-    box.innerHTML = `<p class="small mute">${ns.length} capture${ns.length === 1 ? "" : "s"}</p>${mine.map(x => { const all = ns.length && ns.every(n => x.names.has(n)); return `<label class="check"><input type="checkbox" data-set="${x.id}" ${all ? "checked" : ""}> ${esc(x.name)}${x.mine ? "" : ` <small class="mute">${esc(x.owner)}</small>`}</label>`; }).join("")}<form class="row nowrap"><input name="name" placeholder="New dataset" maxlength="80" required aria-label="Name of a new dataset"><button>Make</button></form><p class="problem" role="alert"></p>`;
+    box.innerHTML = `<p class="small mute">${ns.length} capture${ns.length === 1 ? "" : "s"}</p>${mine.map(x => { const inIt = ns.filter(n => x.names.has(n)).length, all = ns.length && inIt === ns.length; return `<label class="check"><input type="checkbox" data-set="${x.id}" ${all ? "checked" : ""}> ${esc(x.name)}${x.mine ? "" : ` <small class="mute">${esc(x.owner)}</small>`}${inIt && !all ? ` <small class="mute">${inIt} of ${ns.length} in it</small>` : ""}</label>`; }).join("") || `<p class="small mute">No dataset you may edit yet.</p>`}<form class="row nowrap"><input name="name" placeholder="New dataset" maxlength="80" required aria-label="Name of a new dataset"><button style="flex:none">Make</button></form><p class="problem" role="alert"></p>`;
     box.querySelectorAll("[data-set]").forEach(i => i.onchange = async () => { try { await api("sets/items", { id: +i.dataset.set, [i.checked ? "add" : "remove"]: list() }); await loadSets(); fill(); } catch (e) { $(".problem", box).textContent = e.message; } });
     $("form", box).onsubmit = async e => { e.preventDefault(); try { await api("sets/add", { name: e.target.name.value, captures: list() }); await loadSets(); fill(); } catch (err) { $(".problem", box).textContent = err.message; } };
   };
@@ -523,7 +524,7 @@ function datasetsPage() {
 const orderButton = c => c.processed ? `<button type="button" class="primary" data-order>${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
-  return `<div class="panel card"><div class="row nowrap"><b>${esc(title(c))}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
+  return `<div class="panel card"><div class="row nowrap"><b>${esc(title(c))}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${datasetMenu([c.name])}${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
 function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their

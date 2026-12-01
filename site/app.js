@@ -157,6 +157,7 @@ document.addEventListener("pointerover", e => {
 });
 for (const type of ["scroll", "pointerdown", "wheel"]) document.addEventListener(type, zoomOff, { capture: true, passive: true });
 document.addEventListener("pointerleave", zoomOff); window.addEventListener("hashchange", zoomOff);
+document.addEventListener("click", e => { if (e.target.closest("[data-keys]")) keyHelp(); });
 document.addEventListener("click", e => {
   if (!e.target.closest("[data-zoom]")) return; const on = !zooms(); try { localStorage.setItem("hypso.zoom", JSON.stringify(on)); } catch { /* */ }
   document.querySelectorAll("[data-zoom]").forEach(b => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
@@ -323,7 +324,7 @@ const colourBox = (key, what) => `<input type="color" data-colour="${key}" aria-
 const SHADE = `<label class="check"><input type="checkbox" data-show="shade"> shaded area ${colourBox("shadeColour", "Colour of the shaded area")}</label><label class="check strength">strength <input type="range" data-strength min="0.2" max="4" step="0.1" aria-label="Strength of the shading"></label>`;
 const OWN = { pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, shadeColour: null, chosenColour: "#ffb300" };   // the usual colours
 const COLOUR = `<label class="check sub">coloured by <select id="colour"><option value="satellite">satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></label>`;
-const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> space behind the globe</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}</div></details>`;
+const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> space behind the globe</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label><button type="button" class="small keys" data-keys>Keyboard: W A S D … (?)</button>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}</div></details>`;
 const fillColours = d => d.querySelectorAll("[data-colour]").forEach(i => { const v = extras()[i.dataset.colour]; i.value = v || "#6d4bd1"; $(`[data-colourreset=${i.dataset.colour}]`, d).hidden = v === OWN[i.dataset.colour]; });
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
@@ -1515,7 +1516,7 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   }
   return {
     use(k) { if (!on) return; set.product = k; overlay.picture = src; overlay.has = null; again(); },
-    enter(first) { on = true; set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
+    enter(first) { on = true; set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { pause() { if (playing) play(false); }, stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
     leave, refresh() { if (!on) return; const now = groups[at], key = now?.map(c => c.name).join(); gather(); arrange(); if (groups[at]?.map(c => c.name).join() !== key) show(); else if (now) $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; },
     jump(c) { const i = groups.findIndex(g => g.includes(c)); if (i >= 0) { at = i; show(); } },
   };
@@ -1838,7 +1839,7 @@ function home() {
 const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 function route() {
-  maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
+  pressed.clear(); $("#keyhelp")?.remove(); maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
   const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : "#/cite";
@@ -1865,6 +1866,29 @@ function route() {
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1], f.mode);
   else notFound();
 }
+// ---------------------------------------------------------------- moving the map with the keyboard, flat or globe, on any page with a map
+const MAP_KEYS = [["W A S D", "move"], ["Z X or − +", "zoom out, in"], ["Q E", "turn"], ["R V", "tilt up, down"], ["N", "north up, not tilted"], ["G", "globe or flat map"], ["Shift", "faster"], ["?", "this help"]];
+const pressed = new Set(); let moving = 0;
+const liveMap = () => { const m = maps[maps.length - 1]; return m && m.getContainer().offsetParent && !m.getContainer().closest("[data-view=table]") && !m.getContainer().parentElement.matches(".picture") ? m : null; };
+function moveMap(last) {
+  const m = liveMap(); if (!m || !pressed.size) { moving = 0; if (m) m.fire("keymoved"); return; }
+  const t = performance.now(), k = Math.min(3, (t - last) / 16) * (pressed.has("shift") ? 3 : 1), on = (a, b) => (pressed.has(a) ? 1 : 0) - (pressed.has(b) ? 1 : 0);
+  const x = on("d", "a"), y = on("s", "w"), z = on("x", "z") + on("+", "-"), turn = on("e", "q"), tilt = on("r", "v");
+  if (x || y) m.panBy([9 * k * x, 9 * k * y], { duration: 0 }); if (z) m.setZoom(m.getZoom() + 0.028 * k * z); if (turn) m.setBearing(m.getBearing() + 1.3 * k * turn); if (tilt) m.setPitch(Math.max(0, Math.min(m.getMaxPitch(), m.getPitch() + 0.9 * k * tilt)));
+  moving = requestAnimationFrame(() => moveMap(t));
+}
+function keyHelp() {
+  const old = $("#keyhelp"); if (old) return old.remove(); const m = liveMap(), el = document.createElement("div"); el.id = "keyhelp"; el.innerHTML = `<div class="row nowrap"><b>Moving the map</b><button type="button" class="x" aria-label="Close">×</button></div><table>${MAP_KEYS.map(([k, t]) => `<tr><th>${esc(k)}</th><td>${esc(t)}</td></tr>`).join("")}</table>`; $("button", el).onclick = () => el.remove(); (document.fullscreenElement || document.body).appendChild(el);
+}
+window.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
+  const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); if (k === "escape") { $("#keyhelp")?.remove(); return; } const m = liveMap(); if (!m) return;
+  if (k === "?") return keyHelp(); if (k === "n") return m.easeTo({ bearing: 0, pitch: 0 }); if (k === "g") { const b = $("#globe, #lglobe"); if (b) b.click(); return; }
+  if (k === "shift") { pressed.add(k); return; } if (!"wasdqezxrv+-".includes(k) || k.length !== 1 || (e.target.closest?.(".maplibregl-canvas-container") && "+-".includes(k))) return;
+  e.preventDefault(); pressed.add(k); gallery?.pause?.(); if (!moving) { m.stop(); moving = requestAnimationFrame(() => moveMap(performance.now())); }
+});
+window.addEventListener("keyup", e => { const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); pressed.delete(k); if (k === "shift") pressed.delete("shift"); if (pressed.size === 1 && pressed.has("shift")) pressed.clear(); });
+window.addEventListener("blur", () => pressed.clear()); document.addEventListener("focusin", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) pressed.clear(); });
 // ---------------------------------------------------------------- small screens: sidebar or filters in a drawer
 function setMenu(open) {
   document.body.classList.toggle("menu", open); $("#menu").setAttribute("aria-expanded", open);

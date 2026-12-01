@@ -676,7 +676,7 @@ function signIn() {
   onForm($("form"), async f => { const locked = state.required; await api("login", f); await whoAmI(); if (locked) return location.reload(); location.hash = "#/account"; route(); });
 }
 function join(token) {
-  page.innerHTML = formBox("Welcome", [["password", "Choose a password (10 characters or more)", "password", "new-password"], ["again", "Once more", "password", "new-password"]], "Set password and sign in");
+  page.innerHTML = formBox("Welcome", [["password", "Choose a password (10 characters or more)", "password", "new-password"], ["again", "Once more", "password", "new-password"]], "Set password and sign in", "<p class='mute'>What is kept about you: <a href='#/privacy'>Privacy</a>.</p>");
   onForm($("form"), async f => { if (f.password !== f.again) throw Error("the two differ"); await api("join", { token, password: f.password }); history.replaceState(null, "", "#/account"); if (state.required) return location.reload(); await whoAmI(); route(); });
 }
 // ---------------------------------------------------------------- list: all captures as a table, sortable, and as CSV
@@ -885,9 +885,27 @@ async function account() {
 // is also specific to a capture (or a dataset) when opened from one
 const INSTITUTION = "Norwegian University of Science and Technology", LAB = "NTNU SmallSat Lab", HOME = "https://hypso.space";
 const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
-const INFO = [["about", "About"], ["information", "Information"], ["contact", "Contact"], ["cite", "Cite"]];
+const INFO = [["about", "About"], ["information", "Information"], ["contact", "Contact"], ["cite", "Cite"], ["privacy", "Privacy"]];
 const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - HYPSO Data Portal`; };
 const PAGES = {
+  privacy: () => `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
+    <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except the street map if you switch it on.</p>
+    <h2>Who is responsible</h2><p>The ${LAB} at the ${INSTITUTION} (NTNU), Trondheim, Norway. See <a href="#/contact">Contact</a>.</p>
+    <h2>What is kept when you only look</h2><p>On the server: nothing about you. The portal's own server writes no access log. A web server in front of it may keep one, under the rules of who runs it.</p>
+    <p>In your browser (local storage, never sent to the server): your order, and settings such as colour mode, map and globe, side bars, columns and gallery. Delete them in your browser's settings.</p>
+    <h2>What is kept with an account</h2>${table([
+      ["Name and role", "To sign you in. No e-mail address or other personal details are asked for", "Until the account is removed"],
+      ["Password", "Only a one-way hash (scrypt); nobody can read it", "Until changed or the account is removed"],
+      ["Times the account was made and last signed in", "Management of accounts", "Until the account is removed"],
+      ["Session", "To keep you signed in, as a hash of the cookie", "30 days, or until you sign out"],
+      ["Saved orders", "Only you see them in the portal", "Until you delete them or the account is removed"],
+      ["Requests (captures or target, dates, your reason, the answer)", "Seen by the portal's admins, who decide on them", "Until you withdraw an open one or the account is removed"],
+      ["What admins do (time, name of the admin, action, account name concerned)", "Accountability", "Kept, also after an account is removed"]], ["What", "Why", "How long"])}
+    <p>Wrong passwords are counted per name, and per network address when the portal is reached directly, for 15 minutes in memory, to slow down guessing. They are not stored.</p>
+    <h2>Cookies</h2><p>One, <code>session</code>, set when you sign in and needed to stay signed in. It cannot be read by scripts and is not sent to other sites. Without an account there are no cookies.</p>
+    <h2>Other services</h2><ul><li>Street map (off at first): your browser then loads map tiles from OpenStreetMap, which sees your network address. See ${ext("https://osmfoundation.org/wiki/Privacy_Policy", "their policy")}.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
+    <h2>Who sees it, and your rights</h2><p>Data of accounts are seen by the portal's admins and are not given to others. You can ask to see, correct or delete what is kept about you, and you can complain to the Norwegian Data Protection Authority (${ext("https://www.datatilsynet.no/en/", "Datatilsynet")}). Ask the ${LAB}; an admin can remove your account with its sessions, orders and requests.</p>
+    <h2>Please do not</h2><p>write personal or confidential details into requests: they are read by the people who run the portal.</p>`,
   about: () => `<p>The HYPSO Data Portal shows the captures of the HYPSO satellites and lets you search, view, compare and download them: ${state.captures.length} captures, ${state.captures.filter(c => c.processed).length} processed, ${state.datasets.length} datasets.</p>
     <p>HYPSO-1 and HYPSO-2 are Norwegian small satellites of the ${LAB} at the ${INSTITUTION} (NTNU). Their hyperspectral imager (HSI) records about 120 bands from visible to near-infrared light, for research on ocean colour, water quality and coastal waters.</p>
     <h2>What is here</h2><ul><li>${`<a href="#/captures">Explore</a>`}: all captures on a map or globe, by place, date, cloud, level and site</li><li>${`<a href="#/datasets">Datasets</a>`}: captures grouped for a purpose, with their results</li><li>A page per capture: map, quick facts, every product, its quality, geometry, provenance and downloads</li><li>${`<a href="#/information">Information</a>`}: product levels, methods, masks and file names</li></ul>

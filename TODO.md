@@ -14,11 +14,13 @@
 
 3. **Requests**: notices to the person, and an accepted
    processing request that becomes a job in hypso-prod's queue.
+4. **Privacy policy** (`#/privacy` in `site/app.js`): reviewed by NTNU before the portal is opened to others; retention times of
+   inactive accounts and of the admins' log decided; "download my data" and "delete my account" for everybody.
 
 ## Open from earlier work
 
-4. Accounts: rights per dataset, login through Feide; https before other machines can connect.
-5. Site place names (`place` in hypso-calval's `configs/sites.yaml`) are to be checked.
-6. `section7platform_2025-03-04T09-02-13Z` and `section7platform_2025-02-02T09-06-35Z` had no Nominatim name: find out why.
-7. Old standalone report: `src/analysis/tiles.py` has the flag bits in the code; they must be read from the file, as in
+5. Accounts: rights per dataset, login through Feide; https before other machines can connect.
+6. Site place names (`place` in hypso-calval's `configs/sites.yaml`) are to be checked.
+7. `section7platform_2025-03-04T09-02-13Z` and `section7platform_2025-02-02T09-06-35Z` had no Nominatim name: find out why.
+8. Old standalone report: `src/analysis/tiles.py` has the flag bits in the code; they must be read from the file, as in
    `src/analysis/masks.py`.

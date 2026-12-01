@@ -793,11 +793,12 @@ function home() {
   const processed = state.captures.filter(c => c.processed), newest = processed.slice(0, 12);
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
-    <div class="entries"><a class="entry" href="#/captures"><b>Explore all captures</b>Map, globe, filters and download</a><a class="entry" href="#/datasets"><b>Datasets</b>Captures grouped for a purpose, with their results</a></div>
-    <p><a class="button" href="#/list">List of all captures</a></p>
-    <p><a class="button" href="#/request/processing">Request processing</a> <a class="button" href="#/request/target">Request a target</a></p>
-    <h2>Datasets</h2><div class="cards">${state.datasets.map(datasetCard).join("")}</div>
-    <h2>Newest captures</h2><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`).join("")}</div></div>`;
+    <div class="entries"><a class="entry" href="#/captures"><b>Explore</b>Map and globe, filters and timeline</a><a class="entry" href="#/list"><b>List</b>All captures as a sortable table, with CSV</a><a class="entry" href="#/datasets"><b>Datasets</b>Captures grouped for a purpose</a></div>
+    <div class="entries second"><a class="entry quiet" href="#/request/target"><b>Request a target</b>A place that HYPSO should capture</a><a class="entry quiet" href="#/request/processing"><b>Request processing</b>Atmospheric correction of captures</a></div>
+    <details class="fold" data-fold="datasets"><summary><h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="cards">${state.datasets.map(datasetCard).join("")}</div></details>
+    <details class="fold" data-fold="newest"><summary><h2>Newest captures</h2><span class="mute">${newest.length} of ${processed.length} processed</span></summary><div class="thumbs">${newest.map(c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c)}</div><span>${esc(place(c))} | ${esc(stamp(c))}<br><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`).join("")}</div></details></div>`;
+  const open = read("folds", {});              // which are open is kept in this browser
+  page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };
 }
 const datasetsPage = () => { page.innerHTML = `<div class="home"><h1>Datasets</h1><div class="cards">${state.datasets.map(datasetCard).join("")}</div><p><a href="#/captures">All captures, whatever the dataset</a></p></div>`; };

@@ -37,7 +37,7 @@ name_info = parse_product_name("HYPSO2_HSI.20261009T023054.koreanCalValES27.L2A.
 **Product structure (DataTree):**
 ```
 /                         root Dataset with attrs (processing_level, target_latitude, etc.)
-    <prefix>              product cube: "dn" (L1A), "rhot" (L1D), "Rrs"/"rhos" (L2A)
+    <prefix>              product cube: "dn" (L1A), "rhot" (L1C), "Rrs"/"rhos" (L2A)
     wavelength            coord (bands)
     radiation_wavelength  coord (bands) — precise calibrated
     fwhm                  coord (bands)
@@ -55,7 +55,7 @@ name_info = parse_product_name("HYPSO2_HSI.20261009T023054.koreanCalValES27.L2A.
 from hypso.io.provenance import add_step, software_attrs, calibration_attrs, utc_now
 
 # Add a processing step to a product
-add_step(product_dt, step_name="l2a", input_file="l1d.nc", 
+add_step(product_dt, step_name="l2a", input_file="l1c.nc", 
          parameters={"aerosol_model": "maritime"})
 
 # Key functions:
@@ -144,7 +144,7 @@ from hypso.sensors import hypso2
 #### `hypso.processing`
 Processing pipeline modules:
 - `hypso.processing.capture` — capture metadata, sensor profiles
-- `hypso.processing.calibrate` — L1A → L1D calibration
+- `hypso.processing.calibrate` — L1A → L1C calibration
 - `hypso.processing.toa` — top-of-atmosphere
 - `hypso.processing.atmospheric` — atmospheric correction wrappers
 - `hypso.processing.l2b` — L2B bio-optical products
@@ -174,7 +174,7 @@ CF conventions compatibility helpers.
 | Module | Purpose | Should Use hypso-package? |
 |--------|---------|---------------------------|
 | `spectral.py` | RGB, spectra, samples | ✅ Use `hypso.rgb`, `hypso.io.product` |
-| `comparison.py` | L1D vs L2A comparison | ✅ Use `hypso.io.product` |
+| `comparison.py` | L1C vs L2A comparison | ✅ Use `hypso.io.product` |
 | `bgc.py` | Bio-geo-chemical maps | ✅ Use `hypso.processing.l2b` |
 | `iop.py` | Inherent optical properties | ✅ Use `hypso.io.product` |
 | `masks.py` | Mask analysis | ✅ Use `hypso.masks` |
@@ -211,7 +211,7 @@ CF conventions compatibility helpers.
 
 2. **Multi-page HTML report** (`index.html` + per-product pages)
    - `index.html` — overview, metadata table, map, mask summary, spectral stats
-   - `l1d.html`, `l2a_rrs.html`, `l2a_rhos.html` — individual product pages
+   - `l1c.html`, `l2a_rrs.html`, `l2a_rhos.html` — individual product pages
    - `comparison.html`, `masks.html`, `indices.html`, `bgc.html`, `iop.html`
    - `ac_comparison.html` *planned* — side-by-side AC comparison
    - `provenance.html` *planned* — full processing lineage

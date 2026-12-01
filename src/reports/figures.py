@@ -9,31 +9,31 @@ plt.rcParams.update(MATPLOTLIB_RC)
 
 
 FIGURE_CAPTIONS = {
-    # ── L1D (individual files — no subplots) ──────────────────────────────────
+    # ── L1C (individual files — no subplots) ──────────────────────────────────
     "rhot_rgb_natural.png": (
-        "L1D — Natural RGB",
+        "L1C — Natural RGB",
         "Natural-color RGB (red ~640 nm, green ~560 nm, blue ~480 nm) of top-of-atmosphere radiance. "
         "Useful for visual scene interpretation and identifying land, water, and cloud features.",
     ),
     "rhot_rgb_coastal.png": (
-        "L1D — Coastal RGB",
+        "L1C — Coastal RGB",
         "Coastal-band false-color RGB (green ~560 nm, cyan ~490 nm, violet ~430 nm) of top-of-atmosphere radiance. "
         "Shorter wavelengths penetrate water better, making this useful for coastal and shallow-water features.",
     ),
     "rhot_rgb_rededge.png": (
-        "L1D — Red-Edge RGB",
+        "L1C — Red-Edge RGB",
         "Red-edge false-color RGB (red-edge ~700 nm, orange ~600 nm, cyan ~500 nm) sensitive to vegetation stress and chlorophyll content.",
     ),
     "rhot_spectrum_mean.png": (
-        "L1D — Mean Spectrum",
+        "L1C — Mean Spectrum",
         "Mean top-of-atmosphere spectrum across all valid pixels. Peaks and slopes indicate atmospheric and surface contributions.",
     ),
     "rhot_spectrum_std.png": (
-        "L1D — Spectral Variability",
+        "L1C — Spectral Variability",
         "Standard deviation of the spectrum showing scene heterogeneity. High variability indicates mixed water types or cloud edges.",
     ),
     "rhot_sample.png": (
-        "L1D — Sample Pixel Spectra",
+        "L1C — Sample Pixel Spectra",
         "Spectra from three representative pixels (NW corner, center, SE corner). "
         "Comparison reveals spatial variability and dominant scene types.",
     ),
@@ -96,22 +96,22 @@ FIGURE_CAPTIONS = {
         "Sample pixel surface reflectance spectra for spatial comparison.",
     ),
     # ── Comparison (individual files — no subplots) ───────────────────────────
-    "comparison_rgb_l1d.png": (
-        "L1D — Natural RGB",
+    "comparison_rgb_l1c.png": (
+        "L1C — Natural RGB",
         "Top-of-atmosphere natural-color RGB. Used as the reference before atmospheric correction.",
     ),
     "comparison_rgb_l2a.png": (
         "L2A — Natural RGB",
-        "Atmospherically corrected natural-color RGB. Should show clearer water features compared to L1D.",
+        "Atmospherically corrected natural-color RGB. Should show clearer water features compared to L1C.",
     ),
     "comparison_rgb_diff.png": (
         "Atmospheric Correction Difference",
-        "Difference map (L1D - L2A) highlighting where atmospheric correction changed the signal most. "
+        "Difference map (L1C - L2A) highlighting where atmospheric correction changed the signal most. "
         "Large differences over water indicate strong aerosol or Rayleigh scattering removal.",
     ),
     "comparison_spectra.png": (
-        "L1D vs L2A — Mean Spectra",
-        "Overlay of L1D (red) and L2A Rrs (blue) mean spectra. "
+        "L1C vs L2A — Mean Spectra",
+        "Overlay of L1C (red) and L2A Rrs (blue) mean spectra. "
         "L2A should be lower and flatter in the near-infrared, indicating successful atmospheric correction.",
     ),
     # ── AOD ───────────────────────────────────────────────────────────────────

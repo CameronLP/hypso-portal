@@ -18,7 +18,7 @@ Takes processed HYPSO-1/2 captures from the `hypso-package` pipeline and generat
 
 ```bash
 # Clone the repository
-git clone https://github.com/cameronlorenz/hypso-portal.git
+git clone https://github.com/CameronLP/hypso-portal.git
 cd hypso-portal
 
 # Install dependencies

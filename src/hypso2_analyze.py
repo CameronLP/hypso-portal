@@ -38,18 +38,9 @@ if _ENV_PATH.exists():
 # Centralized extraction cache
 CACHE_DIR = Path.home() / ".cache" / "hypso2-analysis" / "extractions"
 
-# Point Python at the local hypso package
-import sys
-_HYPSO_PKG = Path("/home/cameron/Projects/hypso-package")
-if str(_HYPSO_PKG) not in sys.path:
-    sys.path.insert(0, str(_HYPSO_PKG))
-
 import numpy as np
 import xarray as xr
 import netCDF4 as nc
-_HYPSO_PKG = Path("/home/cameron/Projects/hypso-package")
-if str(_HYPSO_PKG) not in sys.path:
-    sys.path.insert(0, str(_HYPSO_PKG))
 
 from hypso.io.naming import parse_product_name
 
@@ -74,13 +65,13 @@ from reports.explorer import generate_explorer_page
 def _ensure_coastline_cache():
     """Download Natural Earth 110m land polygons if not cached."""
     import urllib.request, os
-    coast_cache = Path("/home/cameron/.cache/natural_earth_110m_land_simple.geojson")
+    coast_cache = Path.home() / ".cache" / "natural_earth_110m_land_simple.geojson"
     if coast_cache.exists():
         return coast_cache
     print("  Downloading Natural Earth coastlines...")
-    os.makedirs("/home/cameron/.cache", exist_ok=True)
+    os.makedirs(Path.home() / ".cache", exist_ok=True)
     url = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_land.geojson"
-    tmp = "/home/cameron/.cache/ne_110m_land_raw.geojson"
+    tmp = str(Path.home() / ".cache" / "ne_110m_land_raw.geojson")
     urllib.request.urlretrieve(url, tmp)
     with open(tmp) as f:
         data = json.load(f)
@@ -137,7 +128,7 @@ def _write_footprint_files(footprint, outdir, granule_name):
     print(f"  Footprint WKT: {wkt_path}")
     
     # World coastlines for self-hosted interactive map
-    coast_cache = Path("/home/cameron/.cache/natural_earth_110m_land_simple.geojson")
+    coast_cache = Path.home() / ".cache" / "natural_earth_110m_land_simple.geojson"
     if coast_cache.exists():
         import shutil
         coast_out = outdir / "world_coastlines.geojson"
@@ -180,7 +171,7 @@ def _extract_product_metadata(products):
     """
     metadata = {}
     # L1A/B/C/D
-    for level in ("L1A", "L1B", "L1C", "L1D"):
+    for level in ("L1A", "L1B", "L1C"):
         if products.get(level):
             page_key = level.lower()
             try:
@@ -251,7 +242,7 @@ def _extract_product_variables(products):
         variables[page_key] = var_list
     
     # L1A/B/C/D
-    for level in ("L1A", "L1B", "L1C", "L1D"):
+    for level in ("L1A", "L1B", "L1C"):
         if products.get(level):
             page_key = level.lower()
             try:
@@ -359,7 +350,7 @@ def _extract_product_qc_flags(products):
         qc_flags[page_key] = result
 
     # L1A/B/C/D
-    for level in ("L1A", "L1B", "L1C", "L1D"):
+    for level in ("L1A", "L1B", "L1C"):
         if products.get(level):
             page_key = level.lower()
             try:
@@ -560,7 +551,9 @@ class CaptureData:
         return cache_path
 
     def _find(self, pat: str) -> Path:
-        m = list(self.folder.rglob(pat))
+        m = sorted(p for p in self.folder.rglob(pat) if "work" not in p.relative_to(self.folder).parts)
+        if not m and pat == "*.L1C.nc":          # only another release's L1C (e.g. OC-SMART alone)
+            m = sorted(self.folder.rglob("*.L1C.*.nc"))
         if not m:
             raise FileNotFoundError(f"No file matching '{pat}'")
         return m[0]
@@ -614,10 +607,10 @@ class CaptureData:
 
         Returns
         -------
-        dict with keys: L1A, L1B, L1C, L1D, L2A, L2B
+        dict with keys: L1A, L1B, L1C, L2A, L2B
         L2A/L2B are nested {quantity: {ac_name: {"path": Path, "prefix": str}}}
         """
-        products = {"L1A": None, "L1B": None, "L1C": None, "L1D": None, "L2A": {}, "L2B": {}}
+        products = {"L1A": None, "L1B": None, "L1C": None, "L2A": {}, "L2B": {}}
         for nc in sorted(self.folder.rglob("*.nc")):
             try:
                 info = parse_product_name(nc.name)
@@ -626,8 +619,14 @@ class CaptureData:
             level = info.level
             ac = info.ac
             qty = info.quantity
-            if level in ("L1A", "L1B", "L1C", "L1D") and qty is None:
-                products[level] = {"path": nc, "prefix": None}
+            # AC tools' working files (a staged "...-l1c.nc") are not products; nor are files
+            # with the old names and levels, except the ground segment's L1A.
+            if "work" in nc.relative_to(self.folder).parts or (info.style == "legacy" and level != "L1A"):
+                continue
+            if level in ("L1A", "L1B", "L1C") and qty is None:
+                # the unlabelled file (main calibration release) before OC-SMART's .L1C.v31v2spec.nc
+                if products[level] is None or (info.label is None and info.style == "current"):
+                    products[level] = {"path": nc, "prefix": None}
             elif level in ("L2A", "L2B") and ac and qty:
                 bucket = products[level]
                 if qty not in bucket:
@@ -692,18 +691,18 @@ def main():
     # Discover all products / AC processors
     products = capture.discover_products()
     print(f"\n{'='*50}\n  Discovered Products\n{'='*50}")
-    for lvl in ("L1D", "L2A", "L2B"):
-        if lvl == "L1D" and products["L1D"]:
-            print(f"  L1D: {products['L1D']['path'].name}")
+    for lvl in ("L1C", "L2A", "L2B"):
+        if lvl == "L1C" and products["L1C"]:
+            print(f"  L1C: {products['L1C']['path'].name}")
         elif products[lvl]:
             for qty, acs in products[lvl].items():
                 print(f"  {lvl} {qty}: {', '.join(sorted(acs.keys()))}")
 
-    # Extract footprint polygon from L1D
+    # Extract footprint polygon from L1C
     footprint = None
     map_image = None
     try:
-        cube, wls, lat, lon, ds, var_names = capture.load_spectral("*.L1D.nc", "rhot")
+        cube, wls, lat, lon, ds, var_names = capture.load_spectral("*.L1C.nc", "rhot")
         footprint = _extract_footprint(lat, lon)
         ds.close()
         del cube
@@ -717,11 +716,11 @@ def main():
     stats = {}
     ac_registry = {}   # tracks what ACs were analyzed for HTML generation
 
-    # ── L1D analysis ─────────────────────────────────────────────────────────
-    if products["L1D"]:
-        stats["L1D"] = analyze_spectral(
-            capture, "*.L1D.nc", "rhot", "rhot",
-            subdirs["spectral"], "L1D (Top-of-Atmosphere)"
+    # ── L1C analysis ─────────────────────────────────────────────────────────
+    if products["L1C"]:
+        stats["L1C"] = analyze_spectral(
+            capture, "*.L1C.nc", "rhot", "rhot",
+            subdirs["spectral"], "L1C (Top-of-Atmosphere)"
         )
 
     # ── L2A analyses per AC × quantity ──────────────────────────────────────
@@ -828,8 +827,8 @@ def main():
 
     # ── Other analyses (quantity-agnostic) ──────────────────────────────────
     print(f"\n{'='*50}\n  Atmospheric Correction Comparison\n{'='*50}")
-    # Per-AC L1D vs L2A comparison (not just first RRS AC)
-    if "L1D" in stats and "L2A" in ac_registry:
+    # Per-AC L1C vs L2A comparison (not just first RRS AC)
+    if "L1C" in stats and "L2A" in ac_registry:
         for qty, ac_dict in ac_registry["L2A"].items():
             if qty == "AUX":
                 continue
@@ -855,9 +854,9 @@ def main():
     # Prepare data/ directory with symlinks to source NetCDFs for downloads page
     data_dir = outdir / "data"
     data_dir.mkdir(exist_ok=True)
-    for lvl in ("L1D", "L2A", "L2B"):
-        if lvl == "L1D" and products.get("L1D"):
-            src = products["L1D"]["path"]
+    for lvl in ("L1C", "L2A", "L2B"):
+        if lvl == "L1C" and products.get("L1C"):
+            src = products["L1C"]["path"]
             dst = data_dir / src.name
             if not dst.exists():
                 try:
@@ -890,9 +889,9 @@ def main():
     # Fetch TLE from space-track.org
     print(f"\n{'='*50}\n  Fetching TLE Data\n{'='*50}")
     tle_info = None
-    # catalog_id is in L1D NetCDF global attrs, not meta.json
-    l1d_meta = product_metadata.get("l1d", {})
-    catalog_id = l1d_meta.get("catalog_id")
+    # catalog_id is in L1C NetCDF global attrs, not meta.json
+    l1c_meta = product_metadata.get("l1c", {})
+    catalog_id = l1c_meta.get("catalog_id")
     ts_acquired = capture.meta.get("timestamp_acquired")
     if catalog_id and ts_acquired:
         from tle_fetcher import fetch_tle

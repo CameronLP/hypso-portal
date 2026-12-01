@@ -1,4 +1,4 @@
-"""L1D vs L2A and cross-AC comparison module."""
+"""L1C vs L2A and cross-AC comparison module."""
 
 import gc
 import numpy as np
@@ -9,9 +9,9 @@ from reports.interactive import spectrum_chart
 
 
 def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
-    """Legacy L1D vs single L2A comparison (per-AC)."""
-    print(f"\n{'='*50}\n  L1D vs L2A Comparison ({ac_name.upper()} {qty})\n{'='*50}")
-    cube_rhot, wls_r, lat, lon, ds_r, _ = capture.load_spectral("*.L1D.nc", "rhot")
+    """Legacy L1C vs single L2A comparison (per-AC)."""
+    print(f"\n{'='*50}\n  L1C vs L2A Comparison ({ac_name.upper()} {qty})\n{'='*50}")
+    cube_rhot, wls_r, lat, lon, ds_r, _ = capture.load_spectral("*.L1C.nc", "rhot")
     glob = f"*.L2A.{qty}.{ac_name}.nc"
     prefix = "Rrs" if qty == "RRS" else qty.lower()
     cube_l2, wls_l2, _, _, ds_l2, _ = capture.load_spectral(glob, prefix)
@@ -39,15 +39,15 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
 
     ac_lower = ac_name.lower()
 
-    # L1D RGB
+    # L1C RGB
     fig, ax = plt.subplots(figsize=(10, 8))
     ax.imshow(rgb_rhot, extent=extent, origin="lower", interpolation="nearest")
-    ax.set_title("L1D rhot (Natural RGB)")
+    ax.set_title("L1C rhot (Natural RGB)")
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
     add_scalebar(ax, lat, lon)
     add_extent_labels(ax, lon, lat)
-    savefig(outdir / f"comparison_rgb_l1d_{ac_lower}.png")
+    savefig(outdir / f"comparison_rgb_l1c_{ac_lower}.png")
 
     # L2A RGB
     fig, ax = plt.subplots(figsize=(10, 8))
@@ -65,7 +65,7 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
     im = ax.imshow(
         diff, extent=extent, origin="lower", cmap="RdBu_r", vmin=-0.5, vmax=0.5, interpolation="nearest"
     )
-    ax.set_title(f"Difference (L1D - {ac_name.upper()})")
+    ax.set_title(f"Difference (L1C - {ac_name.upper()})")
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
     add_scalebar(ax, lat, lon)
@@ -77,11 +77,11 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
     fig, ax = plt.subplots(figsize=(10, 4))
     m_rhot = np.nanmean(cube_rhot.reshape(-1, cube_rhot.shape[-1]), axis=0)
     m_l2 = np.nanmean(cube_l2.reshape(-1, cube_l2.shape[-1]), axis=0)
-    ax.plot(wls_r, m_rhot, lw=1.2, label="L1D rhot", color="#ff6b6b")
+    ax.plot(wls_r, m_rhot, lw=1.2, label="L1C rhot", color="#ff6b6b")
     ax.plot(wls_l2, m_l2, lw=1.2, label=f"L2A {qty.upper()} ({ac_name.upper()})", color="#4fc3f7")
     ax.set_xlabel("Wavelength (nm)")
     ax.set_ylabel("Reflectance")
-    ax.set_title("L1D vs L2A — Mean Spectra")
+    ax.set_title("L1C vs L2A — Mean Spectra")
     ax.set_xlim(wls_r.min(), wls_r.max())
     ax.legend(loc="upper right")
     ax.grid(True, alpha=0.3)
@@ -91,10 +91,10 @@ def analyze_comparison(capture, outdir, ac_name="ocsmart", qty="RRS"):
     chart_html = spectrum_chart(
         wls_r,
         [
-            {"name": "L1D rhot", "y": m_rhot, "color": "#ff6b6b", "width": 1.5},
+            {"name": "L1C rhot", "y": m_rhot, "color": "#ff6b6b", "width": 1.5},
             {"name": f"L2A {qty.upper()} ({ac_name.upper()})", "y": m_l2, "color": "#4fc3f7", "width": 1.5},
         ],
-        title="L1D vs L2A — Mean Spectra",
+        title="L1C vs L2A — Mean Spectra",
         x_label="Wavelength (nm)",
         y_label="Reflectance",
         height=420,

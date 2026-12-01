@@ -50,7 +50,7 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 # ---------------------------------------------------------------------------
 
 SPECTRAL_CFG = {
-    "L1D (rhot)":      {"glob": "*.L1D.nc",            "prefix": "rhot", "ylabel": "rhot"},
+    "L1C (rhot)":      {"glob": "*.L1C.nc",            "prefix": "rhot", "ylabel": "rhot"},
     "L2A RRS (Rrs)":   {"glob": "*.L2A.RRS.ocsmart.nc",  "prefix": "Rrs",  "ylabel": "Rrs (sr⁻¹)"},
     "L2A RHOS (rhos)": {"glob": "*.L2A.RHOS.machi.nc",   "prefix": "rhos", "ylabel": "RHOS"},
 }

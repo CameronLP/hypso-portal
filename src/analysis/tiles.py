@@ -195,15 +195,15 @@ def generate_explorer_tiles(capture, outdir, products):
         "products": {}
     }
     
-    # ── L1D ──────────────────────────────────────────────────────────────────
-    if products.get("L1D"):
-        print(f"\n{'='*50}\n  Explorer Tiles: L1D\n{'='*50}")
-        cube, wls, lat, lon, ds, var_names = capture.load_spectral("*.L1D.nc", "rhot")
+    # ── L1C ──────────────────────────────────────────────────────────────────
+    if products.get("L1C"):
+        print(f"\n{'='*50}\n  Explorer Tiles: L1C\n{'='*50}")
+        cube, wls, lat, lon, ds, var_names = capture.load_spectral("*.L1C.nc", "rhot")
         
         h, w = cube.shape[:2]
         zoom_levels = _compute_zoom_levels(h, w)
         
-        product_key = "L1D_rhot"
+        product_key = "L1C_rhot"
         product_dir = tiles_dir / product_key
         
         # Global normalization for consistent RGB colors
@@ -227,7 +227,7 @@ def generate_explorer_tiles(capture, outdir, products):
         spectra_meta = _generate_spectra(cube, outdir, product_key)
         
         manifest["products"][product_key] = {
-            "level": "L1D",
+            "level": "L1C",
             "quantity": "rhot",
             "ac": None,
             "bands": bands,

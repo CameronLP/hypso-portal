@@ -102,6 +102,11 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 33. **Catalog on the server** when it grows past about 10,000 captures: filtering, sorting and paging there instead of sending all to every
    browser (the table itself is fine: 10,000 tested).
 34. **Plain file index** under `/files/` (listings for `wget -r`), only if people ask for bulk downloads without the order; the same rights as downloads.
+35. **Security audit, automated, for a deployed portal**: a script (and a job in management) that checks a running portal from outside and
+   inside: headers (CSP, HSTS behind https, nosniff, frame options), cookies (Secure, HttpOnly, SameSite), that every /api route refuses
+   without a session and with a wrong role, rate limits of sign-in, that no file outside the catalog is served (path tricks), that data files
+   are refused to viewers, open ports and TLS, versions of dependencies with known flaws (pip-audit), and the code with a static check
+   (bandit). A report in management, and a warning when something new fails.
 
 ## Public repository
 

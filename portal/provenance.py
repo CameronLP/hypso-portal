@@ -75,6 +75,11 @@ def of_capture(folder: Path, files, created: str) -> dict:
     return {k: sorted(v) for k, v in out.items() if v}
 
 
+def created_of(assets: dict) -> dict:
+    """When each file was made: {file: "YYYY-MM-DDTHH:MM:SSZ"}, from capture.json."""
+    return {name: str(a["created"]) for name, a in assets.items() if isinstance(a, dict) and a.get("created")}
+
+
 def update(catalog: Path, reports: Path) -> tuple[int, int]:
     path = Path(reports) / FILE
     try:
@@ -89,6 +94,11 @@ def update(catalog: Path, reports: Path) -> tuple[int, int]:
         mark = hashlib.sha256(json.dumps(products).encode()).hexdigest()[:16]
         if known.get(capture, {}).get("mark") == mark:
             out[capture], kept = known[capture], kept + 1
+            if "files" not in out[capture]:                     # made before the dates of the files were kept: only capture.json is read
+                try:
+                    out[capture]["files"] = created_of(json.loads((Path(folder) / "capture.json").read_text())["assets"])
+                except (OSError, ValueError, KeyError):
+                    out[capture]["files"] = {}
             continue
         if (Path(folder) / ".lock").exists():
             continue
@@ -96,7 +106,7 @@ def update(catalog: Path, reports: Path) -> tuple[int, int]:
             record = json.loads((Path(folder) / "capture.json").read_text())["assets"]
             files = [(p[0], (record.get(p[0]) or {}).get("release"), (p[1] == "L1C" and not p[3]) or (p[1] == "L2A" and p[2] in ("RRS", "RHOS"))) for p in products if p[1] != "L1A"]
             created = max((a.get("created") or "" for a in record.values()), default="")
-            out[capture] = {"mark": mark, "values": of_capture(Path(folder), files, created)}
+            out[capture] = {"mark": mark, "values": of_capture(Path(folder), files, created), "files": created_of(record)}
             made += 1
         except (OSError, ValueError, KeyError) as error:
             print(f"{capture}: {type(error).__name__}: {error}", flush=True)

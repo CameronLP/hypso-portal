@@ -309,3 +309,4 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .fetchset { gap:.3rem 1rem; justify-content:start; margin:.25rem 0; } .fetchset input { width:4.5rem; padding:.1rem .3rem; }
 .ovsec > summary { list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; } .ovsec > summary::-webkit-details-marker { display:none; } .ovsec > summary::after { content:"▾"; color:var(--mute); } .ovsec:not([open]) > summary::after { content:"▸"; } .ovsec > summary h3 { margin:0; } .ovsec[open] > summary { margin-bottom:.5rem; }
 .ovt td.nw { white-space:nowrap; } .ovt td { vertical-align:top; } .ovsec .scroll { overflow-x:auto; } .ovsec { align-self:start; }
+.pastebox { margin-top:1rem; } .pastebox textarea { margin:.3rem 0; font-family:ui-monospace, monospace; font-size:.85rem; } .pastebox > summary { cursor:pointer; font-weight:600; }

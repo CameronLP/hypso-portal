@@ -497,3 +497,7 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .orderpage .formbtns { justify-content:start; align-items:stretch; gap:.5rem; flex-wrap:wrap; margin-top:.5rem; }
 .orderpage .formbtns > button { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:2.5rem; margin:0; padding:.45rem 1.1rem; font-size:.95rem; line-height:1.2; }
 .orderpage .fieldgrid > label { display:grid; gap:.25rem; margin:0; font-size:.82rem; color:var(--mute); } .orderpage .fieldgrid textarea { width:100%; box-sizing:border-box; color:var(--ink); }
+/* a pin's popup on the map, and the question of a right click (TODO 57) */
+.pinpop { display:grid; gap:.35rem; margin:0; min-width:190px; } .pinpop input[name=name] { width:100%; box-sizing:border-box; font-size:.88rem; }
+.pinpop .row { justify-content:start; gap:.35rem; } .pinpop input[type=color] { width:2.2rem; height:1.7rem; padding:0 .1rem; } .pinpop p { margin:0; } .pinpop .problem:empty { display:none; }
+.pinask p { margin:0 0 .3rem; }

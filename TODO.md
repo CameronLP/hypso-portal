@@ -212,7 +212,7 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    (Show, Go to, globe, base map). Same names, order and choices everywhere; maybe one side panel for all maps.
 56. **Top bar buttons on the right of one height** (the user again, 2026-12-02, after 51 was done for the right side bar's header):
    check the site's top bar (Basket, Inbox, the name) and Explore's top bar; make them one height.
-57. **Pins set by accident**: a right click on a map sets a pin at once, which is easy to do by mistake. Make the new pin easy
+57. **Pins set by accident** (right click done 2026-12-02: it opens a small popup "Add a pin here"; NOT WORKING yet, the user 2026-12-02: the pin's popup on the map as an editor (name, colour, Save, Delete; `pinPopup` in site/app.js), clicking a pin does not give a working editor; find out why, in a browser): a right click on a map sets a pin at once, which is easy to do by mistake. Make the new pin easy
    to take back (a small "Pin set: Undo" note, or a right click opens a menu "Add a pin here"), and let a pin be changed
    (name, colour, delete) from its popup on the map, not only from the side bar.
 58. **Pins show through the globe**: the markers of pins (HTML markers) stay visible on the far side of the 3D globe; hide

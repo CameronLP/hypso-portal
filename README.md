@@ -109,7 +109,7 @@ with 402 (scripts use `curl -f`, so they stop). Everyone sees their own use agai
 never changed.
 
 Pins and regions of interest: points, rectangles and polygons drawn on the maps (Explore, side bar, Places; a right click on
-any map sets a pin), with a name, colour and note, listed under Account, Pins and regions (a map to draw and change them, links to Explore, CSV, GeoJSON import and export).
+any map offers to set a pin), with a name, colour and note, listed under Account, Pins and regions (a map to draw and change them, links to Explore, CSV, GeoJSON import and export).
 Explore filters by them (Filters, Over a pin or region: captures whose footprint covers the pin or overlaps the region).
 Signed in they are kept in the account (up to 200) and can be watched: a message in the inbox when a capture new to the
 catalog covers one (checked when `catalog/footprints.json` changes). Without an account they are kept in the browser.

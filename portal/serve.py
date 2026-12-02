@@ -391,6 +391,7 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     root = reports.parent
     tree = tree or Path(__file__).resolve().parents[2]
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
+    jobs.setting = people.option                                       # how often and how fast the capture servers are asked
     handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people),
                    "accounts": people, "require_login": require_login, "secure": secure, "visitors": visitors})
     return ThreadingHTTPServer((host, port), handler)
@@ -440,6 +441,7 @@ def main(argv=None) -> int:
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
     threading.Thread(target=server.RequestHandlerClass.runs.follow_forever, daemon=True).start()
     threading.Thread(target=keep_clean, args=(server.RequestHandlerClass.accounts, server.RequestHandlerClass.root), daemon=True).start()
+    threading.Thread(target=server.RequestHandlerClass.jobs.schedule_forever, daemon=True).start()   # fetches set to run every so many hours
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()
     try:

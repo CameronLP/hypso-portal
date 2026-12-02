@@ -17,7 +17,8 @@ from pathlib import Path
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
           "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed",
-          "pages": "Make analysis pages (at most 10)"}
+          "pages": "Make analysis pages (at most 10)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server"}
+FETCHES = {"places_1": ("HYPSO-1", "fetch_rate_1", "fetch_every_1"), "places_2": ("HYPSO-2", "fetch_rate_2", "fetch_every_2")}   # not in "all": they ask the capture servers
 ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")          # "all": one after another
 
 
@@ -46,6 +47,7 @@ class Jobs:
         venv = self.tree / ".venv/bin"
         self.python = python or (str(venv / "python") if (venv / "python").is_file() else sys.executable)
         self.lock, self.jobs = threading.Lock(), {}
+        self.setting = lambda name: {"fetch_rate_1": 30, "fetch_rate_2": 30}.get(name, 0)      # the server sets the admins' settings
 
     def commands(self) -> dict[str, list[str]]:
         portal = lambda module, *rest: [self.python, "-m", f"portal.{module}", "--reports", str(self.reports), *rest]  # noqa: E731
@@ -55,7 +57,8 @@ class Jobs:
         return {"index": [*index, "index", yaml], "reindex": [*index, "reindex", yaml], "servers": portal("server_captures"),
                 "sites": [self.python, "-m", "portal.sites", str(self.tree / "hypso-calval/configs/sites.yaml"), *catalog, "--reports", str(self.reports)],
                 "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog),
-                "pages": portal("reports", *catalog, "--limit", "10")}
+                "pages": portal("reports", *catalog, "--limit", "10"),
+                **{k: portal("server_places", "--satellite", sat, "--per-minute", str(max(1, int(self.setting(rate))))) for k, (sat, rate, _) in FETCHES.items()}}
 
     def start(self, name: str) -> str | None:
         """A reason why not, or None when started."""
@@ -97,21 +100,32 @@ class Jobs:
 
     def last(self, name: str) -> float | None:
         """When this was last done, also from the command line: the time of the file it writes."""
-        file = {"index": self.catalog / "captures.json", "servers": "server_captures", "all": None}.get(name, name)
+        file = {"index": self.catalog / "captures.json", "servers": "server_captures", "all": None, **{k: None for k in FETCHES}}.get(name, name)
         try:
             if name == "pages":
                 return max((p.stat().st_mtime for p in self.reports.glob("*/*/report.json")), default=None)
-            if name in ("reindex", "all") or file is None:
+            if name in ("reindex", "all", *FETCHES) or file is None:
                 logs = sorted(self.logs.glob(f"*_{name}.log"))
                 return logs[-1].stat().st_mtime if logs else None
             return (file if isinstance(file, Path) else self.reports / f"{file}.json").stat().st_mtime
         except OSError:
             return None
 
+    def due(self, now: float | None = None) -> list[str]:
+        """The fetches whose hours have passed (0 hours: only by hand)."""
+        now = time.time() if now is None else now
+        return [k for k, (_, _, every) in FETCHES.items() if (h := int(self.setting(every))) > 0 and self.jobs.get(k, {}).get("state") != "running" and (self.last(k) or 0) < now - h * 3600]
+
+    def schedule_forever(self, pause: float = 300) -> None:
+        while True:
+            for name in self.due():
+                self.start(name)
+            time.sleep(pause)
+
     def view(self) -> list[dict]:
         with self.lock:
             return [{"name": n, "title": t, "last": self.last(n), **{k: v for k, v in self.jobs.get(n, {"state": "", "started": None, "ended": None, "now": "", "text": ""}).items()}}
-                    for n, t in {"all": "Rescan everything (all below except pages and rebuild)", **TITLES}.items()]
+                    for n, t in {"all": "Rescan everything (all below except pages, rebuild and the places from the servers)", **TITLES}.items()]
 
 
 def system(root: Path, catalog: Path, reports: Path) -> dict:

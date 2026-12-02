@@ -1446,8 +1446,9 @@ async function serverCaptures() {
   return onServers;
 }
 // where a capture on the servers is, and its picture: from the catalog when it is processed here, else from its server (through the portal)
-const serverPlace = new Map();
+const serverPlace = new Map(); let serverPlaces = null;   // {satellite: {name: [lat, lon, time]}} from portal.server_places
 function placeOf(c) {
+  const known = serverPlaces?.[c.sat]?.[c.name]; if (known) return Promise.resolve([known[1], known[0]]);
   const x = state.byName.get(c.name); if (x && x.lon != null && (!x.satellite || x.satellite === c.sat)) return Promise.resolve([x.lon, x.lat]);
   const k = `${c.sat} ${c.name}`; if (!serverPlace.has(k)) serverPlace.set(k, fetch(`api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/meta`).then(r => r.ok ? r.json() : null).then(m => m && m.target_longitude != null ? [m.target_longitude, m.target_latitude] : null).catch(() => null));
   return serverPlace.get(k);
@@ -1462,19 +1463,20 @@ async function requestProcessing(first, edit) {
   const start = edit ? [] : first ? [first] : [...basket.items]; for (const n of start) { const c = state.byName.get(n), sat = c && c.satellite, k = all.find(x => x.name === n && (!sat || x.sat === sat)); if (k) chosen.add(key(k)); }
   const count = sat => all.filter(c => c.sat === sat).length;
   page.innerHTML = `<div class="home account wide pickpage"><h1>${edit ? `Edit request ${edit.id}` : "Request processing"}</h1><p class="mute">${edit ? `From ${esc(edit.user)}. ` : ""}Choose captures from the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. A person decides; you see the answer in your account.</p>
-    <div class="picker"><section class="card" aria-label="Captures on the servers"><div class="pair" id="find"><input name="q" placeholder="Target, name or date" aria-label="Search"><select name="sat" aria-label="Satellite"><option value="">both satellites</option><option>HYPSO-1</option><option>HYPSO-2</option></select><input type="date" name="from" aria-label="From"><input type="date" name="to" aria-label="To"></div>
-      <p class="row small"><span class="pair" role="group" aria-label="Show as"><button type="button" data-pm="list">List</button><button type="button" data-pm="folders">Folders</button></span><span id="hits" class="mute"></span><button type="button" id="all" class="small"></button></p><nav class="crumbs small" id="pcrumbs" hidden></nav><ul class="picklist" id="hitlist"></ul></section>
+    <div class="picker"><section class="card" aria-label="Captures on the servers"><div class="pair" id="find"><input name="q" placeholder="Target, name or date" aria-label="Search"><select name="sat" aria-label="Satellite"><option value="">both satellites</option><option>HYPSO-1</option><option>HYPSO-2</option></select><input type="date" name="from" aria-label="From"><input type="date" name="to" aria-label="To"><label class="check small"><input type="checkbox" name="fresh"> only not processed here</label></div>
+      <p class="row small"><span class="pair" role="group" aria-label="Show as"><button type="button" data-pm="list">List</button><button type="button" data-pm="folders">Folders</button><button type="button" data-pm="map">Map</button></span><span id="hits" class="mute"></span><button type="button" id="all" class="small"></button></p><nav class="crumbs small" id="pcrumbs" hidden></nav><ul class="picklist" id="hitlist"></ul></section>
     <section class="card" aria-label="Chosen"><p class="row"><b id="nchosen"></b><button type="button" id="none" class="small">Remove all</button></p><ul class="picklist" id="chosen"></ul></section></div>
-    <section class="card prevcard" aria-label="Preview"><p class="row"><b id="pvname">Point at a capture to see its picture and place</b><span class="mute small" id="pvnote"></span></p><div class="pvbox"><div class="pvpic"><img id="pvimg" alt="" hidden><span class="mute small" id="pvnone"></span></div><section class="latest pvmap" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: "" })}</section></div><p class="mute small">The place is the target the satellite aimed at; dots are the chosen captures. Pictures not processed here are the quick looks of the capture servers.</p></section>
+    <section class="card prevcard" aria-label="Preview"><p class="row"><b id="pvname">Point at a capture to see its picture and place</b><span class="mute small" id="pvnote"></span><button type="button" id="pvchoose" class="small" hidden></button></p><div class="pvbox"><div class="pvpic"><img id="pvimg" alt="" hidden><span class="mute small" id="pvnone"></span></div><section class="latest pvmap" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: "" })}</section></div><p class="mute small">The place is the target the satellite aimed at; dots are the chosen captures. Pictures not processed here are the quick looks of the capture servers.</p></section>
     <form><fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" ${!edit || edit.data.methods.includes(k) ? "checked" : ""}> ${t}</label>`).join("")}</fieldset><p class="mute small">For now processing always makes all three; the choice tells the person who decides what you need.</p><p class="mute small" id="h1note"></p>
     <label class="check"><input type="checkbox" name="mask" ${!edit || edit.data.mask ? "checked" : ""}> Mask land, saturated and corrupted pixels</label>
     <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required>${esc(edit?.data.reason)}</textarea><p class="problem" role="alert"></p><button class="primary">${edit ? "Save changes" : "Send request"}</button></form></div>`;
-  let hits = [], pm = read("pickAs", "list"), fpath = [], folderHits = null;
+  let hits = [], pm = read("pickAs", "list"), fpath = [], folderHits = null, mapHits = null, pv = null, pvTimer = 0;
+  serverPlaces = await fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => x?.captures || null).catch(() => null); if (location.hash !== at) return;
   const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; };
   const item = (c, on) => { const x = here(c); return `<li><label class="check"><input type="checkbox" data-k="${esc(key(c))}" ${on ? "checked" : ""}><span><b>${esc(c.target)}</b> ${esc(c.time)} UTC <span class="tag">${esc(c.sat)}</span> ${x && x.processed ? '<span class="tag">processed here</span>' : ""}</span></label></li>`; };
   function draw() {
     const v = n => $(`#find [name=${n}]`).value, words = v("q").toLowerCase().split(/\s+/).filter(Boolean);
-    hits = all.filter(c => (!v("sat") || c.sat === v("sat")) && (!v("from") || c.time.slice(0, 10) >= v("from")) && (!v("to") || c.time.slice(0, 10) <= v("to")) && words.every(w => (c.name + " " + c.time + " " + place(here(c) || { name: c.name, target: c.target })).toLowerCase().includes(w)));
+    const fresh = $("#find [name=fresh]").checked; hits = all.filter(c => (!fresh || !here(c)?.processed) && (!v("sat") || c.sat === v("sat")) && (!v("from") || c.time.slice(0, 10) >= v("from")) && (!v("to") || c.time.slice(0, 10) <= v("to")) && words.every(w => (c.name + " " + c.time + " " + place(here(c) || { name: c.name, target: c.target })).toLowerCase().includes(w)));
     document.querySelectorAll("[data-pm]").forEach(b => b.classList.toggle("on", b.dataset.pm === pm));
     if (pm === "folders") {                     // target, year, then the captures: choose a whole folder at once
       const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)], inside = hits.filter(c => fpath.every((v, i) => level[i](c) === v)); folderHits = inside;
@@ -1485,26 +1487,48 @@ async function requestProcessing(first, edit) {
       } else $("#hitlist").innerHTML = inside.map(c => item(c, chosen.has(key(c)))).join("");
       return side();
     }
+    if (pm === "map") {                         // every capture found, at its target on the map below; a click shows it and it can be chosen
+      $("#pcrumbs").hidden = true; folderHits = null; const pts = hits.map(c => { const x = here(c), p = x && x.lon != null ? [x.lon, x.lat] : serverPlaces?.[c.sat]?.[c.name]?.slice(0, 2).reverse(); return p ? { type: "Feature", properties: { k: key(c) }, geometry: { type: "Point", coordinates: p } } : null; }).filter(Boolean);
+      $("#hits").textContent = `${hits.length.toLocaleString("en")} captures, ${pts.length.toLocaleString("en")} with a known place`; $("#all").textContent = `Choose these ${Math.min(hits.length, 500)}`; $("#all").disabled = !hits.length;
+      $("#hitlist").innerHTML = `<li class="mute small">On the map below: click a dot to see the capture and choose it, a number to zoom in.${serverPlaces ? "" : " Places of captures not processed here are known once an admin has fetched them (Management, Rescan)."}</li>`;
+      mapHits = pts; showHits(); return side();
+    }
+    mapHits = null; showHits();
     $("#pcrumbs").hidden = true; folderHits = null;
     $("#hits").textContent = `${hits.length.toLocaleString("en")} captures${hits.length > 200 ? ", newest 200 shown" : ""}`; const some = hits.slice(0, 200); $("#all").textContent = `Choose these ${some.length}`; $("#all").disabled = !some.length;
     $("#hitlist").innerHTML = some.map(c => item(c, chosen.has(key(c)))).join(""); side();
   }
   function side() {
-    $("#nchosen").textContent = `${chosen.size} chosen`; $("#none").disabled = !chosen.size; const list = [...chosen].map(k => byKey.get(k)).sort((a, b) => a.time < b.time ? 1 : -1);
+    pvButton(); $("#nchosen").textContent = `${chosen.size} chosen`; $("#none").disabled = !chosen.size; const list = [...chosen].map(k => byKey.get(k)).sort((a, b) => a.time < b.time ? 1 : -1);
     $("#chosen").innerHTML = list.slice(0, 500).map(c => item(c, true)).join("") || "<li class='mute'>None yet: search on the left.</li>";
     dotsOf(list);
     $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: atmospheric correction is not developed yet. The request is kept, but may only give Level 1." : "";
   }
   const toggle = e => { const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $("#hitlist").scrollTop; draw(); $("#hitlist").scrollTop = y; };
   $("#find").oninput = draw; $("#hitlist").onchange = toggle; $("#chosen").onchange = toggle;
-  $("#all").onclick = () => { (folderHits || hits.slice(0, 200)).forEach(c => chosen.add(key(c))); draw(); };
+  $("#all").onclick = () => { (folderHits || hits.slice(0, pm === "map" ? 500 : 200)).forEach(c => chosen.add(key(c))); draw(); };
   document.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => { pm = b.dataset.pm; fpath = []; try { localStorage.setItem("hypso.pickAs", JSON.stringify(pm)); } catch { /* */ } draw(); });
   $("#hitlist").addEventListener("click", e => { const f = e.target.closest("[data-into]"); if (f) { fpath.push(f.dataset.into); draw(); } });
   $("#pcrumbs").onclick = e => { const a = e.target.closest("[data-up]"); if (a) { e.preventDefault(); fpath = fpath.slice(0, +a.dataset.up); draw(); } }; $("#none").onclick = () => { chosen.clear(); draw(); };
   const pmap = makeMap($(".pvmap .map"), { globe: read("globe", true) }); let pmark = null, dotsAsked = 0;
-  ready(pmap).then(() => { if (!document.body.contains(pmap.getContainer())) return; wireBase(pmap); wireShow($(".pvmap"), null, () => pmap); wireGoto($(".pvmap"), pmap); showSites(pmap); wireGlobe($("#lglobe"), () => pmap); pmap.addSource("chosenpts", { type: "geojson", data: empty() }); pmap.addLayer({ id: "chosenpts", type: "circle", source: "chosenpts", paint: { "circle-radius": 4.5, "circle-color": "#0b6e8f", "circle-stroke-color": "#fff", "circle-stroke-width": 1.2 } }); side(); });
+  ready(pmap).then(() => { if (!document.body.contains(pmap.getContainer())) return; wireBase(pmap); wireShow($(".pvmap"), null, () => pmap); wireGoto($(".pvmap"), pmap); showSites(pmap); wireGlobe($("#lglobe"), () => pmap); pmap.addSource("chosenpts", { type: "geojson", data: empty() }); pmap.addLayer({ id: "chosenpts", type: "circle", source: "chosenpts", paint: { "circle-radius": 4.5, "circle-color": "#0b6e8f", "circle-stroke-color": "#fff", "circle-stroke-width": 1.2 } });
+    pmap.addSource("hitpts", { type: "geojson", data: empty(), cluster: true, clusterRadius: 40, clusterMaxZoom: 9 });
+    pmap.addLayer({ id: "hitcl", type: "circle", source: "hitpts", filter: ["has", "point_count"], paint: { "circle-color": "#e4572e", "circle-opacity": 0.85, "circle-radius": ["step", ["get", "point_count"], 11, 20, 15, 200, 20], "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }, "chosenpts");
+    pmap.addLayer({ id: "hitcl-n", type: "symbol", source: "hitpts", filter: ["has", "point_count"], layout: { "text-field": ["to-string", ["get", "point_count"]], "text-font": ["Open Sans Bold"], "text-size": 11, "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
+    pmap.addLayer({ id: "hitpt", type: "circle", source: "hitpts", filter: ["!", ["has", "point_count"]], paint: { "circle-color": "#e4572e", "circle-radius": 5, "circle-stroke-color": "#fff", "circle-stroke-width": 1.2 } }, "chosenpts");
+    pmap.on("click", "hitcl", e => pmap.easeTo({ center: e.features[0].geometry.coordinates, zoom: pmap.getZoom() + 2 }));
+    pmap.on("click", "hitpt", e => preview(byKey.get(e.features[0].properties.k)));
+    for (const l of ["hitcl", "hitpt"]) { pmap.on("mouseenter", l, () => { pmap.getCanvas().style.cursor = "pointer"; }); pmap.on("mouseleave", l, () => { pmap.getCanvas().style.cursor = ""; }); }
+    side(); showHits(); });
   if (!chosen.size && first) $("#find [name=q]").value = first; draw();
-  let pv = null, pvTimer = 0; for (const ul of ["#hitlist", "#chosen"]) { $(ul).addEventListener("mouseover", e => { const k = e.target.closest("li")?.querySelector("[data-k]")?.dataset.k; if (k) { clearTimeout(pvTimer); pvTimer = setTimeout(() => preview(byKey.get(k)), 200); } }); $(ul).addEventListener("focusin", e => { const k = e.target.dataset?.k; if (k) preview(byKey.get(k)); }); }
+  for (const ul of ["#hitlist", "#chosen"]) { $(ul).addEventListener("mouseover", e => { const k = e.target.closest("li")?.querySelector("[data-k]")?.dataset.k; if (k) { clearTimeout(pvTimer); pvTimer = setTimeout(() => preview(byKey.get(k)), 200); } }); $(ul).addEventListener("focusin", e => { const k = e.target.dataset?.k; if (k) preview(byKey.get(k)); }); }
+  function pvButton() { const b = $("#pvchoose"); if (!pv) return; b.hidden = false; const on = chosen.has(key(pv)); b.textContent = on ? "Remove from the chosen" : "Choose it"; b.classList.toggle("primary", !on); }
+  $("#pvchoose").onclick = () => { if (!pv) return; const k = key(pv); chosen.has(k) ? chosen.delete(k) : chosen.add(k); draw(); pvButton(); };
+  function showHits() {
+    const src = pmap.getSource?.("hitpts"); if (!src) return; src.setData({ type: "FeatureCollection", features: mapHits || [] });
+    for (const l of ["hitcl", "hitcl-n", "hitpt"]) pmap.setLayoutProperty(l, "visibility", mapHits ? "visible" : "none");
+    const sig = mapHits ? mapHits.length + " " + (mapHits[0]?.properties.k || "") : ""; if (mapHits?.length && showHits.sig !== sig) { showHits.sig = sig; const b = new maplibregl.LngLatBounds(); mapHits.forEach(p => b.extend(p.geometry.coordinates)); pmap.fitBounds(b, { padding: 40, maxZoom: 6, animate: false }); }
+  }
   async function dotsOf(list) {
     const n = ++dotsAsked, pts = []; if (!pmap.getSource?.("chosenpts")) return;
     for (const c of list.slice(0, 300)) { const at = await placeOf(c); if (n !== dotsAsked) return; if (at) pts.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: at } }); }
@@ -1512,7 +1536,7 @@ async function requestProcessing(first, edit) {
     if (pts.length && !pmark) { const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend(p.geometry.coordinates)); pmap.fitBounds(b, { padding: 40, maxZoom: 6, animate: false }); }
   }
   async function preview(c) {
-    if (!c || pv === c) return; pv = c; const img = $("#pvimg"); $("#pvname").textContent = `${c.name} (${c.sat})`; $("#pvnote").textContent = "loading..."; $("#pvnone").textContent = "";
+    if (!c || pv === c) return; pv = c; const img = $("#pvimg"); pvButton(); $("#pvname").textContent = `${c.name} (${c.sat})`; $("#pvnote").textContent = "loading..."; $("#pvnone").textContent = "";
     img.hidden = true; img.onload = () => { if (pv === c) { img.hidden = false; $("#pvnote").textContent = ""; } }; img.onerror = () => { if (pv === c) { $("#pvnone").textContent = "No picture on the server."; $("#pvnote").textContent = ""; } }; img.src = serverPicture(c);
     const at = await placeOf(c); if (pv !== c) return; if (!at) { $("#pvnote").textContent += " (place not known)"; return; }
     pmark = (pmark || new maplibregl.Marker({ color: "#d11149" })).setLngLat(at).addTo(pmap); pmap.easeTo({ center: at, zoom: Math.max(pmap.getZoom(), 4), duration: 600 });
@@ -1606,11 +1630,11 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
     const b = bounds(g); if (b.isEmpty()) return groups.length > 1 && go(1);
     const same = g.length > 1 && g.every(x => apart(x, c) < 60); labelled = same ? [] : g; grid.hidden = !same;   // on top of each other: side by side instead
     const earlier = set.keep === "1" ? [...new Set([overlay.chosen, ...overlay.group, ...overlay.trail])].filter(x => x && !g.includes(x)).slice(0, 40) : [];
-    const fade = set.labels === "land" && !calm && +set.move > 0; labels.classList.toggle("away", fade);
+    const fade = set.labels === "land"; labels.classList.toggle("away", fade); const arrive = () => requestAnimationFrame(() => requestAnimationFrame(() => labels.classList.remove("away")));   // two frames: the fading in is seen also after a jump
     overlay.set({ chosen: c, group: g.slice(1), trail: earlier }); if (g.length > 1) captionMany(g); else caption(c); still(); drawLabels();
     if (same) grid.innerHTML = g.map(x => `<a href="#/captures/${encodeURIComponent(x.name)}"><img alt="" src="${src(x)}"><span>${esc(stamp(x).slice(0, 16))}</span></a>`).join("");
     const wide = g.length > 1 && !grid.hidden ? 50 : g.length > 1 ? Math.min(230, stage.clientWidth / 4) : 50, pad = { top: 60, bottom: 150, left: wide, right: wide }, cam = map.cameraForBounds(b, { padding: pad, maxZoom: 9 }), took = calm ? 0 : 2600 * +set.move;
-    if (took && cam) { moving = true; map.flyTo({ ...cam, duration: took, curve: 1.5, essential: true }); let once = false; const end = () => { if (!once) { once = true; moving = false; labels.classList.remove("away"); if (live(n)) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { labels.classList.remove("away"); map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); run(); }
+    if (took && cam) { moving = true; map.flyTo({ ...cam, duration: took, curve: 1.5, essential: true }); let once = false; const end = () => { if (!once) { once = true; moving = false; arrive(); if (live(n)) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); arrive(); run(); }
   }
   function show() {
     const g = groups[at], n = ++shown; if (!g) return; const c = g[0]; for (const x of groups[(at + 1) % groups.length]) new Image().src = src(x);
@@ -1718,7 +1742,7 @@ async function logTab(el, options, sub = "processing") {
   } else dataSheet(sheet, ["UTC", "Who", "Action", "Detail", "As"], list.map(x => [new Date(x.time * 1000).toISOString().slice(0, 19).replace("T", " "), x.admin, x.action, x.detail, x.kind === "admin" ? "admin or approver" : "person"]), { name: "actions", group: 4 });
 }
 // what can do harm, or takes the machine's time, is asked about first
-const HEAVY = { reindex: "Rebuild the whole catalog?\n\nEvery capture is read again. It takes long, loads the disk while captures are processed, and the portal shows the old catalog until it is done.", all: "Rescan everything?\n\nIt reads the whole library and may take many minutes. Processing goes on, but slower.", pages: "Make analysis pages?\n\nIt needs much memory and slows down processing that is running.", renders: "Make the pictures of products that are missing?\n\nAbout 5 seconds per capture, while processing runs." };
+const HEAVY = { places_1: "Ask the HYPSO-1 capture server for the places of its captures?\n\nOne small request for each capture not known yet, at most as many a minute as set here. The first run asks for all of them.", places_2: "Ask the HYPSO-2 capture server for the places of its captures?\n\nOne small request for each capture not known yet, at most as many a minute as set here. The first run asks for all of them.", reindex: "Rebuild the whole catalog?\n\nEvery capture is read again. It takes long, loads the disk while captures are processed, and the portal shows the old catalog until it is done.", all: "Rescan everything?\n\nIt reads the whole library and may take many minutes. Processing goes on, but slower.", pages: "Make analysis pages?\n\nIt needs much memory and slows down processing that is running.", renders: "Make the pictures of products that are missing?\n\nAbout 5 seconds per capture, while processing runs." };
 const ROLE_HELP = { admin: "Admins can do everything here: change and remove accounts, see all requests and logs, start processing.", member: "Members can order, request targets and processing, and make datasets.", downloader: "Downloaders look and download, nothing else.", viewer: "Viewers only look." };
 async function adminPage(tab = "overview", sub) {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Management</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
@@ -1753,7 +1777,9 @@ async function adminPage(tab = "overview", sub) {
   } else if (tab === "overview") {
     await adminOverview(el, d, at);
   } else if (tab === "jobs") {
-    const draw = js => { el.innerHTML = `<p class="mute">Rescans read what is there; nothing here starts processing of captures. They run in the background; you can leave.</p>${js.map(j => `<div class="line jobline"><button data-job="${j.name}" ${j.state === "running" ? "disabled" : ""} class="${j.name === "all" ? "primary" : ""}">${j.state === "running" ? "Running" : "Start"}</button><div><b>${esc(j.title)}</b>${j.name in HEAVY ? ` <span class="badge danger">careful</span>` : ""}<div class="mute small">${j.last ? `last ${esc(ago(j.last))}, ${esc(new Date(j.last * 1000).toISOString().slice(0, 16).replace("T", " "))} UTC` : "no date known"}</div>${j.state ? `<div class="mute small">${j.state === "running" ? `since ${esc(ago(j.started))}${j.now && j.now !== j.name ? ", " + esc(j.now) : ""}` : `${esc(j.state)} ${esc(ago(j.ended))}${j.now ? ": " + esc(j.now) : ""}`}</div>${j.text && j.state !== "running" ? `<details><summary class="small">log</summary><pre>${esc(j.text)}</pre></details>` : ""}` : ""}</div></div>`).join("")}`; el.querySelectorAll("[data-job]").forEach(b => b.onclick = () => { if (!HEAVY[b.dataset.job] || confirm(HEAVY[b.dataset.job])) act("run", { job: b.dataset.job }, () => setTimeout(poll, 300)); }); };
+    const opt = d.options || {}, fetchSettings = n => `<div class="row small fetchset"><label>at most <input type="number" data-opt="fetch_rate_${n}" min="1" max="600" value="${opt["fetch_rate_" + n] ?? 30}"> requests a minute</label><label>by itself every <input type="number" data-opt="fetch_every_${n}" min="0" max="720" value="${opt["fetch_every_" + n] ?? 0}"> hours (0: only by hand)</label></div>`;
+    const draw = js => { el.innerHTML = `<p class="mute">Rescans read what is there; nothing here starts processing of captures. They run in the background; you can leave. The places from the servers ask the capture servers, so they have their own speed and timing.</p>${js.map(j => `<div class="line jobline"><button data-job="${j.name}" ${j.state === "running" ? "disabled" : ""} class="${j.name === "all" ? "primary" : ""}">${j.state === "running" ? "Running" : "Start"}</button><div><b>${esc(j.title)}</b>${j.name in HEAVY ? ` <span class="badge danger">careful</span>` : ""}${j.name.startsWith("places_") ? fetchSettings(j.name.slice(-1)) : ""}<div class="mute small">${j.last ? `last ${esc(ago(j.last))}, ${esc(new Date(j.last * 1000).toISOString().slice(0, 16).replace("T", " "))} UTC` : "no date known"}</div>${j.state ? `<div class="mute small">${j.state === "running" ? `since ${esc(ago(j.started))}${j.now && j.now !== j.name ? ", " + esc(j.now) : ""}` : `${esc(j.state)} ${esc(ago(j.ended))}${j.now ? ": " + esc(j.now) : ""}`}</div>${j.text && j.state !== "running" ? `<details><summary class="small">log</summary><pre>${esc(j.text)}</pre></details>` : ""}` : ""}</div></div>`).join("")}`; el.querySelectorAll("[data-job]").forEach(b => b.onclick = () => { if (!HEAVY[b.dataset.job] || confirm(HEAVY[b.dataset.job])) act("run", { job: b.dataset.job }, () => setTimeout(poll, 300)); });
+      el.querySelectorAll("[data-opt]").forEach(i => i.onchange = () => { const v = Math.round(+i.value); if (i.dataset.opt.startsWith("fetch_every") && v > 0 && !confirm(`Ask the capture server by itself every ${v} hours?`)) { i.value = opt[i.dataset.opt] ?? 0; return; } act("options", { [i.dataset.opt]: v }, () => { opt[i.dataset.opt] = v; }); }); };
     const poll = async () => { if (location.hash !== at && location.hash !== "#/admin/jobs") return; const x = await api("admin").catch(() => null); if (!x || !document.body.contains(el)) return; draw(x.jobs); if (x.jobs.some(j => j.state === "running")) setTimeout(poll, 3000); };
     draw(d.jobs); if (d.jobs.some(j => j.state === "running")) setTimeout(poll, 3000);
   } else if (tab === "system") {

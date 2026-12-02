@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
-OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650)}    # default, largest; days: 0 keeps
+OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
+           "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720)}   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
 KEY_DAYS, KEYS = 7, 200                                                # a download key of a script: valid for days, at most per person
 ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
@@ -256,7 +257,7 @@ class Accounts:
         elif action == "options":
             values = {k: int(v) if isinstance(v, (bool, int)) else -1 for k, v in data.items() if k in OPTIONS}
             if not values or any(not 0 <= v <= OPTIONS[k][1] for k, v in values.items()):
-                raise AccountError("settings are switches, or days from 0 (keep) to 3650")
+                raise AccountError("settings are switches or numbers from 0 to " + ", ".join(sorted({str(OPTIONS[k][1]) for k in values})))
             with self._db() as db:
                 db.executemany("INSERT INTO options (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", values.items())
             name = ", ".join(f"{k} {v}" for k, v in values.items())

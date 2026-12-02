@@ -1,0 +1,30 @@
+import json
+
+from portal import server_places
+
+
+def test_fetch_asks_only_new_and_writes_places(tmp_path):
+    (tmp_path / "server_captures.json").write_text(json.dumps({"captures": {"HYPSO-2": ["a_2025-01-01T00-00-00Z", "b_2025-02-01T00-00-00Z", "c_2025-03-01T00-00-00Z"]}}))
+    asked, slept = [], []
+    def get(url, most):
+        asked.append(url)
+        if "/c/" in url:
+            raise OSError("404")
+        return json.dumps({"target_latitude": 59.5, "target_longitude": 190.0, "timestamp_acquired_string": "2025-01-01 10:00:00+0000"}).encode()
+    assert server_places.fetch(tmp_path, "HYPSO-2", 30, get=get, sleep=slept.append) == (3, 2)
+    assert slept == [2.0, 2.0]
+    assert server_places.fetch(tmp_path, "HYPSO-2", 30, get=get, sleep=slept.append) == (0, 0) and len(asked) == 3   # kept, and the missing one not again
+    assert server_places.write(tmp_path) == 2
+    places = json.loads((tmp_path / "server_places.json").read_text())["captures"]["HYPSO-2"]
+    assert places["a_2025-01-01T00-00-00Z"] == [59.5, -170.0, "2025-01-01T10:00:00Z"]
+
+
+def test_jobs_due_only_when_set(tmp_path):
+    from portal.admin import Jobs
+    j = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs")
+    assert j.due() == []                                          # by hand at first
+    j.setting = lambda k: {"fetch_every_2": 24, "fetch_rate_2": 12}.get(k, 0)
+    assert j.due() == ["places_2"]
+    assert j.commands()["places_2"][-4:] == ["--satellite", "HYPSO-2", "--per-minute", "12"]
+    (tmp_path / "logs").mkdir(); (tmp_path / "logs" / "20260101T000000_places_2.log").write_text("")
+    assert j.due() == []                                          # just ran

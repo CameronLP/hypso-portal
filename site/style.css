@@ -305,3 +305,5 @@ table.browse td:first-child { white-space:nowrap; } .ficon, table.browse .ficon 
 .mapbox.presenting .gcap #gtitle { font-size:1.6rem; } .mapbox.presenting .gcap { padding-bottom:1.4rem; } .mapbox.idle .maplibregl-ctrl, .mapbox.idle .where-mouse, .mapbox.idle .maplegend { opacity:0; transition:opacity .3s; }
 th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box-shadow:inset 3px 0 0 var(--accent); } .showmenu [data-showreset] { align-self:flex-end; margin-bottom:.3rem; } .cols [data-colreset] { margin-top:.3rem; }
 .picklist .folder { display:flex; justify-content:space-between; width:100%; border:0; border-radius:0; background:none; text-align:left; padding:.35rem .5rem; } .picklist .folder:hover { background:var(--bg); } #pcrumbs { margin:.2rem 0 .3rem; }
+.slabels:not(.away) { transition:opacity .6s; }
+.fetchset { gap:.3rem 1rem; justify-content:start; margin:.25rem 0; } .fetchset input { width:4.5rem; padding:.1rem .3rem; }

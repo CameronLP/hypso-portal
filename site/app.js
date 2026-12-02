@@ -588,7 +588,7 @@ function explodeView(map, { choose, hover, toggled = () => {}, hoverMany = () =>
   const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); if (pointedAt) hover(pointedAt, false); hoverMany(null); list = []; now = null; locked = false; path = []; toggled(); };
   const enlarge = names => { big = names; point(names.size === 1 ? [...names][0] : null); layer.querySelectorAll(".burst").forEach((e, k) => e.classList.toggle("big", !!list[k] && list[k].caps.some(c => big.has(c.name)))); };   // e.g. from the timeline
   const mark = name => { on = name; layer.querySelectorAll(".burst").forEach((e, k) => e.classList.toggle("on", !!list[k] && holds(list[k], on))); };
-  const loosely = e => { if (!locked) return close(); if (e?.type === "resize" && now) now.at = null; cancelAnimationFrame(frame); frame = requestAnimationFrame(() => now && draw(false)); };   // locked: the lines go with the map, the pictures stay
+  const loosely = e => { if (!locked) return close(); if (e?.type === "resize" && now) now.at = null; if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (now) draw(false); }); };   // locked: the lines go with the map, the pictures stay
   // where the pictures go: columns at the left and right edges of the map, so that the captures between them stay free
   function sides(W, H, n, lngLat) {
     const small = W < 600, top = small ? 100 : 118, bottom = 138, gap = 8, b = bounds(list.flatMap(it => it.caps).slice(0, 200)), p = map.project(lngLat); let x0 = p.x, x1 = p.x;
@@ -1522,12 +1522,12 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   const labels = $(".slabels", stage), grid = $(".sgrid", stage); let labelled = [], frame = 0;
   function drawLabels() {
     if (labelled.length < 2 || !onMap() || !on) { labels.innerHTML = ""; return; }
-    const W = stage.clientWidth, H = stage.clientHeight, top = 70, bottom = H - 150, w = W < 700 ? 130 : 190, pts = labelled.map(c => ({ c, p: map.project([c.lon, c.lat]) })).sort((a, b) => a.p.x - b.p.x), half = Math.ceil(pts.length / 2);
-    const side = (l, left) => l.sort((a, b) => a.p.y - b.p.y).map((q, k) => { const room = (bottom - top) / l.length; return { ...q, x: left ? 14 : W - w - 14, y: Math.max(top, Math.min(bottom - 56, top + room * k + room / 2 - 26)), left }; });
+    const W = stage.clientWidth, H = stage.clientHeight, top = 70, bottom = H - 150, w = W < 700 ? 150 : 250, pts = labelled.map(c => ({ c, p: map.project([c.lon, c.lat]) })).sort((a, b) => a.p.x - b.p.x), half = Math.ceil(pts.length / 2);
+    const side = (l, left) => l.sort((a, b) => a.p.y - b.p.y).map((q, k) => { const room = (bottom - top) / l.length; return { ...q, x: left ? 14 : W - w - 14, y: Math.max(top, Math.min(bottom - 64, top + room * k + room / 2 - 30)), left }; });
     const spots = [...side(pts.slice(0, half), true), ...side(pts.slice(half), false)];
     labels.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${spots.map(q => `<line x1="${q.left ? q.x + w : q.x}" y1="${q.y + 24}" x2="${q.p.x}" y2="${q.p.y}"/><circle cx="${q.p.x}" cy="${q.p.y}" r="5"/>`).join("")}</svg>${spots.map(q => `<a class="slabel" style="left:${q.x}px;top:${q.y}px;width:${w}px" href="#/captures/${encodeURIComponent(q.c.name)}"><b>${esc(place(q.c))}</b><span>${esc(stamp(q.c).slice(0, 16))}</span></a>`).join("")}`;
   }
-  map.on("move", () => { if (on && labelled.length > 1) { cancelAnimationFrame(frame); frame = requestAnimationFrame(drawLabels); } });
+  map.on("move", () => { if (on && labelled.length > 1 && !frame) frame = requestAnimationFrame(() => { frame = 0; drawLabels(); }); });   // at most once a frame, and never put off: the map moves every frame while it flies
   function captionMany(g) {
     const days = g.map(c => c.ms).sort((a, b) => a - b), d = t => new Date(t).toISOString().slice(0, 10), names = uniq(g, c => [place(c)]);
     $("#gtitle").innerHTML = `${esc(names.length === 1 ? names[0] : `${g.length} captures`)}<span class="when">${d(days[0]) === d(days.at(-1)) ? d(days[0]) : `${d(days[0])} to ${d(days.at(-1))}`}</span>`; $("#gsub").textContent = names.length === 1 ? `${g.length} captures` : names.join(" | "); $("#gtags").innerHTML = ""; $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; onSlide(g[0]);

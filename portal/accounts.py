@@ -194,6 +194,13 @@ class Accounts:
                     db.execute("DELETE FROM audit WHERE kind = ? AND time < ?", (kind, self.clock() - days * 86400))
             db.execute("DELETE FROM download_keys WHERE expires < ?", (self.clock(),))
 
+    def prune(self, kind: str, days: int) -> int:
+        """Delete now what people ("user") or admins ("admin") did more than so many days ago; how many."""
+        if kind not in ("user", "admin") or not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 3650:
+            raise AccountError("days from 1 to 3650")
+        with self._db() as db:
+            return db.execute("DELETE FROM audit WHERE kind = ? AND time < ?", (kind, self.clock() - days * 86400)).rowcount
+
     def audit(self, n: int = 50) -> list[dict]:
         with self._db() as db:
             return [dict(r) for r in db.execute("SELECT time, admin, action, detail, kind FROM audit ORDER BY id DESC LIMIT ?", (n,))]

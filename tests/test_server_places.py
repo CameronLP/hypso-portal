@@ -28,3 +28,13 @@ def test_jobs_due_only_when_set(tmp_path):
     assert j.commands()["places_2"][-4:] == ["--satellite", "HYPSO-2", "--per-minute", "12"]
     (tmp_path / "logs").mkdir(); (tmp_path / "logs" / "20260101T000000_places_2.log").write_text("")
     assert j.due() == []                                          # just ran
+
+
+def test_prune_audit(tmp_path):
+    from portal.accounts import Accounts
+    t = [1_000_000.0]
+    a = Accounts(tmp_path / "a.sqlite", clock=lambda: t[0])
+    a.note("x", "old", "")
+    t[0] += 40 * 86400
+    a.note("x", "new", "")
+    assert a.prune("admin", 30) == 1 and [e["action"] for e in a.audit()] == ["new"]

@@ -116,7 +116,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"users": a.users(), "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             elif parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
-                self.send_json(self.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(self.root), body)
+                self.send_json(self.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(self.root)[:20000], body)   # the newest; the rest stays in the files
             elif parts[:3] == ["api", "admin", "log"] and len(parts) == 5 and (text := logs.read(self.root, parts[3], parts[4])) is not None:
                 self.send_json({"text": text}, body)
             else:
@@ -262,6 +262,19 @@ class Handler(SimpleHTTPRequestHandler):
             elif action.startswith("admin/"):
                 if user is None or user["role"] != "admin":
                     self.send_json({"error": "only admins"}, True, 403 if user else 401)
+                elif action == "admin/prune":                       # delete older entries now, once
+                    days = data.get("days")
+                    if not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 3650:
+                        raise AccountError("days from 1 to 3650")
+                    what = word("what")
+                    if what == "jobs":
+                        n = logs.purge(self.root, days)
+                    elif what in ("user", "admin"):
+                        n = a.prune(what, days)
+                    else:
+                        raise AccountError("no such log")
+                    a.note(user["name"], "prune log", f"{what} older than {days} days: {n}")
+                    self.send_json({"deleted": n}, True)
                 elif action == "admin/run":
                     reason = self.jobs.start(word("job"))
                     if reason:

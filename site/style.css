@@ -286,3 +286,4 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
   .time-on .tableview { bottom:9rem; } .time-on .strip { bottom:9.9rem; } .time-on .where-mouse { bottom:9.8rem; } .explode .count { bottom:11.6rem; } .maplegend { bottom:10.8rem; } .stripped .maplegend { bottom:20.4rem; }
 }
 .no-badges #list .badges { display:none; } #badges.on { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.where-mouse { display:flex; flex-direction:column; align-items:flex-start; gap:.15rem; pointer-events:none; } .where-mouse .maplibregl-ctrl-scale { margin:0; background:transparent; border-color:var(--ink); color:var(--ink); font-size:.7rem; line-height:1.3; padding:0 .3rem; } .where-mouse .maplibregl-ctrl-scale[hidden], .where-mouse .xy[hidden] { display:none; }

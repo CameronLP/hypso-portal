@@ -103,6 +103,11 @@ processing quota a run is refused (or, started directly, becomes a request); ove
 with 402 (scripts use `curl -f`, so they stop). Everyone sees their own use against both quotas under Account, Usage. Lines are
 never changed.
 
+Pins and regions of interest: points, rectangles and polygons drawn on the maps (Explore, side bar, Places; a right click on
+any map sets a pin), with a name, colour and note, listed under Account, Pins and regions (CSV, GeoJSON import and export).
+Signed in they are kept in the account (up to 200) and can be watched: a message in the inbox when a capture new to the
+catalog covers one (checked when `catalog/footprints.json` changes). Without an account they are kept in the browser.
+
 Members can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
 privilege "publish datasets" (admins have it) visible to everyone. The datasets of hypso-prod are separate and are not changed here.
 

@@ -26,6 +26,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from portal.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, check_request, level
+from portal.own_places import OwnPlaces
 from portal.usage import KINDS, SETTINGS, OverAllocation, Usage
 from portal import logs
 from portal.admin import Jobs, system
@@ -56,6 +57,14 @@ def catalog_datasets(catalog: Path) -> dict:
     """{name: the visibility the catalog gives it} for the catalog's datasets."""
     try:
         return {d["name"]: d.get("visibility") or "" for d in load_json(Path(catalog) / "datasets.json")["datasets"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def footprints(catalog: Path) -> dict:
+    """{capture: footprint geometry} of the catalog."""
+    try:
+        return {(f.get("properties") or {}).get("name") or f.get("id"): f.get("geometry") for f in load_json(Path(catalog) / "footprints.json")["features"]}
     except (OSError, ValueError, KeyError):
         return {}
 
@@ -177,6 +186,13 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"text": text}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
+            return
+        if parts == ["api", "places"]:
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+            else:
+                self.send_json({"places": self.places.list(user)}, body)
             return
         if parts == ["api", "usage"]:
             user = self.user()
@@ -397,7 +413,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -443,6 +459,16 @@ class Handler(SimpleHTTPRequestHandler):
                     except AccountError as error:
                         told = f"Approved, but not started: {error}"
                 self.send_json({"ok": True, "told": told}, True)
+            elif action == "places/add":                              # one place, or several (an import: {"places": [...]})
+                many = data.get("places")
+                ids = self.places.add_many(user, many, self.seen_here(user)) if many is not None else self.places.add(user, data, self.seen_here(user))
+                self.send_json({"id": ids}, True)
+            elif action == "places/change":
+                self.places.change(user, data, self.seen_here(user))
+                self.send_json({"ok": True}, True)
+            elif action == "places/delete":
+                self.places.delete(user, data.get("id"))
+                self.send_json({"ok": True}, True)
             elif action == "process":
                 self.send_json(self.process_directly(user, data), True)
             elif action == "requests/start":
@@ -537,6 +563,11 @@ class Handler(SimpleHTTPRequestHandler):
             return {"id": number, "started": False, "why": str(error)}
         return {"id": number, "started": mode}
 
+    def seen_here(self, user: dict) -> dict:
+        """{capture: footprint} of what this person sees in the catalog now."""
+        gone = hidden_captures(self.catalog, self.accounts.hidden_datasets(user, catalog_datasets(self.catalog)))
+        return {k: v for k, v in footprints(self.catalog).items() if k not in gone}
+
     def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
         data = json.dumps(value).encode()
         self.send_response(status)
@@ -560,10 +591,10 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     root = reports.parent
     tree = tree or Path(__file__).resolve().parents[2]
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
-    usage = Usage(people)
+    usage, places = Usage(people), OwnPlaces(people)
     jobs.setting = people.option                                       # how often and how fast the capture servers are asked
     handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people, usage),
-                   "accounts": people, "usage": usage, "require_login": require_login, "secure": secure, "visitors": visitors})
+                   "accounts": people, "usage": usage, "places": places, "require_login": require_login, "secure": secure, "visitors": visitors})
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -575,6 +606,22 @@ def keep_clean(people: Accounts, root: Path, pause: float = 3600) -> None:
             logs.purge(root, people.option("log_job_days"))
         except (OSError, sqlite3.Error) as error:
             print(f"clean-up: {error}", file=sys.stderr)
+        time.sleep(pause)
+
+
+def watch_places(handler, pause: float = 300) -> None:
+    """When the catalog's footprints change: tell the people of watched places about new captures there."""
+    last = None
+    while True:
+        try:
+            stamp = (handler.catalog / "footprints.json").stat().st_mtime_ns
+            if stamp != last:
+                people = handler.accounts
+                hidden = lambda user: hidden_captures(handler.catalog, people.hidden_datasets(user, catalog_datasets(handler.catalog)))  # noqa: E731
+                handler.places.watch(footprints(handler.catalog), hidden)
+                last = stamp
+        except (OSError, sqlite3.Error) as error:
+            print(f"watching places: {error}", file=sys.stderr)
         time.sleep(pause)
 
 
@@ -611,6 +658,7 @@ def main(argv=None) -> int:
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
     threading.Thread(target=server.RequestHandlerClass.runs.follow_forever, daemon=True).start()
     threading.Thread(target=keep_clean, args=(server.RequestHandlerClass.accounts, server.RequestHandlerClass.root), daemon=True).start()
+    threading.Thread(target=watch_places, args=(server.RequestHandlerClass,), daemon=True).start()
     threading.Thread(target=server.RequestHandlerClass.jobs.schedule_forever, daemon=True).start()   # fetches set to run every so many hours
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()

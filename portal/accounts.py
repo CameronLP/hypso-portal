@@ -230,8 +230,10 @@ class Accounts:
             for (mine,) in db.execute("SELECT id FROM sets WHERE owner = ?", (row["id"],)).fetchall():
                 self._drop_set(db, mine)
             db.execute("DELETE FROM set_people WHERE user = ?", (row["id"],))
-            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys"):
-                db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "own_places", "usage_limits"):
+                if table in tables:
+                    db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM audit WHERE admin = ? AND kind = 'user'", (name.lower(),))
             db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
 
@@ -779,7 +781,9 @@ class Accounts:
         """Everything kept about this person, without hashes."""
         with self._db() as db:
             audit = [dict(r) for r in db.execute("SELECT time, action, detail FROM audit WHERE admin = ?", (user["name"],))]
-        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "actions as admin or approver": audit}
+            have = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'own_places'").fetchone()
+            places = [{**dict(r), "geometry": json.loads(r["geometry"])} for r in db.execute("SELECT name, shape, geometry, colour, note, watch, created, changed FROM own_places WHERE user = ?", (user["id"],))] if have else []
+        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "places": places, "actions as admin or approver": audit}
 
     def delete_me(self, user: dict, password: str) -> None:
         with self._db() as db:

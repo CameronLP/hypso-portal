@@ -182,16 +182,20 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    person or kind. Find out first how `queue.sh` picks the next job and whether renaming a waiting job is safe while it runs;
    record every change in the log.
 
-48. **Places of one's own** (the user, 2026-12-02): the red markers (Explore, Places tab; now kept in the browser only) editable:
-   name, colour, a note, moved by dragging, deleted; a list in the Places tab with what is known there (captures, the newest,
-   matchups). Later kept in the account (a table of places per person), so that they follow the person, can be chosen as the
-   place in Request a target and in Request processing (captures over it), and can be watched: a message (inbox, e-mail
-   later) when a new capture covers one. Decide: one list for markers and regions of interest (49), or two.
-49. **Regions of interest** (later): draw a rectangle or a polygon on the map (or paste coordinates or a GeoJSON/KML file), named
-   and kept like the places of 48; used as the area filter (today "Use the map view as area" is a box), for requests, for
-   matchup statistics and for watching. Drawing: a small editor of our own on MapLibre (points that can be dragged), or
-   maplibre-gl-draw (check its size and licence; the site bundles everything).
-50. **Other projections** (later): MapLibre draws only Web Mercator and the globe, so polar views (north and south polar
+48. **Pins** (done 2026-12-02, with 49): one list of pins and regions in the account (`portal/own_places.py`, table
+   `own_places`, up to 200 a person; without an account in the browser, up to 50, and moved into the account with one button).
+   Explore, side bar, Places: sections Go to (with North pole and South pole), Pins and Regions of interest; on the other maps
+   the same under Go to. A pin: + Pin then a click, or a right click on any map; dragged to move it. Name, colour, note, watch
+   (a message in the inbox when a new capture covers it; checked when the catalog's footprints change, each capture told once;
+   hidden datasets respected). Account, Pins and regions: two tables with captures there and the newest, CSV, GeoJSON import
+   and export. Request a target: take a pin or a region (its middle). Explore filter `mine=<id>`: captures over it.
+   Still open: in Request processing, the captures on the HYPSO servers over a pin or region (they have no footprints yet);
+   matchups there; e-mail for watching (with the e-mail notices of the inbox).
+49. **Regions of interest** (done 2026-12-02, see 48): rectangles (two clicks) and polygons (clicks, a double click or Enter
+   ends it) drawn with an editor of our own on MapLibre: corners dragged, the small dots between add one, a right click takes
+   one away. Used as the area filter (captures whose footprint overlaps) and watched like pins. Areas across 180° are refused.
+   Still open: KML import (GeoJSON only now), matchup statistics per region, regions in requests.
+50. **Other projections** (first step done 2026-12-02: buttons North pole and South pole under Go to turn the globe): MapLibre draws only Web Mercator and the globe, so polar views (north and south polar
    stereographic for the Arctic and Antarctic captures) would need another way: the globe turned to a pole (cheap, already
    possible by hand: a button "North pole" / "South pole"), or a second map library (OpenLayers, which reprojects, with the
    pictures warped), or the polar views as pictures made on the server. Start with the globe buttons; see who needs more.

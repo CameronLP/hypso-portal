@@ -201,7 +201,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
     container: el, attributionControl: { compact: true }, maxZoom: 14, center: [10, 35], zoom: 1.4, canvasContextAttributes: { preserveDrawingBuffer: true },
     style: { version: 8, projection: { type: globe ? "globe" : "mercator" }, sources: {
         land: { type: "geojson", data: state.land, attribution: "Natural Earth, place names © OpenStreetMap contributors" },
-        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 4 }, one: { type: "geojson", data: empty() }, peek: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
+        fp: { type: "geojson", data: empty(), promoteId: "name" }, pt: { type: "geojson", data: empty(), cluster: true, clusterRadius: 34, clusterMaxZoom: 4 }, one: { type: "geojson", data: empty() }, peek: { type: "geojson", data: empty() }, mine: { type: "geojson", data: empty() }, sites: { type: "geojson", data: { type: "FeatureCollection", features: state.sites.map(s => ({ type: "Feature", properties: { name: s.name.replace(/_/g, " "), network: s.network }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } })) } } },
       layers: [{ id: "sea", type: "background", paint: { "background-color": css("--sea") } },
         { id: "land", type: "fill", source: "land", paint: { "fill-color": css("--land"), "fill-outline-color": css("--line") } },
         { id: "fp-fill", type: "fill", source: "fp", minzoom: 2.5, paint: { "fill-color": COLORS[colour], "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.5, 0.18] } },
@@ -213,6 +213,9 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
         { id: "one-line", type: "line", source: "one", paint: { "line-color": "#ffb300", "line-width": 3 } },
         { id: "peek-halo", type: "line", source: "peek", paint: { "line-color": "#15222e", "line-width": 6, "line-opacity": 0.6 } },
         { id: "peek-line", type: "line", source: "peek", paint: { "line-color": "#00e5ff", "line-width": 3 } },
+        { id: "mine-fill", type: "fill", source: "mine", paint: { "fill-color": ["get", "colour"], "fill-opacity": 0.12 } },
+        { id: "mine-line", type: "line", source: "mine", paint: { "line-color": ["get", "colour"], "line-width": 2.2, "line-dasharray": [3, 1.5] } },
+        { id: "mine-name", type: "symbol", source: "mine", minzoom: 3, layout: { "text-field": ["get", "name"], "text-font": ["Open Sans Bold"], "text-size": 12 }, paint: { "text-color": ["get", "colour"], "text-halo-color": "#fff", "text-halo-width": 1.4 } },
         { id: "sites", type: "circle", source: "sites", minzoom: 4, paint: { "circle-color": "#fff", "circle-radius": 4, "circle-stroke-color": "#d11149", "circle-stroke-width": 2.5 } }] } });
   map.addControl(new maplibregl.NavigationControl(), "top-right");
   // the coordinates under the mouse
@@ -339,31 +342,196 @@ const OWN = { pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: nul
 const COLOUR = `<label class="check sub">coloured by <select id="colour"><option value="satellite">satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></label>`;
 const showMenu = (more = "", outlines = true) => `<details class="showmenu"><summary>Show</summary><div><button type="button" class="small" data-showreset title="The usual choices of this menu">Reset to the usual</button><label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="tip"> name and picture when pointing</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("ring") ? COLOUR + SHADE : ""}` : ""}${more}<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label><label class="check"><input type="checkbox" data-show="space"> space behind the globe</label><label class="check"><input type="checkbox" data-show="scale"> distance scale</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label><button type="button" class="small keys" data-keys>Keyboard: W A S D … (?)</button>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}</div></details>`;
 const fillColours = d => d.querySelectorAll("[data-colour]").forEach(i => { const v = extras()[i.dataset.colour]; i.value = v || "#6d4bd1"; $(`[data-colourreset=${i.dataset.colour}]`, d).hidden = v === OWN[i.dataset.colour]; });
-// coordinates to go to, and markers of one's own: on all maps, kept in this browser
-const GOTO = `<details class="gotomenu"><summary>Go to</summary><div><form class="row nowrap"><input name="where" placeholder="63.42, 10.39" aria-label="Latitude and longitude" autocomplete="off"><button class="primary">Go</button></form><p class="problem small" role="alert"></p><div class="row" style="justify-content:start"><button type="button" data-mark>Add a marker there</button><button type="button" data-place>Place with a click</button></div><p class="mute small">Latitude, longitude: 63.42 10.39, 63.42N 10.39E or 63°25'N 10°23'E. A right click on the map also sets a marker.</p><ul class="marklist"></ul></div></details>`;
+// coordinates to go to, the poles, and places of one's own (points, rectangles, polygons): on all maps; kept in the account
+// when signed in (and watched there), else in this browser
+const GOTO_FORM = `<form class="row nowrap"><input name="where" placeholder="63.42, 10.39" aria-label="Latitude and longitude" autocomplete="off"><button class="primary">Go</button></form><p class="problem small" role="alert"></p><div class="row" style="justify-content:start"><button type="button" data-mark>Add a pin there</button><button type="button" data-pole="n" title="The globe turned to the North Pole">North pole</button><button type="button" data-pole="s" title="The globe turned to the South Pole">South pole</button></div><p class="mute small">Latitude, longitude: 63.42 10.39, 63.42N 10.39E or 63°25'N 10°23'E. A right click on the map also sets a pin.</p>`, PINS = `<div class="minelist" data-kind="pins"></div>`, ROIS = `<div class="minelist" data-kind="rois"></div>`;
+const GOTO = `<details class="gotomenu"><summary>Go to</summary><div>${GOTO_FORM}<h3 class="pinshead">Pins</h3>${PINS}<h3 class="pinshead">Regions of interest</h3>${ROIS}</div></details>`;
 function parseCoords(text) {                   // [lat, lon] or null
   const t = text.trim().toUpperCase().replace(/[,;]/g, " ").replace(/−/g, "-"), part = /([-+]?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*['′’]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|″|''|”)\s*)?([NSEWØV])?/g, found = [...t.matchAll(part)].filter(m => m[0].trim());
   if (found.length !== 2) return null; const one = m => ({ v: (Math.abs(+m[1]) + (+m[2] || 0) / 60 + (+m[3] || 0) / 3600) * (m[1].startsWith("-") ? -1 : 1) * (/[SWV]/.test(m[4] || "") ? -1 : 1), h: m[4] || "" });
   let [a, b] = found.map(one); if (/[EWØV]/.test(a.h) || /[NS]/.test(b.h)) [a, b] = [b, a]; if ((a.h && !/[NS]/.test(a.h)) || (b.h && !/[EWØV]/.test(b.h))) return null;
   return Math.abs(a.v) <= 90 && Math.abs(b.v) <= 360 ? [a.v, ((b.v + 540) % 360) - 180] : null;
 }
-const ownMarks = () => { const l = read("marks", []); return Array.isArray(l) ? l.filter(m => isFinite(m.lat) && isFinite(m.lon)).slice(0, 50) : []; };
-function saveMarks(list) { try { localStorage.setItem("hypso.marks", JSON.stringify(list.slice(0, 50))); } catch { /* */ } maps.forEach(drawMarks); document.querySelectorAll(".marklist").forEach(listMarks); }
-function drawMarks(map) {
-  (map.marks || []).forEach(m => m.remove());
-  map.marks = ownMarks().map((k, i) => { const m = new maplibregl.Marker({ color: "#e4572e", draggable: true }).setLngLat([k.lon, k.lat]).setPopup(new maplibregl.Popup({ offset: 28 }).setHTML(`<b>${esc(k.label || `Marker ${i + 1}`)}</b><br>${degrees(k.lat, "N", "S")}, ${degrees(k.lon, "E", "W")}`)).addTo(map); m.on("dragend", () => { const p = m.getLngLat().wrap(), l = ownMarks(); l[i] = { ...l[i], lat: +p.lat.toFixed(5), lon: +p.lng.toFixed(5) }; saveMarks(l); }); m.getElement().addEventListener("click", e => e.stopPropagation()); return m; });
+const MINE_COLOUR = "#e4572e", LOCAL_MOST = 50, SHAPE_WORDS = { point: "Pin", box: "Rectangle", polygon: "Polygon" };
+const isPin = p => p.geometry.type === "Point", newName = shape => shape === "point" ? `Pin ${mine.list.filter(isPin).length + 1}` : `Region ${mine.list.filter(p => !isPin(p)).length + 1}`;
+const mine = { list: [], who: undefined };
+const inAccount = () => !!state.user && !state.demo;
+function localPlaces() {                      // the old markers (hypso.marks) become points the first time
+  let l = read("mine", null);
+  if (!Array.isArray(l)) { const old = read("marks", []); l = (Array.isArray(old) ? old : []).filter(m => isFinite(m.lat) && isFinite(m.lon)).map((m, i) => ({ name: m.label || `Marker ${i + 1}`, shape: "point", geometry: { type: "Point", coordinates: [m.lon, m.lat] } })); }
+  return l.filter(p => p && p.geometry && SHAPE_WORDS[p.shape]).slice(0, LOCAL_MOST).map((p, i) => ({ colour: MINE_COLOUR, note: "", ...p, id: "b" + i, local: true, watch: false }));
 }
-const addMark = (lat, lon, label = "") => saveMarks([...ownMarks(), { lat: +lat.toFixed(5), lon: +lon.toFixed(5), label }]);
-function listMarks(ul) { const l = ownMarks(); ul.innerHTML = l.map((k, i) => `<li><button type="button" data-fly="${i}" title="Go there">${esc(k.label || `Marker ${i + 1}`)}<small class="mute">${degrees(k.lat, "N", "S")}, ${degrees(k.lon, "E", "W")}</small></button><button type="button" class="x" data-name="${i}" title="Name" aria-label="Name this marker">✎</button><button type="button" class="x" data-unmark="${i}" title="Remove" aria-label="Remove this marker">×</button></li>`).join(""); }
+const keepLocal = l => { try { localStorage.setItem("hypso.mine", JSON.stringify(l.slice(0, LOCAL_MOST).map(({ id, local, watch, ...p }) => p))); } catch { /* */ } };
+async function loadMine(force) {
+  const who = inAccount() ? state.user.name : null; if (!force && mine.who === who) return mine.list;
+  mine.list = who ? (await api("places").catch(() => ({ places: [] }))).places : localPlaces(); mine.who = who; return mine.list;
+}
+const mineOf = id => mine.list.find(p => String(p.id) === String(id));
+async function mineDo(action, data) {          // add (one, or {places: [...]}), change ({id, ...}), delete ({id})
+  let out = {};
+  if (inAccount()) out = await api("places/" + action, data);
+  else {
+    let l = localPlaces();
+    if (action === "add") { const items = data.places || [data]; if (l.length + items.length > LOCAL_MOST) throw Error(`At most ${LOCAL_MOST} pins in this browser; signed in, up to 200 are kept in your account.`); out.id = data.places ? items.map((_, i) => "b" + (l.length + i)) : "b" + l.length; l = [...l, ...items.map(x => ({ colour: MINE_COLOUR, note: "", ...x }))]; }
+    else if (action === "change") l = l.map(p => p.id === data.id ? { ...p, ...data, id: p.id } : p);
+    else l = l.filter(p => p.id !== data.id);
+    keepLocal(l);
+  }
+  await loadMine(true); redrawMine(); return out;
+}
+const redrawMine = () => { maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); };
+// geometry: a footprint covers a point, or overlaps an area (as the server's watch does)
+const ringsOf = g => (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]).map(p => p[0].slice(0, -1));
+function inRing(ring, x, y) { let odd = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) odd = !odd; } return odd; }
+function crosses(a, b, c, d) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; }
+function covers(fp, g) {
+  if (!fp || !g) return false; const rings = ringsOf(fp);
+  if (g.type === "Point") return rings.some(r => inRing(r, ...g.coordinates));
+  const area = g.coordinates[0].slice(0, -1), edges = r => r.map((p, i) => [p, r[(i + 1) % r.length]]);
+  return rings.some(r => area.some(p => inRing(r, ...p)) || r.some(p => inRing(area, ...p)) || edges(r).some(([a, b]) => edges(area).some(([c, d]) => crosses(a, b, c, d))));
+}
+const overPlace = (p, list = state.captures) => list.filter(c => covers(state.footprints.get(c.name), p.geometry));
+const placeCentre = p => { if (p.geometry.type === "Point") return p.geometry.coordinates; const r = p.geometry.coordinates[0].slice(0, -1); return [r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length]; };
+const placeBounds = p => { const b = new maplibregl.LngLatBounds(); (p.geometry.type === "Point" ? [p.geometry.coordinates] : p.geometry.coordinates[0]).forEach(q => b.extend(q)); return b; };
+function placeWhere(p) {
+  if (p.geometry.type === "Point") { const [x, y] = p.geometry.coordinates; return `${degrees(y, "N", "S")}, ${degrees(x, "E", "W")}`; }
+  const r = p.geometry.coordinates[0].slice(0, -1), y0 = Math.min(...r.map(q => q[1])), y1 = Math.max(...r.map(q => q[1])), x0 = Math.min(...r.map(q => q[0])), x1 = Math.max(...r.map(q => q[0]));
+  const k = 111.32, km = Math.abs(r.reduce((s, q, i) => { const n = r[(i + 1) % r.length]; return s + (q[0] * n[1] - n[0] * q[1]); }, 0) / 2) * k * k * Math.cos((y0 + y1) / 2 * Math.PI / 180);
+  return `${r.length} corners, ${degrees(y0, "N", "S")} to ${degrees(y1, "N", "S")}, ${degrees(x0, "E", "W")} to ${degrees(x1, "E", "W")}, about ${km < 10 ? km.toFixed(1) : Math.round(km).toLocaleString("en")} km²`;
+}
+const boxRing = (a, b) => [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]], [a[0], a[1]]];
+const rounded = q => [+(+q[0]).toFixed(5), +(+q[1]).toFixed(5)];
+// GeoJSON in and out
+function placesFromGeoJSON(data) {
+  const feats = data.type === "FeatureCollection" ? data.features : data.type === "Feature" ? [data] : [{ type: "Feature", properties: {}, geometry: data }], out = [];
+  for (const f of feats || []) {
+    const g = f && f.geometry, pr = (f && f.properties) || {}, colour = [pr.colour, pr.color, pr["marker-color"], pr.stroke].find(v => /^#[0-9a-f]{6}$/i.test(v || "")) || MINE_COLOUR;
+    const base = { name: String(pr.name || pr.title || pr.Name || `Imported ${out.length + 1}`).slice(0, 80), note: String(pr.note || pr.description || "").slice(0, 1000), colour, watch: !!pr.watch };
+    if (!g) continue;
+    if (g.type === "Point") out.push({ ...base, shape: "point", geometry: { type: "Point", coordinates: rounded(g.coordinates) } });
+    for (const poly of g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : []) {
+      const ring = poly[0].map(rounded), xs = new Set(ring.map(q => q[0])), ys = new Set(ring.map(q => q[1]));
+      out.push({ ...base, shape: pr.shape === "box" || (ring.length === 5 && xs.size === 2 && ys.size === 2) ? "box" : "polygon", geometry: { type: "Polygon", coordinates: [ring] } });
+    }
+  }
+  return out;
+}
+const placesToGeoJSON = list => JSON.stringify({ type: "FeatureCollection", features: list.map(p => ({ type: "Feature", properties: { name: p.name, shape: p.shape, colour: p.colour, note: p.note, watch: !!p.watch }, geometry: p.geometry })) }, null, 1);
+// on a map: points as markers (dragged to move them), areas as a layer; the editor of corners and the drawing of new places
+function drawMine(map) {
+  (map.marks || []).forEach(m => m.remove());
+  map.marks = mine.list.filter(p => p.geometry.type === "Point" && p.id !== map.editing?.id).map(p => {
+    const m = new maplibregl.Marker({ color: p.colour || MINE_COLOUR, draggable: true }).setLngLat(p.geometry.coordinates).setPopup(new maplibregl.Popup({ offset: 28 }).setHTML(`<b>${esc(p.name)}</b><br>${placeWhere(p)}${p.note ? `<br><span class="mute">${esc(p.note)}</span>` : ""}<br><a href="#/captures?mine=${encodeURIComponent(p.id)}">Captures here</a>`)).addTo(map);
+    m.on("dragend", () => { const q = m.getLngLat().wrap(); mineDo("change", { id: p.id, shape: "point", geometry: { type: "Point", coordinates: rounded([q.lng, q.lat]) } }).catch(e => alert(e.message)); });
+    m.getElement().addEventListener("click", e => e.stopPropagation()); m.getElement().title = p.name; return m;
+  });
+  const areas = mine.list.filter(p => p.geometry.type === "Polygon").map(p => ({ type: "Feature", properties: { id: String(p.id), name: p.name, colour: p.colour || MINE_COLOUR }, geometry: map.editing?.id === p.id ? map.editing.geometry : p.geometry }));
+  if (map.editing && map.editing.id == null) areas.push({ type: "Feature", properties: { id: "", name: "", colour: MINE_COLOUR }, geometry: map.editing.geometry });
+  const src = map.getSource && map.getSource("mine"); if (src) src.setData({ type: "FeatureCollection", features: areas });
+}
+function mineBar(map, html) {
+  let bar = map.getContainer().querySelector(".minebar"); if (!html) { bar?.remove(); return null; }
+  if (!bar) { bar = document.createElement("div"); bar.className = "minebar"; map.getContainer().appendChild(bar); }
+  bar.innerHTML = html; return bar;
+}
+function stopEditing(map) {
+  (map.handles || []).forEach(h => h.remove()); map.handles = []; map.editing = null; map.placing = false; map.getCanvas().style.cursor = "";
+  if (map.drawOff) { map.drawOff(); map.drawOff = null; } mineBar(map, ""); map.doubleClickZoom.enable(); drawMine(map);
+}
+function editCorners(map, p) {                 // drag the corners; the small ones between add a corner; a right click on a corner takes it away
+  stopEditing(map); const ring = p.geometry.coordinates[0].slice(0, -1).map(q => [...q]), box = p.shape === "box";
+  map.editing = { id: p.id, geometry: p.geometry };
+  const show = () => { map.editing.geometry = { type: "Polygon", coordinates: [[...ring, ring[0]]] }; drawMine(map); };
+  const handles = () => {
+    (map.handles || []).forEach(h => h.remove()); map.handles = [];
+    ring.forEach((q, i) => {
+      const el = document.createElement("div"); el.className = "vtx"; el.title = box ? "Drag" : "Drag; a right click takes this corner away";
+      const h = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(q).addTo(map);
+      h.on("drag", () => { const l = h.getLngLat(); if (box) { const o = ring[(i + 2) % 4]; ring.splice(0, 4, ...boxRing([o[0], o[1]], [l.lng, l.lat]).slice(0, 4)); map.handles.forEach((x, j) => j < 4 && j !== i && x.setLngLat(ring[j])); } else ring[i] = [l.lng, l.lat]; show(); });
+      h.on("dragend", handles);
+      el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); if (!box && ring.length > 3) { ring.splice(i, 1); show(); handles(); } });
+      el.addEventListener("click", e => e.stopPropagation()); map.handles.push(h);
+    });
+    if (!box) ring.forEach((q, i) => {
+      const n = ring[(i + 1) % ring.length], el = document.createElement("div"); el.className = "vtx mid"; el.title = "Click or drag: a corner here";
+      const h = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([(q[0] + n[0]) / 2, (q[1] + n[1]) / 2]).addTo(map);
+      const add = () => { const l = h.getLngLat(); ring.splice(i + 1, 0, [l.lng, l.lat]); show(); handles(); };
+      h.on("dragend", add); el.addEventListener("click", e => { e.stopPropagation(); add(); }); map.handles.push(h);
+    });
+  };
+  const bar = mineBar(map, `<b>${esc(p.name)}</b> <span class="mute small">${box ? "drag the corners" : "drag the corners; the small dots add one; a right click on a corner takes it away"}</span><button type="button" class="primary" data-ok>Save</button><button type="button" data-no>Cancel</button><p class="problem small" role="alert"></p>`);
+  $("[data-no]", bar).onclick = () => stopEditing(map);
+  $("[data-ok]", bar).onclick = async () => { try { await mineDo("change", { id: p.id, shape: p.shape, geometry: { type: "Polygon", coordinates: [[...ring, ring[0]].map(rounded)] } }); stopEditing(map); } catch (e) { $(".problem", bar).textContent = e.message; } };
+  show(); handles(); map.fitBounds(placeBounds(p), { padding: 80, maxZoom: 10 });
+}
+function drawNew(map, shape) {                  // a click: a point; two clicks: a rectangle; clicks, then a double click or Enter: a polygon
+  stopEditing(map); map.placing = true; map.getCanvas().style.cursor = "crosshair"; map.doubleClickZoom.disable();
+  const pts = [], say = { point: "Click where it is.", box: "Click one corner, then the opposite one.", polygon: "Click the corners; a double click, Enter or a click on the first corner ends it. Backspace takes the last one back." }[shape];
+  const bar = mineBar(map, `<b>New ${SHAPE_WORDS[shape].toLowerCase()}</b> <span class="mute small">${say} Esc stops.</span>${shape === "polygon" ? `<button type="button" class="primary" data-ok>Finish</button>` : ""}<button type="button" data-no>Cancel</button><p class="problem small" role="alert"></p>`);
+  const draft = (to) => { map.editing = { id: null, geometry: null }; const l = to ? [...pts, to] : pts; if (shape === "box" && l.length === 2) map.editing.geometry = { type: "Polygon", coordinates: [boxRing(l[0], l[1])] }; else if (l.length >= 2) map.editing.geometry = { type: "Polygon", coordinates: [[...l, l[0]]] }; else map.editing = null; drawMine(map); };
+  const finish = async () => {
+    const name = newName(shape);
+    const g = shape === "point" ? { type: "Point", coordinates: rounded(pts[0]) } : { type: "Polygon", coordinates: [(shape === "box" ? boxRing(pts[0], pts[1]) : [...pts, pts[0]]).map(rounded)] };
+    try { const out = await mineDo("add", { name, shape, geometry: g }); stopEditing(map); document.querySelectorAll(".minelist").forEach(b => b.open && b.open(out.id)); } catch (e) { $(".problem", bar).textContent = e.message; }
+  };
+  const lng = e => { const q = e.lngLat.wrap(); return [q.lng, q.lat]; };
+  const click = e => {
+    const q = lng(e); if (shape === "polygon" && pts.length >= 3) { const a = map.project(pts[0]); if (Math.hypot(a.x - e.point.x, a.y - e.point.y) < 10) return finish(); }
+    pts.push(q); if (shape === "point" || (shape === "box" && pts.length === 2)) return finish(); draft();
+  };
+  const move = e => { if (pts.length) draft(lng(e)); };
+  const dbl = e => { e.preventDefault(); if (shape === "polygon") { pts.pop(); if (pts.length >= 3) finish(); } };
+  const key = e => { if (e.key === "Escape") stopEditing(map); else if (e.key === "Enter" && shape === "polygon" && pts.length >= 3) finish(); else if (e.key === "Backspace" && pts.length && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); pts.pop(); draft(); } };
+  map.on("click", click); map.on("mousemove", move); map.on("dblclick", dbl); document.addEventListener("keydown", key);
+  map.drawOff = () => { map.off("click", click); map.off("mousemove", move); map.off("dblclick", dbl); document.removeEventListener("keydown", key); };
+  $("[data-no]", bar).onclick = () => stopEditing(map); if ($("[data-ok]", bar)) $("[data-ok]", bar).onclick = () => pts.length >= 3 ? finish() : ($(".problem", bar).textContent = "At least 3 corners.");
+}
+function toPole(map, north) {
+  if (!map.isGlobe) { const b = document.querySelector("#globe, #lglobe"); if (b) b.click(); else setGlobe(map, true); }
+  map.flyTo({ center: [0, north ? 85 : -85], zoom: Math.min(map.getZoom(), 2.2), bearing: 0, pitch: 0, duration: 1200 });
+}
+// the list of one's places (Places tab of Explore, Go to of the other maps)
+function wireMineList(box, map) {
+  const fly = p => { if (p.geometry.type === "Point") map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, Math.min(9, map.getZoom())) }); else map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 10 }); };
+  let opened = null; const pins = box.dataset.kind !== "rois", word = pins ? "pin" : "region";
+  box.redraw = () => {
+    const l = mine.list.filter(p => isPin(p) === pins), local = inAccount() && pins ? localPlaces() : [];
+    box.innerHTML = `<div class="row minetools" role="group" aria-label="New ${word}">${pins ? `<button type="button" data-new="point" title="A pin: then click on the map (or a right click anywhere on the map)">+ Pin</button>` : `<button type="button" data-new="box" title="A rectangle: then click two opposite corners">▭ Rectangle</button><button type="button" data-new="polygon" title="A polygon: then click its corners">⬠ Polygon</button>`}</div>
+      ${local.length ? `<p class="small">${local.length} pin${local.length > 1 ? "s" : ""} or region${local.length > 1 ? "s" : ""} kept in this browser only. <button type="button" class="small" data-move>Move to your account</button></p>` : ""}
+      <ul class="marklist">${l.map(p => `<li data-id="${esc(String(p.id))}"><span class="sw" style="background:${esc(p.colour || MINE_COLOUR)}"></span><button type="button" data-fly title="Go there">${esc(p.name)}${p.watch ? ' <span title="Watched: you get a message when a new capture covers it">🔔</span>' : ""}<small class="mute">${isPin(p) ? placeWhere(p) : SHAPE_WORDS[p.shape].toLowerCase()}</small></button><button type="button" class="x" data-edit title="Change" aria-label="Change ${esc(p.name)}" aria-expanded="${opened === String(p.id)}">✎</button><button type="button" class="x" data-del title="Delete" aria-label="Delete ${esc(p.name)}">×</button>
+        ${opened === String(p.id) ? `<form class="mineedit"><label>Name <input name="name" maxlength="80" required value="${esc(p.name)}"></label><label class="vrow"><span>Colour</span><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}"></label><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(p.note || "")}</textarea></label>${inAccount() ? `<label class="check"><input type="checkbox" name="watch" ${p.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : `<p class="mute small">Signed in, a place can be watched: a message when a new capture covers it.</p>`}<p class="mute small">${placeWhere(p)}</p><div class="row" style="justify-content:start"><button class="primary">Save</button>${p.geometry.type === "Polygon" ? `<button type="button" data-corners>Edit corners</button>` : `<span class="mute small">Drag the marker to move it.</span>`}<button type="button" data-here>Captures here</button></div><p class="problem small" role="alert"></p></form>` : ""}</li>`).join("")}</ul>
+      ${l.length ? "" : `<p class="mute small">${pins ? "None yet: + Pin, or a right click on the map." : "None yet: draw a rectangle or a polygon; or import GeoJSON on the page of all your pins and regions."}</p>`}
+      <p class="small">${inAccount() ? `<a href="#/account/places">All your pins and regions</a> (import, export, watching)` : `Kept in this browser only. <a href="#/account/places">Import or export</a>${state.user ? "" : "; signed in, they are kept in your account and can be watched"}.`}</p>`;
+    const f = $(".mineedit", box); if (f) {
+      const p = mineOf(opened); f.colour.oninput = () => { const s = $(`li[data-id="${CSS.escape(opened)}"] .sw`, box); if (s) s.style.background = f.colour.value; };
+      f.onsubmit = async e => { e.preventDefault(); try { await mineDo("change", { id: p.id, name: f.name.value, colour: f.colour.value, note: f.note.value, ...(f.watch ? { watch: f.watch.checked } : {}) }); opened = null; box.redraw(); } catch (x) { $(".problem", f).textContent = x.message; } };
+      if ($("[data-corners]", f)) $("[data-corners]", f).onclick = () => editCorners(map, p);
+      $("[data-here]", f).onclick = () => state.usePlace ? state.usePlace(p.id) : (location.hash = "#/captures?mine=" + encodeURIComponent(p.id));
+    }
+  };
+  box.open = id => { const p = mineOf(id); if (p && isPin(p) === pins) { opened = String(id); box.redraw(); } };
+  box.onclick = async e => {
+    const b = e.target.closest("button"); if (!b || b.closest(".mineedit")) return; e.stopPropagation();
+    if (b.dataset.new) return drawNew(map, b.dataset.new);
+    if (b.dataset.move != null) { try { await api("places/add", { places: localPlaces().map(({ id, local, watch, ...p }) => p) }); localStorage.removeItem("hypso.mine"); localStorage.setItem("hypso.marks", "[]"); await loadMine(true); redrawMine(); } catch (x) { alert(x.message); } return; }
+    const li = b.closest("li[data-id]"), p = li && mineOf(li.dataset.id); if (!p) return;
+    if (b.dataset.fly != null) fly(p);
+    else if (b.dataset.edit != null) { opened = opened === String(p.id) ? null : String(p.id); box.redraw(); }
+    else if (b.dataset.del != null && confirm(`Delete ${p.name}?`)) mineDo("delete", { id: p.id }).catch(x => alert(x.message));
+  };
+  box.redraw();
+}
 function wireGoto(box, map) {
-  const d = $(".gotomenu", box), form = $("form", d), bad = $(".problem", d), ul = $(".marklist", d), say = t => { bad.textContent = t; }, fly = (lat, lon) => map.flyTo({ center: [lon, lat], zoom: Math.max(6, Math.min(9, map.getZoom())) });
+  const d = $(".gotomenu", box) || box, form = $("form", d), bad = $(".problem", d), say = t => { bad.textContent = t; }, fly = (lat, lon) => map.flyTo({ center: [lon, lat], zoom: Math.max(6, Math.min(9, map.getZoom())) });
   const typed = () => { const c = parseCoords(form.elements.where.value); say(c ? "" : "Latitude and longitude, for example 63.42, 10.39"); return c; };
+  const mark = (lat, lon) => mineDo("add", { name: newName("point"), shape: "point", geometry: { type: "Point", coordinates: rounded([lon, lat]) } }).then(out => document.querySelectorAll(".minelist").forEach(b => b.open && b.open(out.id))).catch(e => say(e.message));
   form.onsubmit = e => { e.preventDefault(); const c = typed(); if (c) fly(...c); };
-  $("[data-mark]", d).onclick = () => { const c = typed(); if (c) { addMark(...c); fly(...c); } };
-  $("[data-place]", d).onclick = e => { map.placing = true; e.target.textContent = "Click on the map …"; map.getCanvas().style.cursor = "crosshair"; map.once("click", ev => { setTimeout(() => { map.placing = false; }, 0); map.getCanvas().style.cursor = ""; e.target.textContent = "Place with a click"; const p = ev.lngLat.wrap(); addMark(p.lat, p.lng); }); };
-  map.on("contextmenu", ev => { ev.preventDefault(); const p = ev.lngLat.wrap(); addMark(p.lat, p.lng); });
-  ul.onclick = e => { const b = e.target.closest("button"); if (!b) return; const l = ownMarks(); if (b.dataset.fly) fly(l[b.dataset.fly].lat, l[b.dataset.fly].lon); else if (b.dataset.unmark) saveMarks(l.filter((_, i) => i !== +b.dataset.unmark)); else { const n = prompt("Name of this marker", l[b.dataset.name].label || ""); if (n != null) { l[b.dataset.name].label = n.trim().slice(0, 60); saveMarks(l); } } e.stopPropagation(); };
-  listMarks(ul); drawMarks(map); const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && e.target.isConnected && !d.contains(e.target) && !map.placing && !d.closest(".sidepane")) d.open = false; }; document.addEventListener("click", out);
+  $("[data-mark]", d).onclick = () => { const c = typed(); if (c) { mark(...c); fly(...c); } };
+  d.querySelectorAll("[data-pole]").forEach(b => b.onclick = () => toPole(map, b.dataset.pole === "n"));
+  map.on("contextmenu", ev => { if (map.placing) return; ev.preventDefault(); const p = ev.lngLat.wrap(); mark(p.lat, p.lng); });
+  ready(map).then(() => { if (!map.getSource("mine")) return; map.on("mouseenter", "mine-fill", e => { if (!map.placing) map.getCanvas().title = e.features[0].properties.name; }); map.on("mouseleave", "mine-fill", () => { map.getCanvas().title = ""; }); });
+  loadMine().then(() => { box.querySelectorAll(".minelist").forEach(l => wireMineList(l, map)); drawMine(map); });
+  const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.matches("details") && d.open && e.target.isConnected && !d.contains(e.target) && !map.placing && !d.closest(".sidepane") && !e.target.closest(".minebar, .vtx")) d.open = false; }; document.addEventListener("click", out);
 }
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
@@ -657,7 +825,7 @@ const inRegion = (c, name) => { const sea = SEAS.find(x => x[0] === name); retur
 const CORRUPT = "20";                        // per cent of corrupted lines at most, unless something else is asked for; 100: all
 // how captures were processed: "field=value" joined by "|"; a capture passes when one of its products has the value
 const provOf = (c, k) => state.prov.captures[c.name]?.values[k] || [], provParts = t => (t || "").split("|").filter(Boolean).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]);
-const FILTERS = ["prov", "pfrom", "pto", "corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "set", "bbox"];
+const FILTERS = ["prov", "pfrom", "pto", "corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "set", "bbox", "mine"];
 function matches(c, f) {
   if (f.q && !f.q.toLowerCase().split(/\s+/).every(w => (c.name + " " + c.target + " " + place(c) + " " + (c.satellite || "")).toLowerCase().includes(w))) return false;
   if (f.sat && c.satellite !== f.sat) return false;
@@ -678,6 +846,7 @@ function matches(c, f) {
   if (f.site && !c.networks.includes(f.site)) return false;
   if (f.set) { const x = setOf(f.set); if (!x || !x.names.has(c.name)) return false; }
   if (f.atsite && !c.sites.some(s => s.name === f.atsite)) return false;
+  if (f.mine) { const p = mineOf(f.mine); if (!p || !covers(state.footprints.get(c.name), p.geometry)) return false; }
   if (f.bbox) {
     const [w, s, e, n] = f.bbox.split(",").map(Number);
     if (c.lon == null || c.lat < s || c.lat > n || !(w <= e ? c.lon >= w && c.lon <= e : c.lon >= w || c.lon <= e)) return false;
@@ -690,6 +859,7 @@ const uniq = (list, get) => [...new Set(list.flatMap(get))].filter(Boolean).sort
 const options = (values, now, names = {}) => `<option value="">any</option>` + values.map(v => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(names[v] || v)}</option>`).join("");
 
 async function explorer(f, fixed, start = "map") {
+  if (f.mine) { const at = location.hash; await loadMine(); if (location.hash !== at) return; }
   const find = f.at; delete f.at; if (f.corrupt == null) f.corrupt = CORRUPT; if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
   if (fixed) f.dataset = fixed;
   const D = fixed && state.datasets.find(d => d.name === fixed);
@@ -717,7 +887,7 @@ async function explorer(f, fixed, start = "map") {
       <details class="vsec sec" data-fold="view-map" open><summary>Map</summary><label class="vrow"><span>Base map</span>${baseControl()}</label><div class="vrow"><span>Shape</span><button type="button" id="globe"></button></div></details>
       <details class="vsec sec vpics" data-fold="view-pictures" open><summary>Pictures</summary><label class="vrow"><span>What they show</span><select id="product" aria-label="What the pictures show"></select></label><label class="vrow"><span>Captures as</span>${rgbSelect(["outline", "one", "all"])}</label><label class="vrow"><span>Opacity</span>${RGB_OPACITY}</label></details>
       
-      <section class="vsec vshow">${showMenu(`<label class="check" title="What opens on the map where several captures overlap; the side bar always lists them all">several at a place <select id="ring"><option value="explode">explode view</option><option value="gallery">gallery strip</option><option value="list">only the side bar</option><option value="hover">RGB under the mouse</option></select></label><label class="check sub"><input type="checkbox" data-show="openOnly"> then only their outlines (else all)</label><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures ${colourBox("dotColour", "Colour of the dots")}</label>`)}</section></div><div class="sidepane placespane" id="placespane" role="tabpanel" hidden><details class="vsec sec" data-fold="places-goto" open><summary>Go to, and your markers</summary>${GOTO}</details>${state.sites.length ? `<details class="vsec sec" data-fold="places-sites" open><summary>Cal/val sites</summary><div class="sitebox"></div></details>` : ""}</div></aside>
+      <section class="vsec vshow">${showMenu(`<label class="check" title="What opens on the map where several captures overlap; the side bar always lists them all">several at a place <select id="ring"><option value="explode">explode view</option><option value="gallery">gallery strip</option><option value="list">only the side bar</option><option value="hover">RGB under the mouse</option></select></label><label class="check sub"><input type="checkbox" data-show="openOnly"> then only their outlines (else all)</label><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures ${colourBox("dotColour", "Colour of the dots")}</label>`)}</section></div><div class="sidepane placespane" id="placespane" role="tabpanel" hidden><details class="vsec sec" data-fold="places-goto" open><summary>Go to</summary><div class="gotobox">${GOTO_FORM}</div></details><details class="vsec sec" data-fold="places-pins" open><summary>Pins</summary>${PINS}</details><details class="vsec sec" data-fold="places-rois" open><summary>Regions of interest</summary>${ROIS}</details>${state.sites.length ? `<details class="vsec sec" data-fold="places-sites" open><summary>Cal/val sites</summary><div class="sitebox"></div></details>` : ""}</div></aside>
     <div class="center"><div class="topbar"><button type="button" class="sidebtn" id="hide-filters">Side bar</button><span class="pair views" role="group" aria-label="View">${MODES.map(m => `<button type="button" data-view="${m[0]}">${m[1]}</button>`).join("")}</span>
       <span class="tools" data-for="table" hidden><b id="tcount"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}<p class="mute small">Drag the heads of the columns to change their order.</p><button type="button" class="small" data-colreset>Reset columns</button></div></details><button type="button" class="csvbtn" id="tcsv">CSV</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}</span>
       <span class="tools" data-for="show" hidden><span class="pair player"><button type="button" id="gprev" title="Before (←)" aria-label="Before">|◀</button><button type="button" id="gplay"></button><button type="button" id="gnext" title="Next (→)" aria-label="Next">▶|</button></span><button type="button" id="present" class="iconbtn" title="Present: full screen, playing, the controls only when the mouse moves (Esc ends)" aria-label="Present: full screen and playing">${FS_IN}<span aria-hidden="true">▶</span></button><details class="cols gsettings"><summary title="Settings of the gallery" aria-label="Settings of the gallery">⚙ Settings</summary><div><label class="vrow"><span>Order</span><select id="gorder" aria-label="Order"></select></label><label class="vrow"><span>Picture</span><select id="gview" aria-label="Picture"></select></label><label class="vrow"><span>At once</span><select id="gmany" aria-label="How many at once" title="How many captures at once, near each other"></select></label><label class="vrow"><span>Movement</span><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select></label><label class="vrow"><span>Earlier ones</span><select id="gkeep" aria-label="Earlier captures" title="Keep the pictures of earlier captures on the map until they are out of view"></select></label><label class="vrow"><span>Labels</span><select id="glabels" aria-label="Labels" title="With several at once: labels all along the flight, or fading in on arrival"></select></label><label class="vrow"><span>Time per picture</span><select id="gspeed" aria-label="Time per picture"></select></label></div></details><span class="mute" id="gcount"></span></span>
@@ -835,14 +1005,15 @@ async function explorer(f, fixed, start = "map") {
   const show = () => { pick(); draw(); };
   let fitted = null;
   function update(fit) {
-    Object.keys(f).forEach(k => !["bbox", "atsite", "set"].includes(k) && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
+    Object.keys(f).forEach(k => !["bbox", "atsite", "set", "mine"].includes(k) && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
     found = all.filter(c => matches(c, f)); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
     address();
     draw();
     const off = f.corrupt && +f.corrupt < 100 ? all.filter(c => !matches(c, f) && matches(c, { ...f, corrupt: "100" })).length : 0, note = $("#corruptnote"); note.innerHTML = off ? `${off} hidden: more than ${esc(f.corrupt)}% corrupted. <button type="button">Show them</button>` : ""; if (off) $("button", note).onclick = () => { $("#corrupt").value = "100"; update(); };
-    $("#boxnote").innerHTML = (f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button><br>` : "") + (f.atsite ? `Site: ${esc(f.atsite.replace(/_/g, " "))} <button type="button" id="nosite">remove</button><br>` : "") + (f.set ? `Dataset: <a href="#/sets/${esc(f.set)}">${esc(setOf(f.set)?.name || "not found")}</a> <button type="button" id="noset">remove</button>` : "");
+    $("#boxnote").innerHTML = (f.bbox ? `Area: ${esc(f.bbox.split(",").map(v => (+v).toFixed(1)).join(", "))} <button type="button" id="nobox">remove</button><br>` : "") + (f.atsite ? `Site: ${esc(f.atsite.replace(/_/g, " "))} <button type="button" id="nosite">remove</button><br>` : "") + (f.mine ? `${mineOf(f.mine) && isPin(mineOf(f.mine)) ? "Over the pin" : "Over the region"}: <b>${esc(mineOf(f.mine)?.name || "not found")}</b> <button type="button" id="nomine">remove</button><br>` : "") + (f.set ? `Dataset: <a href="#/sets/${esc(f.set)}">${esc(setOf(f.set)?.name || "not found")}</a> <button type="button" id="noset">remove</button>` : "");
     if (f.bbox) $("#nobox").onclick = () => { delete f.bbox; update(); };
     if (f.set) $("#noset").onclick = () => { delete f.set; update(); };
+    if (f.mine) $("#nomine").onclick = () => { delete f.mine; update(); };
     if (f.atsite) $("#nosite").onclick = () => { delete f.atsite; update(); };
     const key = found.map(c => c.name).join(), auto = !fit && view === "map" && read("autofit", false) && fitted != null && key !== fitted; fitted = key;
     if (fit && shown.length) { const b = bounds(shown); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 6, animate: false }); } else if (auto && shown.length) fitShown(true);
@@ -919,7 +1090,7 @@ async function explorer(f, fixed, start = "map") {
   $("#fitall").onclick = () => fitShown(true);
   form.oninput = () => update(); form.onsubmit = e => { e.preventDefault(); update(true); };
   $("#show").onclick = () => { setMenu(false); $(".results").scrollIntoView(); };
-  $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = i.name === "corrupt" ? CORRUPT : ""); update(true); };
+  $("#clear").onclick = () => { delete f.bbox; delete f.atsite; delete f.set; delete f.mine; form.querySelectorAll("input,select").forEach(i => i.type === "checkbox" ? i.checked = false : i.value = i.name === "corrupt" ? CORRUPT : ""); update(true); };
   wireGlobe($("#globe"), () => map);
   for (const d of document.querySelectorAll(".gsettings, .moremenu")) document.addEventListener("click", function out(e) { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; });
   $(".moremenu #csv").addEventListener("click", () => { $(".moremenu").open = false; });
@@ -929,7 +1100,7 @@ async function explorer(f, fixed, start = "map") {
   for (const t in PANES) $("#left-" + t).onclick = () => leftTab(t); leftTab(read("leftTab", "filters") in PANES ? read("leftTab", "filters") : "filters", false);
 
   { const d = $("#viewpane .showmenu"); d.dataset.fold = "view-show"; d.classList.add("sec"); }    // the sections of the side panes fold, and stay as they were left
-  for (const d of document.querySelectorAll(".sidepane [data-fold]")) d.open = read("fold." + d.dataset.fold, true); wireFolds($("#viewpane")); wireFolds($("#placespane")); $("#placespane .gotomenu").open = true;
+  for (const d of document.querySelectorAll(".sidepane [data-fold]")) d.open = read("fold." + d.dataset.fold, true); wireFolds($("#viewpane")); wireFolds($("#placespane"));
   wireBase(map);
   $("#colour").onchange = e => { try { localStorage.setItem("hypso.extras", JSON.stringify({ ...extras(), outlineColour: null, shadeColour: null })); } catch { /* */ } fillColours($("#viewpane .showmenu")); setColour(map, e.target.value); };   // instead of a colour of one's own
   $("#box").onclick = () => { const b = map.getBounds(); f.bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(3)).join(","); update(); };
@@ -1036,6 +1207,8 @@ async function explorer(f, fixed, start = "map") {
   }
   document.querySelectorAll(".views [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
   useProduct(productNow()); setView(start); update(true);
+  const toPlace = id => { const p = mineOf(id); if (p) ready(map).then(() => p.geometry.type === "Point" ? map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(5, map.getZoom()) }) : map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 9 })); };
+  state.usePlace = id => { f.mine = String(id); update(); toPlace(id); }; if (f.mine) toPlace(f.mine);
   if (find && state.byName.has(find)) { const c = state.byName.get(find); if (!shown.includes(c)) { $("#corrupt").value = "100"; update(); } if (shown.includes(c)) choose(c, true); } if (view === "show") slides.enter(null);
 }
 
@@ -1638,8 +1811,8 @@ async function requestTarget(edit) {
   if (!mayRequest() && !edit) return needAccount("Request a target");
   const today = new Date().toISOString().slice(0, 10), later = new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10);
   page.innerHTML = `<div class="home account wide"><h1>${edit ? `Edit request ${edit.id}` : "Request a target"}</h1><p class="mute">A place that HYPSO should capture. A person decides; the satellites' passes and the weather limit what is possible.</p>
-    <section class="latest pickmap" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: "" })}</section><p class="mute small">Click the map to set the place.</p>
-    <form id="reqform"><label for="name">Name of the target</label><input id="name" name="name" maxlength="80" required>
+    <section class="latest pickmap" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: "" })}</section><p class="mute small">Click the map to set the place, or take one of your pins or regions (the middle of a region).</p>
+    <form id="reqform"><label for="frommine">One of your pins or regions</label><select id="frommine"><option value="">none</option></select><label for="name">Name of the target</label><input id="name" name="name" maxlength="80" required>
     <div class="pair"><div><label for="lat">Latitude</label><input id="lat" name="lat" type="number" min="-90" max="90" step="any" required></div><div><label for="lon">Longitude</label><input id="lon" name="lon" type="number" min="-180" max="180" step="any" required></div></div>
     <div class="pair"><div><label for="from">First day</label><input id="from" name="from" type="date" value="${today}" required></div><div><label for="to">Last day</label><input id="to" name="to" type="date" value="${later}" required></div></div>
     <div class="pair"><div><label for="satellite">Satellite</label><select id="satellite" name="satellite"><option value="any">either</option><option>HYPSO-1</option><option>HYPSO-2</option></select></div><div><label for="times">How many captures</label><input id="times" name="times" type="number" min="1" max="100" value="1" required></div><div><label for="cloud">Cloud at most (%)</label><input id="cloud" name="cloud" type="number" min="0" max="100" value="30" required></div></div>
@@ -1649,7 +1822,10 @@ async function requestTarget(edit) {
   const map = makeMap($(".pickmap .map"), { globe: read("globe", true) }); await ready(map); if (!document.body.contains(map.getContainer())) return;
   wireBase(map); wireShow($(".pickmap"), null, () => map); wireGoto($(".pickmap"), map); showSites(map); wireGlobe($("#lglobe"), () => map);
   let mark; const put = () => { const a = +$("#lat").value, o = +$("#lon").value; if ($("#lat").value === "" || $("#lon").value === "" || Math.abs(a) > 90) return; mark = (mark || new maplibregl.Marker({ color: "#d11149" })).setLngLat([o, a]).addTo(map); };
-  map.on("click", e => { const w = e.lngLat.wrap(); $("#lat").value = w.lat.toFixed(4); $("#lon").value = w.lng.toFixed(4); put(); });
+  map.on("click", e => { if (map.placing) return; const w = e.lngLat.wrap(); $("#lat").value = w.lat.toFixed(4); $("#lon").value = w.lng.toFixed(4); put(); });
+  const pick = $("#frommine"), fill = () => { const now = pick.value; pick.innerHTML = `<option value="">none</option>` + [["Pins", mine.list.filter(isPin)], ["Regions of interest", mine.list.filter(p => !isPin(p))]].filter(([, l]) => l.length).map(([t, l]) => `<optgroup label="${t}">${l.map(p => `<option value="${esc(String(p.id))}">${esc(p.name)}</option>`).join("")}</optgroup>`).join(""); pick.value = now; };
+  loadMine().then(fill); pick.onfocus = fill;
+  pick.onchange = () => { const p = mineOf(pick.value); if (!p) return; const [o, a] = placeCentre(p); $("#lat").value = a.toFixed(4); $("#lon").value = o.toFixed(4); if (!$("#name").value) $("#name").value = p.name; put(); isPin(p) ? map.flyTo({ center: [o, a], zoom: Math.max(5, map.getZoom()) }) : map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 9 }); };
   $("#lat").oninput = $("#lon").oninput = put; if (edit) { put(); map.jumpTo({ center: [edit.data.lon, edit.data.lat], zoom: 5 }); }
 }
 const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
@@ -2029,9 +2205,36 @@ function manageTable(el, list, kind) {
       const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
     } });
 }
+// all one's pins and regions of interest: two tables, import and export (Account, Pins and regions; also without an account)
+async function minePage(el) {
+  const at = location.hash; await loadMine(true); if (location.hash !== at) return;
+  const acc = inAccount(), seen = state.captures, newest = l => l.reduce((a, c) => !a || c.ms > a.ms ? c : a, null);
+  const rows = mine.list.map((p, i) => { const over = overPlace(p, seen), last = newest(over); return { ...p, pid: p.id, id: i + 1, over: over.length, last: last ? day(last.time) : "", where: placeWhere(p), kind: SHAPE_WORDS[p.shape], watched: p.watch ? "yes" : "", when: p.changed ? new Date(p.changed * 1000).toISOString().slice(0, 10) : "" }; });
+  el.innerHTML = `<p class="mute">${acc ? "Kept in your account (up to 200). A watched pin or region gives you a message in your inbox when a new capture covers it." : `Kept in this browser only (up to ${LOCAL_MOST}).${state.user ? "" : " Signed in, they are kept in your account, follow you to other computers and can be watched."}`} Make them on the map: Explore, side bar, Places (a right click on any map also sets a pin).</p>
+    <div class="row" style="justify-content:start"><a class="button primary" href="#/captures" data-toplaces>Open the map</a><label class="button">Import GeoJSON<input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden id="mineimport"></label><button type="button" id="mineexport" ${rows.length ? "" : "disabled"}>Export GeoJSON</button></div><p class="problem" role="alert" id="mineproblem"></p>
+    <div id="pinstable"></div><div id="roistable"></div>`;
+  const problem = t => { $("#mineproblem").textContent = t; };
+  $("[data-toplaces]", el).onclick = () => { try { localStorage.setItem("hypso.leftTab", JSON.stringify("places")); } catch { /* */ } };
+  $("#mineexport", el).onclick = () => saveText("hypso_pins_and_regions.geojson", placesToGeoJSON(mine.list));
+  $("#mineimport", el).onchange = async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try { const got = placesFromGeoJSON(JSON.parse(await file.text())); if (!got.length) throw Error("No points or polygons in this file."); await mineDo("add", { places: got }); minePage(el); }
+    catch (x) { problem(`Not imported: ${x.message}`); }
+  };
+  const columns = [["name", "Name", r => r.name], ["kind", "Kind", r => r.kind], ["where", "Where", r => r.where], ["over", "Captures", r => r.over], ["last", "Newest capture", r => r.last], ...(acc ? [["watched", "Watched", r => r.watched]] : []), ["note", "Note", r => r.note], ["when", "Changed", r => r.when]];
+  const detail = r => `<form class="mineedit wide" data-pid="${esc(String(r.pid))}"><div class="row" style="justify-content:start;align-items:end"><label>Name <input name="name" maxlength="80" required value="${esc(r.name)}"></label><label>Colour <input type="color" name="colour" value="${esc(r.colour || MINE_COLOUR)}"></label>${acc ? `<label class="check"><input type="checkbox" name="watch" ${r.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : ""}</div><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(r.note || "")}</textarea></label><p class="mute small">${esc(r.where)}</p><div class="row" style="justify-content:start"><button class="primary">Save</button><a class="button" href="#/captures?mine=${encodeURIComponent(r.pid)}">Captures here (${r.over})</a><button type="button" data-del>Delete</button></div><p class="problem small" role="alert"></p></form>`;
+  const wire = (t, r) => {
+    const f = $("form", t); if (!f) return;
+    f.onsubmit = async e => { e.preventDefault(); try { await mineDo("change", { id: r.pid, name: f.name.value, colour: f.colour.value, note: f.note.value, ...(f.watch ? { watch: f.watch.checked } : {}) }); minePage(el); } catch (x) { $(".problem", f).textContent = x.message; } };
+    $("[data-del]", f).onclick = async () => { if (confirm(`Delete ${r.name}?`)) { try { await mineDo("delete", { id: r.pid }); minePage(el); } catch (x) { $(".problem", f).textContent = x.message; } } };
+  };
+  const common = { kinds: false, status: false, columns, detail, wire, sort: "name", find: "Find by name or note" };
+  requestTable($("#pinstable", el), rows.filter(isPin), { ...common, title: "Pins", key: "mine-pins", csv: "hypso_pins", hide: ["note", "when"] });
+  requestTable($("#roistable", el), rows.filter(r => !isPin(r)), { ...common, title: "Regions of interest", key: "mine-rois", csv: "hypso_regions", hide: ["note", "when"], filters: [["kind", "Kind", r => r.kind]] });
+}
 async function account(tab = "requests") {
   if (!state.user) return signIn();
-  const tabs = [["requests", "Requests"], ["orders", "Saved orders"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
+  const tabs = [["requests", "Requests"], ["orders", "Saved orders"], ["places", "Pins and regions"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
   const at = location.hash, u = state.user, [me, orders, requests, decide] = await Promise.all([api("profile"), tab === "orders" ? api("orders") : [], tab === "requests" ? api("requests") : [], tab === "requests" && (u.approves.length || u.role === "admin") ? api("decide") : []]);
   if (location.hash !== at) return;
   const p = me.profile;
@@ -2045,6 +2248,8 @@ async function account(tab = "requests") {
     for (const k of manages) manageTable($("#manage-" + k), decide, k);
     requestTable($("#reqs"), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => (r.direct ? startActions(r) : "") + `<div class="row startrow">${editButton(r)}${r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : ""}</div>`, wire: (t, r) => { if (r.direct) wireStart(t, r, () => account("requests")); const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account("requests"); }; } });
     if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
+  } else if (tab === "places") {
+    minePage(el);
   } else if (tab === "orders") {
     el.innerHTML = orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>";
     el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); });
@@ -2100,7 +2305,7 @@ const PAGES = {
       ["Keys of download scripts, as a hash, with the captures they are for", "So that a script can download for you", "7 days"],
       ["What admins and approvers do (time, their name, action, account or request concerned)", "Accountability", "As set by the admins (at first kept), also after an account is removed"]], ["What", "Why", "How long"])}
     <p>Wrong passwords are counted per name, and per network address when the portal is reached directly, for 15 minutes in memory, to slow down guessing. They are not stored.</p>
-    <h2>Kept in this browser</h2><p>Choices of display (maps, columns, views, colours), the order being put together and markers of your own are kept in this browser only (local storage), never sent. <button type="button" data-resetall class="small">Reset all display choices</button> <span class="mute small" id="resetsaid"></span></p><h2>Cookies</h2><p>One, <code>session</code>, set when you sign in and needed to stay signed in. It cannot be read by scripts and is not sent to other sites. Without an account there are no cookies.</p>
+    <h2>Kept in this browser</h2><p>Choices of display (maps, columns, views, colours), the order being put together and your pins (when not signed in) are kept in this browser only (local storage), never sent. <button type="button" data-resetall class="small">Reset all display choices</button> <span class="mute small" id="resetsaid"></span></p><h2>Cookies</h2><p>One, <code>session</code>, set when you sign in and needed to stay signed in. It cannot be read by scripts and is not sent to other sites. Without an account there are no cookies.</p>
     <h2>Other services</h2><ul><li>Base maps (the plain one at first, which comes from this server): if you choose another, your browser loads its tiles from OpenStreetMap (${ext("https://osmfoundation.org/wiki/Privacy_Policy", "policy")}), OpenTopoMap (${ext("https://opentopomap.org/about", "about")}) or NASA GIBS (${ext("https://www.nasa.gov/privacy/", "policy")}), who see your network address. The choice is remembered.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
     <h2>Who sees it, and your rights</h2><p>Data of accounts are seen by the portal's admins, requests also by the approvers, and nothing is given to others. In your account you can see, correct and download what is kept about you, and delete the account (admins: ask another admin). You can also ask ${CONTACT}, and you can complain to the Norwegian Data Protection Authority (${ext("https://www.datatilsynet.no/en/", "Datatilsynet")}). An admin can remove your account with everything in it, too.</p>
     <h2>Please do not</h2><p>write personal or confidential details into requests: they are read by the people who run the portal.</p>`,
@@ -2252,7 +2457,7 @@ function home() {
 const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 function route() {
-  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" });
+  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.usePlace = null; maps.forEach(m => m.drawOff && m.drawOff());
   pressed.clear(); $("#keyhelp")?.remove(); maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
@@ -2267,6 +2472,7 @@ function route() {
   else if (p[0] === "inbox") inboxPage();
   else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/requests");
   else if (p[0] === "admin") adminPage(p[1], p[2]);
+  else if (p[0] === "account" && p[1] === "places" && !state.user) { page.innerHTML = `<div class="home account wideinfo"><div id="acc"></div></div>`; minePage($("#acc")); }
   else if (p[0] === "account") account(p[1]);
   else if (p[0] === "ask") askPage();
   else if (p[0] === "request" && p[1] === "edit") editRequest(p[2]);
@@ -2305,8 +2511,8 @@ window.addEventListener("keydown", e => {
 });
 window.addEventListener("keyup", e => { const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); pressed.delete(k); if (k === "shift") pressed.delete("shift"); if (pressed.size === 1 && pressed.has("shift")) pressed.clear(); });
 window.addEventListener("blur", () => pressed.clear()); document.addEventListener("focusin", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) pressed.clear(); });
-// everything of display kept in this browser back to the usual (not the order being made, nor one's own markers)
-document.addEventListener("click", e => { if (!e.target.closest("[data-resetall]")) return; const keep = new Set(["hypso.basket", "hypso.kinds", "hypso.marks"]); for (const k of Object.keys(localStorage)) if (k.startsWith("hypso.") && !keep.has(k)) localStorage.removeItem(k); const s = $("#resetsaid"); if (s) s.textContent = "Done: the usual choices from now on."; });
+// everything of display kept in this browser back to the usual (not the order being made, nor one's own pins)
+document.addEventListener("click", e => { if (!e.target.closest("[data-resetall]")) return; const keep = new Set(["hypso.basket", "hypso.kinds", "hypso.marks", "hypso.mine"]); for (const k of Object.keys(localStorage)) if (k.startsWith("hypso.") && !keep.has(k)) localStorage.removeItem(k); const s = $("#resetsaid"); if (s) s.textContent = "Done: the usual choices from now on."; });
 // ---------------------------------------------------------------- the account menu under the name
 function userMenu() {
   const a = $("#account"), m = $("#usermenu"), u = state.user;

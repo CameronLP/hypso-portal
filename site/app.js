@@ -1463,18 +1463,29 @@ async function requestProcessing(first, edit) {
   const count = sat => all.filter(c => c.sat === sat).length;
   page.innerHTML = `<div class="home account wide pickpage"><h1>${edit ? `Edit request ${edit.id}` : "Request processing"}</h1><p class="mute">${edit ? `From ${esc(edit.user)}. ` : ""}Choose captures from the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. A person decides; you see the answer in your account.</p>
     <div class="picker"><section class="card" aria-label="Captures on the servers"><div class="pair" id="find"><input name="q" placeholder="Target, name or date" aria-label="Search"><select name="sat" aria-label="Satellite"><option value="">both satellites</option><option>HYPSO-1</option><option>HYPSO-2</option></select><input type="date" name="from" aria-label="From"><input type="date" name="to" aria-label="To"></div>
-      <p class="row small"><span id="hits" class="mute"></span><button type="button" id="all" class="small"></button></p><ul class="picklist" id="hitlist"></ul></section>
+      <p class="row small"><span class="pair" role="group" aria-label="Show as"><button type="button" data-pm="list">List</button><button type="button" data-pm="folders">Folders</button></span><span id="hits" class="mute"></span><button type="button" id="all" class="small"></button></p><nav class="crumbs small" id="pcrumbs" hidden></nav><ul class="picklist" id="hitlist"></ul></section>
     <section class="card" aria-label="Chosen"><p class="row"><b id="nchosen"></b><button type="button" id="none" class="small">Remove all</button></p><ul class="picklist" id="chosen"></ul></section></div>
-    <section class="card prevcard" aria-label="Preview"><p class="row"><b id="pvname">Point at a capture to see its picture and place</b><span class="mute small" id="pvnote"></span></p><div class="pvbox"><div class="pvpic"><img id="pvimg" alt="" hidden><span class="mute small" id="pvnone"></span></div><div class="mapbox pvmap"><div class="map"></div></div></div><p class="mute small">The place is the target the satellite aimed at; dots are the chosen captures. Pictures not processed here are the quick looks of the capture servers.</p></section>
+    <section class="card prevcard" aria-label="Preview"><p class="row"><b id="pvname">Point at a capture to see its picture and place</b><span class="mute small" id="pvnote"></span></p><div class="pvbox"><div class="pvpic"><img id="pvimg" alt="" hidden><span class="mute small" id="pvnone"></span></div><section class="latest pvmap" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: "" })}</section></div><p class="mute small">The place is the target the satellite aimed at; dots are the chosen captures. Pictures not processed here are the quick looks of the capture servers.</p></section>
     <form><fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" ${!edit || edit.data.methods.includes(k) ? "checked" : ""}> ${t}</label>`).join("")}</fieldset><p class="mute small">For now processing always makes all three; the choice tells the person who decides what you need.</p><p class="mute small" id="h1note"></p>
     <label class="check"><input type="checkbox" name="mask" ${!edit || edit.data.mask ? "checked" : ""}> Mask land, saturated and corrupted pixels</label>
     <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required>${esc(edit?.data.reason)}</textarea><p class="problem" role="alert"></p><button class="primary">${edit ? "Save changes" : "Send request"}</button></form></div>`;
-  let hits = [];
+  let hits = [], pm = read("pickAs", "list"), fpath = [], folderHits = null;
   const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; };
   const item = (c, on) => { const x = here(c); return `<li><label class="check"><input type="checkbox" data-k="${esc(key(c))}" ${on ? "checked" : ""}><span><b>${esc(c.target)}</b> ${esc(c.time)} UTC <span class="tag">${esc(c.sat)}</span> ${x && x.processed ? '<span class="tag">processed here</span>' : ""}</span></label></li>`; };
   function draw() {
     const v = n => $(`#find [name=${n}]`).value, words = v("q").toLowerCase().split(/\s+/).filter(Boolean);
     hits = all.filter(c => (!v("sat") || c.sat === v("sat")) && (!v("from") || c.time.slice(0, 10) >= v("from")) && (!v("to") || c.time.slice(0, 10) <= v("to")) && words.every(w => (c.name + " " + c.time + " " + place(here(c) || { name: c.name, target: c.target })).toLowerCase().includes(w)));
+    document.querySelectorAll("[data-pm]").forEach(b => b.classList.toggle("on", b.dataset.pm === pm));
+    if (pm === "folders") {                     // target, year, then the captures: choose a whole folder at once
+      const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)], inside = hits.filter(c => fpath.every((v, i) => level[i](c) === v)); folderHits = inside;
+      $("#pcrumbs").hidden = false; $("#pcrumbs").innerHTML = ["All", ...fpath].map((x, i) => i < fpath.length ? `<a href="#" data-up="${i}">${esc(x)}</a>` : `<b>${esc(x)}</b>`).join(" / ");
+      $("#hits").textContent = `${inside.length.toLocaleString("en")} captures`; $("#all").textContent = `Choose all ${inside.length}`; $("#all").disabled = !inside.length || inside.length > 500;
+      if (fpath.length < 2) { const g = new Map(); for (const c of inside) { const k = level[fpath.length](c); if (!g.has(k)) g.set(k, []); g.get(k).push(c); }
+        $("#hitlist").innerHTML = [...g].sort((a, b) => fpath.length ? b[0].localeCompare(a[0]) : a[0].localeCompare(b[0])).map(([k, l]) => { const n = l.filter(c => chosen.has(key(c))).length; return `<li><button type="button" class="folder" data-into="${esc(k)}"><span><svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg><b>${esc(k)}</b></span><span class="mute">${l.length}${n ? `, ${n} chosen` : ""}</span></button></li>`; }).join("") || "<li class='mute'>Nothing found.</li>";
+      } else $("#hitlist").innerHTML = inside.map(c => item(c, chosen.has(key(c)))).join("");
+      return side();
+    }
+    $("#pcrumbs").hidden = true; folderHits = null;
     $("#hits").textContent = `${hits.length.toLocaleString("en")} captures${hits.length > 200 ? ", newest 200 shown" : ""}`; const some = hits.slice(0, 200); $("#all").textContent = `Choose these ${some.length}`; $("#all").disabled = !some.length;
     $("#hitlist").innerHTML = some.map(c => item(c, chosen.has(key(c)))).join(""); side();
   }
@@ -1486,9 +1497,12 @@ async function requestProcessing(first, edit) {
   }
   const toggle = e => { const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $("#hitlist").scrollTop; draw(); $("#hitlist").scrollTop = y; };
   $("#find").oninput = draw; $("#hitlist").onchange = toggle; $("#chosen").onchange = toggle;
-  $("#all").onclick = () => { hits.slice(0, 200).forEach(c => chosen.add(key(c))); draw(); }; $("#none").onclick = () => { chosen.clear(); draw(); };
-  const pmap = makeMap($(".pvmap .map"), { globe: false }); let pmark = null, dotsAsked = 0;
-  ready(pmap).then(() => { if (!document.body.contains(pmap.getContainer())) return; pmap.addSource("chosenpts", { type: "geojson", data: empty() }); pmap.addLayer({ id: "chosenpts", type: "circle", source: "chosenpts", paint: { "circle-radius": 4.5, "circle-color": "#0b6e8f", "circle-stroke-color": "#fff", "circle-stroke-width": 1.2 } }); side(); });
+  $("#all").onclick = () => { (folderHits || hits.slice(0, 200)).forEach(c => chosen.add(key(c))); draw(); };
+  document.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => { pm = b.dataset.pm; fpath = []; try { localStorage.setItem("hypso.pickAs", JSON.stringify(pm)); } catch { /* */ } draw(); });
+  $("#hitlist").addEventListener("click", e => { const f = e.target.closest("[data-into]"); if (f) { fpath.push(f.dataset.into); draw(); } });
+  $("#pcrumbs").onclick = e => { const a = e.target.closest("[data-up]"); if (a) { e.preventDefault(); fpath = fpath.slice(0, +a.dataset.up); draw(); } }; $("#none").onclick = () => { chosen.clear(); draw(); };
+  const pmap = makeMap($(".pvmap .map"), { globe: read("globe", true) }); let pmark = null, dotsAsked = 0;
+  ready(pmap).then(() => { if (!document.body.contains(pmap.getContainer())) return; wireBase(pmap); wireShow($(".pvmap"), null, () => pmap); wireGoto($(".pvmap"), pmap); showSites(pmap); wireGlobe($("#lglobe"), () => pmap); pmap.addSource("chosenpts", { type: "geojson", data: empty() }); pmap.addLayer({ id: "chosenpts", type: "circle", source: "chosenpts", paint: { "circle-radius": 4.5, "circle-color": "#0b6e8f", "circle-stroke-color": "#fff", "circle-stroke-width": 1.2 } }); side(); });
   if (!chosen.size && first) $("#find [name=q]").value = first; draw();
   let pv = null, pvTimer = 0; for (const ul of ["#hitlist", "#chosen"]) { $(ul).addEventListener("mouseover", e => { const k = e.target.closest("li")?.querySelector("[data-k]")?.dataset.k; if (k) { clearTimeout(pvTimer); pvTimer = setTimeout(() => preview(byKey.get(k)), 200); } }); $(ul).addEventListener("focusin", e => { const k = e.target.dataset?.k; if (k) preview(byKey.get(k)); }); }
   async function dotsOf(list) {

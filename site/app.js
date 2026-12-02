@@ -2027,19 +2027,9 @@ async function frontMap(every, changed) {
   wireGlobe($("#lglobe"), () => map); wireWide($(".front"), () => map, () => show(true));
 }
 // on the home page: tiles or a table, per section, kept in this browser
-const asPair = name => `<span class="pair" role="group" aria-label="Show as" data-home="${name}"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="table" title="Table" aria-label="Table">☰</button>${name === "datasets" ? "" : `<button type="button" data-as="carousel" title="Carousel: one large picture at a time" aria-label="Carousel">▭</button>`}</span>`;
-// the newest or random captures one large picture at a time, side by side to scroll through
+const asPair = name => `<span class="pair" role="group" aria-label="Show as" data-home="${name}"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="table" title="Table" aria-label="Table">☰</button></span>`;
+// tiles of the newest or random captures with the picture chosen
 const tileWith = k => c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c, k)}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`;
-const carousel = (list, k) => `<div class="carousel"><button type="button" class="cgo" data-go="-1" aria-label="Before">‹</button><div class="ctrack">${list.map((c, i) => `<a class="cslide" href="#/captures/${encodeURIComponent(c.name)}"><div class="cpic"><img loading="lazy" alt="" src="${pictureUrl(c, hasPicture(c, k) ? k : "l1c", undefined, k !== "l1c")}"></div><span class="ccap"><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span><span>${esc([c.satellite, c.cloud == null ? "" : `cloud ${percent(c.cloud)}`].filter(Boolean).join(" | "))}</span>${tags(c)}<small>${i + 1} of ${list.length}</small></span></a>`).join("")}</div><button type="button" class="cgo" data-go="1" aria-label="Next">›</button><button type="button" class="cplay" aria-label="Pause" title="Playing by itself; pauses while pointed at">❚❚</button></div>`;
-// one picture after another every 6 s, not while pointed at or focused, nor when not seen; ‹ › and the pause button
-function wireCarousel(el) {
-  const t = $(".ctrack", el); if (!t) return; let on = read("carouselPlay", true), timer = 0; const box = $(".carousel", el), pb = $(".cplay", el);
-  const go = d => { const w = t.clientWidth, n = Math.round(t.scrollLeft / w) + d, last = t.children.length - 1; t.scrollTo({ left: (n < 0 ? last : n > last ? 0 : n) * w, behavior: "smooth" }); };
-  const label = () => { pb.textContent = on ? "❚❚" : "▶"; pb.setAttribute("aria-label", on ? "Pause" : "Play"); };
-  el.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(+b.dataset.go)); pb.onclick = () => { on = !on; try { localStorage.setItem("hypso.carouselPlay", JSON.stringify(on)); } catch { /* */ } label(); }; label();
-  const tick = () => { if (!document.body.contains(t)) return clearInterval(timer); if (on && !document.hidden && t.offsetParent && !box.matches(":hover") && !box.contains(document.activeElement)) go(1); };
-  timer = setInterval(tick, 6000);
-}
 const HOME_COLUMNS = ["name", "place", "time", "satellite", "sites", "clear", "cloud", "corrupted", "matchups", "bytes"];
 function homeTable(el, cols, rows) {          // cols: [title, value, shown, link]; sorted by clicking a column
   let key = null, down = false;
@@ -2067,11 +2057,12 @@ function home() {
       <span class="row" data-hpanel="newest"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button><select data-prod="newest" aria-label="Picture of the newest captures"></select>${asPair("newest")}${zoomButton()}</span>
       <span class="row" data-hpanel="random" hidden><button type="button" id="again">Other ones</button><select data-prod="random" aria-label="Picture of the random captures"></select>${asPair("random")}${zoomButton()}</span></div>
       <div id="newtiles" tabindex="-1" data-hpanel="newest"></div><div id="randoms" data-hpanel="random" hidden></div></details></div>`;
-  const how = { datasets: "tiles", newest: matchMedia("(min-width: 900px)").matches ? "carousel" : "tiles", random: matchMedia("(min-width: 900px)").matches ? "carousel" : "tiles", ...read("homeAs", {}) }, prod = { newest: "l1c", random: "l1c", ...read("homeProd", {}) }; let page12 = [], random12 = [], tab = read("homeTab", "newest") === "random" ? "random" : "newest", newText = "", randText = "";
+  const how = { datasets: "tiles", newest: "tiles", random: "tiles", ...read("homeAs", {}) },  prod = { newest: "l1c", random: "l1c", ...read("homeProd", {}) }; for (const k of ["newest", "random"]) if (!["tiles", "table"].includes(how[k])) how[k] = "tiles";   // the carousel is gone
+  let page12 = [], random12 = [], tab = read("homeTab", "newest") === "random" ? "random" : "newest", newText = "", randText = "";
   const put = name => {
     const el = $({ datasets: "#homesets", newest: "#newtiles", random: "#randoms" }[name]), table = how[name] === "table", list = { datasets: state.datasets, newest: page12, random: random12 }[name];
     page.querySelectorAll(`[data-home=${name}] button`).forEach(b => { b.classList.toggle("on", b.dataset.as === how[name]); b.setAttribute("aria-pressed", String(b.dataset.as === how[name])); });
-    if (table) (name === "datasets" ? datasetTable : captureTable)(el, list); else if (how[name] === "carousel" && name !== "datasets") { el.innerHTML = carousel(list, prod[name]); wireCarousel(el); } else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}</div>`;
+    if (table) (name === "datasets" ? datasetTable : captureTable)(el, list); else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}</div>`;
   };
   page.querySelectorAll("[data-home] button").forEach(b => b.onclick = () => { const n = b.parentElement.dataset.home; how[n] = b.dataset.as; try { localStorage.setItem("hypso.homeAs", JSON.stringify(how)); } catch { /* */ } put(n); }); put("datasets");
   // with a product chosen on the map, only the captures that have it: no mix of products and RGBs

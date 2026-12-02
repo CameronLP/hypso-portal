@@ -107,6 +107,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    without a session and with a wrong role, rate limits of sign-in, that no file outside the catalog is served (path tricks), that data files
    are refused to viewers, open ports and TLS, versions of dependencies with known flaws (pip-audit), and the code with a static check
    (bandit). A report in management, and a warning when something new fails.
+36. **Labels on captures, one by one**: the Labels button hides all of them; also a choice of which to show: networks (AERONET-OC in red and
+   others), matchups (green "1 matchup"), and any later kind, e.g. a small menu by the Labels button with a box per kind, kept in the browser,
+   the same in the capture list, the tiles of the home page and datasets, and the slideshow captions.
 
 ## Public repository
 

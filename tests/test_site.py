@@ -17,7 +17,7 @@ def test_styles_are_closed():
     for n, line in enumerate((SITE / "style.css").read_text().splitlines(), 1):
         depth += line.count("{") - line.count("}")
         assert depth >= 0, n
-        assert depth == 0 or line.startswith(("@media", "  ")), f"line {n}: not closed"
+        assert depth == 0 or line.startswith(("@media", "@container", "  ")), f"line {n}: not closed"
     assert depth == 0
 
 

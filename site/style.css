@@ -453,8 +453,6 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .pickfold > summary.boxhead { justify-content:start; } .pickfold[open] > summary.boxhead { margin-bottom:.6rem; }
 .pickfold > summary:hover h2 { color:var(--accent); }
 .pvline { justify-content:space-between; align-items:center; gap:.5rem; }
-/* the Show menu: three headed groups (in Explore's View tab, folds of their own) */
-.showmenu .showhead { margin:.55rem 0 .15rem; padding-top:.35rem; border-top:1px solid var(--line); font-size:.74rem; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); }
 .viewshow [data-showreset] { margin-top:.4rem; }
 /* Request a target: fields as labelled grids, like the filters of Process captures */
 .fieldgrid { display:grid; grid-template-columns:minmax(0,1fr); gap:.6rem .8rem; align-items:start; }
@@ -484,3 +482,13 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
   .time-on .tableview { bottom:8.4rem; } .time-on .strip { bottom:9.2rem; } .time-on .where-mouse { bottom:9.1rem; } .explode .count { bottom:10.9rem; }
   .maplegend { bottom:10.1rem; } .stripped .maplegend { bottom:19.7rem; }
 }
+/* the bar above a map: dropdowns Map, Captures, Tools (and Places), like the folds of Explore's side bar (TODO 55) */
+.barmenus { display:inline-flex; gap:.3rem; align-items:center; }
+.barmenu { position:relative; margin:0; padding:0; border:0; background:none; }
+.barmenu > summary { list-style:none; border:1px solid var(--line); border-radius:6px; background:var(--card); padding:.25rem .55rem; font-size:.84rem; cursor:pointer; white-space:nowrap; }
+.barmenu > summary::-webkit-details-marker { display:none; } .barmenu > summary::after, .lbar .gotomenu > summary::after { content:" ▾"; color:var(--mute); font-size:.75em; }
+.barmenu[open] > summary { border-color:var(--accent); color:var(--accent); }
+.barmenu > div { position:absolute; z-index:9; right:0; top:calc(100% + 4px); width:270px; max-width:84vw; max-height:75vh; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:.6rem .8rem; box-shadow:0 6px 24px #0005; color:var(--ink); display:grid; gap:.1rem; }
+.barmenu .vrow select { margin-left:0; }
+.lbar .gotomenu > summary { list-style:none; } .lbar .gotomenu > summary::-webkit-details-marker { display:none; }
+.gotomenu .pinshead:first-child { margin-top:0; }

@@ -207,7 +207,7 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 54. **Words: order, request, processing** harmonized on all pages (menus, buttons, titles, messages, README). Now: an order is files to
    download (no person decides), a request is processing or a target that a person decides on, Process captures starts processing
    directly. Decide the words with 45 and 53, then one pass over the site.
-55. **Map controls harmonized again** (follow-up of 20 and 23): Explore's View tab now has folds (On the map, Map, Pictures, Captures,
+55. **Map controls harmonized again** (done 2026-12-02: the bar above the other maps has Map, Captures, Tools and Places, named and filled like the folds of Explore's View and Places tabs) (follow-up of 20 and 23): Explore's View tab now has folds (On the map, Map, Pictures, Captures,
    Tools) while the other maps (home, capture page, Request a target, Process captures, Pins and regions) have the bar above the map
    (Show, Go to, globe, base map). Same names, order and choices everywhere; maybe one side panel for all maps.
 

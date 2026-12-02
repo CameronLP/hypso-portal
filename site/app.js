@@ -9,6 +9,7 @@ const netClass = n => "net-" + n.toLowerCase().replace(/[^a-z]+/g, "-");
 function tags(c, long) {
   const t = long ? c.sites.map(s => `<span class="badge ${netClass(s.network)}">${esc(s.network)}: ${esc(s.name.replace(/_/g, " "))}</span>`) : c.networks.map(n => `<span class="badge ${netClass(n)}" title="${esc(c.sites.filter(s => s.network === n).map(s => s.name.replace(/_/g, " ")).join(", "))}">${esc(n)}</span>`);
   if (c.matchups) t.push(`<span class="badge has-matchup">${c.matchups} matchup${c.matchups > 1 ? "s" : ""}</span>`);
+  const rb = rateBadge(c); if (rb) t.push(rb); t.push(`<span class="badge faved" data-favbadge="${esc(c.name)}" title="One of your favourites" ${rates.favs.has(c.name) ? "" : "hidden"}>♥</span>`);
   return t.length ? `<span class="badges">${t.join("")}</span>` : "";
 }
 const stamp = c => Number.isFinite(c.ms) ? new Date(c.ms).toISOString().slice(0, 19).replace("T", " ") + " UTC" : "";
@@ -68,8 +69,70 @@ function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" 
 
 // ---------------------------------------------------------------- order (kept in this browser)
 const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds", ["L1C", "L2A RRS ocsmart"])) };
+// ---------------------------------------------------------------- ratings by users and favourites (TODO 63, 64)
+// A rating: 1 to 5 stars and a note, one per person and capture; everyone sees the average of all and the notes (without
+// names). Favourites: a heart, which keeps the capture in one's private dataset "Favourites" (made at the first heart; also
+// for viewers); without an account in this browser, moved into that dataset at sign-in.
+const rates = { all: new Map(), mine: new Map(), favs: new Set(), ready: null, who: undefined };
+const STAR_WORDS = ["", "Poor", "Fair", "Good", "Very good", "Excellent"];
+const rateOf = name => rates.all.get(name) || null;              // [average, number]
+function loadRates(again) {
+  if (rates.ready && !again && rates.who === state.user?.name) return rates.ready;
+  rates.who = state.user?.name;
+  return rates.ready = (async () => {
+    const r = await api("ratings").catch(() => null), local = read("favs", []);
+    rates.all = new Map(Object.entries(r?.ratings || {})); rates.mine = new Map(Object.entries(r?.mine || {}));
+    if (state.user && local.length) { try { await api("favourites/set", { captures: local, on: true }); localStorage.removeItem("hypso.favs"); await loadSets(); } catch { /* kept in the browser */ } }
+    favsFromSets(); showRates();
+  })();
+}
+const favSet = () => state.user ? (state.sets || []).find(x => x.mine && x.name === "Favourites") || null : null;
+function favsFromSets() { rates.favs = state.user ? new Set(favSet()?.captures || []) : new Set(read("favs", [])); }
+const favButton = (c, words = false) => { const on = rates.favs.has(c.name); return `<button type="button" class="favbtn${on ? " on" : ""}" data-fav="${esc(c.name)}" aria-pressed="${on}" title="${on ? "A favourite: click to take it off" : "Keep as a favourite"}"><span class="heart" aria-hidden="true">${on ? "♥" : "♡"}</span>${words ? `<span class="fl">Favourite</span>` : ""}</button>`; };
+const rateLabel = name => { const r = rateOf(name); return r ? `<span class="star" aria-hidden="true">★</span> ${r[0].toFixed(1)} <span class="mute">(${r[1]})</span>` : `<span class="star" aria-hidden="true">☆</span> Rate`; };
+const rateMenu = (c, inline) => inline ? `<details class="setmenu ratemenu inline" data-ratefor="${esc(c.name)}"><summary title="Ratings by users: the average of everyone's, and yours">${rateLabel(c.name)}</summary></details>` : `<details class="setmenu ratemenu" data-ratefor="${esc(c.name)}"><summary title="Ratings by users: the average of everyone's, and yours">${rateLabel(c.name)}</summary><div class="rateinside"><p class="mute small">Reading …</p></div></details>`;
+const rateBadge = c => { const r = rateOf(c.name); return r ? `<span class="badge rated" title="Rated ${r[0].toFixed(1)} of 5 by ${r[1]} user${r[1] === 1 ? "" : "s"}">★ ${r[0].toFixed(1)}</span>` : ""; };
+function showRates() {                          // what is on the page now follows the ratings and favourites
+  document.querySelectorAll("[data-fav]").forEach(b => { const on = rates.favs.has(b.dataset.fav); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.title = on ? "A favourite: click to take it off" : "Keep as a favourite"; $(".heart", b).textContent = on ? "♥" : "♡"; });
+  document.querySelectorAll("[data-favbadge]").forEach(m => { m.hidden = !rates.favs.has(m.dataset.favbadge); });
+  document.querySelectorAll("[data-ratefor] > summary").forEach(x => { x.innerHTML = rateLabel(x.parentElement.dataset.ratefor); });
+}
+async function setFavourite(names, on) {
+  if (state.user) { await api("favourites/set", { captures: names, on }); await loadSets(); favsFromSets(); }
+  else names.forEach(n => on ? rates.favs.add(n) : rates.favs.delete(n));
+  if (!state.user) try { localStorage.setItem("hypso.favs", JSON.stringify([...rates.favs])); } catch { /* private window */ }
+  showRates();
+}
+async function fillRate(d) {
+  const name = d.dataset.ratefor, slot = d.classList.contains("inline") ? d.closest(".panel")?.querySelector(".rateslot") : null, box = slot || $(".rateinside", d);
+  if (slot) { slot.hidden = false; box.innerHTML = `<p class="mute small">Reading …</p>`; }
+  const r = await api("ratings/" + encodeURIComponent(name)).catch(e => ({ error: e.message })); if (!d.isConnected) return;
+  if (r.error) { box.innerHTML = `<p class="problem">${esc(r.error)}</p>`; return; }
+  let pick = r.mine?.stars || 0;
+  box.innerHTML = `<p class="rhead"><b>${r.count ? `${r.average.toFixed(1)} of 5` : "Not rated yet"}</b> <span class="mute small">${r.count ? `${r.count} rating${r.count === 1 ? "" : "s"} by users` : ""}</span></p>
+    ${r.count ? `<div class="ratebars">${[5, 4, 3, 2, 1].map(k => `<span>${k} ★</span><i><b style="width:${(r.stars[k] || 0) / r.count * 100}%"></b></i><span class="mute">${r.stars[k] || 0}</span>`).join("")}</div>` : ""}
+    ${state.user ? `<form class="rateform"><p class="fieldname">Your rating</p><div class="stars" role="radiogroup" aria-label="Your rating">${[1, 2, 3, 4, 5].map(k => `<button type="button" role="radio" data-star="${k}" title="${k}: ${STAR_WORDS[k]}" aria-label="${k} of 5, ${STAR_WORDS[k]}">★</button>`).join("")}<span class="mute small sw"></span></div>
+      <textarea name="note" rows="2" maxlength="300" placeholder="A note, optional: clouds, glint, striping, a useful scene">${esc(r.mine?.note || "")}</textarea>
+      <div class="row rbtns"><button class="primary">Save</button>${r.mine ? `<button type="button" data-unrate>Take mine back</button>` : ""}</div><p class="problem small" role="alert"></p><p class="mute small">Everyone sees the average and the notes, not who wrote them.</p></form>`
+      : `<p class="mute small"><a href="#/account">Sign in</a> to rate it.</p>`}
+    ${r.notes.length ? `<p class="fieldname">Notes</p><ul class="ratenotes">${r.notes.map(n => `<li><span class="st" title="${n.stars} of 5">${"★".repeat(n.stars)}</span> ${esc(n.note)} <span class="mute small">${new Date(n.time * 1000).toISOString().slice(0, 10)}${n.mine ? ", yours" : ""}</span></li>`).join("")}</ul>` : ""}`;
+  const form = $("form", box); if (!form) return;
+  const paint = () => { form.querySelectorAll("[data-star]").forEach(b => { b.classList.toggle("on", +b.dataset.star <= pick); b.setAttribute("aria-checked", String(+b.dataset.star === pick)); }); $(".sw", form).textContent = pick ? STAR_WORDS[pick] : "Choose 1 to 5 stars"; };
+  paint(); form.querySelectorAll("[data-star]").forEach(b => b.onclick = () => { pick = +b.dataset.star; paint(); });
+  const send = async stars => { try { const out = await api("ratings/set", { capture: name, stars, note: form.note.value }); if (out.count) rates.all.set(name, [out.average, out.count]); else rates.all.delete(name); stars ? rates.mine.set(name, stars) : rates.mine.delete(name); showRates(); fillRate(d); } catch (e) { $(".problem", form).textContent = e.message; } };
+  form.onsubmit = e => { e.preventDefault(); if (!pick) { $(".problem", form).textContent = "Choose 1 to 5 stars first."; return; } send(pick); };
+  const back = $("[data-unrate]", form); if (back) back.onclick = () => send(0);
+  form.addEventListener("keydown", e => e.stopPropagation());
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-fav]");
+  if (b) { e.preventDefault(); e.stopPropagation(); const n = b.dataset.fav; setFavourite([n], !rates.favs.has(n)).catch(x => fail(x.message)); return; }
+  for (const d of document.querySelectorAll("details.ratemenu[open]:not(.inline)")) if (!d.contains(e.target)) d.open = false;
+}, true);
+document.addEventListener("toggle", e => { const d = e.target; if (!d.matches?.("details.ratemenu")) return; if (d.open) fillRate(d); else if (d.classList.contains("inline")) { const slot = d.closest(".panel")?.querySelector(".rateslot"); if (slot) { slot.hidden = true; slot.innerHTML = ""; } } }, true);
+
 function read(key, other) { try { return JSON.parse(localStorage.getItem("hypso." + key)) ?? other; } catch { return other; } }
-function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); } catch { /* private window */ } $("#basket-count").textContent = basket.items.size; }
+function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); } catch { /* private window */ } const n = $("#basket-count"); n.textContent = basket.items.size; n.hidden = !basket.items.size; }
 const kind = p => [p.level, p.grp, p.method, p.label].filter(Boolean).join(" ");
 function toggleBasket(names, on) {            // false: it would be more than one order may have
   const most = state.limits?.max || 0, after = on && most ? new Set([...basket.items, ...names]).size : 0;
@@ -85,6 +148,11 @@ function addAllButton(b, list, done) {
 // taking the order out: the portal's limits (server, or kept in the browser without an account)
 // Gives the key with which a script may download what was ordered (signed in).
 const useKey = (key, lines) => key ? lines.replace(/^(#!.*\n)/, `$1# The key below stands for your account, for these captures only, for 7 days. Do not pass it on.\nKEY='${key}'\n`).replaceAll("curl -fL ", 'curl -fL -H "X-Download-Key: $KEY" ') : lines;
+async function copyText(text) {                // the clipboard; where it is not allowed (http from elsewhere), a hidden text area
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const t = document.createElement("textarea"); t.value = text; t.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(t); t.select();
+  const ok = document.execCommand("copy"); t.remove(); if (!ok) throw Error("could not copy: use Download script");
+}
 async function placeOrder() {
   if (!state.scripts) throw Error("downloads by script are switched off");
   if (state.user) { const r = await api("orders/place", { items: [...basket.items], kinds: [...basket.kinds] }); state.limits = r.limits; return r.key; }
@@ -103,14 +171,30 @@ const orderSort = { key: "time", down: true };
 const basketable = c => c.processed ? state.may === "order" : !!(mayRequest() || mayProcess());
 let allowNow = null;                             // the person's allocation (Account, Usage), for the estimates
 function basketPage() {
-  document.title = "Basket - HYPSO Data Portal";
+  document.title = "Basket and requests - HYPSO Data Portal";
+  const fold = (key, title, id, count) => `<details class="card pickfold" data-fold="${key}" ${read("fold." + key, true) ? "open" : ""}><summary class="boxhead"><h2>${title}</h2><span class="mute" id="${count}"></span></summary><div id="${id}"></div></details>`;
+  const frame = withBasket => { page.innerHTML = `<div class="home account wideinfo orderpage"><div class="row"><h1>Basket and requests</h1><span class="grow"></span><a class="button" href="#/captures">Choose in Explore</a>${mayRequest() || mayProcess() ? `<a class="button" href="#/request/processing">${mayProcess() ? "Process captures" : "Request processing"}</a>` : ""}${mayRequest() ? `<a class="button" href="#/request/target">Request a target</a>` : ""}</div>
+    <p class="mute">${withBasket ? `Captures in the basket that are processed are downloaded: an order, files by a script or a list of links. The others are processed: ${mayProcess() ? "directly, within your allocation; over it, a request that a person approves" : "a request that a person approves"}. ` : ""}Your requests (processing and targets) and their answers are below.</p>
+    <div class="basketfolds">${withBasket ? fold("b-basket", "Basket", "basket", "bcount") : ""}${fold("b-requests", "My requests", "myreqs", "rcount")}${withBasket && state.user ? fold("b-orders", "Saved orders", "savedorders", "ocount") : ""}</div></div>`; wireFolds(page); };
+  if (state.may !== "order" && state.user && (mayRequest() || mayProcess())) { frame(false); myRequests($("#myreqs")); return; }
   if (state.may !== "order") { page.innerHTML = `<div class="home account"><h1>Basket</h1><p>Downloading several captures at once, or having them processed, needs an account here. <a href="#/account">Sign in</a></p></div>`; return; }
-  page.innerHTML = `<div class="home account wideinfo orderpage"><div id="basket"></div><div id="savedorders"></div></div>`; allowNow = null; showBasket();
+  frame(true); allowNow = null; showBasket(); myRequests($("#myreqs"));
   if (state.user && !state.demo) api("usage").then(a => { allowNow = a; if ($("#basket")) showBasket(); }).catch(() => {});
+}
+async function myRequests(el) {                 // my requests (processing and targets), under the basket: what was sent from it, and its answers
+  if (!el || !state.user) return; const requests = await api("requests").catch(() => []); if (!document.body.contains(el)) return;
+  const again = () => myRequests(el);
+  el.innerHTML = `<div class="reqs"></div>`; const waiting = requests.filter(r => r.status === "new").length;
+  if ($("#rcount")) $("#rcount").textContent = requests.length ? `${requests.length}${waiting ? `, ${waiting} waiting for an answer` : ""}` : "none yet";
+  requestTable($(".reqs", el), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => { const more = editButton(r) + (r.status === "new" ? `<button type="button" data-withdraw="${r.id}">Withdraw</button>` : ""); return r.direct ? startActions(r, more) : more ? `<div class="row startrow">${more}</div>` : ""; }, wire: (t, r) => { if (r.direct) wireStart(t, r, again); const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); again(); }; } });
+  if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
+  const f = $("details.reqs", el); if (f) f.open = true;
+  if (location.hash.endsWith("?requests")) { const d = el.closest("details"); if (d) d.open = true; (d || el).scrollIntoView(); }
 }
 async function savedOrders() {
   const el = $("#savedorders"); if (!el || !state.user) return; const orders = await api("orders").catch(() => []); if (!document.body.contains(el)) return;
-  el.innerHTML = `<h2>Saved orders</h2>${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}" title="Put these captures in the basket, instead of what is in it">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet: Save as order, above.</p>"}`;
+  if ($("#ocount")) $("#ocount").textContent = orders.length ? String(orders.length) : "none yet";
+  el.innerHTML = `${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}" title="Put these captures in the basket, instead of what is in it">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet: Keep these captures, Save as order, in the basket.</p>"}`;
   el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); window.scrollTo(0, 0); page.scrollTop = 0; });
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (confirm(`Delete the saved order ${orders.find(x => x.id === +b.dataset.del)?.name}?`)) { await api("orders/delete", { id: +b.dataset.del }); savedOrders(); } });
 }
@@ -137,23 +221,27 @@ function showBasket() {
   const rows = caps.map(c => { const mine = c.processed ? filesOf(c).filter(p => basket.kinds.has(kind(p))) : []; return { c, name: c.name, place: place(c), time: stamp(c).replace(" UTC", ""), satellite: c.satellite || "", then: c.processed ? "download" : "process", files: mine.length, size: mine.reduce((n, p) => n + p.size, 0) }; });
   rows.sort((a, b) => { const x = a[orderSort.key], y = b[orderSort.key]; return (typeof x === "number" ? x - y : x.localeCompare(y)) * (orderSort.down ? -1 : 1); });
   const at = $(".ordersheet", box), was = at ? [at.scrollTop, at.scrollLeft] : null, reason = $("#breason", box)?.value || "";
-  box.innerHTML = `<div class="row"><h1>Basket</h1><a class="button" href="#/captures">Choose more in Explore</a></div><p class="mute">Captures that are processed are downloaded: an order, files by a script or a list of links. The others are processed: ${direct ? "directly, within your allocation; over it, a request that a person approves" : "a request that a person approves"}. New captures of a place: <a href="#/request/target">Request a target</a>.</p>
-    ${caps.length ? "" : "<p class='mute'>Nothing in it yet. Add captures in Explore (Add to basket).</p>"}
-    ${caps.length ? `<div class="row"><h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><span class="mute">${done.length} to download, ${todo.length} to process</span><button type="button" id="empty">Empty the basket</button></div><div class="sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th ${k === orderSort.key ? `aria-sort="${orderSort.down ? "descending" : "ascending"}"` : ""}><button type="button" data-osort="${k}">${t}${k === orderSort.key ? (orderSort.down ? " ▾" : " ▴") : ""}</button></th>`).join("")}<th></th></tr></thead>
-      <tbody>${rows.map(r => `<tr><td><a href="#/captures/${encodeURIComponent(r.c.name)}">${esc(r.c.name)}</a></td><td>${esc(r.place)}</td><td>${esc(r.time)}</td><td>${esc(r.satellite)}</td><td><span class="badge ${r.then === "process" ? "st-new" : "st-done"}">${r.then}</span></td><td class="n">${r.c.processed ? r.files : ""}</td><td class="n">${r.c.processed ? size(r.size) : ""}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Take out of the basket">×</button></td></tr>`).join("")}</tbody></table></div>` : ""}
-    ${done.length ? `<section class="card basketpart"><div class="boxhead"><h2><span class="step">1</span>Download ${done.length} capture${done.length === 1 ? "" : "s"}</h2></div>
+  box.innerHTML = caps.length ? `<div class="basketbody"><div class="bmain">
+    ${`<div class="row btools"><span><b>${caps.length} capture${caps.length === 1 ? "" : "s"}</b> <span class="mute">${done.length} to download${done.length ? ` (${size(total)} in the files chosen)` : ""}, ${todo.length} to process</span></span><span class="grow"></span><button type="button" id="empty">Empty the basket</button></div><div class="sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th ${k === orderSort.key ? `aria-sort="${orderSort.down ? "descending" : "ascending"}"` : ""}><button type="button" data-osort="${k}">${t}${k === orderSort.key ? (orderSort.down ? " ▾" : " ▴") : ""}</button></th>`).join("")}<th></th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td><a href="#/captures/${encodeURIComponent(r.c.name)}">${esc(r.c.name)}</a></td><td>${esc(r.place)}</td><td>${esc(r.time)}</td><td>${esc(r.satellite)}</td><td><span class="badge ${r.then === "process" ? "st-new" : "st-done"}">${r.then}</span></td><td class="n">${r.c.processed ? r.files : ""}</td><td class="n">${r.c.processed ? size(r.size) : ""}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Take out of the basket">×</button></td></tr>`).join("")}</tbody></table></div>`}
+    ${state.user ? `<div class="row bkeep"><span class="fieldname">Keep these captures</span><form class="row save" id="save"><input name="name" aria-label="Name" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}</div>` : ""}
+    </div><div class="bactions">
+    ${done.length ? `<section class="card basketpart"><div class="boxhead"><h2>Download ${done.length} capture${done.length === 1 ? "" : "s"}</h2></div>
       <p class="fieldname">Which files</p><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
       <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>${est.download ? `<p class="mute small">${est.download}</p>` : ""}
       ${orderNote(done.length)}<p class="problem" id="orderbad" role="alert"></p>${state.scripts ? "" : `<p class="mute">Downloads by script are switched off here: download files on the page of each capture.</p>`}<div class="row formbtns">${state.scripts ? `<button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button>` : ""}</div>
-      <pre ${state.scripts ? "" : "hidden"}>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre></section>` : ""}
-    ${todo.length ? `<section class="card basketpart"><div class="boxhead"><h2><span class="step">${done.length ? 2 : 1}</span>Process ${todo.length} capture${todo.length === 1 ? "" : "s"}</h2></div>
+      ${state.scripts ? `<div class="precopy"><pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre><button type="button" class="small" id="copycmd" ${chosen.length ? "" : "disabled"} title="Copy the whole script, with its download key">Copy</button></div>` : ""}</section>` : ""}
+    ${todo.length ? `<section class="card basketpart"><div class="boxhead"><h2>Process ${todo.length} capture${todo.length === 1 ? "" : "s"}</h2></div>
       <p class="mute small">With the profile standard: OC-SMART, MACHI and DPS, masked. ${est.process}</p>${todo.some(c => c.satellite === "HYPSO-1") ? `<p class="mute small">HYPSO-1: atmospheric correction is not developed yet; it may only give Level 1.</p>` : ""}
       <div class="fieldgrid"><label class="wide">What it is for, and anything special${direct ? " (needed for a request)" : ""}<textarea id="breason" rows="3" maxlength="2000">${esc(reason)}</textarea></label></div><p class="problem" id="processbad" role="alert"></p>
-      <div class="row formbtns">${direct ? `<button class="primary" data-run="queue">Process: queue</button><button data-run="now">Process now in the background</button><button data-run="request">Send as a request</button>` : `<button class="primary" data-run="request">Send request</button>`}</div></section>` : ""}
-    ${state.user && caps.length ? `<h2>Keep</h2><form class="row save" id="save"><input name="name" aria-label="Name" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}`;
+      <div class="row formbtns">${direct ? `<button class="primary" data-run="queue">Process: queue</button><button data-run="now">Process now in the background</button><button data-run="request">Send as a request</button>` : `<button class="primary" data-run="request">Send request</button>`}</div></section>` : ""}</div></div>` : `<p class="mute">Nothing in it yet. Choose captures in Explore (Add to basket), or open a saved order below.</p>`;
+  const bc = $("#bcount"); if (bc) bc.textContent = caps.length ? `${caps.length} capture${caps.length === 1 ? "" : "s"}: ${done.length} to download, ${todo.length} to process` : "empty";
   if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; savedOrders(); } } catch (err) { note.textContent = err.message; } };
   wireSetMenu(box, () => [...basket.items]);
   if ($("#empty", box)) $("#empty", box).onclick = () => { if (confirm("Take everything out of the basket?")) { basket.items.clear(); keep(); showBasket(); } };
+  if ($("#copycmd", box)) $("#copycmd", box).onclick = async e => {
+    const b = e.currentTarget; try { const text = useKey(await placeOrder(), lines); await copyText(text); b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); } catch (err) { $("#orderbad", box).textContent = err.message; }
+  };
   const take = async (name, text) => { try { const key = await placeOrder(); saveText(name, useKey(key, text)); } catch (e) { $("#orderbad", box).textContent = e.message; } };
   if (state.scripts && $("#script", box)) { $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines); $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n"); }
   box.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
@@ -277,7 +365,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
 // the Show menu keeps its choices for maps, and apart for the gallery (which starts with those of the maps)
 const EXTRAS = { key: "extras", hidden: "outlinesHidden" };
 const kept = () => { const x = read(EXTRAS.key, null) ?? read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; return x; };   // the old usual colour
-const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, gridText: true, space: true, coords: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, ...kept() });
+const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, gridText: true, space: true, coords: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5, ...kept() });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
 const GRID_SIZES = GRID_STEPS.map(g => g[1]), DENSITIES = [["sparse", "Sparse"], ["normal", "Normal"], ["dense", "Dense"], ["very", "Very dense"], ...GRID_SIZES.map(v => [String(v), `every ${v}°`])];
@@ -355,7 +443,14 @@ function showMe(map, ask) {
 }
 function showSpace(map) {
   const on = !!map.isGlobe && extras().space, el = map.getContainer(); el.classList.toggle("space", on); el.style.backgroundImage = on ? starSky() : "";
-  try { map.setSky(on ? { "sky-color": "#04070f", "horizon-color": "#8fc2ff", "fog-color": "#8fc2ff", "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.7, 4, 0.5, 6, 0] } : { "atmosphere-blend": 0 }); } catch { /* */ }
+  map.spaceOn = on; map.skyKey = null; airFor(map);
+  if (!map.airWired) { map.airWired = true; let f = 0; map.on("move", () => { if (map.spaceOn && !f) f = requestAnimationFrame(() => { f = 0; airFor(map); }); }); }
+}
+// the air over the globe: thin from far out; looking sideways (pitched) toward the limb, more haze there and a sky above it
+function airFor(map) {
+  const z = map.getZoom(), p = map.getPitch(), far = (z <= 4 ? 0.7 - 0.05 * z : Math.max(0, 0.5 - (z - 4) * 0.25)) * Math.min(1.4, (extras().air ?? 0.5) / 0.5), side = Math.min(1, Math.max(0, (p - 15) / 45)) * (extras().air ?? 0.5);   // air: the strength chosen in View (1 was the first, too strong)
+  const atm = Math.round(Math.min(1, Math.max(far, 0.85 * side)) * 20) / 20, key = map.spaceOn ? `${atm}|${Math.round(side * 10)}` : "off"; if (key === map.skyKey) return; map.skyKey = key;
+  try { map.setSky(map.spaceOn ? { "sky-color": "#04070f", "horizon-color": "#a9d1ff", "fog-color": "#bcd9ff", "sky-horizon-blend": Math.min(1, 0.5 + 0.4 * side), "horizon-fog-blend": Math.min(1, 0.3 + 0.6 * side), "fog-ground-blend": Math.max(0, 1 - 0.6 * side), "atmosphere-blend": atm } : { "atmosphere-blend": 0 }); } catch { /* */ }
 }
 function setColour(map, key) { if (key) map.colourBy = key; showColours(map); }
 function showColours(map) {                   // outlines by satellite, date ... or in a colour of one's own; the chosen capture's outline
@@ -383,7 +478,7 @@ const SITES_TOO = `<label class="check"><input type="checkbox" data-show="sites"
 const colourBox = (key, what) => `<input type="color" data-colour="${key}" aria-label="${what}" title="${what}"><button type="button" class="small" data-colourreset="${key}" title="The usual colour">reset</button>`;
 const SHADE = `<label class="check"><input type="checkbox" data-show="shade"> shaded area ${colourBox("shadeColour", "Colour of the shaded area")}</label><label class="check strength">strength <input type="range" data-strength min="0.2" max="4" step="0.1" aria-label="Strength of the shading"></label>`;
 const OWN = { pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, shadeColour: null, chosenColour: "#ffb300" };   // the usual colours
-const showParts = (more = "", outlines = true) => { const sites = more.includes(SITES_TOO), rest = more.replace(SITES_TOO, ""); return { reset: `<button type="button" class="small" data-showreset title="The usual choices of this menu">Reset to the usual</button>`, captures: `<label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="tip"> name and picture when pointing</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("<!--shade-->") ? SHADE : ""}` : ""}${rest}`, map: `<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label>${sites ? SITES_TOO : ""}<label class="check"><input type="checkbox" data-show="space"> space behind the globe</label>`, tools: `<label class="check"><input type="checkbox" data-show="scale"> distance scale</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label><button type="button" class="small keys" data-keys>Keyboard: W A S D … (?)</button>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}` }; };
+const showParts = (more = "", outlines = true) => { const sites = more.includes(SITES_TOO), rest = more.replace(SITES_TOO, ""); return { reset: `<button type="button" class="small" data-showreset title="The usual choices of this menu">Reset to the usual</button>`, captures: `<label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="tip"> name and picture when pointing</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label>${more.includes("<!--shade-->") ? SHADE : ""}` : ""}${rest}`, map: `<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label>${sites ? SITES_TOO : ""}<label class="check"><input type="checkbox" data-show="space"> space behind the globe</label><label class="vrow airrow"><span>Air at the limb</span><input type="range" data-air min="0" max="1.5" step="0.05" aria-label="Strength of the air toward the limb" title="How much haze and glow toward the horizon when the view is tilted (0: none)"></label>`, tools: `<label class="check"><input type="checkbox" data-show="scale"> distance scale</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label><button type="button" class="small keys" data-keys>Keyboard: W A S D … (?)</button>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}` }; };
 const fillColours = d => d.querySelectorAll("[data-colour]").forEach(i => { const v = extras()[i.dataset.colour]; i.value = v || "#6d4bd1"; $(`[data-colourreset=${i.dataset.colour}]`, d).hidden = v === OWN[i.dataset.colour]; });
 // coordinates to go to, the poles, and places of one's own (points, rectangles, polygons): on all maps; kept in the account
 // when signed in (and watched there), else in this browser
@@ -471,7 +566,7 @@ const placesToGeoJSON = list => JSON.stringify({ type: "FeatureCollection", feat
 function pinPopup(p) {                          // a pin's popup on the map: change its name and colour, or delete it, there
   const el = document.createElement("form"); el.className = "pinpop";
   el.innerHTML = `<input name="name" maxlength="80" required value="${esc(p.name)}" aria-label="Name"><div class="row"><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}" aria-label="Colour"><button class="primary small">Save</button><button type="button" class="small" data-del>Delete</button></div><p class="mute small">${placeWhere(p)}${p.note ? `<br>${esc(p.note)}` : ""}</p><a href="#/captures?mine=${encodeURIComponent(p.id)}">Captures here</a> <span class="mute small">Drag the pin to move it.</span><p class="problem small" role="alert"></p>`;
-  el.onsubmit = e => { e.preventDefault(); mineDo("change", { id: p.id, name: el.name.value, colour: el.colour.value }).catch(x => { $(".problem", el).textContent = x.message; }); };
+  el.onsubmit = e => { e.preventDefault(); mineDo("change", { id: p.id, name: el.elements.name.value, colour: el.elements.colour.value }).catch(x => { $(".problem", el).textContent = x.message; }); };
   $("[data-del]", el).onclick = () => mineDo("delete", { id: p.id }).catch(x => { $(".problem", el).textContent = x.message; });
   el.addEventListener("click", e => e.stopPropagation()); el.addEventListener("keydown", e => e.stopPropagation()); return el;
 }
@@ -479,8 +574,9 @@ function drawMine(map) {
   (map.marks || []).forEach(m => m.remove());
   map.marks = mine.list.filter(p => p.geometry.type === "Point" && p.id !== map.editing?.id).map(p => {
     const m = new maplibregl.Marker({ color: p.colour || MINE_COLOUR, draggable: true }).setLngLat(p.geometry.coordinates).setPopup(new maplibregl.Popup({ offset: 28, maxWidth: "260px" }).setDOMContent(pinPopup(p))).addTo(map);
-    m.on("dragend", () => { const q = m.getLngLat().wrap(); mineDo("change", { id: p.id, shape: "point", geometry: { type: "Point", coordinates: rounded([q.lng, q.lat]) } }).catch(e => alert(e.message)); });
-    m.getElement().addEventListener("click", e => e.stopPropagation()); m.getElement().title = p.name; return m;
+    let dragged = false; m.on("dragstart", () => { dragged = true; });
+    m.on("dragend", () => { setTimeout(() => { dragged = false; }, 0); const q = m.getLngLat().wrap(); mineDo("change", { id: p.id, shape: "point", geometry: { type: "Point", coordinates: rounded([q.lng, q.lat]) } }).catch(e => alert(e.message)); });
+    m.getElement().addEventListener("click", e => { e.stopPropagation(); if (!dragged) m.togglePopup(); }); m.getElement().title = p.name; return m;
   });
   const areas = mine.list.filter(p => p.geometry.type === "Polygon").map(p => ({ type: "Feature", properties: { id: String(p.id), name: p.name, colour: p.colour || MINE_COLOUR }, geometry: map.editing?.id === p.id ? map.editing.geometry : p.geometry }));
   if (map.editing && map.editing.id == null) areas.push({ type: "Feature", properties: { id: "", name: "", colour: MINE_COLOUR }, geometry: map.editing.geometry });
@@ -603,6 +699,7 @@ function wireShow(box, outlines, sitesOn, dotsOn) {
   d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save(EXTRAS.hidden, !i.checked); outlines && outlines(); } else { save(EXTRAS.key, { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(showColours); maps.forEach(showSpace); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts") dotsOn(); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
   const put = (k, v) => { save(EXTRAS.key, { ...extras(), [k]: v }); fillColours(d); k === "dotColour" ? dotsOn && dotsOn() : maps.forEach(showColours); };
   d.querySelectorAll("[data-colour]").forEach(i => i.oninput = () => put(i.dataset.colour, i.value)); d.querySelectorAll("[data-colourreset]").forEach(b => b.onclick = e => { e.preventDefault(); put(b.dataset.colourreset, OWN[b.dataset.colourreset]); }); fillColours(d);
+  const air = $("[data-air]", d); if (air) { air.value = extras().air; air.oninput = () => { save(EXTRAS.key, { ...extras(), air: +air.value }); maps.forEach(m => { m.skyKey = null; airFor(m); }); }; }
   const st = $("[data-strength]", d); if (st) { st.value = extras().shadeStrength; st.oninput = () => { save(EXTRAS.key, { ...extras(), shadeStrength: +st.value }); outlines(); }; }
   const rs = $("[data-showreset]", d); if (rs) rs.onclick = () => { for (const k of [EXTRAS.key, EXTRAS.hidden]) localStorage.removeItem("hypso." + k); if (EXTRAS.key !== "extras") localStorage.setItem("hypso." + EXTRAS.key, "{}"); wireShow(box, outlines, sitesOn, dotsOn); maps.forEach(m => { showExtras(m); showColours(m); showSpace(m); showMe(m, extras().me); }); if (sitesOn) showSites(sitesOn()); dotsOn && dotsOn(); outlines && outlines(); };
   const dens = $("[data-density]", d); dens.value = extras().density; const gt = $("[data-show=gridText]", d); dens.disabled = gt.disabled = !extras().grid; dens.onchange = () => { save(EXTRAS.key, { ...extras(), density: dens.value }); maps.forEach(showExtras); };
@@ -639,7 +736,8 @@ function showLegend(el, key) {                 // the colour scale of a product;
   el.innerHTML = `<b>${esc(fieldTitle(key, f))}</b>${f.units && f.units !== "1" ? ` <span class="mute">${esc(f.units)}</span>` : ""}<div class="scale" style="background:linear-gradient(90deg, ${f.stops.map(esc).join(", ")})"></div><div class="ticks">${ticks.filter(v => { const p = at(v), ok = p - last >= 13 || p > 99.9; if (ok) last = p; return ok; }).map((v, i, a) => i < a.length - 2 || i === a.length - 1 || at(a[a.length - 1]) - at(v) >= 13 ? `<span style="left:${at(v)}%">${num(v)}</span>` : "").join("")}</div>`;
 }
 function rgbOverlay(map, dataset, { mode, opacity, picture }) {
-  const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], group: [], list: [], trail: [] }, have = new Set();
+  const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], group: [], list: [], trail: [], fade: 0 }, have = new Set(), leaving = new Map();   // fade: ms (the slideshow), pictures fade in and out
+  const drop = n => { const id = "rgb " + n; if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
   const usable = c => c && c.map_corners && c.hasImages && (!o.has || o.has(c));
   function wanted() {
     if (o.mode === "outline") return o.hoverRgb && usable(o.peek) ? [o.peek] : [];      // RGB under the mouse: that one, also with outlines only
@@ -650,15 +748,32 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     return [...one, ...o.list.filter(c => usable(c) && !one.includes(c) && seen(c)).sort((x, y) => d(x) - d(y))].slice(0, RGB_MAX);
   }
   o.draw = () => {
-    map.getSource("one").setData({ type: "FeatureCollection", features: [...new Set([o.chosen, ...o.group])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
+    const key = [o.chosen, ...o.group].filter(Boolean).map(c => c.name).join();
+    if (o.fade && key !== o.oneKey && o.oneData?.features.length && map.getLayer("one-line")) {   // the old outline fades out as its picture does
+      if (!map.getSource("oneout")) { map.addSource("oneout", { type: "geojson", data: { type: "FeatureCollection", features: [] } }); map.addLayer({ id: "oneout-line", type: "line", source: "oneout", paint: { "line-color": map.getPaintProperty("one-line", "line-color"), "line-width": 3, "line-opacity-transition": { duration: 0, delay: 0 } } }, "one-halo"); }
+      map.setPaintProperty("oneout-line", "line-color", map.getPaintProperty("one-line", "line-color")); map.setPaintProperty("oneout-line", "line-opacity-transition", { duration: 0, delay: 0 }); map.setPaintProperty("oneout-line", "line-opacity", 1); map.getSource("oneout").setData(o.oneData);
+      requestAnimationFrame(() => { if (map.getLayer("oneout-line")) { map.setPaintProperty("oneout-line", "line-opacity-transition", { duration: o.fade, delay: 0 }); map.setPaintProperty("oneout-line", "line-opacity", 0); } });
+    }
+    if (o.fade && key && key !== o.oneKey && map.getLayer("one-line")) {      // the slideshow: the outline of the new one fades in with its picture
+      const to = [["one-halo", 0.55], ["one-line", 1]];
+      for (const [id] of to) { map.setPaintProperty(id, "line-opacity-transition", { duration: 0, delay: 0 }); map.setPaintProperty(id, "line-opacity", 0); }
+      requestAnimationFrame(() => { for (const [id, v] of to) if (map.getLayer(id)) { map.setPaintProperty(id, "line-opacity-transition", { duration: o.fade, delay: 0 }); map.setPaintProperty(id, "line-opacity", v); } });
+    }
+    o.oneKey = key; o.oneData = { type: "FeatureCollection", features: [...new Set([o.chosen, ...o.group])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) };
+    map.getSource("one").setData(o.oneData);
     const want = wanted(), names = new Set(want.map(c => c.name));
-    for (const n of [...have]) if (!names.has(n)) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); }
+    for (const n of [...have]) if (!names.has(n)) {
+      have.delete(n); if (!o.fade) { drop(n); continue; }
+      const id = "rgb " + n; map.setPaintProperty(id, "raster-opacity-transition", { duration: o.fade, delay: 0 }); map.setPaintProperty(id, "raster-opacity", 0); leaving.set(n, setTimeout(() => { leaving.delete(n); drop(n); }, o.fade + 50));
+    }
     const front = c => c === o.peek || o.peeks.includes(c), some = o.peek || o.peeks.length, seen = c => front(c) ? 1 : some && want.length > 1 ? o.opacity * 0.5 : o.opacity;   // the one pointed at stands out
     for (const c of want) {
       const id = "rgb " + c.name;
+      if (leaving.has(c.name)) { clearTimeout(leaving.get(c.name)); leaving.delete(c.name); have.add(c.name); map.setPaintProperty(id, "raster-opacity", seen(c)); continue; }   // wanted again while fading out
       if (!have.has(c.name)) {
         map.addSource(id, { type: "image", url: new URL(o.picture ? o.picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
-        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": seen(c) } }, "fp-line"); have.add(c.name);
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.fade ? 0 : seen(c), "raster-opacity-transition": { duration: o.fade, delay: 0 } } }, "fp-line"); have.add(c.name);
+        if (o.fade) { const to = seen(c); requestAnimationFrame(() => { if (map.getLayer(id)) map.setPaintProperty(id, "raster-opacity", to); }); }
       } else map.setPaintProperty(id, "raster-opacity", seen(c));
     }
     // below the outlines, except in front: the chosen one(s), then what is pointed at (only as long as it is)
@@ -667,7 +782,7 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     map.getSource("peek").setData({ type: "FeatureCollection", features: [...new Set([o.peek, ...o.peeks])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
   };
   o.set = change => { Object.assign(o, change); o.draw(); };
-  o.reset = () => { for (const n of [...have]) { map.removeLayer("rgb " + n); map.removeSource("rgb " + n); have.delete(n); } };   // other pictures from now on
+  o.reset = () => { for (const n of [...have]) { drop(n); have.delete(n); } for (const [n, t] of leaving) { clearTimeout(t); drop(n); } leaving.clear(); };   // other pictures from now on
   o.inView = c => { const b = map.getBounds(), r = bounds([c]); return !r.isEmpty() && !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
   map.on("moveend", () => { const left = o.trail.filter(o.inView), gone = left.length !== o.trail.length; o.trail = left; if (o.mode === "all" || gone) o.draw(); });   // earlier ones go once wholly out of view
   return o;
@@ -890,7 +1005,7 @@ const inRegion = (c, name) => { const sea = SEAS.find(x => x[0] === name); retur
 const CORRUPT = "20";                        // per cent of corrupted lines at most, unless something else is asked for; 100: all
 // how captures were processed: "field=value" joined by "|"; a capture passes when one of its products has the value
 const provOf = (c, k) => state.prov.captures[c.name]?.values[k] || [], provParts = t => (t || "").split("|").filter(Boolean).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]);
-const FILTERS = ["prov", "pfrom", "pto", "corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "set", "bbox", "mine"];
+const FILTERS = ["prov", "pfrom", "pto", "corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "set", "bbox", "mine", "stars", "fav"];
 function matches(c, f) {
   if (f.q && !f.q.toLowerCase().split(/\s+/).every(w => (c.name + " " + c.target + " " + place(c) + " " + (c.satellite || "")).toLowerCase().includes(w))) return false;
   if (f.sat && c.satellite !== f.sat) return false;
@@ -907,6 +1022,8 @@ function matches(c, f) {
   if (f.method && !c.methods.has(f.method)) return false;
   if (f.georef && c.georeferencing !== f.georef) return false;
   if (f.processed && !c.processed) return false;
+  if (f.stars && !((rateOf(c.name)?.[0] ?? 0) >= +f.stars)) return false;
+  if (f.fav && !rates.favs.has(c.name)) return false;
   if (f.matchup && !(f.dataset ? c.datasets.some(d => d.dataset === f.dataset && d.matchups) : c.matchups)) return false;
   if (f.site && !c.networks.includes(f.site)) return false;
   if (f.set) { const x = setOf(f.set); if (!x || !x.names.has(c.name)) return false; }
@@ -945,6 +1062,11 @@ async function explorer(f, fixed, start = "map") {
       <label for="cloud">Cloud at most (%)</label><input id="cloud" name="cloud" type="number" min="0" max="100" value="${esc(f.cloud)}">
       <label for="corrupt">Corrupted lines at most (%)</label><input id="corrupt" name="corrupt" type="number" min="0" max="100" value="${esc(f.corrupt)}" placeholder="all"><p class="mute small" id="corruptnote"></p>
       </details>
+      <details class="regions fsec" data-fold="flt-ratings" data-active="${f.stars || f.fav ? 1 : ""}"><summary>Ratings</summary>
+      <label for="stars">Rated by users at least</label><select id="stars" name="stars" title="The average of all users' ratings"><option value="">any, rated or not</option>${[[1, "rated (1 ★ or more)"], [2, "2 ★"], [3, "3 ★"], [4, "4 ★"], [4.5, "4.5 ★"]].map(([v, t]) => `<option value="${v}" ${String(f.stars) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <label class="check"><input type="checkbox" name="fav" value="1" ${f.fav ? "checked" : ""}> my favourites only (♥)</label>
+      <p class="mute small">Ratings are given on a capture's page or in its details (☆ Rate); the heart keeps it in your Favourites.</p>
+      </details>
       <details class="regions fsec" data-fold="flt-products" data-active="${f.level || f.method || f.georef || f.processed ? 1 : ""}"><summary>Products</summary>
       <label for="level">Level</label><select id="level" name="level">${options(uniq(all, c => [...c.levels]), f.level)}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
@@ -966,13 +1088,13 @@ async function explorer(f, fixed, start = "map") {
       <details class="vsec sec vpics" data-fold="view-pictures" open><summary>Pictures</summary><label class="vrow"><span>What they show</span><select id="product" aria-label="What the pictures show"></select></label><label class="vrow"><span>Captures as</span>${rgbSelect(["outline", "one", "all"])}</label><label class="vrow"><span>Opacity</span>${RGB_OPACITY}</label></details>
       <details class="vsec sec" data-fold="view-captures" open><summary>Captures</summary>${x.captures}</details>
       <details class="vsec sec" data-fold="view-tools" open><summary>Tools</summary>${x.tools}${x.reset}</details></div>`)(showParts(`<!--shade--><label class="check"><input type="checkbox" data-show="counts"> number of captures</label><label class="check"><input type="checkbox" data-show="dots"> dots of captures ${colourBox("dotColour", "Colour of the dots")}</label>`))}</div><div class="sidepane placespane" id="placespane" role="tabpanel" hidden><details class="vsec sec" data-fold="places-goto" open><summary>Go to</summary><div class="gotobox">${GOTO_FORM}</div></details><details class="vsec sec" data-fold="places-pins" open><summary>Pins</summary>${PINS}</details><details class="vsec sec" data-fold="places-rois" open><summary>Regions of interest</summary>${ROIS}</details>${state.sites.length ? `<details class="vsec sec" data-fold="places-sites" open><summary>Cal/val sites</summary><div class="sitebox"></div></details>` : ""}</div></aside>
-    <div class="center"><div class="topbar"><button type="button" class="sidebtn" id="hide-filters">Side bar</button><span class="pair views" role="group" aria-label="View">${MODES.map(m => `<button type="button" data-view="${m[0]}">${m[1]}</button>`).join("")}</span>
+    <div class="center"><div class="topbar"><button type="button" class="sidebtn" id="hide-filters" title="Show or hide the left side bar: filters, view and places">Tools</button><span class="pair views" role="group" aria-label="View">${MODES.map(m => `<button type="button" data-view="${m[0]}">${m[1]}</button>`).join("")}</span><button type="button" id="deselect" hidden title="Deselect the capture (Esc)">× Deselect</button>
       <span class="tools" data-for="table" hidden><b id="tcount"></b><details class="cols"><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}<p class="mute small">Drag the heads of the columns to change their order.</p><button type="button" class="small" data-colreset>Reset columns</button></div></details><button type="button" class="csvbtn" id="tcsv">CSV</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}</span>
-      <span class="tools" data-for="show" hidden><span class="pair player"><button type="button" id="gprev" title="Before (←)" aria-label="Before">|◀</button><button type="button" id="gplay"></button><button type="button" id="gnext" title="Next (→)" aria-label="Next">▶|</button></span><button type="button" id="present" class="iconbtn" title="Present: full screen, playing, the controls only when the mouse moves (Esc ends)" aria-label="Present: full screen and playing">${FS_IN}<span aria-hidden="true">▶</span></button><details class="cols gsettings"><summary title="Settings of the gallery" aria-label="Settings of the gallery">⚙ Settings</summary><div><label class="vrow"><span>Order</span><select id="gorder" aria-label="Order"></select></label><label class="vrow"><span>Picture</span><select id="gview" aria-label="Picture"></select></label><label class="vrow"><span>At once</span><select id="gmany" aria-label="How many at once" title="How many captures at once, near each other"></select></label><label class="vrow"><span>Movement</span><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select></label><label class="vrow"><span>Earlier ones</span><select id="gkeep" aria-label="Earlier captures" title="Keep the pictures of earlier captures on the map until they are out of view"></select></label><label class="vrow"><span>Labels</span><select id="glabels" aria-label="Labels" title="With several at once: labels all along the flight, or fading in on arrival"></select></label><label class="vrow"><span>Time per picture</span><select id="gspeed" aria-label="Time per picture"></select></label></div></details><span class="mute" id="gcount"></span></span>
+      <span class="tools" data-for="show" hidden><span class="pair player"><button type="button" id="gprev" title="Before (←)" aria-label="Before">|◀</button><button type="button" id="gplay"></button><button type="button" id="gnext" title="Next (→)" aria-label="Next">▶|</button></span><button type="button" id="present" class="iconbtn" title="Present: full screen, playing, the controls only when the mouse moves (Esc ends)" aria-label="Present: full screen and playing">${FS_IN}<span aria-hidden="true">▶</span></button><details class="cols gsettings"><summary title="Settings of the gallery" aria-label="Settings of the gallery">⚙ Settings</summary><div><label class="vrow"><span>Order</span><select id="gorder" aria-label="Order"></select></label><label class="vrow"><span>Picture</span><select id="gview" aria-label="Picture"></select></label><label class="vrow"><span>At once</span><select id="gmany" aria-label="How many at once" title="How many captures at once, near each other"></select></label><label class="vrow"><span>Movement</span><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select></label><label class="vrow"><span>Angle</span><select id="gangle" aria-label="Angle of view" title="Look at each capture straight down, or from the side (off nadir)"></select></label><label class="vrow"><span>Zoom</span><select id="gzoom" aria-label="How far out" title="How far out the view is: fit the capture, or farther out to see its surroundings"></select></label><label class="vrow"><span>Orbit speed</span><select id="gorbit" aria-label="Orbit speed" title="How fast the view turns around the capture"></select></label><label class="vrow"><span>Orbit direction</span><select id="godir" aria-label="Orbit direction"></select></label><label class="vrow"><span>Height between</span><select id="ghop" aria-label="Height between captures" title="How far the view rises on the way from one capture to the next"></select></label><label class="vrow"><span>Fade</span><select id="gfade" aria-label="Fade" title="Let each picture fade in, and the one before fade out"></select></label><label class="vrow"><span>Angle movement</span><select id="gtilt" aria-label="Angle movement" title="Keep the angle, or let it swing gently up and down around it"></select></label><label class="vrow"><span>Looking</span><select id="glook" aria-label="Direction of view" title="Which way the view faces; the sun's direction is worked out from the capture's time and place; Orbit turns around the capture while it is shown"></select></label><label class="vrow"><span>Earlier ones</span><select id="gkeep" aria-label="Earlier captures" title="Keep the pictures of earlier captures on the map until they are out of view"></select></label><label class="vrow"><span>Labels</span><select id="glabels" aria-label="Labels" title="With several at once: labels all along the flight, or fading in on arrival"></select></label><label class="vrow"><span>Time per picture</span><select id="gspeed" aria-label="Time per picture"></select></label></div></details><span class="mute" id="gcount"></span></span>
       <span class="grow"></span><button type="button" id="full" class="iconbtn" title="Full screen" aria-label="Full screen">${FS_IN}</button><button type="button" class="sidebtn" id="hide-results">Captures</button></div>
     <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="maplegend" hidden></div><div class="slide" hidden><div class="slabels"></div><div class="sgrid" hidden></div><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div><div class="fsbar" role="group" aria-label="Gallery"><button type="button" data-fs="gprev" aria-label="Before">|◀</button><button type="button" data-fs="gplay" aria-label="Play or pause"></button><button type="button" data-fs="gnext" aria-label="Next">▶|</button><span class="fscount"></span><button type="button" data-fs="exit" class="iconbtn" title="Leave full screen (Esc)" aria-label="Leave full screen">${FS_OUT}</button></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div>
       <div class="time"><span class="pair player"><button type="button" id="tprev" title="Capture before (in time)" aria-label="Capture before">|◀</button><button type="button" id="tback" title="Play backwards, capture by capture" aria-label="Play backwards">◀</button><button type="button" id="play" aria-label="Play" title="Play: from the cursor capture by capture; without a cursor the chosen period moves">▶</button><button type="button" id="tnext" title="Capture after (in time)" aria-label="Capture after">▶|</button><button type="button" id="tstop" title="Stop, and remove the time marker" aria-label="Stop and remove the time marker">■</button></span><select id="tspeed" aria-label="Speed of playing"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><div id="timeline"></div><span class="pair tzoom"><button type="button" id="tout" title="Zoom out (also with the wheel over the timeline)" aria-label="Zoom out of the timeline">−</button><button type="button" id="tin" title="Zoom in (also with the wheel over the timeline, or two fingers)" aria-label="Zoom into the timeline">+</button><button type="button" id="tfit" title="Zoom to the chosen period" aria-label="Zoom to the chosen period">⇤⇥</button></span><button type="button" id="alltime" title="All dates, and no zoom">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div></div>
-    <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar">${tabButton("mode-many", "many", "Captures")}${tabButton("mode-one", "one", "Details")}<button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
+    <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar"><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button>${tabButton("mode-many", "many", "Captures")}${tabButton("mode-one", "one", "Details")}</div>
       <div id="many"><div id="spot" hidden><div class="row nowrap"><b id="spotname"></b><span class="pair tzoom"><button type="button" id="stout" title="Zoom out" aria-label="Zoom out of the timeline">−</button><button type="button" id="stin" title="Zoom in" aria-label="Zoom into the timeline">+</button><button type="button" id="stfit" title="Zoom to the chosen period" aria-label="Zoom to the chosen period">⇤⇥</button></span><button type="button" class="x" id="spotclose" aria-label="Back to all captures" title="Back to all captures (Esc)">×</button></div><div id="spotline"></div></div><div class="row"><b id="count"></b><span class="row manytools"><span class="pair" role="group" aria-label="Show as"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="lines" title="List" aria-label="List">☰</button></span>${zoomButton()}<details class="cols moremenu"><summary title="More" aria-label="More">⋯</summary><div><button type="button" id="badges" title="Labels of sites and matchups on the captures">Labels on the tiles</button><button type="button" id="csv" title="What was found, as a CSV file">CSV of these captures</button></div></details><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="row nowrap tickbar" id="tickbar" hidden><b id="tickn"></b><span class="mute small">Add to basket and To dataset take these.</span><button type="button" id="tickall" class="small">Tick all</button><button type="button" id="ticknone" class="small">Untick</button></div><div class="thumbs" id="list"></div></div>
       <div id="one" hidden><div class="row step"><button type="button" id="before" aria-label="Previous capture">‹ Newer</button><span class="mute small" id="place"></span><button type="button" id="after" aria-label="Next capture">Older ›</button></div><div id="detail"></div><p class="mute" id="nothing">No capture chosen. Click one on the map or under Captures.</p></div></section></div>`;
   const map = makeMap($(".map")); await ready(map);
@@ -1100,7 +1222,15 @@ async function explorer(f, fixed, start = "map") {
   }
   // pointing at a capture (tile, list or explode view): its outline, and its RGB unless only outlines are shown
   let peekTimer;
-  function hover(name, on) { ringed.point(on ? name : null); map.getContainer().classList.toggle("pointing", on); map.setFeatureState({ source: "fp", id: name }, { hover: on }); clearTimeout(peekTimer); peekTimer = setTimeout(() => overlay.set({ peek: on ? state.byName.get(name) : null }), on ? 0 : 60); }
+  function hover(name, on, from) {
+    if (view === "table" && name) {           // the table and the side bar follow each other: the row or tile pointed at is lit and scrolled to
+      const tr = document.querySelector(`.tableview tr[data-row="${CSS.escape(name)}"]`), tile = document.querySelector(`#list .thumb[data-n="${CSS.escape(name)}"]`);
+      tr?.classList.toggle("hovered", on); tile?.classList.toggle("hovered", on);
+      if (on && from !== "table" && tr) { const sc = $(".tableview"), r = tr.getBoundingClientRect(), b = sc.getBoundingClientRect(), head = $("thead", sc)?.offsetHeight || 0;
+        if (r.top < b.top + head || r.bottom > b.bottom) sc.scrollTo({ top: sc.scrollTop + r.top - b.top - head - (sc.clientHeight - head) / 2 + r.height / 2, behavior: "smooth" }); }
+      if (on && from === "table" && tile && !$("#many").hidden) tile.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+    ringed.point(on ? name : null); map.getContainer().classList.toggle("pointing", on); map.setFeatureState({ source: "fp", id: name }, { hover: on }); clearTimeout(peekTimer); peekTimer = setTimeout(() => overlay.set({ peek: on ? state.byName.get(name) : null }), on ? 0 : 60); }
   // the right side bar: many captures as tiles, or the details of the one chosen
   function mode(which) { for (const k of ["many", "one"]) { $("#" + k).hidden = k !== which; $("#mode-" + k).setAttribute("aria-selected", k === which); } $(".results").scrollTop = 0; if (which === "many" && chosen) { const i = tiles().indexOf(chosen); if (i >= room) grow(i + TILES / 2); } if (which === "many" && chosen) document.querySelector(`.thumb[data-n="${CSS.escape(chosen.name)}"]`)?.scrollIntoView({ block: "center" }); }
   function step() { const L = tiles(), i = chosen ? L.indexOf(chosen) : -1; $("#place").textContent = i >= 0 ? `${i + 1} of ${L.length}${spot ? " here" : ""}` : ""; $("#before").disabled = i <= 0; $("#after").disabled = i < 0 || i >= L.length - 1; }
@@ -1110,7 +1240,7 @@ async function explorer(f, fixed, start = "map") {
   function detail(c) {
     $("#detail").innerHTML = c ? panel(c, fixed) : ""; $("#nothing").hidden = !!c; step();
     const acts = c && $("#detail .actions");             // the buttons two by two: open, find on the map, add to dataset, add to order
-    if (acts) { if (c.lon != null) { acts.firstElementChild.insertAdjacentHTML("afterend", `<button type="button" class="locatebtn" id="locate" title="Zoom the map to this capture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg> Find on the map</button>`); $("#locate").onclick = () => locate(c); } const m = acts.nextElementSibling; if (m?.matches(".setmenu")) acts.insertBefore(m, $("[data-order]", acts)); }
+    if (acts) { if (c.lon != null) { acts.firstElementChild.insertAdjacentHTML("afterend", `<button type="button" class="locatebtn" id="locate" title="Zoom the map to this capture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg> Locate</button>`); $("#locate").onclick = () => locate(c); } const m = acts.nextElementSibling; if (m?.matches(".setmenu")) acts.insertBefore(m, $("[data-order]", acts)); }
     if (c) { wirePanel($("#detail"), c, () => update(), () => view === "show" ? detail(null) : choose(null)); wireSetMenu($("#detail"), [c.name]); }
   }
   // to the capture on the map, with its outline lit for a moment: to see where it is
@@ -1122,7 +1252,7 @@ async function explorer(f, fixed, start = "map") {
   }
   function choose(c, fly) {
     if (view === "show") return c && slides.jump(c);
-    chosen = c; overlay.set({ chosen: c, peek: null });
+    chosen = c; overlay.set({ chosen: c, peek: null }); const dz = $("#deselect"); if (dz) { dz.hidden = !c; dz.onclick = () => choose(null); }
     map.getContainer().classList.toggle("haschosen", !!c); detail(c); burst.mark(c?.name); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
     if (c) { explodeHid = false; hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
@@ -1270,7 +1400,7 @@ async function explorer(f, fixed, start = "map") {
     if (list.length > 1) many(e.lngLat, list, dot ? null : () => capturesAt(shown, e.lngLat)); else if (list.length) choose(list[0], false);
   });
   // map, table and gallery of the same captures
-  const table = tableView({ el: $(".tableview"), sort, list: () => shown, chosen: () => chosen, choose: c => choose(c, false), changed: () => address() });
+  const table = tableView({ el: $(".tableview"), sort, list: () => shown, chosen: () => chosen, choose: c => choose(c, false), changed: () => address(), point: (n, on) => hover(n, on, "table") });
   const slides = slideView({ map, overlay, dataset: fixed, stage: $(".mapbox"), list: () => shown, product: k => { $("#product").value = k; useProduct(k); }, onSlide: c => { chosen = c; detail(c); document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", b.dataset.n === c.name)); } });
   function setView(v) {
     if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (before === "show") slides.leave(); stop();
@@ -1309,7 +1439,7 @@ function fileTable(c, dataset) {
 }
 // datasets of users
 const setOf = id => state.sets.find(x => String(x.id) === String(id));
-async function loadSets() { const list = await api("sets").catch(() => []); state.sets = list.map(x => ({ ...x, names: new Set(x.captures) })); }
+async function loadSets() { const list = await api("sets").catch(() => []); state.sets = list.map(x => ({ ...x, names: new Set(x.captures) })); favsFromSets(); showRates(); }
 const mayMakeSets = () => state.user && state.may === "order";
 function datasetMenu(names, label = "Add to dataset") { // a menu that adds captures to a dataset one may edit, or makes a new one
   if (!mayMakeSets() || !names) return "";
@@ -1377,12 +1507,12 @@ function datasetsPage() {
   const as = v => { $("#setcards").hidden = v === "table"; $("#settable").hidden = v !== "table"; page.querySelectorAll("[data-home=sets] button").forEach(b => { b.classList.toggle("on", b.dataset.as === v); b.setAttribute("aria-pressed", String(b.dataset.as === v)); b.onclick = () => { try { localStorage.setItem("hypso.setsAs", JSON.stringify(b.dataset.as)); } catch { /* */ } as(b.dataset.as); }; }); }; as(read("setsAs", "tiles") === "table" ? "table" : "tiles");
   if ($("#newset")) onForm($("#newset"), async f => { const r = await api("sets/add", { name: f.name, description: f.description, everyone: !!f.everyone, captures: [] }); await loadSets(); location.hash = `#/sets/${r.id}`; });
 }
-const orderButton = c => basketable(c) ? `<button type="button" class="primary" data-order aria-pressed="${basket.items.has(c.name)}" title="${c.processed ? "To download it, with others" : "To have it processed, with others"}">${basket.items.has(c.name) ? "Remove from basket" : "Add to basket"}</button>` : "";
+const orderButton = c => basketable(c) ? `<button type="button" class="primary" data-order aria-pressed="${basket.items.has(c.name)}" title="${basket.items.has(c.name) ? "In the basket: click to take it out" : c.processed ? "To download it, with others" : "To have it processed, with others"}">${basket.items.has(c.name) ? "✓ In basket" : "Add to basket"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
-  return `<div class="panel card"><div class="row nowrap"><b>${heading(c)}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${datasetMenu([c.name])}${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
+  return `<div class="panel card"><div class="row nowrap"><b>${heading(c)}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open capture</a>${orderButton(c)}${datasetMenu([c.name])}<div class="rateline">${favButton(c)}${rateMenu(c, true)}</div></div><div class="rateslot" hidden></div>${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
-function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from basket" : "Add to basket"; b.setAttribute("aria-pressed", String(basket.items.has(c.name))); done && done(); }; }
+function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "✓ In basket" : "Add to basket"; b.title = basket.items.has(c.name) ? "In the basket: click to take it out" : c.processed ? "To download it, with others" : "To have it processed, with others"; b.setAttribute("aria-pressed", String(basket.items.has(c.name))); done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
 // variables (figures and listing) and metadata. Products and downloads come from the catalog, so every processed capture
 // has them; the analysis (page.json) fills in the rest when it has been made.
@@ -1426,7 +1556,7 @@ async function capturePage(name, dataset, tab = "overview") {
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
-  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div><div class="row"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label><a class="button" href="#/captures?${new URLSearchParams({ at: c.name })}" title="Where it is on the map, among the other captures">Show in Explore</a>${datasetMenu([c.name])}${orderButton(c)}</div></div></div>
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}</div><div class="row"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label>${favButton(c)}${rateMenu(c)}<a class="button" href="#/captures?${new URLSearchParams({ at: c.name })}" title="Where it is on the map, among the other captures">Show in Explore</a>${datasetMenu([c.name])}${orderButton(c)}</div></div></div>
     <nav class="side" aria-label="Parts of this capture"><a class="backto" href="${esc(state.lastExplore || (dataset ? "#/datasets/" + encodeURIComponent(dataset) : "#/captures"))}">‹ ${state.lastExplore ? "Back to the captures" : dataset ? esc(state.datasets.find(d => d.name === dataset)?.title || dataset) : "All captures"}</a>${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
   document.title = `${title(c)} - ${c.name}`;
@@ -1652,6 +1782,7 @@ async function whoAmI() {
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
   if (before !== state.user?.name || !state.setsLoaded) { state.setsLoaded = true; await loadSets(); }
+  if (rates.who !== state.user?.name || !rates.ready) await loadRates(true);
 }
 setInterval(() => { if (state.user && !document.hidden) whoAmI(); }, 60000);      // new requests and answers show within a minute
 const formBox = (title, fields, button, note = "") => `<div class="home account"><h1>${title}</h1>${note}<form>${fields.map(([n, t, type, auto]) => `<label for="${n}">${t}</label><input id="${n}" name="${n}" type="${type}" autocomplete="${auto}" required ${auto === "new-password" ? 'minlength="10" maxlength="200"' : ""}>`).join("")}<p class="problem" role="alert"></p><button class="primary">${button}</button></form></div>`;
@@ -1690,7 +1821,7 @@ const resetColumns = () => { for (const k of ["columns", "colOrder"]) localStora
 const COLUMNS = [                             // key, title, value (number, string or null), how it is shown, shown at first
   ["name", "Granule", c => c.name, null, true], ["place", "Place", place, null, true], ["time", "UTC time", c => stamp(c).slice(0, 19), null, true], ["local", "Local time", c => localTime(c).slice(0, 19), null, false],
   ["satellite", "Satellite", c => c.satellite, null, true], ["target", "Target", c => c.target, null, false], ["sites", "Matchup sites", c => c.sites.map(s => s.network + ": " + s.name.replace(/_/g, " ")).join("; "), null, true], ["datasets", "Datasets", c => c.datasets.map(d => d.dataset).join("; "), null, false],
-  ["processed", "Processed", c => c.processed ? "yes" : "no", null, true], ["matchups", "Matchups", c => c.matchups, null, true], ["lat", "Latitude", c => c.lat, v => v.toFixed(3), false], ["lon", "Longitude", c => c.lon, v => v.toFixed(3), false],
+  ["processed", "Processed", c => c.processed ? "yes" : "no", null, true], ["rating", "Rating", c => rateOf(c.name)?.[0] ?? null, v => v.toFixed(1) + " ★", true], ["ratings", "Ratings", c => rateOf(c.name)?.[1] ?? null, null, false], ["fav", "♥", c => rates.favs.has(c.name) ? "♥" : null, null, true], ["matchups", "Matchups", c => c.matchups, null, true], ["lat", "Latitude", c => c.lat, v => v.toFixed(3), false], ["lon", "Longitude", c => c.lon, v => v.toFixed(3), false],
   ["clear", "Water", c => factOf(c, "clear_water"), percent, true], ["usable", "Water usable", c => state.facts[c.name]?.usable, percent, false], ["cloud", "Cloud", c => factOf(c, "cloud") ?? c.cloud, percent, true], ["land", "Land", c => factOf(c, "land") ?? c.land, percent, false], ["saturated", "Saturated", c => factOf(c, "saturated") ?? c.saturated, percent, false], ["corrupted", "Corrupted", c => factOf(c, "corrupted") ?? c.corrupted, percent, true],
   ["sun", "Sun zenith", c => c.solar_zenith, v => v.toFixed(1) + "°", true], ["view", "View zenith", c => c.sensor_zenith, v => v.toFixed(1) + "°", true], ["georef", "Georeferencing", c => c.georeferencing, null, false],
   ["chl", "Chl-a median (mg m⁻³)", c => state.facts[c.name]?.water?.chlor_a_yoc?.median, v => +v.toPrecision(3), false], ["tsm", "TSM median (g m⁻³)", c => state.facts[c.name]?.water?.tsm_yoc?.median, v => +v.toPrecision(3), false], ["aod", "AOD 560 median", c => state.facts[c.name]?.water?.aod_560?.median, v => +v.toPrecision(3), false],
@@ -1710,10 +1841,12 @@ const csvName = list => `hypso_captures_${orderId(list.map(c => c.name))}.csv`;
 function saveCsv(list) { if (state.may === "view") return; saveText(csvName(list), "\ufeff" + toCsv(list)); }
 const MODES = [["map", "Map"], ["table", "Table"], ["show", "Gallery"]];
 // the table of the explorer
-function tableView({ el, sort, list, chosen, choose, changed }) {
+function tableView({ el, sort, list, chosen, choose, changed, point = () => {} }) {
   const saved = read("columns", null), on = new Set(Array.isArray(saved) ? saved : COLUMNS.filter(k => k[4]).map(k => k[0])); on.add("name");
   const tab = $("table", el), t = { key: COLUMNS.some(k => k[0] === sort.key) ? sort.key : "time", room: 200 }; t.down = sort.dir ? sort.dir === "down" : t.key === "time"; let found = [], last = null; const picked = new Set();
   t.picked = () => found.filter(c => picked.has(c.name));
+  let over = null; const at = n => { if (n === over) return; if (over) point(over, false); over = n; if (n) point(n, true); };   // a row pointed at: its tile and outline too
+  tab.addEventListener("mouseover", e => at(e.target.closest("tr[data-row]")?.dataset.row || null)); tab.addEventListener("mouseleave", () => at(null));
   t.mark = scroll => { tab.querySelectorAll("tr[data-row]").forEach(r => r.classList.toggle("chosen", r.dataset.row === chosen()?.name)); if (scroll) $("tr.chosen", tab)?.scrollIntoView({ block: "center" }); };
   t.draw = () => {
     const cols = columnsInOrder().filter(k => on.has(k[0])); found = sorted(list(), t.key, t.down);
@@ -1795,7 +1928,7 @@ async function requestProcessing(first, edit) {
     <details class="card pickfold" data-fold="pick-chosen" ${read("fold.pick-chosen", true) ? "open" : ""}><summary class="boxhead"><h2><span class="step">2</span>Chosen <span class="mute" id="nchosen"></span></h2></summary><div class="row" style="justify-content:end"><button type="button" id="none" class="small">Remove all</button></div><ul class="picklist short" id="chosen"></ul>
       <details class="pastebox"><summary>Add by pasting links or names</summary><p class="mute small">Links to captures on the HYPSO servers or on a portal, or their names, one or more per line; each found is chosen.</p><textarea id="pasted" rows="3" placeholder="http://…:8009/flesbergfire/flesbergfire_2025-06-30T11-21-00Z/"></textarea><div class="row" style="justify-content:start"><button type="button" id="addpasted">Choose these</button><span class="mute small" id="pastenote"></span></div></details></details>
     <form id="reqform"><details class="card pickfold" data-fold="pick-process" ${read("fold.pick-process", true) ? "open" : ""}><summary class="boxhead"><h2><span class="step">3</span>${direct ? "Why, and process" : "Why, and send"}</h2></summary><p class="mute small">Processed with the profile standard: OC-SMART, MACHI and DPS, with land, saturated and corrupted pixels masked.</p><p class="mute small" id="h1note"></p>
-    <label for="reason">What it is for, and anything special${direct ? " (needed for a request)" : ""}</label><textarea id="reason" name="reason" rows="4" maxlength="2000" ${direct ? "" : "required"}>${esc(edit?.data.reason)}</textarea><p class="problem" role="alert"></p><div class="row formbtns">${direct ? `<button class="primary" value="queue">Process: queue</button><button value="now">Process now in the background</button><button value="request">Send as a request</button>` : `<button class="primary">${edit ? "Save changes" : "Send request"}</button>`}<a class="button" href="#/account/requests">Cancel</a></div></details></form></div></div></div>`;
+    <label for="reason">What it is for, and anything special${direct ? " (needed for a request)" : ""}</label><textarea id="reason" name="reason" rows="4" maxlength="2000" ${direct ? "" : "required"}>${esc(edit?.data.reason)}</textarea><p class="problem" role="alert"></p><div class="row formbtns">${direct ? `<button class="primary" value="queue">Process: queue</button><button value="now">Process now in the background</button><button value="request">Send as a request</button>` : `<button class="primary">${edit ? "Save changes" : "Send request"}</button>`}<a class="button" href="#/basket?requests">Cancel</a></div></details></form></div></div></div>`;
   let quiet = false, viewHits = [], hits = [], pm = read("pickAs", "list"), fpath = [], folderHits = null, mapHits = null, pv = null, pvTimer = 0, unplaced = 0;
   const spot = c => { const k = serverPlaces?.[c.sat]?.[c.name]; if (k) return [k[1], k[0]]; const x = here(c); return x && x.lon != null ? [x.lon, x.lat] : null; };
   const nearMine = (c, p, km) => {                    // footprint over it (processed here), else the target within km of the pin or region
@@ -1896,9 +2029,9 @@ async function requestProcessing(first, edit) {
   onForm($("#reqform"), async (f, b) => {
     if (!chosen.size) throw Error("choose captures first"); if (chosen.size > 500) throw Error("500 captures at most");
     const data = { captures: [...chosen], methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: f.reason }, how = direct ? b?.value || "queue" : "request";
-    if (how === "request") { if (!f.reason.trim()) throw Error("please say what it is for"); await sendRequest(edit, "processing", data); location.hash = "#/account/requests"; return; }
+    if (how === "request") { if (!f.reason.trim()) throw Error("please say what it is for"); await sendRequest(edit, "processing", data); location.hash = "#/basket?requests"; return; }
     if (how === "now" && !confirm(`Process ${chosen.size} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
-    const r = await api("process", { data, mode: how }); location.hash = "#/account/requests";
+    const r = await api("process", { data, mode: how }); location.hash = "#/basket?requests";
     fail(r.request ? `Sent as request ${r.id} for an approver: ${r.why}` : r.started ? `Request ${r.id}: ${r.started === "now" ? "processing started" : "queued"}.` : `Request ${r.id} is kept, but was not started: ${r.why}. Start it again from your requests.`);
   });
 }
@@ -1906,7 +2039,7 @@ const sendRequest = (edit, kind, data) => edit ? api("requests/edit", { id: edit
 async function editRequest(id) {
   if (!state.user) return signIn();
   const at = location.hash, [own, managed] = await Promise.all([api("requests"), state.user.approves.length || state.user.role === "admin" ? api("decide") : []]); if (location.hash !== at) return;
-  const r = [...own, ...managed].find(x => String(x.id) === String(id)); if (!r || !canEdit(r)) { page.innerHTML = `<div class="home account"><h1>Edit request</h1><p>This request does not exist, or cannot be changed (any more) by you. <a href="#/account/requests">Requests</a></p></div>`; return; }
+  const r = [...own, ...managed].find(x => String(x.id) === String(id)); if (!r || !canEdit(r)) { page.innerHTML = `<div class="home account"><h1>Edit request</h1><p>This request does not exist, or cannot be changed (any more) by you. <a href="#/basket?requests">Requests</a></p></div>`; return; }
   return r.kind === "target" ? requestTarget(r) : requestProcessing(null, r);
 }
 const canEdit = r => { const u = state.user; if (!u) return false; if (r.user === u.name && r.status === "new") return state.may === "order"; return (u.role === "admin" || (u.approves.includes(r.kind) && r.user !== u.name)) && ["new", "accepted", "failed"].includes(r.status); };
@@ -1921,8 +2054,8 @@ async function requestTarget(edit) {
       <details class="card pickfold" data-fold="target-when" ${read("fold.target-when", true) ? "open" : ""}><summary class="boxhead"><h2><span class="step">2</span>When</h2></summary><div class="fieldgrid two"><label>First day<input id="from" name="from" type="date" value="${today}" required></label><label>Last day<input id="to" name="to" type="date" value="${later}" required></label></div></details>
       <details class="card pickfold" data-fold="target-what" ${read("fold.target-what", true) ? "open" : ""}><summary class="boxhead"><h2><span class="step">3</span>What</h2></summary><div class="fieldgrid three"><label>Satellite<select id="satellite" name="satellite"><option value="any">either</option><option>HYPSO-1</option><option>HYPSO-2</option></select></label><label>Captures<input id="times" name="times" type="number" min="1" max="100" value="1" required></label><label>Cloud at most (%)<input id="cloud" name="cloud" type="number" min="0" max="100" value="30" required></label></div></details>
       <details class="card pickfold" data-fold="target-why" ${read("fold.target-why", true) ? "open" : ""}><summary class="boxhead"><h2><span class="step">4</span>Why, and send</h2></summary><div class="fieldgrid"><label class="wide">What it is for, and anything special<textarea id="reason" name="reason" rows="4" maxlength="2000" required></textarea></label></div>
-      <p class="problem" role="alert"></p><div class="row formbtns"><button class="primary">Send request</button><a class="button" href="#/account/requests">Cancel</a></div></details></form></div></div>`;
-  onForm($("#reqform"), async f => { await sendRequest(edit, "target", { ...f, lat: +f.lat, lon: +f.lon, times: +f.times, cloud: +f.cloud }); location.hash = "#/account/requests"; });
+      <p class="problem" role="alert"></p><div class="row formbtns"><button class="primary">Send request</button><a class="button" href="#/basket?requests">Cancel</a></div></details></form></div></div>`;
+  onForm($("#reqform"), async f => { await sendRequest(edit, "target", { ...f, lat: +f.lat, lon: +f.lon, times: +f.times, cloud: +f.cloud }); location.hash = "#/basket?requests"; });
   if (edit) { for (const [k, v] of Object.entries(edit.data)) if ($(`#reqform [name=${k}]`)) $(`#reqform [name=${k}]`).value = v; $("#reqform .primary").textContent = "Save changes"; }
   const map = makeMap($(".pickmap .map"), { globe: read("globe", true) }); await ready(map); if (!document.body.contains(map.getContainer())) return;
   wireBase(map); wireShow($(".pickmap"), null, () => map); wireGoto($(".pickmap"), map); showSites(map); wireGlobe($("#lglobe"), () => map);
@@ -1937,15 +2070,53 @@ async function requestTarget(edit) {
 }
 const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, ${r.data.lon}), ${r.data.from} to ${r.data.to}, ${r.data.times} capture${r.data.times > 1 ? "s" : ""}, ${r.data.satellite === "any" ? "either satellite" : r.data.satellite}` : `${r.data.captures.length} capture${r.data.captures.length > 1 ? "s" : ""}: ${r.data.methods.map(m => METHODS[m]).join(", ")}`;
 // ---------------------------------------------------------------- gallery: captures one after the other, in order or at random
-const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "On the map"], ["map", "Picture, north up"], ["swath", "Picture, as recorded"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["near", "Nearest next"], ["random", "Random"]], MANY = [["1", "One at a time"], ["2", "2 at once"], ["3", "3 at once"], ["4", "4 at once"], ["place", "All of a place"]], GROUP_KM = 1500, GROUP_MAX = 8, KEEPS = [["0", "Only the current"], ["1", "Keep earlier ones in view"]], LABELS = [["follow", "Labels during the flight"], ["land", "Labels on arrival"]], MOVES = [["0", "Jump"], ["0.5", "Fast move"], ["1", "Normal move"], ["2", "Slow move"], ["4", "Very slow move"]];
+const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"]], VIEWS = [["globe", "On the map"], ["map", "Picture, north up"], ["swath", "Picture, as recorded"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["near", "Nearest next"], ["random", "Random"]], MANY = [["1", "One at a time"], ["2", "2 at once"], ["3", "3 at once"], ["4", "4 at once"], ["place", "All of a place"]], GROUP_KM = 1500, GROUP_MAX = 8, KEEPS = [["0", "Only the current"], ["1", "Keep earlier ones in view"]], LABELS = [["follow", "Labels during the flight"], ["land", "Labels on arrival"]], MOVES = [["0", "Jump"], ["0.5", "Fast move"], ["1", "Normal move"], ["2", "Slow move"], ["4", "Very slow move"]],
+  ANGLES = [["0", "Straight down"], ["30", "30° off nadir"], ["45", "45° off nadir"], ["60", "60° off nadir"]], LOOKS = [["north", "North up"], ["sun", "Sun behind you"], ["tosun", "Toward the sun"], ["orbit", "Orbit around it"]],
+  ORBITS = [["0", "No orbit (keep the heading)"], ["5", "Slow orbit"], ["12", "Orbit"], ["24", "Fast orbit"]], ODIRS = [["cw", "Clockwise"], ["ccw", "Anticlockwise"], ["alt", "Alternate at each capture"]], TILTS = [["fixed", "Fixed angle"], ["swing", "Angle swings gently"]], FADES = [["0", "No fade"], ["600", "Quick fade"], ["1500", "Slow fade"]], HOPS = [["0", "Stay low"], ["1", "A little up"], ["2", "Up"], ["fit", "High: both in view"]], ZOOMS = [["0", "Fit the capture"], ["1", "A little farther"], ["2", "Farther"], ["3.5", "The region"], ["5.5", "Far out"]];
+function sunAzimuth(ms, lat, lon) {          // degrees from north, east positive; good to about a degree (TODO 60)
+  const r = Math.PI / 180, d = ms / 86400000 + 2440587.5 - 2451545, g = (357.529 + 0.98560028 * d) * r, q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, e = (23.439 - 0.00000036 * d) * r;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L)), gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+  const H = (gmst * 15 + lon) * r - ra, phi = lat * r;
+  return (Math.atan2(-Math.sin(H), Math.cos(phi) * Math.tan(dec) - Math.sin(phi) * Math.cos(H)) / r + 360) % 360;
+}
 let gallery = null;                         // the running show, stopped on leaving
 // the gallery of the explorer, on its map or as pictures
 function slideView({ map, overlay, dataset, stage, list: captures, onSlide, product }) {
-  const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", keep: "0", labels: "follow", product: "l1c", ...read("gallery", {}) }; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
+  const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", keep: "0", labels: "follow", product: "l1c", angle: "0", look: "north", orbit: "12", zoom: "0", odir: "cw", tilt: "fixed", fade: "0", hop: "2", ...read("gallery", {}) }; if (!HOPS.some(a => a[0] === set.hop)) set.hop = "2"; if (!FADES.some(a => a[0] === set.fade)) set.fade = "0"; if (!ODIRS.some(a => a[0] === set.odir)) set.odir = "cw"; if (!TILTS.some(a => a[0] === set.tilt)) set.tilt = "fixed"; if (!ORBITS.some(a => a[0] === set.orbit)) set.orbit = "12"; if (!ZOOMS.some(a => a[0] === set.zoom)) set.zoom = "0"; if (!ANGLES.some(a => a[0] === set.angle)) set.angle = "0"; if (!LOOKS.some(a => a[0] === set.look)) set.look = "north"; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!SPEEDS.some(v => v[0] === set.speed)) set.speed = 5;
   const opts = (l, now) => l.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join(""), has = hasPicture, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
   const src = c => pictureUrl(c, set.product, dataset, set.view !== "swath");
-  let on = false, every = [], all = [], list = [], groups = [], at = 0, timer = null, playing = !calm, shown = 0, before = null, moving = false;
+  let on = false, every = [], all = [], list = [], groups = [], at = 0, timer = null, playing = !calm, shown = 0, before = null, moving = false, orbited = false, moved = [];
+  const bearingFor = c => set.look === "north" ? 0 : (sunAzimuth(c.ms, c.lat, c.lon) + (set.look === "tosun" ? 0 : 180)) % 360;   // MapLibre's bearing: the way the view faces
+  // the camera, when it moves by itself (orbit, or the angle swinging): one loop for the turning, the swinging and the flights between
+  // captures, so that the turning never stops or jumps; the flight eases only the place and the zoom, out and in on long ones
+  const drv = { on: false, last: 0, bearing: 0, flight: null, hold: null, swing0: 0, sign: 1 };
+  const driven = () => onMap() && !calm && (set.look === "orbit" || set.tilt === "swing");
+  const rate = () => set.look === "orbit" && playing ? +set.orbit * drv.sign : 0;   // drv.sign: +1 clockwise, -1 anticlockwise, in between while it turns round
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2, turn = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
+  function camFrame(now) {
+    if (!drv.on) return; const dt = Math.min(.1, (now - drv.last) / 1000); drv.last = now; let center = drv.hold?.center, zoom = drv.hold?.zoom, f = drv.flight;
+    if (set.look === "orbit") drv.bearing += rate() * dt;
+    if (f) {
+      const t = Math.min(1, (now - f.t0) / f.dur), e = ease(t), dl = turn(f.from.center[0], f.to.center[0]);
+      center = [f.from.center[0] + dl * e, f.from.center[1] + (f.to.center[1] - f.from.center[1]) * e];
+      zoom = t < .5 ? f.from.zoom + (f.mid - f.from.zoom) * ease(t * 2) : f.mid + (f.to.zoom - f.mid) * ease(t * 2 - 1);
+      if (set.look !== "orbit") drv.bearing = f.from.bearing + turn(f.from.bearing, f.to.bearing) * e;
+      drv.sign = f.fromSign + (f.toSign - f.fromSign) * e;   // alternating: slows, stops and turns the other way during the flight
+      if (t >= 1) { drv.flight = null; drv.hold = { center: f.to.center, zoom: f.to.zoom }; f.done(); }
+    }
+    const base = +set.angle, pitch = set.tilt === "swing" ? Math.max(0, Math.min(60, base + 12 * Math.sin((now - drv.swing0) / 1000 * 2 * Math.PI / 14))) : base;
+    if (center) map.jumpTo({ center, zoom, bearing: drv.bearing, pitch });
+    if (!drv.flight && !playing) { drv.on = false; return; }      // paused: the camera stays where it is
+    requestAnimationFrame(camFrame);
+  }
+  const drive = () => { if (drv.on) return; drv.on = true; drv.last = performance.now(); if (!drv.swing0) drv.swing0 = drv.last; requestAnimationFrame(camFrame); };
+  const stopDriving = () => { drv.on = false; drv.flight = null; };
+  const peak = (a, b, za, zb) => {             // the zoom at the highest point of a move: set.hop levels out, or high enough to see both
+    const d = Math.hypot(turn(a[0], b[0]) * Math.cos(b[1] * Math.PI / 180), b[1] - a[1]), low = Math.min(za, zb), fit = Math.log2(360 / Math.max(d * 2.2, 1e-6));
+    return Math.max(1, set.hop === "fit" ? Math.min(low, fit) : Math.max(low - +set.hop, Math.min(low, fit)));
+  };
   const onMap = () => set.view === "globe", live = n => on && n === shown && document.body.contains(stage), bar = $(".gbar i", stage);
   function gather() {
     every = captures().filter(c => c.processed && c.hasImages); all = every.filter(c => has(c, set.product));
@@ -1988,7 +2159,7 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
     const days = g.map(c => c.ms).sort((a, b) => a - b), d = t => new Date(t).toISOString().slice(0, 10), names = uniq(g, c => [place(c)]);
     $("#gtitle").innerHTML = `${esc(names.length === 1 ? names[0] : `${g.length} captures`)}<span class="when">${d(days[0]) === d(days.at(-1)) ? d(days[0]) : `${d(days[0])} to ${d(days.at(-1))}`}</span>`; $("#gsub").textContent = names.length === 1 ? `${g.length} captures` : names.join(" | "); $("#gtags").innerHTML = ""; $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; onSlide(g[0]);
   }
-  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${heading(c)}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c); $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; onSlide(c); }
+  function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${heading(c)}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c) + favButton(c); $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; onSlide(c); }
   const still = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; };
   function fly(g, n) {                        // flies from capture to capture, and lays its RGB in its place
     const c = g[0]; $("#gpic").hidden = true; stage.classList.remove("picture"); map.resize();
@@ -1998,8 +2169,18 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
     const fade = set.labels === "land"; labels.classList.toggle("away", fade); const arrive = () => requestAnimationFrame(() => requestAnimationFrame(() => labels.classList.remove("away")));   // two frames: the fading in is seen also after a jump
     overlay.set({ chosen: c, group: g.slice(1), trail: earlier }); if (g.length > 1) captionMany(g); else caption(c); still(); drawLabels();
     if (same) grid.innerHTML = g.map(x => `<a href="#/captures/${encodeURIComponent(x.name)}"><img alt="" src="${src(x)}"><span>${esc(stamp(x).slice(0, 16))}</span></a>`).join("");
-    const wide = g.length > 1 && !grid.hidden ? 50 : g.length > 1 ? Math.min(230, stage.clientWidth / 4) : 50, pad = { top: 60, bottom: 150, left: wide, right: wide }, cam = map.cameraForBounds(b, { padding: pad, maxZoom: 9 }), took = calm ? 0 : 2600 * +set.move;
-    if (took && cam) { moving = true; map.flyTo({ ...cam, duration: took, curve: 1.5, essential: true }); let once = false; const end = () => { if (!once) { once = true; moving = false; arrive(); if (live(n)) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); arrive(); run(); }
+    const wide = g.length > 1 && !grid.hidden ? 50 : g.length > 1 ? Math.min(230, stage.clientWidth / 4) : 50, pad = { top: 60, bottom: 150, left: wide, right: wide }, pitch = +set.angle, bearing = set.look === "orbit" && orbited ? map.getBearing() : bearingFor(c), cam = map.cameraForBounds(b, { padding: pad, maxZoom: 9, bearing }), took = calm ? 0 : 2600 * +set.move;
+    if (cam) Object.assign(cam, { bearing, pitch, zoom: Math.max(1, cam.zoom - pitch / 60 * 0.4 - +set.zoom) });   // off nadir: a little farther, so the capture stays in view
+    if (cam && driven()) {                    // the loop above flies, turns and swings
+      const c0 = map.getCenter(), from = { center: [c0.lng, c0.lat], zoom: map.getZoom(), bearing: map.getBearing() }, to = { center: [cam.center.lng ?? cam.center[0], cam.center.lat ?? cam.center[1]], zoom: cam.zoom, bearing };
+      drv.bearing = from.bearing; orbited = set.look === "orbit";
+      const mid = peak(from.center, to.center, from.zoom, to.zoom);
+      const started = !!drv.hold, fromSign = started ? drv.sign : set.odir === "ccw" ? -1 : 1, toSign = set.odir === "alt" ? (started ? -Math.sign(fromSign || 1) : 1) : set.odir === "ccw" ? -1 : 1;
+      if (!drv.on) drv.sign = fromSign;
+      map.stop(); moving = !!took; drv.flight = { from, to, mid, fromSign, toSign, t0: performance.now(), dur: Math.max(1, took), done: () => { moving = false; arrive(); if (live(n)) run(); } }; drive();
+    } else { stopDriving();
+      if (took && cam) { moving = true; const c0 = map.getCenter(), c1 = cam.center; map.flyTo({ ...cam, duration: took, curve: 1.5, minZoom: peak([c0.lng, c0.lat], [c1.lng ?? c1[0], c1.lat ?? c1[1]], map.getZoom(), cam.zoom), essential: true }); let once = false; const end = () => { if (!once) { once = true; moving = false; arrive(); if (live(n)) run(); } }; map.once("moveend", end); setTimeout(end, took + 600); } else { if (cam) map.jumpTo(cam); else map.fitBounds(b, { padding: pad, maxZoom: 9, animate: false }); arrive(); run(); }
+    }
   }
   function show() {
     const g = groups[at], n = ++shown; if (!g) return; const c = g[0]; for (const x of groups[(at + 1) % groups.length]) new Image().src = src(x);
@@ -2011,25 +2192,33 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   }
   function go(d) { if (!groups.length) return; const was = at; at = (at + d + groups.length) % groups.length; if (d > 0 && at < was && set.order === "random") { const last = groups[was][0]; list = shuffled(all); groups = group(); at = groups[0].includes(last) && groups.length > 1 ? 1 : 0; } show(); }
   function run() { still(); if (!playing || !on || groups.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${set.speed}s linear`; bar.style.width = "100%"; timer = setTimeout(() => on && document.body.contains(stage) && go(1), set.speed * 1000); }
-  function play(v) { playing = v; playing = v; const b = $("#gplay"); b.textContent = v ? "❚❚" : "▶"; b.title = v ? "Pause (space)" : "Play (space)"; b.setAttribute("aria-label", v ? "Pause" : "Play"); if (!(v && moving)) run(); }
+  function play(v) { playing = v; if (v && driven() && on) drive(); const b = $("#gplay"); b.textContent = v ? "❚❚" : "▶"; b.title = v ? "Pause (space)" : "Play (space)"; b.setAttribute("aria-label", v ? "Pause" : "Play"); if (!(v && moving)) run(); }
   const again = () => { const now = current(); overlay.reset(); gather(); arrange(all.includes(now) ? now : null); show(); };
   $("#gorder").innerHTML = opts(ORDERS, set.order); $("#gview").innerHTML = opts(VIEWS, set.view); $("#gspeed").innerHTML = opts(SPEEDS, set.speed); $("#gmove").innerHTML = opts(MOVES, set.move); $("#gkeep").innerHTML = opts(KEEPS, set.keep); $("#glabels").innerHTML = opts(LABELS, set.labels);
   $("#gkeep").onchange = e => { set.keep = e.target.value; keepSet(); e.target.blur(); if (set.keep !== "1") overlay.set({ trail: [] }); }; $("#glabels").onchange = e => { set.labels = e.target.value; keepSet(); e.target.blur(); };
   $("#gmany").innerHTML = opts(MANY, set.many); $("#gmany").onchange = e => { set.many = e.target.value; keepSet(); e.target.blur(); arrange(); show(); };
-  const moves = () => { $("#gmove").hidden = $("#gmany").hidden = $("#gkeep").hidden = $("#glabels").hidden = !onMap(); if (!onMap()) { groups = list.map(c => [c]); } }; moves(); $("#gmove").onchange = e => { set.move = e.target.value; keepSet(); e.target.blur(); };
+  $("#gangle").innerHTML = opts(ANGLES, set.angle); $("#glook").innerHTML = opts(LOOKS, set.look); $("#gorbit").innerHTML = opts(ORBITS, set.orbit); $("#gzoom").innerHTML = opts(ZOOMS, set.zoom); $("#godir").innerHTML = opts(ODIRS, set.odir); $("#gfade").innerHTML = opts(FADES, set.fade); $("#ghop").innerHTML = opts(HOPS, set.hop); $("#ghop").onchange = e => { set.hop = e.target.value; keepSet(); e.target.blur(); }; $("#gfade").onchange = e => { set.fade = e.target.value; keepSet(); e.target.blur(); overlay.fade = calm ? 0 : +set.fade; }; $("#gtilt").innerHTML = opts(TILTS, set.tilt);
+  $("#godir").onchange = e => { set.odir = e.target.value; keepSet(); e.target.blur(); }; $("#gtilt").onchange = e => { set.tilt = e.target.value; keepSet(); e.target.blur(); if (driven() && playing) { if (!drv.hold) { const c0 = map.getCenter(); drv.hold = { center: [c0.lng, c0.lat], zoom: map.getZoom() }; drv.bearing = map.getBearing(); } drive(); } else stopDriving(); };
+  const orbitRow = () => { $("#gorbit").closest("label").hidden = $("#godir").closest("label").hidden = !onMap() || set.look !== "orbit"; if (set.orbit === "0") $("#godir").closest("label").hidden = true; $("#gtilt").closest("label").hidden = $("#ghop").closest("label").hidden = $("#gfade").closest("label").hidden = !onMap(); };
+  $("#gorbit").onchange = e => { setTimeout(orbitRow); set.orbit = e.target.value; keepSet(); e.target.blur(); }; $("#gzoom").onchange = e => { set.zoom = e.target.value; keepSet(); e.target.blur(); if (onMap()) show(); };
+  $("#gangle").onchange = e => { set.angle = e.target.value; keepSet(); e.target.blur(); if (onMap()) show(); }; $("#glook").onchange = e => { set.look = e.target.value; orbited = false; keepSet(); e.target.blur(); orbitRow(); if (onMap()) show(); };
+  const moves = () => { $("#gmove").hidden = $("#gmany").hidden = $("#gkeep").hidden = $("#glabels").hidden = $("#gangle").hidden = $("#glook").hidden = !onMap(); $("#gangle").closest("label").hidden = $("#glook").closest("label").hidden = $("#gzoom").closest("label").hidden = !onMap(); orbitRow(); if (!onMap()) { groups = list.map(c => [c]); } }; moves(); $("#gmove").onchange = e => { set.move = e.target.value; keepSet(); e.target.blur(); };
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
   $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); e.target.blur(); arrange(); show(); }; $("#gview").onchange = e => { const now = current(); set.view = e.target.value; keepSet(); e.target.blur(); overlay.reset(); moves(); arrange(now); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); e.target.blur(); run(); };
-  for (const e of ["wheel", "dragstart", "touchstart"]) map.on(e, () => on && playing && play(false));   // looking around pauses the show
+  // looking around (drag, wheel, touch, turning or tilting by hand) takes the camera until the next move; the show goes on
+  const grab = () => { if (!on) return; const f = drv.flight; stopDriving(); if (f) f.done(); };
+  for (const e of ["wheel", "dragstart", "touchstart"]) map.on(e, grab);
+  for (const e of ["rotatestart", "pitchstart"]) map.on(e, ev => { if (ev.originalEvent) grab(); });
   const keys = e => { if (!on || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket")?.open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f" && !e.ctrlKey && !e.metaKey) $("#full").click(); };
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (on && !moving) run(); };
   let x0 = null; const slide = $(".slide", stage); slide.onpointerdown = e => { x0 = e.clientX; }; slide.onpointerup = e => { if (!onMap() && x0 != null && Math.abs(e.clientX - x0) > 60) go(e.clientX < x0 ? 1 : -1); x0 = null; };
   function leave() {
     if (!on) return; on = false; shown++; still(); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); gallery = null; stage.classList.remove("picture"); labelled = []; labels.innerHTML = ""; grid.hidden = true;
-    map.stop(); map.keyboard.enable(); overlay.reset(); overlay.trail = []; labels.classList.remove("away"); overlay.set(before); product(productNow()); $("#opacity").disabled = overlay.mode === "outline";
+    overlay.fade = 0; for (const [x, parent, next] of moved) { x.classList.remove("undertr"); parent.insertBefore(x, next); } moved = []; map.stop(); stopDriving(); drv.hold = null; orbited = false; if (map.getPitch() || map.getBearing()) map.easeTo({ pitch: 0, bearing: 0, duration: 500 }); map.keyboard.enable(); overlay.reset(); overlay.trail = []; labels.classList.remove("away"); overlay.set(before); product(productNow()); $("#opacity").disabled = overlay.mode === "outline";
   }
   return {
     use(k) { if (!on) return; set.product = k; overlay.picture = src; overlay.has = null; again(); },
-    enter(first) { on = true; set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { pause() { if (playing) play(false); }, stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
+    enter(first) { on = true; { const box = map.getContainer(), tr = $(".maplibregl-ctrl-top-right", box); moved = [$(".maplibregl-ctrl-attrib", box), $(".where-mouse", box)].filter(Boolean).map(x => [x, x.parentNode, x.nextSibling]); if (tr) moved.forEach(([x]) => { x.classList.add("undertr"); tr.appendChild(x); }); } set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null, fade: calm ? 0 : +set.fade }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { pause() { if (playing) play(false); }, stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); play(playing); show(); },
     leave, refresh() { if (!on) return; const now = groups[at], key = now?.map(c => c.name).join(); gather(); arrange(); if (groups[at]?.map(c => c.name).join() !== key) show(); else if (now) $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; },
     jump(c) { const i = groups.findIndex(g => g.includes(c)); if (i >= 0) { at = i; show(); } },
   };
@@ -2049,13 +2238,14 @@ function progressBlock(r) {
 }
 const STARTS = [["wait", "approve only, start later"], ["queue", "and queue it"], ["now", "and run it now in the background"]];
 const canStart = r => r.kind === "processing" && (r.direct && r.user === state.user?.name ? mayProcess() : state.user?.starts && (state.user.role === "admin" || state.user.approves.includes("processing")));
-function startActions(r) {                   // for who may start processing: an approved request, one that failed, one that waits
-  if (!canStart(r)) return "";
-  if (["accepted", "failed"].includes(r.status)) return r.data.mask ? `<div class="row startrow"><button type="button" data-start="queue" class="primary">${r.status === "failed" ? "Queue again" : "Queue"}</button><button type="button" data-start="now">Run now in the background</button><span class="problem" role="alert"></span></div>` : "<p class='mute'>Unmasked processing cannot be started here.</p>";
-  return r.status === "queued" ? `<div class="row startrow"><button type="button" data-cancel>Take out of the queue</button><span class="problem" role="alert"></span></div>` : "";
+function startActions(r, more = "") {        // for who may start processing: an approved request, one that failed, one that waits;
+  const row = b => b || more ? `<div class="row startrow">${b}${more}</div><p class="problem startbad" role="alert"></p>` : "";   // more: Edit, Withdraw, Remove, after them
+  if (!canStart(r)) return row("");
+  if (["accepted", "failed"].includes(r.status)) return r.data.mask ? row(`<button type="button" data-start="queue" class="primary">${r.status === "failed" ? "Queue again" : "Queue"}</button><button type="button" data-start="now" title="Start it now, beside what is running (asks first)">Run now</button>`) : "<p class='mute'>Unmasked processing cannot be started here.</p>" + row("");
+  return row(r.status === "queued" ? `<button type="button" data-cancel>Take out of the queue</button>` : "");
 }
 function wireStart(t, r, after) {
-  const go = async (a, d) => { try { await api(a, d); await whoAmI(); after(); } catch (e) { if (e.over && r.user !== state.user.name && confirm(`${e.message}\n\nStart it anyway? It is charged to ${r.user} all the same.`)) return go(a, { ...d, over: true }); $(".startrow .problem", t).textContent = e.message; } };
+  const go = async (a, d) => { try { await api(a, d); await whoAmI(); after(); } catch (e) { if (e.over && r.user !== state.user.name && confirm(`${e.message}\n\nStart it anyway? It is charged to ${r.user} all the same.`)) return go(a, { ...d, over: true }); $(".startbad", t).textContent = e.message; } };
   t.querySelectorAll("[data-start]").forEach(b => b.onclick = () => { if (b.dataset.start !== "now" || confirm(`Process ${r.data.captures.length} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) go("requests/start", { id: r.id, mode: b.dataset.start }); });
   const c = $("[data-cancel]", t); if (c) c.onclick = () => go("requests/cancel", { id: r.id });
 }
@@ -2245,7 +2435,7 @@ async function adminOverview(el, d, at) {
   const busy = reqs.filter(r => ["accepted", "queued", "running"].includes(r.status)).length, sats = count(caps, c => c.satellite || "unknown");
   const tiles = [stat(num(caps.length), "captures", "#/captures"), stat(`${num(processed)} <small>${pct(processed, caps.length)}</small>`, "processed"), ...Object.entries(sats).sort().map(([k, n]) => stat(num(n), k === "unknown" ? "satellite not known" : esc(k))),
     stat(num(state.datasets.length), "datasets", "#/datasets"), stat(num(s.pages), "analysis pages"), stat(num(active), "active accounts", "#/admin/users"), stat(num(recent), "used in 7 days"),
-    stat(num(waiting), "waiting for an answer", "#/account/requests"), stat(num(busy), "requests being done"), stat((s.locked || []).length ? num(s.locked.length) : "none", "being processed now"),
+    stat(num(waiting), "waiting for an answer", "#/account/answer"), stat(num(busy), "requests being done"), stat((s.locked || []).length ? num(s.locked.length) : "none", "being processed now"),
     stat(num(s.disk_tb), "TB disk free", "#/admin/system"), stat(num(s.memory_gb), "GB memory free")];
   // captures per month of acquisition, processed or not
   const month = c => (c.time || "").slice(0, 7), months = [...new Set(caps.map(month).filter(Boolean))].sort(), all = count(caps, month), done = count(caps.filter(c => c.processed), month);
@@ -2264,7 +2454,7 @@ async function adminOverview(el, d, at) {
     ${sec("steps", "Processing steps", (stepRows.length ? raw(stepRows, ["Step", "Done", "Failed", "Skipped", "Other", "Last (UTC)"], [5]) : '<p class="mute">Nothing recorded.</p>') + '<p class="small"><a href="#/admin/log/processing">Log of processing</a></p>', true)}
     ${sec("fails", "Latest failures", fails.length ? raw(fails, ["When (UTC)", "Capture", "Step", "Why"], [0, 2]) : '<p class="mute">None.</p>', true)}
     ${sec("accounts", "Accounts", raw([...Object.entries(roles).sort().map(([k, n]) => [esc(k), num(n)]), ["<i>active, invited, disabled</i>", [states.active || 0, states.invited || 0, states.disabled || 0].join(", ")], ["<i>new in 30 days</i>", num(users.filter(u => u.created > now - 30 * DAY).length)], ["<i>used in 30 days</i>", num(users.filter(u => seen(u) > now - 30 * DAY).length)], ["<i>asking for an account or role</i>", num((d.account_requests || []).length)]], ["Role", "Accounts"], [1]) + '<p class="small"><a href="#/admin/users">Accounts</a></p>')}
-    ${sec("requests", "Requests", kinds.length ? raw(rstat.map(x => [x, ...kinds.map(k => num(reqs.filter(r => r.kind === k && r.status === x).length))]), ["Status", ...kinds.map(esc)]) + '<p class="small"><a href="#/account/requests">Answer requests</a></p>' : '<p class="mute">None yet.</p>')}
+    ${sec("requests", "Requests", kinds.length ? raw(rstat.map(x => [x, ...kinds.map(k => num(reqs.filter(r => r.kind === k && r.status === x).length))]), ["Status", ...kinds.map(esc)]) + '<p class="small"><a href="#/account/answer">Answer requests</a></p>' : '<p class="mute">None yet.</p>')}
     ${sec("datasets", "Datasets", raw(Object.entries(perDataset).sort((a, b) => b[1] - a[1]).map(([k, n]) => [`<a href="#/datasets/${encodeURIComponent(k)}">${esc(k)}</a>`, num(n)]), ["Dataset", "Captures"], [1]))}
     ${sec("rescans", "Rescans", raw((d.jobs || []).filter(j => j.name !== "all").map(j => [esc(j.title), j.state === "running" ? "running" : esc(j.last ? ago(j.last) : "no date")]), ["Rescan", "Last"], [1]) + '<p class="small"><a href="#/admin/jobs">Start one</a></p>', true)}</div>`;
   el.querySelectorAll("[data-ov]").forEach(x => x.ontoggle = () => { folds[x.dataset.ov] = x.open; try { localStorage.setItem("hypso.ovOpen", JSON.stringify(folds)); } catch { /* */ } });
@@ -2300,14 +2490,16 @@ const madeOn = (c, file) => (state.prov.captures[c.name]?.files?.[file.split("/"
 const PROFILE_FIELDS = [["full_name", "Full name", "text", "name", 100], ["affiliation", "Affiliation", "text", "organization", 150], ["position", "Position", "text", "organization-title", 100], ["contact_email", "Contact e-mail", "email", "email", 254], ["phone", "Phone", "tel", "tel", 40], ["website", "Website", "url", "url", 200]];
 // Requests of one kind for who approves them, or an admin: answer new ones, start and follow processing, set a status (admins)
 function manageTable(el, list, kind) {
-  const u = state.user, approver = u.approves.includes(kind), admin = u.role === "admin", again = () => account("requests");
+  const u = state.user, approver = u.approves.includes(kind), admin = u.role === "admin", again = () => account("answer");
   const answer = r => `<form data-answer="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${canStart(r) && r.data.mask ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: ${canStart(r) ? "unmasked processing is started by hand" : "somebody with that right starts it"}.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>`;
   const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
   const mine = list.filter(r => r.kind === kind), fresh = mine.filter(r => r.status === "new");
   requestTable(el, mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, opened: approver ? fresh.filter(r => r.user !== u.name).slice(0, 1).map(r => r.id) : [], fresh: fresh.length, kinds: false,
-    actions: r => (r.status === "new" && approver && r.user !== u.name ? answer(r) : startActions(r)) + (editButton(r) ? `<p>${editButton(r)}</p>` : "") + (admin ? status(r) : ""),
+    actions: r => { const remove = ["queued", "running"].includes(r.status) ? "" : `<button type="button" class="danger" data-remove="${r.id}" title="Take it off the list for good">Remove</button>`;
+      return (r.status === "new" && approver && r.user !== u.name ? answer(r) + `<div class="row startrow">${editButton(r)}${remove}</div>` : startActions(r, editButton(r) + remove)) + (admin ? status(r) : ""); },
     wire: (t, r) => {
       wireStart(t, r, again);
+      const rm = $("[data-remove]", t); if (rm) rm.onclick = async () => { if (!confirm(`Remove request ${r.id} (${r.kind}, from ${r.user}, ${r.status}) for good?\n\nIt is taken off every list, also that of ${r.user}.`)) return; try { await api("requests/delete", { id: r.id }); await whoAmI(); again(); } catch (e) { fail(e.message); } };
       const f = $("[data-answer]", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { const x = await api("decide", { id: r.id, approve: yes, note: f.note.value, start: f.start?.value }); if (x.told) fail(x.told); await whoAmI(); again(); } catch (err) { $(".problem", f).textContent = err.message; } };
       const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
     } });
@@ -2355,28 +2547,47 @@ async function minePage(el) {
   wireBase(map); wireShow($(".minemap", el), null, () => map); wireGoto($(".minemap", el), map); showSites(map); wireGlobe($("#lglobe"), () => map);
   el.querySelectorAll(".minetools [data-new]").forEach(b => b.onclick = () => drawNew(map, b.dataset.new)); fitAll();
 }
-const ACCOUNT_TABS = [["requests", "Requests"], ["orders", "Orders"], ["places", "Pins and regions"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]];   // also the user menu, in this order
-async function account(tab = "requests") {
+async function favouritesPage() {               // the captures one keeps a heart on (64)
+  document.title = "Favourites - HYPSO Data Portal"; await loadRates();
+  if (favSet()) return location.replace(`#/sets/${favSet().id}`);     // signed in: the dataset itself
+  const list = state.captures.filter(c => rates.favs.has(c.name)).sort((a, b) => b.ms - a.ms), as = read("favAs", "tiles");
+  page.innerHTML = `<div class="home account wideinfo favpage"><div class="row"><h1>Favourites</h1><span class="grow"></span>${list.length ? `<a class="button" href="#/captures?fav=1">Show in Explore</a>${basketable(list[0]) || list.some(basketable) ? `<button type="button" id="favbasket">Add all to basket</button>` : ""}<button type="button" id="favclear">Take all off</button>` : ""}<span class="pair" role="group" aria-label="Show as"><button type="button" data-fas="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-fas="table" title="Table" aria-label="Table">☰</button></span></div>
+    <p class="mute">${list.length} capture${list.length === 1 ? "" : "s"} with a heart (♥ Favourite on a capture's page or in Explore's details). ${state.user ? "Your first heart makes your private dataset Favourites." : "Kept in this browser only; signed in, they move into your private dataset Favourites."}</p><div id="favs"></div></div>`;
+  const draw = how => { page.querySelectorAll("[data-fas]").forEach(b => { b.classList.toggle("on", b.dataset.fas === how); b.setAttribute("aria-pressed", String(b.dataset.fas === how)); });
+    const el = $("#favs"); if (!list.length) { el.innerHTML = `<p class="mute">None yet.</p>`; return; }
+    if (how === "table") captureTable(el, list); else el.innerHTML = `<div class="thumbs">${list.map(c => `<div class="favtile">${tileWith("l1c")(c)}${favButton(c, false)}</div>`).join("")}</div>`; };
+  draw(as); page.querySelectorAll("[data-fas]").forEach(b => b.onclick = () => { try { localStorage.setItem("hypso.favAs", JSON.stringify(b.dataset.fas)); } catch { /* */ } draw(b.dataset.fas); });
+  if ($("#favbasket")) $("#favbasket").onclick = () => { const n = list.filter(basketable).map(c => c.name); toggleBasket(n, true); $("#favbasket").textContent = `${n.length} in the basket`; };
+  if ($("#favclear")) $("#favclear").onclick = async () => { if (confirm(`Take the heart off all ${list.length} favourites?`)) { await setFavourite(list.map(c => c.name), false).catch(e => fail(e.message)); favouritesPage(); } };
+}
+// the person's pages (the user menu, in this order): Basket and requests (#/basket); Pins and regions; Answer requests (who
+// approves); My account: Usage, Profile, Settings; Manage the portal (admins)
+const ACCOUNT_TABS = [["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]];
+const manages = u => ["processing", "target"].filter(k => u.role === "admin" || u.approves.includes(k));
+async function account(tab = "profile") {
   if (!state.user) return signIn();
-  const tabs = ACCOUNT_TABS; if (!tabs.some(t => t[0] === tab)) tab = "requests";
-  const at = location.hash, u = state.user, [me, orders, requests, decide] = await Promise.all([api("profile"), tab === "orders" ? api("orders") : [], tab === "requests" ? api("requests") : [], tab === "requests" && (u.approves.length || u.role === "admin") ? api("decide") : []]);
+  const u = state.user;
+  if (tab === "orders") return location.replace("#/basket");
+  if (tab === "requests") return location.replace(manages(u).length && u.decide ? "#/account/answer" : "#/basket?requests");   // the old page of both
+  if (tab === "answer" && !manages(u).length) return location.replace("#/basket?requests");
+  const tabs = ACCOUNT_TABS, own = tab === "places" || tab === "answer"; if (!own && !tabs.some(t => t[0] === tab)) tab = "profile";
+  const at = location.hash, [me, decide] = await Promise.all([api("profile"), tab === "answer" ? api("decide") : []]);
   if (location.hash !== at) return;
   const p = me.profile;
+  if (own) {
+    const title = tab === "places" ? "Pins and regions" : "Answer requests"; document.title = `${title} - HYPSO Data Portal`;
+    page.innerHTML = `<div class="home account wideinfo"><h1>${title}</h1><div id="acc"></div></div>`; const el = $("#acc");
+    if (tab === "places") return minePage(el);
+    const kinds = manages(u);
+    el.innerHTML = `<p class="mute">Requests of others that you ${u.role === "admin" ? "manage as an admin" : `approve (${esc(u.approves.join(" and "))})`}. Open a row to see the reason and to answer. Your own requests: <a href="#/basket?requests">Basket and requests</a>.</p>${kinds.map(k => `<div id="manage-${k}"></div>`).join("")}`;
+    for (const k of kinds) manageTable($("#manage-" + k), decide, k);
+    return;
+  }
   page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${esc(u.name)}, ${esc(u.role)}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Manage the portal</a>` : ""}</div>
-    <nav class="tabs" aria-label="Your account">${tabs.map(([k, t]) => `<a href="#/account/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}${k === "requests" && u.decide ? ` <span class="badge bell">${u.decide}</span>` : ""}</a>`).join("")}</nav><div id="acc"></div></div>`;
+    <nav class="tabs" aria-label="Your account">${tabs.map(([k, t]) => `<a href="#/account/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><div id="acc"></div></div>`;
   document.title = `${tabs.find(t => t[0] === tab)[1]} - HYPSO Data Portal`;
   const el = $("#acc"), said = (f, text) => { $(".problem", f).textContent = text; };
-  if (tab === "requests") {
-    const manages = ["processing", "target"].filter(k => u.role === "admin" || u.approves.includes(k));
-    el.innerHTML = `${mayRequest() || mayProcess() ? `<p><a class="button" href="#/request/processing">${mayProcess() ? "Process captures" : "Request processing"}</a>${mayRequest() ? ` <a class="button" href="#/request/target">Request a target</a>` : ""}</p>` : ""}<div id="reqs"></div>${manages.length ? `<h2>Manage requests</h2><p class="mute">Open a row to see the reason and to answer.</p>${manages.map(k => `<div id="manage-${k}"></div>`).join("")}` : ""}`;
-    for (const k of manages) manageTable($("#manage-" + k), decide, k);
-    requestTable($("#reqs"), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id), actions: r => (r.direct ? startActions(r) : "") + `<div class="row startrow">${editButton(r)}${r.status === "new" ? `<button data-withdraw="${r.id}">Withdraw</button>` : ""}</div>`, wire: (t, r) => { if (r.direct) wireStart(t, r, () => account("requests")); const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); account("requests"); }; } });
-    if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
-  } else if (tab === "places") {
-    minePage(el);
-  } else if (tab === "orders") {
-    return location.replace("#/basket");
-  } else if (tab === "usage") {
+  if (tab === "usage") {
     await usageTab(el);
   } else if (tab === "profile") {
     el.innerHTML = `<p class="mute">All optional. Shown to admins, and to the people who decide on your requests.</p><form id="prof">${PROFILE_FIELDS.map(([k, t, type, auto, n]) => `<label for="p-${k}">${t}</label><input id="p-${k}" name="${k}" type="${type}" autocomplete="${auto}" maxlength="${n}" value="${esc(p[k])}">`).join("")}<label for="p-about">About you and your use of the data</label><textarea id="p-about" name="about" rows="4" maxlength="500">${esc(p.about)}</textarea><p class="problem" role="status"></p><button class="primary">Save profile</button></form>`;
@@ -2523,7 +2734,7 @@ async function frontMap(every, changed) {
 const asPair = name => `<span class="pair" role="group" aria-label="Show as" data-home="${name}"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="table" title="Table" aria-label="Table">☰</button></span>`;
 // tiles of the newest or random captures with the picture chosen
 const tileWith = k => c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c, k)}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`;
-const HOME_COLUMNS = ["name", "place", "time", "satellite", "sites", "clear", "cloud", "corrupted", "matchups", "bytes"];
+const HOME_COLUMNS = ["fav", "name", "place", "time", "satellite", "rating", "sites", "clear", "cloud", "corrupted", "matchups", "bytes"];
 function homeTable(el, cols, rows) {          // cols: [title, value, shown, link]; sorted by clicking a column
   let key = null, down = false;
   const draw = () => {
@@ -2546,15 +2757,17 @@ function home() {
       : [["#/account", "person", "Sign in", "To order, request targets or processing, and make datasets"], state.asking ? ["#/ask", "mail", "Request an account", ""] : ["#/contact", "mail", "Contact", "Accounts are by invitation"]]).map(([h, k, t, x]) => `<a class="entry quiet" href="${h}">${icon(k)}<span><b>${t}</b>${x}</span></a>`).join("")}</div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map">${mapBox('<span class="pair player"><button type="button" id="lprev" title="Before" aria-label="Before">|◀</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" title="Next" aria-label="Next">▶|</button></span>', [SITES_TOO], { selects: '<select id="lproduct" aria-label="What the pictures show" title="What the pictures show, here and on the tiles"></select>', over: '<a class="lcap" id="lcap"></a><div class="gbar"><i></i></div>' })}</section>` : ""}</div>
     <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="row pager">${asPair("datasets")}</div><div id="homesets"></div></details>
     <details class="fold" data-fold="captures"><summary>${icon("new")}<h2>Captures</h2><span class="mute" id="newcount"></span></summary>
-      <div class="row pager"><span class="pair hometabs" role="tablist" aria-label="Which captures"><button type="button" role="tab" data-htab="newest">Newest</button><button type="button" role="tab" data-htab="random">Random</button></span><span class="grow"></span>
+      <div class="row pager"><span class="pair hometabs" role="tablist" aria-label="Which captures"><button type="button" role="tab" data-htab="newest">Newest</button><button type="button" role="tab" data-htab="random">Random</button><button type="button" role="tab" data-htab="top" title="The best rated by users">Top rated</button></span><span class="grow"></span>
       <span class="row" data-hpanel="newest"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button><select data-prod="newest" aria-label="Picture of the newest captures"></select>${asPair("newest")}${zoomButton()}</span>
-      <span class="row" data-hpanel="random" hidden><button type="button" id="again">Other ones</button><select data-prod="random" aria-label="Picture of the random captures"></select>${asPair("random")}${zoomButton()}</span></div>
-      <div id="newtiles" tabindex="-1" data-hpanel="newest"></div><div id="randoms" data-hpanel="random" hidden></div></details></div>`;
-  const how = { datasets: "tiles", newest: "tiles", random: "tiles", ...read("homeAs", {}) },  prod = { newest: "l1c", random: "l1c", ...read("homeProd", {}) }; for (const k of ["newest", "random"]) if (!["tiles", "table"].includes(how[k])) how[k] = "tiles";   // the carousel is gone
-  let page12 = [], random12 = [], tab = read("homeTab", "newest") === "random" ? "random" : "newest", newText = "", randText = "";
+      <span class="row" data-hpanel="random" hidden><button type="button" id="again">Other ones</button><select data-prod="random" aria-label="Picture of the random captures"></select>${asPair("random")}${zoomButton()}</span>
+      <span class="row" data-hpanel="top" hidden><a class="button" href="#/captures?stars=1" title="All rated captures in Explore">All rated</a><select data-prod="top" aria-label="Picture of the top rated captures"></select>${asPair("top")}${zoomButton()}</span></div>
+      <div id="newtiles" tabindex="-1" data-hpanel="newest"></div><div id="randoms" data-hpanel="random" hidden></div><div id="toptiles" data-hpanel="top" hidden></div></details></div>`;
+  const how = { datasets: "tiles", newest: "tiles", random: "tiles", top: "tiles", ...read("homeAs", {}) },  prod = { newest: "l1c", random: "l1c", top: "l1c", ...read("homeProd", {}) }; for (const k of ["newest", "random", "top"]) if (!["tiles", "table"].includes(how[k])) how[k] = "tiles";   // the carousel is gone
+  let page12 = [], random12 = [], top12 = [], tab = ["random", "top"].includes(read("homeTab", "newest")) ? read("homeTab", "newest") : "newest", newText = "", randText = "", topText = "";
   const put = name => {
-    const el = $({ datasets: "#homesets", newest: "#newtiles", random: "#randoms" }[name]), table = how[name] === "table", list = { datasets: state.datasets, newest: page12, random: random12 }[name];
+    const el = $({ datasets: "#homesets", newest: "#newtiles", random: "#randoms", top: "#toptiles" }[name]), table = how[name] === "table", list = { datasets: state.datasets, newest: page12, random: random12, top: top12 }[name];
     page.querySelectorAll(`[data-home=${name}] button`).forEach(b => { b.classList.toggle("on", b.dataset.as === how[name]); b.setAttribute("aria-pressed", String(b.dataset.as === how[name])); });
+    if (name === "top" && !list.length) { el.innerHTML = `<p class="mute">No capture is rated yet${prod.top === "l1c" ? "" : " with this picture"}. Rate one on its page or in Explore's details: ☆ Rate.</p>`; return; }
     if (table) (name === "datasets" ? datasetTable : captureTable)(el, list); else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}</div>`;
   };
   page.querySelectorAll("[data-home] button").forEach(b => b.onclick = () => { const n = b.parentElement.dataset.home; how[n] = b.dataset.as; try { localStorage.setItem("hypso.homeAs", JSON.stringify(how)); } catch { /* */ } put(n); }); put("datasets");
@@ -2565,12 +2778,16 @@ function home() {
     page12 = list; put("newest"); newText = list.length ? `newest ${from + 1} to ${from + list.length} of ${all.length} ${prod.newest === "l1c" ? "processed" : "with this picture"}` : "none yet"; if (tab === "newest") $("#newcount").textContent = newText; $("#newer").disabled = !from; $("#older").disabled = from + PAGE >= all.length;
     if (by) $("#newtiles").focus({ preventScroll: true });   // a disabled button or a removed tile would lose the arrow keys
   };
-  page.querySelectorAll("[data-prod]").forEach(s => { const n = s.dataset.prod; s.innerHTML = productOptions(prod[n], processed); s.value = prod[n]; s.onchange = () => { prod[n] = s.value; try { localStorage.setItem("hypso.homeProd", JSON.stringify(prod)); } catch { /* */ } n === "newest" ? turn(0) : draw(); }; });
+  page.querySelectorAll("[data-prod]").forEach(s => { const n = s.dataset.prod; s.innerHTML = productOptions(prod[n], processed); s.value = prod[n]; s.onchange = () => { prod[n] = s.value; try { localStorage.setItem("hypso.homeProd", JSON.stringify(prod)); } catch { /* */ } n === "newest" ? turn(0) : n === "top" ? drawTop() : draw(); }; });
   turn(0); $("#newer").onclick = () => turn(from - PAGE, true); $("#older").onclick = () => turn(from + PAGE, true);
   $("[data-fold=captures]").onkeydown = e => { const d = { ArrowLeft: -PAGE, ArrowRight: PAGE }[e.key]; if (d && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); turn(from + d, true); } };
   const draw = () => { const l = withPic("random").filter(c => c.hasImages); random12 = shuffled(l).slice(0, 12); randText = `12 at random of ${l.length}`; if (tab === "random") $("#newcount").textContent = randText; put("random"); };
-  const showTab = t => { tab = t; page.querySelectorAll("[data-htab]").forEach(b => { b.classList.toggle("on", b.dataset.htab === t); b.setAttribute("aria-selected", String(b.dataset.htab === t)); }); page.querySelectorAll("[data-hpanel]").forEach(p => { p.hidden = p.dataset.hpanel !== t; }); $("#newcount").textContent = t === "newest" ? newText : randText; try { localStorage.setItem("hypso.homeTab", JSON.stringify(t)); } catch { /* */ } };
-  page.querySelectorAll("[data-htab]").forEach(b => b.onclick = () => showTab(b.dataset.htab)); draw(); $("#again").onclick = draw; showTab(tab);
+  const drawTop = () => {                       // the best rated by users: the average, then how many rated it, then the newest
+    const r = c => rateOf(c.name), l = withPic("top").filter(r).sort((a, b) => r(b)[0] - r(a)[0] || r(b)[1] - r(a)[1] || b.ms - a.ms);
+    top12 = l.slice(0, 12); topText = l.length ? `the ${top12.length} best rated of ${l.length} rated` : "none rated yet"; if (tab === "top") $("#newcount").textContent = topText; put("top");
+  };
+  const showTab = t => { tab = t; page.querySelectorAll("[data-htab]").forEach(b => { b.classList.toggle("on", b.dataset.htab === t); b.setAttribute("aria-selected", String(b.dataset.htab === t)); }); page.querySelectorAll("[data-hpanel]").forEach(p => { p.hidden = p.dataset.hpanel !== t; }); $("#newcount").textContent = t === "newest" ? newText : t === "top" ? topText : randText; try { localStorage.setItem("hypso.homeTab", JSON.stringify(t)); } catch { /* */ } };
+  page.querySelectorAll("[data-htab]").forEach(b => b.onclick = () => showTab(b.dataset.htab)); draw(); drawTop(); $("#again").onclick = draw; showTab(tab);
   if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)), () => {}).catch(fail);
   const open = read("folds", {});              // which are open is kept in this browser
   if (open.captures === undefined) open.captures = !!(open.newest || open.random); page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
@@ -2592,12 +2809,13 @@ function route() {
   else if (p[0] === "gallery") explorer(f, undefined, "show");
   else if (p[0] === "sets") setPage(p[1]);
   else if (p[0] === "inbox") inboxPage();
-  else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/requests");
+  else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/answer");
   else if (p[0] === "admin") adminPage(p[1], p[2]);
   else if (p[0] === "account" && p[1] === "places" && !state.user) { page.innerHTML = `<div class="home account wideinfo"><div id="acc"></div></div>`; minePage($("#acc")); }
   else if (p[0] === "account") account(p[1]);
   else if (p[0] === "ask") askPage();
   else if (p[0] === "basket") basketPage();
+  else if (p[0] === "favourites") favouritesPage();
   else if (p[0] === "order") location.replace("#/basket");
   else if (p[0] === "request" && p[1] === "edit") editRequest(p[2]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();
@@ -2645,7 +2863,9 @@ function userMenu() {
   a.innerHTML = `${esc(u.name)} <span class="caret" aria-hidden="true">▾</span>`;
   const n = u.inbox || 0, item = (h, t, x = "") => `<a role="menuitem" href="${h}">${t}${x}</a>`;
   m.innerHTML = `<div class="who-head"><b>${esc(u.name)}</b><span class="mute small">${esc(u.role)}</span></div>`
-    + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + ACCOUNT_TABS.map(([k, t]) => item("#/account/" + k, t, k === "requests" && u.decide ? ` <span class="badge bell">${u.decide}</span>` : "")).join("")
+    + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + `<hr>` + item("#/basket", "Basket and requests") + item("#/account/places", "Pins and regions") + item("#/favourites", "Favourites")
+    + (manages(u).length ? item("#/account/answer", "Answer requests", u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") : "")
+    + `<hr>` + ACCOUNT_TABS.map(([k, t]) => item("#/account/" + k, t)).join("")
     + (u.role === "admin" ? `<hr>${item("#/admin", "Manage the portal")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;
   a.onclick = e => { e.preventDefault(); showUserMenu(m.hidden); };
   $("#signout").onclick = async () => { showUserMenu(false); await api("logout", { everywhere: false }).catch(() => {}); await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; };

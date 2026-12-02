@@ -27,6 +27,7 @@ from urllib.parse import unquote, urlsplit
 
 from portal.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, check_request, level
 from portal.own_places import OwnPlaces
+from portal.ratings import Ratings
 from portal.usage import KINDS, SETTINGS, OverAllocation, Usage
 from portal import logs
 from portal.admin import Jobs, system
@@ -186,6 +187,21 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"text": text}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
+            return
+        if parts[:2] == ["api", "ratings"] and len(parts) in (2, 3):         # ratings of everyone (averages), one's own and one's favourites
+            user = self.user()
+            if self.require_login and not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            gone = self.gone_for(user)
+            if len(parts) == 3:
+                if parts[2] in gone or parts[2] not in self.capture_names():
+                    self.send_json({"error": "no such capture"}, body, 404)
+                else:
+                    self.send_json(self.ratings.of(parts[2], user), body)
+                return
+            mine = self.ratings.mine(user) if user else {}
+            self.send_json({"ratings": self.ratings.summary(gone), "mine": {k: v for k, v in mine.items() if k not in gone}}, body)
             return
         if parts == ["api", "places"]:
             user = self.user()
@@ -413,7 +429,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -459,6 +475,13 @@ class Handler(SimpleHTTPRequestHandler):
                     except AccountError as error:
                         told = f"Approved, but not started: {error}"
                 self.send_json({"ok": True, "told": told}, True)
+            elif action == "ratings/set":
+                self.ratings.rate(user, data.get("capture"), data.get("stars"), data.get("note", ""), self.capture_names() - self.gone_for(user))
+                self.send_json(self.ratings.of(data["capture"], user), True)
+            elif action == "favourites/set":
+                known = self.capture_names() - self.gone_for(user)
+                names = [c for c in data.get("captures", []) if c in known] if isinstance(data.get("captures"), list) else data.get("captures")
+                self.send_json({"ok": True, "id": self.accounts.favourites(user, names, data.get("on") is True)}, True)
             elif action == "places/add":                              # one place, or several (an import: {"places": [...]})
                 many = data.get("places")
                 ids = self.places.add_many(user, many, self.seen_here(user)) if many is not None else self.places.add(user, data, self.seen_here(user))
@@ -487,6 +510,9 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "requests/withdraw":
                 a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
                 self.send_json({"ok": True}, True)
+            elif action == "requests/delete":
+                a.delete_request(user, data.get("id"))
+                self.send_json({"ok": True}, True)
             else:
                 a.delete_order(user, data.get("id") if isinstance(data.get("id"), int) else -1)
                 self.send_json({"ok": True}, True)
@@ -501,7 +527,7 @@ class Handler(SimpleHTTPRequestHandler):
         n = lambda k: len(data[k]) if isinstance(data.get(k), list) else 0  # noqa: E731
         what = {"login": ("sign in", ""), "failed sign-in": ("failed sign-in", ""), "join": ("password set by invitation", ""), "logout": ("sign out", "everywhere" if data.get("everywhere") else ""),
                 "password": ("password changed", ""), "orders": ("order saved", f"{n('items')} captures"), "orders/place": ("order taken out", f"{n('items')} captures"), "orders/delete": ("order deleted", ""),
-                "requests": ("request made", str(data.get("kind"))), "requests/withdraw": ("request withdrawn", str(data.get("id"))),
+                "requests": ("request made", str(data.get("kind"))), "requests/withdraw": ("request withdrawn", str(data.get("id"))), "requests/delete": ("request removed", str(data.get("id"))),
                 "process": ("processing started directly", f"{len(data['data']['captures']) if isinstance(data.get('data'), dict) and isinstance(data['data'].get('captures'), list) else 0} captures"), "ask_account": ("account or role requested", ""),
                 "sets/add": ("dataset made", f"{n('captures')} captures"), "sets/change": ("dataset changed", str(data.get("id"))), "sets/items": ("dataset changed", f"{data.get('id')}: {n('add')} added, {n('remove')} removed"),
                 "sets/share": ("dataset no longer shared" if data.get("off") else "dataset shared", f"{data.get('id')} with {data.get('user')}"), "sets/delete": ("dataset deleted", str(data.get("id"))),
@@ -563,6 +589,17 @@ class Handler(SimpleHTTPRequestHandler):
             return {"id": number, "started": False, "why": str(error)}
         return {"id": number, "started": mode}
 
+    def capture_names(self) -> set:
+        try:
+            return {c["name"] for c in load_json(Path(self.catalog) / "captures.json")["captures"]}
+        except (OSError, ValueError, KeyError):
+            return set()
+
+    def gone_for(self, user) -> set:
+        """The captures this person (or a visitor) may not see: only in hidden datasets."""
+        hidden = self.accounts.hidden_datasets(user, catalog_datasets(self.catalog))
+        return hidden_captures(self.catalog, hidden) if hidden else set()
+
     def seen_here(self, user: dict) -> dict:
         """{capture: footprint} of what this person sees in the catalog now."""
         gone = hidden_captures(self.catalog, self.accounts.hidden_datasets(user, catalog_datasets(self.catalog)))
@@ -591,10 +628,10 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     root = reports.parent
     tree = tree or Path(__file__).resolve().parents[2]
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
-    usage, places = Usage(people), OwnPlaces(people)
+    usage, places, ratings = Usage(people), OwnPlaces(people), Ratings(people)
     jobs.setting = people.option                                       # how often and how fast the capture servers are asked
     handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people, usage),
-                   "accounts": people, "usage": usage, "places": places, "require_login": require_login, "secure": secure, "visitors": visitors})
+                   "accounts": people, "usage": usage, "places": places, "ratings": ratings, "require_login": require_login, "secure": secure, "visitors": visitors})
     return ThreadingHTTPServer((host, port), handler)
 
 

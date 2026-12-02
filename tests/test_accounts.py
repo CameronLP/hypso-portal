@@ -102,6 +102,17 @@ def test_requests(accounts):
         accounts.withdraw_request(ann, a)
     accounts.withdraw_request(ann, b)
     assert [(r["status"], r["note"]) for r in accounts.requests(ann)] == [("accepted", "planned")]
+    # who answers that kind (or an admin) can remove a request; not one queued or running (TODO 65)
+    eve = accounts.user(accounts.join(accounts.invite("eve", "admin"), "a long password"))
+    for who in (ann, bob, {**ann, "approves": ["processing"]}):
+        with pytest.raises(AccountError):
+            accounts.delete_request(who, a)
+    accounts.set_request(a, "queued")
+    with pytest.raises(AccountError, match="queued"):
+        accounts.delete_request({**bob, "approves": ["target"]}, a)
+    accounts.set_request(a, "done")
+    accounts.delete_request(eve, a)
+    assert accounts.requests(ann) == []
 
 
 @pytest.fixture

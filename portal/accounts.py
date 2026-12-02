@@ -231,7 +231,7 @@ class Accounts:
                 self._drop_set(db, mine)
             db.execute("DELETE FROM set_people WHERE user = ?", (row["id"],))
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "own_places", "usage_limits"):
+            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "own_places", "usage_limits", "ratings"):
                 if table in tables:
                     db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM audit WHERE admin = ? AND kind = 'user'", (name.lower(),))
@@ -640,6 +640,30 @@ class Accounts:
         if everyone != before["everyone"]:
             self.note(user["name"], "publish dataset" if everyone else "unpublish dataset", name)
 
+    FAVOURITES = "Favourites"
+
+    def favourites(self, user: dict, captures, on: bool) -> int | None:
+        """The heart on a capture (TODO 64): its private dataset "Favourites", made at the first heart; also for people who may
+        not make datasets otherwise. Returns the dataset's id (None when there is none and nothing was added)."""
+        captures = self._set_captures(captures)
+        with self._db() as db:
+            row = db.execute("SELECT id FROM sets WHERE owner = ? AND name = ? ORDER BY id LIMIT 1", (user["id"], self.FAVOURITES)).fetchone()
+            if row is None:
+                if not on:
+                    return None
+                if db.execute("SELECT count(*) FROM sets WHERE owner = ?", (user["id"],)).fetchone()[0] >= 200:
+                    raise AccountError("200 datasets at most")
+                row = {"id": db.execute("INSERT INTO sets (owner, name, description, everyone, created, changed) VALUES (?, ?, ?, 0, ?, ?)",
+                                        (user["id"], self.FAVOURITES, "Captures with a heart (♥ Favourite). Only you see it, unless you share it.", self.clock(), self.clock())).lastrowid}
+            if on:
+                db.executemany("INSERT OR IGNORE INTO set_items VALUES (?, ?)", [(row["id"], c) for c in captures])
+            else:
+                db.executemany("DELETE FROM set_items WHERE collection = ? AND capture = ?", [(row["id"], c) for c in captures])
+            if db.execute("SELECT count(*) FROM set_items WHERE collection = ?", (row["id"],)).fetchone()[0] > 5000:
+                raise AccountError("5000 captures at most")
+            db.execute("UPDATE sets SET changed = ? WHERE id = ?", (self.clock(), row["id"]))
+            return row["id"]
+
     def set_items(self, user: dict, data: dict) -> None:
         """Add and remove captures: the owner, and people it is shared with for editing."""
         found, add, remove = self._my_set(user, data.get("id"), owner=False), self._set_captures(data.get("add", [])), self._set_captures(data.get("remove", []))
@@ -783,7 +807,9 @@ class Accounts:
             audit = [dict(r) for r in db.execute("SELECT time, action, detail FROM audit WHERE admin = ?", (user["name"],))]
             have = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'own_places'").fetchone()
             places = [{**dict(r), "geometry": json.loads(r["geometry"])} for r in db.execute("SELECT name, shape, geometry, colour, note, watch, created, changed FROM own_places WHERE user = ?", (user["id"],))] if have else []
-        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "places": places, "actions as admin or approver": audit}
+            rated = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'ratings'").fetchone()
+            ratings = [dict(r) for r in db.execute("SELECT capture, stars, note, time FROM ratings WHERE user = ?", (user["id"],))] if rated else []
+        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "places": places, "ratings": ratings, "actions as admin or approver": audit}
 
     def delete_me(self, user: dict, password: str) -> None:
         with self._db() as db:
@@ -840,9 +866,9 @@ class Accounts:
             approvers = [p["id"] for p in people if kind in p["approves"].split()]
             admins = [p["id"] for p in people if p["role"] == "admin" and p["id"] not in approvers]
             what = f"New request {new} from {user['name']}: {self._what(kind, clean)}" + (f" ({over})" if over else "")
-            self._tell(db, approvers, what, "#/account/requests")
-            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), "#/account/requests")
-            self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}" + (f" (not processed directly: {over})" if over else ""), "#/account")
+            self._tell(db, approvers, what, "#/account/answer")
+            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), "#/account/answer")
+            self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}" + (f" (not processed directly: {over})" if over else ""), "#/basket?requests")
             return new
 
     def add_direct(self, user: dict, data, known=None) -> int:
@@ -921,10 +947,10 @@ class Accounts:
             row = db.execute("SELECT user FROM requests WHERE id = ?", (number,)).fetchone()
             changed = ", ".join(k for k in clean if clean[k] != request["data"].get(k))
             if row["user"] != user["id"]:
-                self._tell(db, [row["user"]], f"Your request {number} ({self._what(request['kind'], clean)}) was changed by {user['name']}: {changed}", "#/account/requests")
+                self._tell(db, [row["user"]], f"Your request {number} ({self._what(request['kind'], clean)}) was changed by {user['name']}: {changed}", "#/basket?requests")
             else:
                 people = db.execute("SELECT id, approves FROM users WHERE enabled = 1 AND id != ?", (user["id"],)).fetchall()
-                self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", "#/account/requests")
+                self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", "#/account/answer")
         self.note(user["name"], "edit request", f"{number}: {changed}")
 
     def request(self, number) -> dict:
@@ -967,6 +993,16 @@ class Accounts:
             if not db.execute("DELETE FROM requests WHERE id = ? AND user = ? AND status = 'new'", (request, user["id"])).rowcount:
                 raise AccountError("no such open request")
 
+    def delete_request(self, user: dict, request) -> None:
+        """Who answers that kind of request (or an admin) takes it off the list (TODO 65): not while it is queued or running."""
+        with self._db() as db:
+            row = db.execute("SELECT kind, status FROM requests WHERE id = ?", (request,)).fetchone() if isinstance(request, int) and not isinstance(request, bool) else None
+            if row is None or not (user["role"] == "admin" or row["kind"] in user.get("approves", [])):
+                raise AccountError("no such request of those you answer")
+            if row["status"] in ("queued", "running"):
+                raise AccountError(f"it is {row['status']}: take it out of the queue or let it end first")
+            db.execute("DELETE FROM requests WHERE id = ?", (request,))
+
     def set_request(self, request: int, status: str, note: str = "", by: str = "") -> None:
         if status not in STATUSES:
             raise AccountError("status: " + ", ".join(STATUSES))
@@ -978,7 +1014,7 @@ class Accounts:
     def _answered(self, db, request: int, status: str, note: str, by: str) -> None:
         row = db.execute("SELECT user, kind, data FROM requests WHERE id = ?", (request,)).fetchone()
         self._tell(db, [row["user"]], f"Your request {request} ({self._what(row['kind'], json.loads(row['data']))}): {status}"
-                   + (f" by {by}" if by else "") + (f". {note}" if note else ""), "#/account")
+                   + (f" by {by}" if by else "") + (f". {note}" if note else ""), "#/basket?requests")
 
     def delete_order(self, user: dict, order) -> None:
         with self._db() as db:

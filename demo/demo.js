@@ -12,19 +12,20 @@
 
   async function open() {
     if (db) return; try { db = JSON.parse(localStorage.getItem(KEY)); } catch { /* */ }
-    if (db?.version === 4) return;
+    if (db?.version === 5) return;
     const all = (await fetch("catalog/captures.json").then(r => r.json())).captures, pick = (from, n) => all.slice(from, from + n), id = c => `${c.name} ${c.satellite}`, t = now();
     const user = (name, role, more = {}) => ({ name, role, approves: [], publishes: false, starts: false, enabled: 1, joined: 1, order_max: null, order_wait: null, last_order: 0, last_key: "", created: t - 4000 * HOUR, last_login: t - 30 * HOUR, profile: {}, settings: {}, ...more });
     const ask = (n, u, kind, data, hours, more = {}) => ({ id: n, user: u, kind, data, created: t - hours * HOUR, status: "new", note: "", decided_by: "", unseen: 0, edited_by: "", edited: null, started: 0, ...more });
     const work = (from, n, reason) => ({ captures: pick(from, n).map(id).sort(), methods: ["dps", "machi", "ocsmart"], mask: true, reason });
     const target = (name, lat, lon, reason) => ({ name, lat, lon, from: "2027-04-01", to: "2027-05-31", satellite: "any", times: 4, cloud: 40, reason });
-    db = { version: 4, next: 100, limits: { order_max: 20, order_wait: 30 }, users: [
+    db = { version: 5, next: 100, limits: { order_max: 20, order_wait: 30 }, users: [
       user("demo-admin", "admin"), user("demo-approver", "member", { approves: ["processing", "target"], starts: true }), user("demo-downloader", "downloader"),
       user("demo-member", "member", { profile: { full_name: "Example Member", affiliation: "Example University", position: "PhD candidate", about: "A made-up person of this demo." } }), user("demo-viewer", "viewer"),
       user("example-a", "member", { profile: { full_name: "Example Person A", affiliation: "Example Institute" } }), user("example-b", "member", { order_max: 5, order_wait: 120 }), user("example-c", "viewer", { joined: 0, last_login: null })],
     requests: [ask(7, "example-a", "processing", work(3, 3, "Spring bloom, comparison with ship data (example)."), 5), ask(6, "example-b", "target", target("Example Fjord", 63.45, 10.4, "Turbidity after snow melt (example)."), 20),
       ask(5, "demo-member", "processing", work(8, 2, "Test of the atmospheric correction methods (example)."), 30), ask(4, "demo-member", "target", target("Example Bay", 44.4, 12.6, "Coastal validation site (example)."), 60, { status: "accepted", decided_by: "demo-approver", note: "Planned for April.", unseen: 1 }),
       ask(3, "demo-member", "processing", work(12, 4, "Time series (example)."), 200, { status: "done", decided_by: "demo-approver", note: "4 of 4 captures done" }), ask(2, "example-a", "target", target("Example Lake", 60.9, 10.7, "Too small for the instrument? (example)"), 300, { status: "rejected", decided_by: "demo-approver", note: "The lake is narrower than two pixels." })],
+    ratings: all.filter(c => c.processed).slice(0, 40).filter((c, i) => i % 3 === 0).flatMap((c, i) => ["example-a", "example-b", "example-c"].slice(0, 1 + i % 3).map((who, k) => ({ user: who, capture: c.name, stars: [5, 4, 3, 4, 5, 2][(i + k) % 6], note: k === 0 && i % 2 === 0 ? ["Clear water, a useful scene (example).", "Some glint in the east (example).", "Clouds over half of it (example)."][i % 3] : "", time: t - (i + k) * 10 * HOUR }))),
     messages: [], orders: [{ id: 1, user: "demo-member", name: "Example order", created: t - 100 * HOUR, items: pick(0, 4).map(c => c.name), kinds: ["L1C", "L2A RRS ocsmart"] }],
     sets: [{ id: 1, owner: "demo-member", name: "My example dataset", description: "Made up for the demo.", everyone: 0, created: t - 400 * HOUR, changed: t - 50 * HOUR, captures: pick(0, 6).map(c => c.name).sort(), people: [{ name: "demo-approver", edit: 1 }] },
       { id: 2, owner: "demo-admin", name: "Example for everyone", description: "A published example dataset.", everyone: 1, created: t - 900 * HOUR, changed: t - 300 * HOUR, captures: pick(10, 9).map(c => c.name).sort(), people: [] }],
@@ -89,7 +90,7 @@
       return { settings: s, people: names.map(n => ({ name: n, account: known.has(n), process: used(n, days("process_period_days")), download: used(n, days("download_period_days")), month: used(n, from), own: ledger().own[n] || { quota_process_units: null, quota_download_gb: null } })), lines: newest(ledger().lines), kinds: USAGE_KINDS, limits: USAGE_LIMITS }; },
     orders: u => db.orders.filter(o => o.user === u.name), requests: u => db.requests.filter(r => r.user === u.name).map(progress), inbox: u => db.messages.filter(m => m.user === u.name),
     profile: u => ({ name: u.name, role: u.role, approves: u.approves, created: u.created, last_login: u.last_login, sessions: 1, profile: u.profile, settings: u.settings }),
-    my_data: u => ({ demo: "made-up data", ...GET.profile(u), orders: GET.orders(u), requests: GET.requests(u), messages: GET.inbox(u), datasets: sets(u).filter(s => s.mine) }),
+    my_data: u => ({ demo: "made-up data", ratings: db.ratings.filter(r => r.user === u.name), ...GET.profile(u), orders: GET.orders(u), requests: GET.requests(u), messages: GET.inbox(u), datasets: sets(u).filter(s => s.mine) }),
     decide: u => { need(u.role === "admin" || u.approves.length, "only approvers"); return db.requests.filter(r => u.role === "admin" || (u.approves.includes(r.kind) && r.user !== u.name)).map(r => ({ ...progress(r), profile: find(r.user)?.profile || {} })); },
     "admin/prune": (u, x) => { need(u.role === "admin", "only admins"); const before = db.audit.length; if (x.what === "user" || x.what === "admin") db.audit = db.audit.filter(e => e.kind !== x.what || e.time >= now() - x.days * 86400); return { deleted: before - db.audit.length }; },
     "admin/logs/actions": u => { need(u.role === "admin", "only admins"); return db.audit; },
@@ -101,7 +102,21 @@
         jobs: Object.entries(JOBS).map(([name, title]) => ({ name, title, last: now() - 7200, ...(jobs[name] || { state: "", started: null, ended: null, now: "", text: "" }) })), system: { memory_gb: 32.0, disk_tb: 10.0, queue: [], datasets: {}, pages: 0, captures: 0, processed: 0, catalog: "", locked: [], note: "The demo has no server: these numbers are examples." } };
     },
   };
+  const rateOf = (c, u) => {                   // as portal/ratings.py: everyone's average, the notes without names, one's own
+    const rows = db.ratings.filter(r => r.capture === c).sort((a, b) => b.time - a.time), own = u && rows.find(r => r.user === u.name), avg = l => Math.round(l.reduce((s, x) => s + x, 0) / l.length * 100) / 100;
+    return { capture: c, average: rows.length ? avg(rows.map(r => r.stars)) : null, count: rows.length, stars: Object.fromEntries([1, 2, 3, 4, 5].map(k => [k, rows.filter(r => r.stars === k).length])),
+      notes: rows.filter(r => r.note).map(r => ({ stars: r.stars, note: r.note, time: r.time, mine: !!u && r.user === u.name })), mine: own ? { stars: own.stars, note: own.note } : null };
+  };
+  GET.ratings = u => { const all = {}; for (const r of db.ratings) (all[r.capture] ||= []).push(r.stars);
+    return { ratings: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [Math.round(v.reduce((s, x) => s + x, 0) / v.length * 100) / 100, v.length]])), mine: u ? Object.fromEntries(db.ratings.filter(r => r.user === u.name).map(r => [r.capture, r.stars])) : {}, }; };
   const POST = {
+    "ratings/set": (u, d) => { need(Number.isInteger(d.stars) && d.stars >= 0 && d.stars <= 5, "stars: 1 to 5, or 0 to take it back"); db.ratings = db.ratings.filter(r => !(r.user === u.name && r.capture === d.capture));
+      if (d.stars) db.ratings.push({ user: u.name, capture: d.capture, stars: d.stars, note: String(d.note || "").trim().slice(0, 300), time: now() }); return rateOf(d.capture, u); },
+    "requests/delete": (u, d) => { const r = request(d.id); need(u.role === "admin" || u.approves.includes(r.kind), "no such request of those you answer"); need(!["queued", "running"].includes(r.status), `it is ${r.status}: take it out of the queue or let it end first`); db.requests = db.requests.filter(x => x !== r); },
+    "favourites/set": (u, d) => {                // as Accounts.favourites: the private dataset "Favourites", made at the first heart
+      let s = db.sets.find(x => x.owner === u.name && x.name === "Favourites"); if (!s && !d.on) return { ok: true, id: null };
+      if (!s) { s = { id: ++db.next, owner: u.name, name: "Favourites", description: "Captures with a heart (♥ Favourite). Only you see it, unless you share it.", everyone: 0, created: now(), changed: now(), captures: [], people: [] }; db.sets.unshift(s); }
+      const f = new Set(s.captures); for (const c of d.captures || []) d.on ? f.add(c) : f.delete(c); s.captures = [...f].sort(); s.changed = now(); return { ok: true, id: s.id }; },
     logout: () => { become("visitor"); },
     profile: (u, d) => { u.profile = Object.fromEntries(Object.entries(d).filter(([, v]) => v)); }, settings: (u, d) => { u.settings = d; },
     delete_me: u => { need(u.role !== "admin", "admins cannot delete their own account"); gone(u); become("visitor"); },
@@ -158,7 +173,8 @@
   async function api(action, data) {
     await open(); tick(); const u = who();
     if (!data && action.startsWith("admin/log/")) { need(u?.role === "admin", "only admins"); return { text: "2026-12-01 12:00:00 INFO: an example of a log\n2026-12-01 12:00:09 INFO: done\n" }; }
-    if (!data) { need(GET[action], "not in the demo"); need(u || ["me", "sets"].includes(action), "sign in first"); return clone(GET[action](u)); }
+    if (!data && action.startsWith("ratings/")) return clone(rateOf(decodeURIComponent(action.slice(8)), u));
+    if (!data) { need(GET[action], "not in the demo"); need(u || ["me", "sets", "ratings"].includes(action), "sign in first"); return clone(GET[action](u)); }
     if (["login", "join", "password"].includes(action)) throw new Refused("The demo has no passwords: choose who you are at the top.");
     if (action === "ask_account") { need(db.asking, "accounts cannot be asked for here"); const steps = ["viewer", "downloader", "member"], role = u ? steps[steps.indexOf(u.role) + 1] : steps[0]; need(role && (!u || steps.includes(u.role)), "your account may do that already"); need((data.reason || "").trim(), "please say what you want to do with it"); db.asks = db.asks.filter(a => !(u && a.name === u.name)); db.asks.push({ id: ++db.next, has: !!u, now: null, name: u ? u.name : data.name, role, full_name: data.full_name || "", affiliation: data.affiliation || "", contact_email: data.contact_email || "", reason: data.reason.trim(), created: now() }); tell(["demo-admin"], u ? `${u.name} asks to become ${role}` : `${data.full_name} asks for an account (${role})`, "#/admin/users"); store(); return { ok: true }; }
     need(u, "sign in first"); const f = POST[action]; need(f || action.startsWith("admin/"), "not in the demo");

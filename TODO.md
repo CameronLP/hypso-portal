@@ -210,17 +210,60 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 55. **Map controls harmonized again** (done 2026-12-02: the bar above the other maps has Map, Captures, Tools and Places, named and filled like the folds of Explore's View and Places tabs) (follow-up of 20 and 23): Explore's View tab now has folds (On the map, Map, Pictures, Captures,
    Tools) while the other maps (home, capture page, Request a target, Process captures, Pins and regions) have the bar above the map
    (Show, Go to, globe, base map). Same names, order and choices everywhere; maybe one side panel for all maps.
-56. **Top bar buttons on the right of one height** (the user again, 2026-12-02, after 51 was done for the right side bar's header):
+56. **Top bar buttons on the right of one height** (done 2026-12-02, to be checked in a browser: the four of 2.3rem; links styled as buttons now have the padding and line height of buttons everywhere; the basket is an icon with its count) (the user again, 2026-12-02, after 51 was done for the right side bar's header):
    check the site's top bar (Basket, Inbox, the name) and Explore's top bar; make them one height.
-57. **Pins set by accident** (right click done 2026-12-02: it opens a small popup "Add a pin here"; NOT WORKING yet, the user 2026-12-02: the pin's popup on the map as an editor (name, colour, Save, Delete; `pinPopup` in site/app.js), clicking a pin does not give a working editor; find out why, in a browser): a right click on a map sets a pin at once, which is easy to do by mistake. Make the new pin easy
+57. **Pins set by accident** (right click done 2026-12-02: it opens a small popup "Add a pin here"; popup editor fixed 2026-12-02, to be checked in a browser: the pin's own click stopped the map's click that opens the popup, and Save read the form's name, not the field; was NOT WORKING, the user 2026-12-02: the pin's popup on the map as an editor (name, colour, Save, Delete; `pinPopup` in site/app.js), clicking a pin does not give a working editor; find out why, in a browser): a right click on a map sets a pin at once, which is easy to do by mistake. Make the new pin easy
    to take back (a small "Pin set: Undo" note, or a right click opens a menu "Add a pin here"), and let a pin be changed
    (name, colour, delete) from its popup on the map, not only from the side bar.
 58. **Pins show through the globe**: the markers of pins (HTML markers) stay visible on the far side of the 3D globe; hide
-   those behind it (MapLibre's marker occlusion, or draw pins as a layer).
+   those behind it (MapLibre's marker occlusion, or draw pins as a layer). The same for the "my location" dot and the
+   place markers (2026-12-03). Maybe a setting in Tools, View: "Show markers behind the globe" (off by default).
 59. **My location under the compass**: in Explore, the "my location" button as a map control under the zoom and compass
    (top right), not only in Show, Tools.
-60. **Gallery from off-nadir angles**: in the 3D globe view of the gallery, an option to look at each capture from an angle
+60. **Gallery from off-nadir angles** (done 2026-12-03, to be checked in a browser: Angle straight down, 30°, 45°, 60°; Looking north up, sun behind you, toward the sun (the sun's azimuth from the capture's time and place), or orbit around it while it is shown; back to straight down on leaving): in the 3D globe view of the gallery, an option to look at each capture from an angle
    (pitch, and bearing along the track or from the sun), not only straight down.
+61. **PRIORITY: the basket with my processing requests** (the user, 2026-12-02; first pass done 2026-12-02, to be checked in a browser):
+   one page, Basket and requests (`#/basket`): the basket, then My requests (processing and targets, with their answers, start,
+   edit and withdraw), then the saved orders. Messages about one's own requests link there (`#/basket?requests`).
+62. **User pages reorganized** (the user, 2026-12-02; first pass done 2026-12-02 with 61): separate pages for (a) the account
+   itself: Usage, Profile, Settings (`#/account/...`); (b) Pins and regions (`#/account/places`); (c) orders, sent requests and
+   the basket (61); (d) answering requests, for approvers and admins (`#/account/answer`; messages to approvers link there);
+   (e) for admins, managing the portal (`#/admin`). The user menu is grouped the same way. Old links (`#/account/requests`,
+   `#/account/orders`, `#/decide`) still work.
+63. **Ratings of captures by users** (the user, 2026-12-02; done 2026-12-02: 1 to 5 stars and a note, the average of everyone and the notes without names shown to all; capture page, Explore details, table column, filter, Top rated on the home page; `portal/ratings.py`): a qualitative rating that signed-in people give a capture (for
+   example 1 to 5 stars, or good / usable / poor, with an optional short note: clouds, glint, striping, a useful scene). Shown on
+   the capture page and in Explore (average and count), usable as a filter and a sort. One rating per person and capture,
+   changeable; kept in the account database, in "Download everything kept about me" and removed with the account. To decide:
+   the scale, whether others' notes are shown, and how it relates to the automatic quality flags.
+64. **Favourite captures** (the user, 2026-12-02; done 2026-12-02: a heart, own table `favourites`, in the browser without an account and moved in at sign-in; `#/favourites`, Explore filter, table column): a star on a capture (capture page, details side bar, list and table) that
+   keeps it in a list of favourites in the account (in the browser without one, like pins). A Favourites filter in Explore, a
+   page or section with them (perhaps beside Pins and regions), and Add to basket or To dataset from there. Maybe the same as
+   a private dataset "Favourites"; decide whether to reuse datasets or keep a separate table.
+65. **Remove requests in Answer requests** (the user, 2026-12-02; done 2026-12-03: Remove, with a confirmation, not while queued or running; logged): who answers requests (approvers of that kind, admins) can
+   remove processing and target requests from the list (finished, denied, withdrawn, or test entries), with a confirmation.
+66. **Buttons of a processing request** (the user, 2026-12-02; done 2026-12-03: one row of one height, Queue, Run now, Edit, Withdraw, Remove): Queue, Run now in the background and Edit are laid out
+   badly: one row, one height, the main action first.
+67. **Explode view: size of the items** (the user, 2026-12-03): when several captures at a place are spread out (the explode
+   view), an option to make their pictures larger or smaller (a slider or + and -, kept in the browser).
+68. **"Side bar" renamed "Tools"** (the user, 2026-12-03; done 2026-12-03): the button above Explore's map that shows or hides the left side bar.
+69. **Terrain under the off-nadir views** (the user, 2026-12-03; after 60): a digital elevation model so that mountains stand
+   up when the gallery or the map is tilted. MapLibre draws terrain from a raster-DEM source (`map.setTerrain`, terrain-RGB or
+   Terrarium tiles, with hillshade). To decide: which DEM (Copernicus GLO-30 or GLO-90, SRTM, MapTiler or AWS Terrain Tiles
+   need the internet; bundling tiles for the places of the captures keeps it offline), whether the captures' pictures drape on
+   it (they are image sources: check that MapLibre drapes them on terrain, on the globe too), and the cost in memory.
+70. **Clouds in 3D, with their shadows** (the user, 2026-12-03; after 69): in the tilted views, lift the cloudy pixels of a
+   capture (its cloud mask) to a cloud height, so that they float above the ground, and draw their shadow on the ground
+   shifted by the sun's position (solar zenith and azimuth of the capture: shadow offset = height x tan(zenith), away from
+   the sun). Needs: the cloud mask as a picture per capture (made with the analysis), a cloud height (a fixed 1 to 3 km, or
+   from the cloud's own shadow where it can be seen), and a way to draw a lifted layer (a custom WebGL layer or
+   fill-extrusion of the mask's polygons; MapLibre image layers cannot be lifted). Start with the shadow, which is flat.
+71. **Sub-ratings: what people saw** (the user, 2026-12-03): besides the stars, a few qualitative aspects that people tick when
+   they rate, used only to filter (not in the main rating): for example clouds (none, some, many), sun glint, striping or noise,
+   georeferencing off, smoke or haze, ice, and what is interesting (a bloom, sediment plumes, a ship wake, a front). Stored with
+   the rating (a JSON column `aspects` in `ratings`); per capture, an aspect counts when most of those who rated it ticked it
+   (or at least two people). Explore, Filters, Ratings: a choice per aspect ("seen by users: glint" / "no glint"). Effort: a
+   few hours (one column, chips in the rating panel, the tally, the filters); the list of aspects is the decision to make,
+   and those that the automatic flags already measure (cloud %, corrupted lines) are better left to them.
 
 ## Public repository
 

@@ -409,3 +409,19 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .minefold .sw { flex:none; width:.8rem; height:.8rem; border-radius:50%; border:1px solid #0004; }
 .minefold .mineedit { margin:0 .35rem .4rem; border:0; padding:.2rem 0 0; background:none; }
 .minemap .lmap { min-height:420px; } .minemap { margin:.4rem 0 1rem; }
+/* Request a target and Process captures: the map (and picture) on the left stays in view; the list or form on the right */
+.pickpage { max-width:1500px; }
+.pickgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:1rem; align-items:start; }
+.pickside { position:sticky; top:.5rem; } .pickside > .card { margin:0; }
+.pickmain { display:grid; gap:1rem; min-width:0; } .pickmain > .card, .pickmain > details { margin:0; }
+.pickside .prevcard { margin-top:0; } .pickside .pvbox { grid-template-columns:minmax(0,1fr); gap:.6rem; }
+.pickside .pvpic { min-height:160px; } .pickside .pvpic img { max-height:32vh; } .pickside .pvmap .lmap { min-height:min(46vh, 460px); } .pickside .pickmap .lmap { min-height:min(70vh, 640px); }
+#find select[name=mine], #find select[name=km] { min-width:0; }
+.reqgroups fieldset.card { margin:0; padding:.7rem .9rem .9rem; } .reqgroups legend { font-weight:600; padding:0 .3rem; }
+.pair.three { grid-template-columns:repeat(3, minmax(0,1fr)); }
+@media (max-width:900px) { .pickgrid { grid-template-columns:minmax(0,1fr); } .pickside { position:static; } .pair.three { grid-template-columns:minmax(0,1fr); } }
+.pickpage form, .account.wide.pickpage form { max-width:none; }
+.pickpage form .pair, .pickpage #find { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px,1fr)); gap:.5rem .6rem; align-items:end; }
+.pickpage form .pair.three { grid-template-columns:repeat(3, minmax(0,1fr)); }
+.pickpage #find .check { grid-column:1 / -1; }
+@media (max-width:900px) { .pickpage form .pair.three { grid-template-columns:minmax(0,1fr); } }

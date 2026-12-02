@@ -189,8 +189,8 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    (a message in the inbox when a new capture covers it; checked when the catalog's footprints change, each capture told once;
    hidden datasets respected). Account, Pins and regions: two tables with captures there and the newest, CSV, GeoJSON import
    and export. Request a target: take a pin or a region (its middle). Explore filter `mine=<id>`: captures over it.
-   Still open: in Request processing, the captures on the HYPSO servers over a pin or region (they have no footprints yet);
-   matchups there; e-mail for watching (with the e-mail notices of the inbox).
+   Process captures filters by them (done 2026-12-02): footprint for captures processed here, else the target point within
+   0 to 250 km (the servers' captures have no footprints yet). Still open: matchups there; e-mail for watching (with the e-mail notices of the inbox).
 49. **Regions of interest** (done 2026-12-02, see 48): rectangles (two clicks) and polygons (clicks, a double click or Enter
    ends it) drawn with an editor of our own on MapLibre: corners dragged, the small dots between add one, a right click takes
    one away. Used as the area filter (captures whose footprint overlaps) and watched like pins. Areas across 180° are refused.

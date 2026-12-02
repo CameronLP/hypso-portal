@@ -14,6 +14,8 @@ import threading
 import time
 from pathlib import Path
 
+import yaml
+
 from portal.accounts import CAPTURE, AccountError
 from portal.admin import free_gb
 
@@ -31,8 +33,8 @@ processing:
 
 
 class Runs:
-    def __init__(self, tree: Path, root: Path, accounts):
-        self.tree, self.root, self.accounts = Path(tree), Path(root), accounts
+    def __init__(self, tree: Path, root: Path, accounts, usage=None):
+        self.tree, self.root, self.accounts, self.usage = Path(tree), Path(root), accounts, usage
         self.lock = threading.Lock()
 
     def folder(self, request: int) -> Path:
@@ -51,17 +53,16 @@ class Runs:
             lines = (self.folder(request) / "captures.txt").read_text().split("\n")
         except OSError:
             return out
-        for line in lines:
-            if not line:
-                continue
-            name = line.split()[0]
-            try:
-                steps = json.loads((self.root / "library/standard/captures" / name / "state.json").read_text())
-                statuses = {k: v.get("status") for k, v in steps.items()}
-                out[name] = ("failed" if "failed" in statuses.values() else "done" if statuses.get("record") == "done" else "started")
-            except (OSError, ValueError, AttributeError):
-                out[name] = "waiting"
-        return out
+        return {line.split()[0]: self.status(line.split()[0]) for line in lines if line.strip()}
+
+    def status(self, name: str) -> str:
+        """Of one capture in the library: "done" | "failed" | "started" | "waiting"."""
+        try:
+            steps = json.loads((self.root / "library/standard/captures" / name / "state.json").read_text())
+            statuses = {k: v.get("status") for k, v in steps.items()}
+            return "failed" if "failed" in statuses.values() else "done" if statuses.get("record") == "done" else "started"
+        except (OSError, ValueError, AttributeError):
+            return "waiting"
 
     def prepare(self, request: dict) -> Path:
         """The request's folder, ready to run."""
@@ -146,6 +147,16 @@ class Runs:
             return False
         return True
 
+    def units(self, request: dict) -> tuple[int, int]:
+        """(processing units, captures) of a request: its captures not processed yet x the methods of the profile it runs with
+        (captures already done, by an earlier try or for someone else, are not charged)."""
+        captures = sum(self.status(c.split()[0]) != "done" for c in request["data"].get("captures", []))
+        try:
+            methods = len(yaml.safe_load((self.tree / "profiles/standard.yaml").read_text()).get("methods") or [])
+        except (OSError, yaml.YAMLError, AttributeError):
+            methods = 3
+        return captures * max(methods, 1), captures
+
     def follow(self) -> None:
         """Bring the requests' status in line with their runs, and tell the people."""
         for r in self.accounts.requests():
@@ -160,8 +171,14 @@ class Runs:
             elif state in ("done", "failed"):
                 good = n["done"] == len(done) and done
                 self.accounts.run_status(r["id"], "done" if good else "failed", "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step")
+                total = len(r["data"].get("captures", []))
+                lost = total - n["done"]
+                if lost > 0 and self.usage is not None:             # the captures that were not processed: given back
+                    self.usage.refund_process(r["user"], lost, f"request {r['id']}", f"{lost} of {total} captures not processed")
             elif state == "cancelled":
                 self.accounts.run_status(r["id"], "accepted", "taken out of the queue")
+                if self.usage is not None:
+                    self.usage.refund_process(r["user"], None, f"request {r['id']}", "taken out of the queue")
 
     def follow_forever(self, seconds: float = 20) -> None:
         while True:

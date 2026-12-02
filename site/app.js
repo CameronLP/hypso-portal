@@ -1337,7 +1337,7 @@ async function inboxPage() {
 }
 async function whoAmI() {
   const before = state.user?.name;
-  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.scripts = me ? !!me.scripts : true; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
+  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.scripts = me ? !!me.scripts : true; state.metered = !!me?.metered; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
   document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in"; userMenu();
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
@@ -1761,6 +1761,67 @@ async function logTab(el, options, sub = "processing") {
     fillJobs(main); if ($("#scans")) $("#scans").onchange = e => fillJobs(e.target.checked ? list : main);
   } else dataSheet(sheet, ["UTC", "Who", "Action", "Detail", "As"], list.map(x => [new Date(x.time * 1000).toISOString().slice(0, 19).replace("T", " "), x.admin, x.action, x.detail, x.kind === "admin" ? "admin or approver" : "person"]), { name: "actions", group: 4 });
 }
+// ---------------------------------------------------------------- usage: quota, credits and statements (statements only, not invoices)
+const USAGE_SETTINGS = [["usage_period_days", "Period of the quotas", "days, counted back from now"], ["quota_process_units", "Processing quota", "units (captures × methods) in the period; 0: none"], ["quota_download_gb", "Download quota", "GB in the period; 0: none"], ["process_cooldown_min", "Wait between two processing runs", "minutes; 0: none"], ["price_process_unit", "Price of a processing unit", "credits; 0: free"], ["price_download_gb", "Price of a GB downloaded", "credits; 0: free"]];
+const fmtCredits = v => v == null ? "" : (+v).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usageWhen = t => new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ");
+const usageUse = x => x.kind === "download" || x.bytes ? size(x.bytes) : x.units ? `${+(+x.units).toFixed(3)} units, ${x.captures} captures` : "";
+const usageRows = (lines, kinds, who = false) => lines.map(x => [usageWhen(x.time), ...(who ? [x.who] : []), kinds[x.kind] || x.kind, x.ref, usageUse(x), x.detail, x.credits ? Math.round(x.credits * 100) / 100 : "", x.by]);
+const usageHead = (who = false) => ["UTC", ...(who ? ["Who"] : []), "Kind", "Reference", "Use", "Detail", "Credits", "By"];
+const usageMeter = (n, of) => { if (!of) return ""; const f = Math.min(1, n / of); return `<span class="meter" title="${Math.round(100 * f)}%"><i class="${f >= 1 ? "bad" : f > .8 ? "warn" : "ok"}" style="width:${(100 * f).toFixed(1)}%"></i></span>`; };
+// Account, Usage: what one used, the quota left, the balance, and the statements of the months
+async function usageTab(el) {
+  const at = location.hash, a = await api("usage"); if (location.hash !== at) return;
+  const q = a.quota, u = a.used, priced = a.prices.process_unit || a.prices.download_gb, gbUsed = u.bytes / 1e9;
+  const stat = (v, t, extra = "") => `<div class="stat"><b>${v}</b><span>${t}</span>${extra}</div>`;
+  el.innerHTML = `<p class="mute">What you used of the processing and the downloads of data files (pictures are not counted), in the last ${a.period_days} days.${a.exempt ? " Admins are not limited; their use is recorded like everyone's." : ""}</p>
+    <div class="stats">${stat(`${+(+u.units).toFixed(3)}${q.process_units && !a.exempt ? ` / ${q.process_units}` : ""}`, "processing units (captures × methods)", a.exempt ? "" : usageMeter(u.units, q.process_units))}${stat(u.runs, "processing runs")}${stat(`${gbUsed.toFixed(2)}${q.download_gb && !a.exempt ? ` / ${q.download_gb}` : ""} GB`, "downloaded", a.exempt ? "" : usageMeter(gbUsed, q.download_gb))}${stat(u.captures, "captures downloaded")}${priced || a.balance ? stat(fmtCredits(a.balance), "credits") : ""}</div>
+    <p class="small">${a.exempt ? "" : `${q.process_units ? `Processing: at most ${q.process_units} units in ${a.period_days} days.` : "Processing: no quota."} ${q.download_gb ? `Downloads: at most ${q.download_gb} GB in ${a.period_days} days.` : "Downloads: no quota."} `}${priced ? `Prices: ${fmtCredits(a.prices.process_unit)} credits a processing unit, ${fmtCredits(a.prices.download_gb)} a GB downloaded.` : "Processing and downloads are free."}${a.cooldown_until ? ` <b>Your next processing run can start from ${usageWhen(a.cooldown_until)} UTC.</b>` : ""} Processing is counted when it starts, for whoever asked for it; captures that fail are given back.</p>
+    <h2>Statements</h2>${a.months.length ? `<p>${a.months.map(m => `<a class="button" href="#/statement/${encodeURIComponent(state.user.name)}/${m}">${m}</a>`).join(" ")}</p><p class="mute small">A statement of use for each month, to print or save as PDF. Statements only, not invoices.</p>` : "<p class='mute'>None yet: nothing used.</p>"}
+    <h2>Recent use</h2><div id="uselines"></div>`;
+  if (a.lines.length) dataSheet($("#uselines", el), usageHead(), usageRows(a.lines, a.kinds), { name: `usage_${state.user.name}`, group: 1 }); else $("#uselines", el).innerHTML = "<p class='mute'>Nothing yet.</p>";
+}
+// A statement of one person and month, to print; from the account (one's own) or from management (anyone's)
+async function statementPage(name, month) {
+  if (!state.user) return signIn();
+  const at = location.hash, back = state.user.name === name ? "#/account/usage" : "#/admin/usage"; let s;
+  try { s = await api(`statement/${encodeURIComponent(name)}/${encodeURIComponent(month)}`); } catch (e) { page.innerHTML = `<div class="home info"><h1>Statement</h1><p class="problem">${esc(e.message)}</p><p><a href="${back}">Usage</a></p></div>`; return; }
+  if (location.hash !== at) return;
+  const u = s.used, totals = Object.entries(s.totals).filter(([, v]) => v);
+  page.innerHTML = `<div class="home info statement"><div class="row noprint"><a href="${back}">← Usage</a><button type="button" class="primary" id="print">Print or save as PDF</button></div>
+    <div class="row stmthead"><div><h1>Statement of use</h1><p><b>A statement, not an invoice:</b> nothing is to be paid on the basis of it.</p></div><p class="right small">HYPSO Data Portal<br>${esc(LAB)}<br>${esc(HOME)}</p></div>
+    ${table([["Reference", s.reference], ["Account", s.who], ["Month", `${s.month} (UTC)`], ["Made", `${usageWhen(s.made)} UTC`]])}
+    <h2>Use</h2><p>Processing: ${+(+u.units).toFixed(3)} units in ${u.runs} run${u.runs === 1 ? "" : "s"}. Downloads: ${size(u.bytes) || "0 kB"}, ${u.files} file${u.files === 1 ? "" : "s"} of ${u.captures} capture${u.captures === 1 ? "" : "s"}.</p>
+    <h2>Credits</h2>${table([["Balance at the start", fmtCredits(s.opening)], ...totals.map(([k, v]) => [s.kinds[k] || k, fmtCredits(v)]), ["Balance at the end", fmtCredits(s.closing)]], ["", "Credits"])}
+    <h2>Lines</h2>${s.lines.length ? table(usageRows(s.lines, s.kinds), usageHead()) : "<p class='mute'>Nothing in this month.</p>"}</div>`;
+  document.title = `${s.reference} - HYPSO Data Portal`; $("#print").onclick = () => window.print();
+}
+// Management, Usage: limits and prices, each person's use, balance and own quota, credits, the whole ledger
+async function usageAdmin(el, act) {
+  const at = location.hash, d = await api("admin/usage"); if (location.hash !== at) return;
+  const s = d.settings, month = new Date().toISOString().slice(0, 7), gb = b => (b / 1e9).toFixed(2), n = v => +(+v).toFixed(3);
+  const own = (p, k, t) => p.account ? `<input type="number" min="0" max="${d.limits[k][1]}" step="1" data-own="${k}" value="${p.own[k] ?? ""}" placeholder="${s[k] || "none"}" aria-label="${t} of ${esc(p.name)}">` : "";
+  el.innerHTML = `<p class="mute">Processing (captures × methods of the profile, counted when a run starts, for whoever asked; captures that fail are given back) and downloads of data files (pictures are not counted, nor asking whether a file may be downloaded) are recorded for everyone. Quotas and prices hold for everyone but admins. Credits count only when a price is above 0; nobody can buy them here: admins grant them. Statements are statements of use, not invoices.</p>
+    <form id="useset"><h2>Quotas and prices</h2><div class="usegrid">${USAGE_SETTINGS.map(([k, t, x]) => `<label>${t}<span class="row nowrap"><input type="number" name="${k}" min="${k === "usage_period_days" ? 1 : 0}" max="${d.limits[k][1]}" step="1" value="${s[k]}" required><span class="mute small">${x}</span></span></label>`).join("")}</div><p class="problem" role="status"></p><button class="primary">Save</button></form>
+    <h2>People</h2><p class="mute small">In the period (${s.usage_period_days} days) and in ${month}. A person's own quota replaces the default above; empty: the default.</p>
+    <div class="scroll"><table class="usepeople"><thead><tr><th>Name</th><th>Units, period</th><th>GB, period</th><th>Units, month</th><th>GB, month</th><th>Credits</th><th>Own processing quota</th><th>Own download quota (GB)</th><th>Statement</th></tr></thead><tbody>${d.people.map(p => `<tr data-name="${esc(p.name)}"><td>${esc(p.name)}${p.account ? "" : ' <span class="mute small">(no account)</span>'}</td><td class="n">${n(p.period.units)}</td><td class="n">${gb(p.period.bytes)}</td><td class="n">${n(p.month.units)}</td><td class="n">${gb(p.month.bytes)}</td><td class="n">${fmtCredits(p.balance)}</td><td>${own(p, "quota_process_units", "Processing quota")}</td><td>${own(p, "quota_download_gb", "Download quota")}</td><td><input type="month" value="${month}" aria-label="Month of the statement of ${esc(p.name)}"> <button type="button" class="small" data-stmt>Open</button></td></tr>`).join("")}</tbody></table></div>
+    <form id="grant" class="row save"><b>Credits:</b><select name="name" aria-label="To whom" required>${d.people.filter(p => p.account).map(p => `<option>${esc(p.name)}</option>`).join("")}</select><input type="number" name="credits" step="any" required placeholder="Credits (negative: take away)" aria-label="Credits"><input name="note" maxlength="500" placeholder="Note, shown on the statement" aria-label="Note"><button>Grant</button><span class="problem" role="alert"></span></form>
+    <h2>Ledger</h2><p class="mute small">Every line, newest first (5000 at most here). Lines are never changed or deleted; corrections are new lines.</p><div id="ledger"></div>`;
+  onForm($("#useset", el), async f => { const v = Object.fromEntries(USAGE_SETTINGS.map(([k]) => [k, Math.round(+f[k])])); const was = s.price_process_unit || s.price_download_gb; if (!was && (v.price_process_unit || v.price_download_gb) && !confirm("Set a price?\n\nFrom now on, people without enough credits cannot process or download data files, and visitors without an account cannot download data files at all.")) return; await api("admin/usage_settings", v); await whoAmI(); await adminPage("usage"); $("#useset .problem").textContent = "Saved."; });
+  onForm($("#grant", el), async f => { const c = +f.credits; if (!c) throw Error("credits: a number other than 0"); if (!confirm(`${c > 0 ? "Grant" : "Take away"} ${fmtCredits(Math.abs(c))} credits ${c > 0 ? "to" : "from"} ${f.name}?`)) return; await api("admin/grant", { name: f.name, credits: c, note: f.note }); await adminPage("usage"); });
+  el.querySelectorAll("tr[data-name]").forEach(tr => { const name = tr.dataset.name, v = k => { const i = $(`[data-own=${k}]`, tr); return !i || i.value === "" ? null : Math.round(+i.value); };
+    tr.querySelectorAll("[data-own]").forEach(i => i.onchange = () => act("usage_limits", { name, quota_process_units: v("quota_process_units"), quota_download_gb: v("quota_download_gb") }, async () => { await whoAmI(); adminPage("usage"); }));
+    $("[data-stmt]", tr).onclick = () => { const m = $("input[type=month]", tr).value; if (m) location.hash = `#/statement/${encodeURIComponent(name)}/${m}`; }; });
+  if (d.lines.length) dataSheet($("#ledger", el), usageHead(true), usageRows(d.lines, d.kinds, true), { name: "usage", group: 2 }); else $("#ledger", el).innerHTML = "<p class='mute'>Nothing yet.</p>";
+}
+// with quotas or prices set, a data file is asked about first, so that a refusal is a message and not a file of the error
+document.addEventListener("click", async e => {
+  const a = e.target.closest?.('a[href^="files/"]'); if (!a || !state.metered || demo || a.dataset.asked || e.button || e.ctrlKey || e.metaKey) return;
+  if (a.getAttribute("href").split("/")[3] === "images") return;
+  e.preventDefault(); e.stopPropagation();
+  const r = await fetch(a.getAttribute("href") + "?check").catch(() => null), out = r ? await r.json().catch(() => ({})) : {};
+  if (r && r.ok) { a.dataset.asked = "1"; a.click(); delete a.dataset.asked; } else alert(`This file cannot be downloaded now: ${out.error || "the portal did not answer"}.`);
+}, true);
 // what can do harm, or takes the machine's time, is asked about first
 const HEAVY = { places_1: "Ask the HYPSO-1 capture server for the places of its captures?\n\nOne small request for each capture not known yet, at most as many a minute as set here. The first run asks for all of them.", places_2: "Ask the HYPSO-2 capture server for the places of its captures?\n\nOne small request for each capture not known yet, at most as many a minute as set here. The first run asks for all of them.", reindex: "Rebuild the whole catalog?\n\nEvery capture is read again. It takes long, loads the disk while captures are processed, and the portal shows the old catalog until it is done.", all: "Rescan everything?\n\nIt reads the whole library and may take many minutes. Processing goes on, but slower.", pages: "Make analysis pages?\n\nIt needs much memory and slows down processing that is running.", renders: "Make the pictures of products that are missing?\n\nAbout 5 seconds per capture, while processing runs." };
 const PERMISSION_NAMES = { view: "view", download: "download", order: "order", request: "request", datasets: "make datasets", publish: "publish datasets", approve_processing: "approve processing", approve_target: "approve targets", start_processing: "start processing", admin: "admin" };
@@ -1769,7 +1830,7 @@ const ROLE_HELP = { admin: "Admins can do everything here: change and remove acc
 const permsOf = u => u.permissions || [...(PRESET_PERMISSIONS[u.role] || []), ...(typeof u.approves === "string" ? u.approves.split(" ") : u.approves || []).filter(Boolean).map(k => "approve_" + k), ...(u.publishes ? ["publish"] : []), ...(u.starts ? ["start_processing"] : [])];
 async function adminPage(tab = "overview", sub) {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Management</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
-  const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["datasets", "Datasets"], ["jobs", "Rescan"], ["system", "State"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
+  const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["datasets", "Datasets"], ["jobs", "Rescan"], ["system", "State"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
   const d = await api("admin"); if (location.hash !== at) return;
   page.innerHTML = `<div class="home info wideinfo"><nav class="tabs" aria-label="Management">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>Management</h1><p class="problem" role="alert"></p><div id="adm"></div></div>`;
   document.title = "Management - HYPSO Data Portal";
@@ -1816,7 +1877,8 @@ async function adminPage(tab = "overview", sub) {
   } else if (tab === "system") {
     const s = d.system;
     el.innerHTML = table([["Captures in the catalog", `${s.captures}, ${s.processed} processed`], ["Catalog built", when(s.catalog)], ["Analysis pages", s.pages], ["Memory free (GB)", s.memory_gb], ["Disk free (TB)", s.disk_tb], ["Being processed now", (s.locked || []).join(", ") || "none"], ["Queue", s.queue.join("; ") || "empty"]]) + Object.entries(s.datasets).map(([n, l]) => `<h3>${esc(n)}</h3><pre>${esc(l.join("\n"))}</pre>`).join("") + (s.note ? `<p class="mute">${esc(s.note)}</p>` : "");
-  } else await logTab(el, d.options, sub);
+  } else if (tab === "usage") await usageAdmin(el, act);
+  else await logTab(el, d.options, sub);
 }
 // The first page of management: numbers of captures, processing, accounts and requests at a glance
 async function adminOverview(el, d, at) {
@@ -1901,7 +1963,7 @@ function manageTable(el, list, kind) {
 }
 async function account(tab = "requests") {
   if (!state.user) return signIn();
-  const tabs = [["requests", "Requests"], ["orders", "Saved orders"], ["profile", "Profile"], ["settings", "Settings"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
+  const tabs = [["requests", "Requests"], ["orders", "Saved orders"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
   const at = location.hash, u = state.user, [me, orders, requests, decide] = await Promise.all([api("profile"), tab === "orders" ? api("orders") : [], tab === "requests" ? api("requests") : [], tab === "requests" && (u.approves.length || u.role === "admin") ? api("decide") : []]);
   if (location.hash !== at) return;
   const p = me.profile;
@@ -1919,6 +1981,8 @@ async function account(tab = "requests") {
     el.innerHTML = orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>";
     el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); });
     el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("orders/delete", { id: +b.dataset.del }); account("orders"); });
+  } else if (tab === "usage") {
+    await usageTab(el);
   } else if (tab === "profile") {
     el.innerHTML = `<p class="mute">All optional. Shown to admins, and to the people who decide on your requests.</p><form id="prof">${PROFILE_FIELDS.map(([k, t, type, auto, n]) => `<label for="p-${k}">${t}</label><input id="p-${k}" name="${k}" type="${type}" autocomplete="${auto}" maxlength="${n}" value="${esc(p[k])}">`).join("")}<label for="p-about">About you and your use of the data</label><textarea id="p-about" name="about" rows="4" maxlength="500">${esc(p.about)}</textarea><p class="problem" role="status"></p><button class="primary">Save profile</button></form>`;
     onForm($("#prof"), async f => { await api("profile", f); const form = $("#prof"); await account("profile"); said($("#prof") || form, "Saved."); });
@@ -2136,6 +2200,7 @@ function route() {
   else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/requests");
   else if (p[0] === "admin") adminPage(p[1], p[2]);
   else if (p[0] === "account") account(p[1]);
+  else if (p[0] === "statement" && p[1] && p[2]) statementPage(p[1], p[2]);
   else if (p[0] === "ask") askPage();
   else if (p[0] === "request" && p[1] === "edit") editRequest(p[2]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();
@@ -2183,7 +2248,7 @@ function userMenu() {
   a.innerHTML = `${esc(u.name)} <span class="caret" aria-hidden="true">▾</span>`;
   const n = u.inbox || 0, item = (h, t, x = "") => `<a role="menuitem" href="${h}">${t}${x}</a>`;
   m.innerHTML = `<div class="who-head"><b>${esc(u.name)}</b><span class="mute small">${esc(u.role)}</span></div>`
-    + item("#/account/requests", "My requests", u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") + item("#/account/orders", "Saved orders") + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "")
+    + item("#/account/requests", "My requests", u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") + item("#/account/orders", "Saved orders") + item("#/account/usage", "Usage") + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "")
     + item("#/account/profile", "Profile") + item("#/account/settings", "Settings")
     + (u.role === "admin" ? `<hr>${item("#/admin", "Manage the portal")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;
   a.onclick = e => { e.preventDefault(); showUserMenu(m.hidden); };

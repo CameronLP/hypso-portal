@@ -8,6 +8,7 @@ import pytest
 from portal import runs as module
 from portal.accounts import AccountError, Accounts
 from portal.runs import Runs
+from portal.usage import Usage
 
 ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2", "oslo_2025-03-05T10-38-05Z HYPSO-1"], "methods": ["dps"], "reason": "x"}
 
@@ -124,3 +125,30 @@ def test_a_run_that_died_is_noticed(made):
     os.utime(root / f"requests/{r}/state", (old, old))
     runs.follow()
     assert accounts.request(r)["status"] == "failed"
+
+
+def test_charged_at_start_given_back_when_not_processed(made):
+    runs, accounts, who, root = made
+    usage = Usage(accounts)
+    runs.usage = usage
+    (runs.tree / "profiles/standard.yaml").write_text("methods: [dps, machi, ocsmart]\n")
+    usage.set_settings({"price_process_unit": 1})
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    assert runs.units(request) == (6, 2)
+    usage.charge_process("ann", 6, 2, f"request {r}", "boss")             # as the server does, with the start
+    runs.start(request, "queue")
+    runs.cancel(r)
+    runs.follow()
+    assert usage.balance("ann") == 0 and usage.used("ann", 0)["units"] == 0       # taken out of the queue: all back
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    usage.charge_process("ann", *runs.units(request), f"request {r}", "boss")
+    runs.start(request, "queue")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
+    (root / f"requests/{r}/state").write_text("failed\n")
+    runs.follow()
+    assert usage.balance("ann") == -3
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    assert runs.units(request) == (3, 1)                                        # tried again: venice is done, not charged again

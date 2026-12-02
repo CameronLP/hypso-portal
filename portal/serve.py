@@ -26,6 +26,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from portal.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, level
+from portal.usage import KINDS, SETTINGS, Usage
 from portal import logs
 from portal.admin import Jobs, system
 from portal.previews import preview
@@ -157,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
-                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts"))}, body)
+                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited()}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -167,12 +168,33 @@ class Handler(SimpleHTTPRequestHandler):
                 a = self.accounts
                 self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "permissions": PERMISSIONS, "presets": PRESETS, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
+            elif parts == ["api", "admin", "usage"]:
+                u = self.usage
+                self.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS}, body)
             elif parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
                 self.send_json(self.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(self.root)[:20000], body)   # the newest; the rest stays in the files
             elif parts[:3] == ["api", "admin", "log"] and len(parts) == 5 and (text := logs.read(self.root, parts[3], parts[4])) is not None:
                 self.send_json({"text": text}, body)
             else:
                 self.send_json({"error": "no such page"}, body, 404)
+            return
+        if parts == ["api", "usage"]:
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+            else:
+                u = self.usage
+                self.send_json({**u.allowance(user), "lines": u.lines(user["name"], limit=200), "months": u.months(user["name"]), "kinds": KINDS}, body)
+            return
+        if parts[:2] == ["api", "statement"] and len(parts) == 4:
+            user = self.user()
+            if not user or (user["name"] != parts[2] and user["role"] != "admin"):
+                self.send_json({"error": "only your own, or an admin"}, body, 403 if user else 401)
+            else:
+                try:
+                    self.send_json(self.usage.statement(parts[2], parts[3]), body)
+                except AccountError as error:
+                    self.send_json({"error": str(error)}, body, 400)
             return
         if parts == ["api", "sets"]:
             user = self.user()
@@ -240,6 +262,15 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "your account can view but not download"}, body, 403)
             return
         size = path.stat().st_size
+        metered = parts[:1] == ["files"] and len(parts) >= 4 and parts[3:4] != ["images"]           # data files, not pictures
+        payer = (self.user() or self.accounts.key_owner(self.headers.get("X-Download-Key"), parts[2])) if metered else None
+        if metered and urlsplit(self.path).query == "check":      # the site asks first, when limits or prices are set
+            try:
+                self.usage.check_download(payer, size)
+                self.send_json({"ok": True, "size": size}, body)
+            except AccountError as error:
+                self.send_json({"error": str(error)}, body, 402)
+            return
         start, end, status = 0, size - 1, 200
         match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
         if match and (match[1] or match[2]):                       # downloads can go on after an interruption
@@ -248,6 +279,12 @@ class Handler(SimpleHTTPRequestHandler):
             status = 206
             if start > end:
                 self.send_error(416)
+                return
+        if metered and body:
+            try:
+                self.usage.check_download(payer, end - start + 1)
+            except AccountError as error:
+                self.send_json({"error": str(error)}, body, 402)
                 return
         self.send_response(status)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
@@ -262,12 +299,21 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         if not body:
             return
-        with open(path, "rb") as f:
-            f.seek(start)
-            left = end - start + 1
-            while left > 0 and (block := f.read(min(left, 1 << 20))):
-                self.wfile.write(block)
-                left -= len(block)
+        sent = 0
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0 and (block := f.read(min(left, 1 << 20))):
+                    self.wfile.write(block)
+                    left -= len(block)
+                    sent += len(block)
+        finally:
+            if metered and sent:                       # what went out, also when the download broke off
+                try:
+                    self.usage.charge_download(payer["name"] if payer else "(visitor)", "/".join(parts[1:]), parts[2], sent)
+                except sqlite3.Error as error:
+                    print(f"usage: {error}", file=sys.stderr)
 
     # ---- accounts
     def token(self) -> str | None:
@@ -344,6 +390,18 @@ class Handler(SimpleHTTPRequestHandler):
                         raise AccountError("no such log")
                     a.note(user["name"], "prune log", f"{what} older than {days} days: {n}")
                     self.send_json({"deleted": n}, True)
+                elif action in ("admin/usage_settings", "admin/usage_limits", "admin/grant"):
+                    u, what = self.usage, action.removeprefix("admin/")
+                    if what == "usage_settings":
+                        detail = ", ".join(f"{k} {v}" for k, v in u.set_settings(data).items())
+                    elif what == "usage_limits":
+                        u.set_limits(word("name"), data)
+                        detail = f"{word('name')}: {data.get('quota_process_units')} units, {data.get('quota_download_gb')} GB"
+                    else:
+                        u.grant(user["name"], word("name"), data.get("credits"), word("note"))
+                        detail = f"{word('name')} {data.get('credits')}"
+                    a.note(user["name"], what.replace("_", " "), detail)
+                    self.send_json({"ok": True}, True)
                 elif action == "admin/run":
                     reason = self.jobs.start(word("job"))
                     if reason:
@@ -443,11 +501,16 @@ class Handler(SimpleHTTPRequestHandler):
         if mode not in ("now", "queue"):
             raise AccountError("start: now or queue")
         request, before = self.accounts.claim_start(user, number, mode)
+        units, captures = self.runs.units(request)
+        asker = self.accounts.person(request["user"])
         try:
+            if asker is not None:
+                self.usage.check_process(asker, units)
             self.runs.start(request, mode)
         except Exception:
             self.accounts.unclaim(number, before)
             raise
+        self.usage.charge_process(request["user"], units, captures, f"request {request['id']}", user["name"])
         self.accounts.note(user["name"], f"start {mode}", str(number))
 
     def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
@@ -473,9 +536,10 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     root = reports.parent
     tree = tree or Path(__file__).resolve().parents[2]
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
+    usage = Usage(people)
     jobs.setting = people.option                                       # how often and how fast the capture servers are asked
-    handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people),
-                   "accounts": people, "require_login": require_login, "secure": secure, "visitors": visitors})
+    handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people, usage),
+                   "accounts": people, "usage": usage, "require_login": require_login, "secure": secure, "visitors": visitors})
     return ThreadingHTTPServer((host, port), handler)
 
 

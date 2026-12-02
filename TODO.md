@@ -139,7 +139,7 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    (`PRESETS`), with publish/approve/start on top, any other mix "custom". Old accounts files migrate on opening (nobody gains or
    loses anything; role, approves, publishes, starts are kept in step for older code). Management, Accounts: a preset and the
    permissions one by one; `python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]`. Left: the permission `process`
-   and the per-person limits come with 43 and 44.
+   comes with 43 (the per-person limits came with 44).
 43. **Process directly, without a request** (after 42): a permission `process`; people with it choose captures (Explore, Table,
    a dataset, the servers' captures in Request processing) and process them at once: the same profile choice and queue (hypso-prod
    `queue.sh`) as an approved request, recorded in the log and in their requests as done by them. Over their allocation (44) it
@@ -158,8 +158,17 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    - Reports: usage per person, group and period in Management (tables, CSV), one's own usage and balance in the account page,
      and statements/invoices per period (PDF or HTML: lines from the ledger, prices, totals, reference numbers), with the ledger
      kept unchanged (corrections as new lines) so that statements can be reproduced.
-   - Decide first: who pays (people, groups, projects), the price list, and whether invoices are real (accounting at NTNU) or
-     statements only.
+   - Decided 2026-12-02: statements only, not invoices.
+   - **Done 2026-12-02** (`portal/usage.py`, Management, Usage; Account, Usage; `#/statement/NAME/YYYY-MM`): the ledger (process,
+     download, grant, refund, adjust; never changed), per person; quotas of processing units and GB downloaded in a rolling
+     period, a cooldown between runs, own quotas per person; credits granted by admins, prices per processing unit and per GB
+     (0: free, credits not checked); admins not limited. Processing is charged to the requester at start (captures not done yet
+     x methods of `standard`), failed or cancelled captures given back; data files are metered as sent (bytes, also broken-off
+     downloads and ranges; by session or download key; pictures not), refused with 402 (the site asks first with `?check`).
+     Monthly statements to print (opening and closing balance, totals, lines, reference STMT-YYYYMM-NAME).
+   - Left: groups or projects as payers; machine hours from the logs; a price list by method or per capture; captures per run
+     and runs at a time; credit expiry; a cost estimate in the basket and the processing request before sending (with 45); over
+     the allocation, a request for approval instead of a refusal (with 43).
 45. **One front door for orders and processing** (see the answer of 2026-12-02): a basket where each capture is either downloaded
    (processed products that exist) or processed (a profile chosen), with one checkout and one cost estimate (44): processed
    captures become an order, the rest a processing run (directly with `process` and within the allocation, else a processing

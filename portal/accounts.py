@@ -314,6 +314,24 @@ class Accounts:
             db.execute("DELETE FROM download_keys WHERE user = ? AND key NOT IN (SELECT key FROM download_keys WHERE user = ? ORDER BY expires DESC LIMIT ?)", (user["id"], user["id"], KEYS))
         return key
 
+    def person(self, name: str) -> dict | None:
+        """An account by name, as user() gives it (for limits of someone who is not signed in), else None."""
+        with self._db() as db:
+            row = db.execute("SELECT id, name, role, permissions FROM users WHERE name = ?", (name,)).fetchone()
+        if row is None:
+            return None
+        given = set((row["permissions"] or "").split())
+        return {"id": row["id"], "name": row["name"], "role": "admin" if "admin" in given else row["role"], "permissions": sorted(effective(given))}
+
+    def key_owner(self, key: str | None, capture: str) -> dict | None:
+        """The person whose script key opens this capture (for metering), else None."""
+        if not self.key_opens(key, capture):
+            return None
+        with self._db() as db:
+            row = db.execute("SELECT u.id, u.name, u.role, u.permissions FROM download_keys k JOIN users u ON u.id = k.user WHERE k.key = ?", (digest(key),)).fetchone()
+        return row and {"id": row["id"], "name": row["name"], "role": "admin" if "admin" in (row["permissions"] or "").split() else row["role"],
+                        "permissions": sorted(effective((row["permissions"] or "").split()))}
+
     def key_opens(self, key: str | None, capture: str) -> bool:
         if not key or len(key) > 100 or not self.option("scripts"):
             return False

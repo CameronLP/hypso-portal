@@ -87,6 +87,17 @@ and approvers of processing with the privilege "start processing", can start any
 `standard` (OC-SMART, MACHI and DPS, masked), whatever methods were ticked; their captures come into the dataset "Requested
 captures". A request's folder is `<root>/requests/<number>`; its status follows the run and the person is told.
 
+Usage (Management, Usage): every processing run and every data file downloaded is recorded in a ledger, per person: processing
+units (captures not processed yet x the methods of the profile), charged to whoever asked when the run starts, captures that
+fail or are taken out of the queue given back; downloads by bytes sent (by a session or a script's key; pictures are not counted;
+visitors as "(visitor)"). At first nothing is limited and everything is free. Admins can set quotas (processing units and GB
+downloaded in a rolling period, own quotas per person), a wait between two processing runs, and prices in credits (per
+processing unit, per GB); credits are granted by admins (nothing is bought here) and are only checked when a price is above 0.
+Admins are not limited. Over a quota or without enough credits a run is refused, and a download is answered with 402 (scripts
+use `curl -f`, so they stop). Everyone sees their own use, balance and monthly statements under Account, Usage; a statement
+(`#/statement/NAME/YYYY-MM`) prints or saves as PDF, and is a statement of use, not an invoice. Lines are never changed;
+corrections are new lines, so a statement made again is the same.
+
 Members can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
 privilege "publish datasets" (admins have it) visible to everyone. The datasets of hypso-prod are separate and are not changed here.
 

@@ -456,3 +456,6 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 /* the Show menu: three headed groups (in Explore's View tab, folds of their own) */
 .showmenu .showhead { margin:.55rem 0 .15rem; padding-top:.35rem; border-top:1px solid var(--line); font-size:.74rem; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); }
 .viewshow [data-showreset] { margin-top:.4rem; }
+/* View tab: On the map first, its two choices stand out */
+.viewpane .vfront .vrow > span { font-weight:600; color:var(--ink); } .viewpane .vfront select { font-weight:500; }
+.filters .viewpane details.vfront { background:color-mix(in srgb, var(--accent) 6%, transparent); border-radius:6px; padding:0 .45rem .45rem; }

@@ -470,6 +470,7 @@ function timeline(el, { onChange, onPoint = () => {}, onPick = () => {}, onCurso
     let inside = 0; for (const t of times) if (t >= lo() && t <= hi()) inside++;
     sum.textContent = `${inside} capture${inside === 1 ? "" : "s"}`; const half = sum.offsetWidth / 2 || 40; sum.style.left = clamp((a + b) / 2, half, Math.max(half, width - half)) + "px";
     const close = b - a < 92; knobs[0].classList.toggle("left", close); knobs[1].classList.toggle("right", close);
+    knobs.forEach((e, k) => { const sp = $("span", e), w = sp.offsetWidth, x = k ? b : a, f = close ? (k ? -0.04 : -0.96) : -0.5, at = Math.min(Math.max(x + f * w, 0), Math.max(0, width - w)); sp.style.transform = `translateX(${at - x}px)`; });   // dates stay inside
   }
   function setView(a, b) { const least = DAY / 2, most = full[1] - full[0]; let w = clamp(b - a, Math.min(least, most), most); if (b - a !== w) { const m = (a + b) / 2; a = m - w / 2; } a = clamp(a, full[0], full[1] - w); view = [a, a + w]; zoomed = w < most * 0.999; draw(); }
   const here = e => e.clientX - el.getBoundingClientRect().left;

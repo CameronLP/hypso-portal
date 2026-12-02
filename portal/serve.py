@@ -28,6 +28,7 @@ from urllib.parse import unquote, urlsplit
 from portal.accounts import AccountError, Accounts, may
 from portal import logs
 from portal.admin import Jobs, system
+from portal.previews import preview
 from portal.reports import MARKER, report_dir
 from portal.runs import Runs
 
@@ -142,6 +143,12 @@ class Handler(SimpleHTTPRequestHandler):
             path = self.catalog / parts[1]
         elif parts[:1] == ["files"] and len(parts) >= 4:
             path = find_file(self.catalog, parts[1], parts[2], "/".join(parts[3:]))
+        elif parts[:2] == ["api", "preview"] and len(parts) == 5:                # a capture on the servers: for people who may request
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            path = preview(self.reports, parts[2], parts[3], parts[4], known_captures(self.reports))
         elif parts == ["reports", "available.json"]:
             self.send_json(available_reports(self.catalog, self.reports), body)
             return

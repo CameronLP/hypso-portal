@@ -1426,6 +1426,14 @@ async function serverCaptures() {
   }
   return onServers;
 }
+// where a capture on the servers is, and its picture: from the catalog when it is processed here, else from its server (through the portal)
+const serverPlace = new Map();
+function placeOf(c) {
+  const x = state.byName.get(c.name); if (x && x.lon != null && (!x.satellite || x.satellite === c.sat)) return Promise.resolve([x.lon, x.lat]);
+  const k = `${c.sat} ${c.name}`; if (!serverPlace.has(k)) serverPlace.set(k, fetch(`api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/meta`).then(r => r.ok ? r.json() : null).then(m => m && m.target_longitude != null ? [m.target_longitude, m.target_latitude] : null).catch(() => null));
+  return serverPlace.get(k);
+}
+const serverPicture = c => { const x = state.byName.get(c.name); return x && x.hasImages && (!x.satellite || x.satellite === c.sat) ? url(x, "images/thumb.webp") : `api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/picture`; };
 async function requestProcessing(first, edit) {
   if (!mayRequest() && !edit) return needAccount("Request processing");
   const at = location.hash; let all; try { all = await serverCaptures(); } catch (e) { page.innerHTML = `<div class="home account"><h1>Request processing</h1><p>${esc(e.message)}</p></div>`; return; }
@@ -1438,6 +1446,7 @@ async function requestProcessing(first, edit) {
     <div class="picker"><section class="card" aria-label="Captures on the servers"><div class="pair" id="find"><input name="q" placeholder="Target, name or date" aria-label="Search"><select name="sat" aria-label="Satellite"><option value="">both satellites</option><option>HYPSO-1</option><option>HYPSO-2</option></select><input type="date" name="from" aria-label="From"><input type="date" name="to" aria-label="To"></div>
       <p class="row small"><span id="hits" class="mute"></span><button type="button" id="all" class="small"></button></p><ul class="picklist" id="hitlist"></ul></section>
     <section class="card" aria-label="Chosen"><p class="row"><b id="nchosen"></b><button type="button" id="none" class="small">Remove all</button></p><ul class="picklist" id="chosen"></ul></section></div>
+    <section class="card prevcard" aria-label="Preview"><p class="row"><b id="pvname">Point at a capture to see its picture and place</b><span class="mute small" id="pvnote"></span></p><div class="pvbox"><div class="pvpic"><img id="pvimg" alt="" hidden><span class="mute small" id="pvnone"></span></div><div class="mapbox pvmap"><div class="map"></div></div></div><p class="mute small">The place is the target the satellite aimed at; dots are the chosen captures. Pictures not processed here are the quick looks of the capture servers.</p></section>
     <form><fieldset><legend>Atmospheric correction</legend>${REQUEST_METHODS.map(([k, t]) => `<label class="check"><input type="checkbox" name="m" value="${k}" ${!edit || edit.data.methods.includes(k) ? "checked" : ""}> ${t}</label>`).join("")}</fieldset><p class="mute small">For now processing always makes all three; the choice tells the person who decides what you need.</p><p class="mute small" id="h1note"></p>
     <label class="check"><input type="checkbox" name="mask" ${!edit || edit.data.mask ? "checked" : ""}> Mask land, saturated and corrupted pixels</label>
     <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required>${esc(edit?.data.reason)}</textarea><p class="problem" role="alert"></p><button class="primary">${edit ? "Save changes" : "Send request"}</button></form></div>`;
@@ -1453,12 +1462,28 @@ async function requestProcessing(first, edit) {
   function side() {
     $("#nchosen").textContent = `${chosen.size} chosen`; $("#none").disabled = !chosen.size; const list = [...chosen].map(k => byKey.get(k)).sort((a, b) => a.time < b.time ? 1 : -1);
     $("#chosen").innerHTML = list.slice(0, 500).map(c => item(c, true)).join("") || "<li class='mute'>None yet: search on the left.</li>";
+    dotsOf(list);
     $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: atmospheric correction is not developed yet. The request is kept, but may only give Level 1." : "";
   }
   const toggle = e => { const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $("#hitlist").scrollTop; draw(); $("#hitlist").scrollTop = y; };
   $("#find").oninput = draw; $("#hitlist").onchange = toggle; $("#chosen").onchange = toggle;
   $("#all").onclick = () => { hits.slice(0, 200).forEach(c => chosen.add(key(c))); draw(); }; $("#none").onclick = () => { chosen.clear(); draw(); };
+  const pmap = makeMap($(".pvmap .map"), { globe: false }); let pmark = null, dotsAsked = 0;
+  ready(pmap).then(() => { if (!document.body.contains(pmap.getContainer())) return; pmap.addSource("chosenpts", { type: "geojson", data: empty() }); pmap.addLayer({ id: "chosenpts", type: "circle", source: "chosenpts", paint: { "circle-radius": 4.5, "circle-color": "#0b6e8f", "circle-stroke-color": "#fff", "circle-stroke-width": 1.2 } }); side(); });
   if (!chosen.size && first) $("#find [name=q]").value = first; draw();
+  let pv = null, pvTimer = 0; for (const ul of ["#hitlist", "#chosen"]) { $(ul).addEventListener("mouseover", e => { const k = e.target.closest("li")?.querySelector("[data-k]")?.dataset.k; if (k) { clearTimeout(pvTimer); pvTimer = setTimeout(() => preview(byKey.get(k)), 200); } }); $(ul).addEventListener("focusin", e => { const k = e.target.dataset?.k; if (k) preview(byKey.get(k)); }); }
+  async function dotsOf(list) {
+    const n = ++dotsAsked, pts = []; if (!pmap.getSource?.("chosenpts")) return;
+    for (const c of list.slice(0, 300)) { const at = await placeOf(c); if (n !== dotsAsked) return; if (at) pts.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: at } }); }
+    pmap.getSource("chosenpts")?.setData({ type: "FeatureCollection", features: pts });
+    if (pts.length && !pmark) { const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend(p.geometry.coordinates)); pmap.fitBounds(b, { padding: 40, maxZoom: 6, animate: false }); }
+  }
+  async function preview(c) {
+    if (!c || pv === c) return; pv = c; const img = $("#pvimg"); $("#pvname").textContent = `${c.name} (${c.sat})`; $("#pvnote").textContent = "loading..."; $("#pvnone").textContent = "";
+    img.hidden = true; img.onload = () => { if (pv === c) { img.hidden = false; $("#pvnote").textContent = ""; } }; img.onerror = () => { if (pv === c) { $("#pvnone").textContent = "No picture on the server."; $("#pvnote").textContent = ""; } }; img.src = serverPicture(c);
+    const at = await placeOf(c); if (pv !== c) return; if (!at) { $("#pvnote").textContent += " (place not known)"; return; }
+    pmark = (pmark || new maplibregl.Marker({ color: "#d11149" })).setLngLat(at).addTo(pmap); pmap.easeTo({ center: at, zoom: Math.max(pmap.getZoom(), 4), duration: 600 });
+  }
   onForm($("form"), async f => { if (!chosen.size) throw Error("choose captures first"); if (chosen.size > 500) throw Error("500 captures at most"); await sendRequest(edit, "processing", { captures: [...chosen], methods: [...document.querySelectorAll("[name=m]:checked")].map(x => x.value), mask: $("[name=mask]").checked, reason: f.reason }); location.hash = "#/account/requests"; });
 }
 const sendRequest = (edit, kind, data) => edit ? api("requests/edit", { id: edit.id, data }) : api("requests", { kind, data });
@@ -1474,7 +1499,7 @@ async function requestTarget(edit) {
   if (!mayRequest() && !edit) return needAccount("Request a target");
   const today = new Date().toISOString().slice(0, 10), later = new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10);
   page.innerHTML = `<div class="home account wide"><h1>${edit ? `Edit request ${edit.id}` : "Request a target"}</h1><p class="mute">A place that HYPSO should capture. A person decides; the satellites' passes and the weather limit what is possible.</p>
-    <div class="mapbox pick"><div class="map"></div></div><p class="mute small">Click the map to set the place.</p>
+    <section class="latest pickmap" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: "" })}</section><p class="mute small">Click the map to set the place.</p>
     <form><label for="name">Name of the target</label><input id="name" name="name" maxlength="80" required>
     <div class="pair"><div><label for="lat">Latitude</label><input id="lat" name="lat" type="number" min="-90" max="90" step="any" required></div><div><label for="lon">Longitude</label><input id="lon" name="lon" type="number" min="-180" max="180" step="any" required></div></div>
     <div class="pair"><div><label for="from">First day</label><input id="from" name="from" type="date" value="${today}" required></div><div><label for="to">Last day</label><input id="to" name="to" type="date" value="${later}" required></div></div>
@@ -1482,7 +1507,8 @@ async function requestTarget(edit) {
     <label for="reason">What it is for, and anything special</label><textarea id="reason" name="reason" rows="4" maxlength="2000" required></textarea><p class="problem" role="alert"></p><button class="primary">Send request</button></form></div>`;
   onForm($("form"), async f => { await sendRequest(edit, "target", { ...f, lat: +f.lat, lon: +f.lon, times: +f.times, cloud: +f.cloud }); location.hash = "#/account/requests"; });
   if (edit) { for (const [k, v] of Object.entries(edit.data)) if ($(`form [name=${k}]`)) $(`form [name=${k}]`).value = v; $("form .primary").textContent = "Save changes"; }
-  const map = makeMap($(".map"), { globe: false }); await ready(map); if (!document.body.contains(map.getContainer())) return;
+  const map = makeMap($(".pickmap .map"), { globe: read("globe", true) }); await ready(map); if (!document.body.contains(map.getContainer())) return;
+  wireBase(map); wireShow($(".pickmap"), null, () => map); wireGoto($(".pickmap"), map); showSites(map); wireGlobe($("#lglobe"), () => map);
   let mark; const put = () => { const a = +$("#lat").value, o = +$("#lon").value; if ($("#lat").value === "" || $("#lon").value === "" || Math.abs(a) > 90) return; mark = (mark || new maplibregl.Marker({ color: "#d11149" })).setLngLat([o, a]).addTo(map); };
   map.on("click", e => { const w = e.lngLat.wrap(); $("#lat").value = w.lat.toFixed(4); $("#lon").value = w.lng.toFixed(4); put(); });
   $("#lat").oninput = $("#lon").oninput = put; if (edit) { put(); map.jumpTo({ center: [edit.data.lon, edit.data.lat], zoom: 5 }); }

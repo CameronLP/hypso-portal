@@ -400,3 +400,12 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .minebar { position:absolute; z-index:6; left:50%; top:.6rem; transform:translateX(-50%); display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; max-width:calc(100% - 7rem); background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:.4rem .6rem; box-shadow:0 4px 16px #0006; font-size:.88rem; }
 .minebar .problem { flex-basis:100%; margin:0; } .minebar .problem:empty { display:none; }
 .vtx { width:12px; height:12px; border-radius:50%; background:#fff; border:2px solid #15222e; cursor:grab; box-shadow:0 1px 3px #0006; } .vtx.mid { width:9px; height:9px; opacity:.6; border-style:dashed; } .vtx.mid:hover { opacity:1; }
+/* each pin or region a fold in the side bar */
+.minefolds { display:grid; gap:.15rem; margin-top:.3rem; max-height:45vh; overflow:auto; }
+.minefold { border:1px solid var(--line); border-radius:6px; background:var(--card); }
+.minefold > summary { display:flex; align-items:center; gap:.35rem; padding:.25rem .4rem; cursor:pointer; list-style:none; }
+.minefold > summary::-webkit-details-marker { display:none; } .minefold > summary::before { content:"▸"; color:var(--mute); font-size:.75rem; } .minefold[open] > summary::before { content:"▾"; }
+.minefold .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.minefold .sw { flex:none; width:.8rem; height:.8rem; border-radius:50%; border:1px solid #0004; }
+.minefold .mineedit { margin:0 .35rem .4rem; border:0; padding:.2rem 0 0; background:none; }
+.minemap .lmap { min-height:420px; } .minemap { margin:.4rem 0 1rem; }

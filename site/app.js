@@ -354,7 +354,7 @@ function parseCoords(text) {                   // [lat, lon] or null
 }
 const MINE_COLOUR = "#e4572e", LOCAL_MOST = 50, SHAPE_WORDS = { point: "Pin", box: "Rectangle", polygon: "Polygon" };
 const isPin = p => p.geometry.type === "Point", newName = shape => shape === "point" ? `Pin ${mine.list.filter(isPin).length + 1}` : `Region ${mine.list.filter(p => !isPin(p)).length + 1}`;
-const mine = { list: [], who: undefined };
+const mine = { list: [], who: undefined, open: new Set(), after: null };
 const inAccount = () => !!state.user && !state.demo;
 function localPlaces() {                      // the old markers (hypso.marks) become points the first time
   let l = read("mine", null);
@@ -379,7 +379,7 @@ async function mineDo(action, data) {          // add (one, or {places: [...]}),
   }
   await loadMine(true); redrawMine(); return out;
 }
-const redrawMine = () => { maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); };
+const redrawMine = () => { maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); if (mine.after) mine.after(); };
 // geometry: a footprint covers a point, or overlaps an area (as the server's watch does)
 const ringsOf = g => (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]).map(p => p[0].slice(0, -1));
 function inRing(ring, x, y) { let odd = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) odd = !odd; } return odd; }
@@ -491,33 +491,34 @@ function toPole(map, north) {
   map.flyTo({ center: [0, north ? 85 : -85], zoom: Math.min(map.getZoom(), 2.2), bearing: 0, pitch: 0, duration: 1200 });
 }
 // the list of one's places (Places tab of Explore, Go to of the other maps)
-function wireMineList(box, map) {
-  const fly = p => { if (p.geometry.type === "Point") map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, Math.min(9, map.getZoom())) }); else map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 10 }); };
-  let opened = null; const pins = box.dataset.kind !== "rois", word = pins ? "pin" : "region";
+function wireMineList(box, map) {               // each pin or region a fold: what it is, change it, go there
+  const fly = p => { if (isPin(p)) map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, Math.min(9, map.getZoom())) }); else map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 10 }); };
+  const pins = box.dataset.kind !== "rois", word = pins ? "pin" : "region";
   box.redraw = () => {
     const l = mine.list.filter(p => isPin(p) === pins), local = inAccount() && pins ? localPlaces() : [];
-    box.innerHTML = `<div class="row minetools" role="group" aria-label="New ${word}">${pins ? `<button type="button" data-new="point" title="A pin: then click on the map (or a right click anywhere on the map)">+ Pin</button>` : `<button type="button" data-new="box" title="A rectangle: then click two opposite corners">▭ Rectangle</button><button type="button" data-new="polygon" title="A polygon: then click its corners">⬠ Polygon</button>`}</div>
+    box.innerHTML = `<div class="row minetools" role="group" aria-label="New ${word}">${pins ? `<button type="button" data-new="point" title="A pin: then click on the map (or a right click anywhere on the map)">+ Pin</button>` : `<button type="button" data-new="box" title="A rectangle: then click two opposite corners">▭ Rectangle</button><button type="button" data-new="polygon" title="A polygon: then click its corners">⬠ Polygon</button>`}${l.length > 1 ? `<button type="button" class="small" data-fold-all title="Fold all">▴</button>` : ""}</div>
       ${local.length ? `<p class="small">${local.length} pin${local.length > 1 ? "s" : ""} or region${local.length > 1 ? "s" : ""} kept in this browser only. <button type="button" class="small" data-move>Move to your account</button></p>` : ""}
-      <ul class="marklist">${l.map(p => `<li data-id="${esc(String(p.id))}"><span class="sw" style="background:${esc(p.colour || MINE_COLOUR)}"></span><button type="button" data-fly title="Go there">${esc(p.name)}${p.watch ? ' <span title="Watched: you get a message when a new capture covers it">🔔</span>' : ""}<small class="mute">${isPin(p) ? placeWhere(p) : SHAPE_WORDS[p.shape].toLowerCase()}</small></button><button type="button" class="x" data-edit title="Change" aria-label="Change ${esc(p.name)}" aria-expanded="${opened === String(p.id)}">✎</button><button type="button" class="x" data-del title="Delete" aria-label="Delete ${esc(p.name)}">×</button>
-        ${opened === String(p.id) ? `<form class="mineedit"><label>Name <input name="name" maxlength="80" required value="${esc(p.name)}"></label><label class="vrow"><span>Colour</span><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}"></label><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(p.note || "")}</textarea></label>${inAccount() ? `<label class="check"><input type="checkbox" name="watch" ${p.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : `<p class="mute small">Signed in, a place can be watched: a message when a new capture covers it.</p>`}<p class="mute small">${placeWhere(p)}</p><div class="row" style="justify-content:start"><button class="primary">Save</button>${p.geometry.type === "Polygon" ? `<button type="button" data-corners>Edit corners</button>` : `<span class="mute small">Drag the marker to move it.</span>`}<button type="button" data-here>Captures here</button></div><p class="problem small" role="alert"></p></form>` : ""}</li>`).join("")}</ul>
-      ${l.length ? "" : `<p class="mute small">${pins ? "None yet: + Pin, or a right click on the map." : "None yet: draw a rectangle or a polygon; or import GeoJSON on the page of all your pins and regions."}</p>`}
-      <p class="small">${inAccount() ? `<a href="#/account/places">All your pins and regions</a> (import, export, watching)` : `Kept in this browser only. <a href="#/account/places">Import or export</a>${state.user ? "" : "; signed in, they are kept in your account and can be watched"}.`}</p>`;
-    const f = $(".mineedit", box); if (f) {
-      const p = mineOf(opened); f.colour.oninput = () => { const s = $(`li[data-id="${CSS.escape(opened)}"] .sw`, box); if (s) s.style.background = f.colour.value; };
-      f.onsubmit = async e => { e.preventDefault(); try { await mineDo("change", { id: p.id, name: f.name.value, colour: f.colour.value, note: f.note.value, ...(f.watch ? { watch: f.watch.checked } : {}) }); opened = null; box.redraw(); } catch (x) { $(".problem", f).textContent = x.message; } };
+      <div class="minefolds">${l.map(p => `<details class="minefold" data-id="${esc(String(p.id))}" ${mine.open.has(String(p.id)) ? "open" : ""}><summary><span class="sw" style="background:${esc(p.colour || MINE_COLOUR)}"></span><span class="nm">${esc(p.name)}</span>${p.watch ? '<span title="Watched: a message when a new capture covers it">🔔</span>' : ""}<button type="button" class="x" data-fly title="Go there" aria-label="Go to ${esc(p.name)}">⌖</button></summary>
+        <form class="mineedit"><p class="mute small">${isPin(p) ? "" : SHAPE_WORDS[p.shape] + ": "}${placeWhere(p)}</p><label>Name <input name="name" maxlength="80" required value="${esc(p.name)}"></label><label class="vrow"><span>Colour</span><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}"></label><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(p.note || "")}</textarea></label>${inAccount() ? `<label class="check"><input type="checkbox" name="watch" ${p.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : `<p class="mute small">Signed in, a ${word} can be watched: a message when a new capture covers it.</p>`}<div class="row" style="justify-content:start"><button class="primary">Save</button>${isPin(p) ? "" : `<button type="button" data-corners>Edit corners</button>`}<button type="button" data-here>Captures here</button><button type="button" data-del>Delete</button></div>${isPin(p) ? `<p class="mute small">Drag the pin on the map to move it.</p>` : ""}<p class="problem small" role="alert"></p></form></details>`).join("")}</div>
+      ${l.length ? "" : `<p class="mute small">${pins ? "None yet: + Pin, or a right click on the map." : "None yet: draw a rectangle or a polygon, or import GeoJSON under Pins and regions."}</p>`}
+      <p class="small"><a href="#/account/places">Pins and regions</a>: all of them, import, export${inAccount() ? ", watching" : `; kept in this browser only${state.user ? "" : " (signed in, in your account, and they can be watched)"}`}.</p>`;
+    box.querySelectorAll("details.minefold").forEach(d => {
+      const p = mineOf(d.dataset.id), f = $("form", d);
+      d.ontoggle = () => d.open ? mine.open.add(String(p.id)) : mine.open.delete(String(p.id));
+      f.colour.oninput = () => { $(".sw", d).style.background = f.colour.value; };
+      f.onsubmit = async e => { e.preventDefault(); try { await mineDo("change", { id: p.id, name: f.name.value, colour: f.colour.value, note: f.note.value, ...(f.watch ? { watch: f.watch.checked } : {}) }); } catch (x) { $(".problem", f).textContent = x.message; } };
       if ($("[data-corners]", f)) $("[data-corners]", f).onclick = () => editCorners(map, p);
       $("[data-here]", f).onclick = () => state.usePlace ? state.usePlace(p.id) : (location.hash = "#/captures?mine=" + encodeURIComponent(p.id));
-    }
+      $("[data-del]", f).onclick = () => { if (confirm(`Delete ${p.name}?`)) mineDo("delete", { id: p.id }).catch(x => { $(".problem", f).textContent = x.message; }); };
+      $("[data-fly]", d).onclick = e => { e.preventDefault(); e.stopPropagation(); fly(p); };
+    });
   };
-  box.open = id => { const p = mineOf(id); if (p && isPin(p) === pins) { opened = String(id); box.redraw(); } };
+  box.open = (id, go) => { const p = mineOf(id); if (p && isPin(p) === pins) { mine.open.add(String(id)); box.redraw(); const d = box.querySelector(`details[data-id="${CSS.escape(String(id))}"]`); if (d) d.scrollIntoView({ block: "nearest" }); if (go) fly(p); } };
   box.onclick = async e => {
-    const b = e.target.closest("button"); if (!b || b.closest(".mineedit")) return; e.stopPropagation();
+    const b = e.target.closest("button"); if (!b || b.closest(".minefold")) return; e.stopPropagation();
     if (b.dataset.new) return drawNew(map, b.dataset.new);
-    if (b.dataset.move != null) { try { await api("places/add", { places: localPlaces().map(({ id, local, watch, ...p }) => p) }); localStorage.removeItem("hypso.mine"); localStorage.setItem("hypso.marks", "[]"); await loadMine(true); redrawMine(); } catch (x) { alert(x.message); } return; }
-    const li = b.closest("li[data-id]"), p = li && mineOf(li.dataset.id); if (!p) return;
-    if (b.dataset.fly != null) fly(p);
-    else if (b.dataset.edit != null) { opened = opened === String(p.id) ? null : String(p.id); box.redraw(); }
-    else if (b.dataset.del != null && confirm(`Delete ${p.name}?`)) mineDo("delete", { id: p.id }).catch(x => alert(x.message));
+    if (b.dataset.foldAll != null) { box.querySelectorAll("details.minefold").forEach(d => { d.open = false; }); return; }
+    if (b.dataset.move != null) { try { await api("places/add", { places: localPlaces().map(({ id, local, watch, ...p }) => p) }); localStorage.removeItem("hypso.mine"); localStorage.setItem("hypso.marks", "[]"); await loadMine(true); redrawMine(); } catch (x) { alert(x.message); } }
   };
   box.redraw();
 }
@@ -859,8 +860,8 @@ const uniq = (list, get) => [...new Set(list.flatMap(get))].filter(Boolean).sort
 const options = (values, now, names = {}) => `<option value="">any</option>` + values.map(v => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(names[v] || v)}</option>`).join("");
 
 async function explorer(f, fixed, start = "map") {
-  if (f.mine) { const at = location.hash; await loadMine(); if (location.hash !== at) return; }
-  const find = f.at; delete f.at; if (f.corrupt == null) f.corrupt = CORRUPT; if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
+  { const at = location.hash; await loadMine(); if (location.hash !== at) return; }
+  const find = f.at, showing = f.show; delete f.at; delete f.show; if (f.corrupt == null) f.corrupt = CORRUPT; if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
   if (fixed) f.dataset = fixed;
   const D = fixed && state.datasets.find(d => d.name === fixed);
   const all = state.captures, years = all.map(c => c.ms).filter(Number.isFinite), lo = Math.min(...years), hi = Math.max(...years);
@@ -874,15 +875,16 @@ async function explorer(f, fixed, start = "map") {
       <label>Dates</label><div class="two"><input type="date" name="from" aria-label="From" value="${esc(f.from)}"><input type="date" name="to" aria-label="To" value="${esc(f.to)}"></div>
       <label for="cloud">Cloud at most (%)</label><input id="cloud" name="cloud" type="number" min="0" max="100" value="${esc(f.cloud)}">
       <label for="corrupt">Corrupted lines at most (%)</label><input id="corrupt" name="corrupt" type="number" min="0" max="100" value="${esc(f.corrupt)}" placeholder="all"><p class="mute small" id="corruptnote"></p>
-      <details class="regions" ${f.region ? "open" : ""}><summary>Region</summary>${[["Countries", uniq(all, c => [country(c)])], ["Seas and bays", SEAS.map(x => x[0])]].map(([t, l]) => { const has = l.map(r => [r, all.filter(c => inRegion(c, r)).length]).filter(x => x[1]); return has.length ? `<p class="small mute">${t}</p>${has.map(([r, n]) => `<label class="check"><input type="checkbox" name="region" value="${esc(r)}" ${(f.region || "").split("|").includes(r) ? "checked" : ""}> ${esc(r)} <span class="mute small">${n}</span></label>`).join("")}` : ""; }).join("")}</details>
-      ${Object.keys(state.prov.captures).length ? `<details class="regions provs" ${f.prov || f.pfrom || f.pto ? "open" : ""}><summary>Processing and calibration</summary>${Object.entries(state.prov.fields).filter(([k]) => k !== "processed").map(([k, t]) => { const now = Object.fromEntries(provParts(f.prov))[k] || "", count = new Map(); let none = 0; for (const c of all) { if (!c.processed) continue; const v = provOf(c, k); if (!v.length) none++; for (const x of v) count.set(x, (count.get(x) || 0) + 1); } return count.size ? `<label for="pv-${k}">${esc(t)}</label><select id="pv-${k}" data-prov="${k}"><option value="">any</option>${[...count].sort((a, b) => a[0] < b[0] ? 1 : -1).map(([v, n]) => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(v)} (${n})</option>`).join("")}${none ? `<option value="!" ${now === "!" ? "selected" : ""}>not stated (${none})</option>` : ""}</select>` : ""; }).join("")}<label>Processed on</label><div class="two"><input type="date" name="pfrom" aria-label="Processed from" value="${esc(f.pfrom)}"><input type="date" name="pto" aria-label="Processed until" value="${esc(f.pto)}"></div></details>` : ""}
       <label for="level">Level</label><select id="level" name="level">${options(uniq(all, c => [...c.levels]), f.level)}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
       <label for="georef">Georeferencing</label><select id="georef" name="georef">${options(uniq(all, c => [c.georeferencing]), f.georef)}</select>
       <label for="site">Matchup site</label><select id="site" name="site">${options(uniq(all, c => c.networks), f.site)}</select>
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
-      <label>Area</label><button type="button" id="box">Use the map view as area</button><p class="mute" id="boxnote"></p><label class="check"><input type="checkbox" id="autofit"> fit the map when filters change</label><button type="button" class="primary only-small" id="show">Show captures</button></form>
+      <label>Area</label><button type="button" id="box">Use the map view as area</button><label for="minepick">Over a pin or region</label><select id="minepick" title="Captures whose footprint covers the pin, or overlaps the region"></select><p class="mute" id="boxnote"></p><label class="check"><input type="checkbox" id="autofit"> fit the map when filters change</label>
+      <details class="regions" ${f.region ? "open" : ""}><summary>Region</summary>${[["Countries", uniq(all, c => [country(c)])], ["Seas and bays", SEAS.map(x => x[0])]].map(([t, l]) => { const has = l.map(r => [r, all.filter(c => inRegion(c, r)).length]).filter(x => x[1]); return has.length ? `<p class="small mute">${t}</p>${has.map(([r, n]) => `<label class="check"><input type="checkbox" name="region" value="${esc(r)}" ${(f.region || "").split("|").includes(r) ? "checked" : ""}> ${esc(r)} <span class="mute small">${n}</span></label>`).join("")}` : ""; }).join("")}</details>
+      ${Object.keys(state.prov.captures).length ? `<details class="regions provs" ${f.prov || f.pfrom || f.pto ? "open" : ""}><summary>Processing and calibration</summary>${Object.entries(state.prov.fields).filter(([k]) => k !== "processed").map(([k, t]) => { const now = Object.fromEntries(provParts(f.prov))[k] || "", count = new Map(); let none = 0; for (const c of all) { if (!c.processed) continue; const v = provOf(c, k); if (!v.length) none++; for (const x of v) count.set(x, (count.get(x) || 0) + 1); } return count.size ? `<label for="pv-${k}">${esc(t)}</label><select id="pv-${k}" data-prov="${k}"><option value="">any</option>${[...count].sort((a, b) => a[0] < b[0] ? 1 : -1).map(([v, n]) => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(v)} (${n})</option>`).join("")}${none ? `<option value="!" ${now === "!" ? "selected" : ""}>not stated (${none})</option>` : ""}</select>` : ""; }).join("")}<label>Processed on</label><div class="two"><input type="date" name="pfrom" aria-label="Processed from" value="${esc(f.pfrom)}"><input type="date" name="pto" aria-label="Processed until" value="${esc(f.pto)}"></div></details>` : ""}
+      <button type="button" class="primary only-small" id="show">Show captures</button></form>
       <div class="sidepane viewpane" id="viewpane" role="tabpanel" hidden>
       <details class="vsec sec" data-fold="view-map" open><summary>Map</summary><label class="vrow"><span>Base map</span>${baseControl()}</label><div class="vrow"><span>Shape</span><button type="button" id="globe"></button></div></details>
       <details class="vsec sec vpics" data-fold="view-pictures" open><summary>Pictures</summary><label class="vrow"><span>What they show</span><select id="product" aria-label="What the pictures show"></select></label><label class="vrow"><span>Captures as</span>${rgbSelect(["outline", "one", "all"])}</label><label class="vrow"><span>Opacity</span>${RGB_OPACITY}</label></details>
@@ -1004,6 +1006,7 @@ async function explorer(f, fixed, start = "map") {
   }
   const show = () => { pick(); draw(); };
   let fitted = null;
+  const fillMinePick = () => { const s = $("#minepick"); if (!s) return; s.innerHTML = `<option value="">any</option>` + [["Pins", mine.list.filter(isPin)], ["Regions of interest", mine.list.filter(p => !isPin(p))]].filter(([, l]) => l.length).map(([t, l]) => `<optgroup label="${t}">${l.map(p => `<option value="${esc(String(p.id))}">${esc(p.name)}</option>`).join("")}</optgroup>`).join(""); s.value = f.mine && mineOf(f.mine) ? String(f.mine) : ""; s.disabled = !mine.list.length; if (!mine.list.length) s.title = "None yet: make pins and regions under Places"; };
   function update(fit) {
     Object.keys(f).forEach(k => !["bbox", "atsite", "set", "mine"].includes(k) && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
     found = all.filter(c => matches(c, f)); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
@@ -1014,6 +1017,7 @@ async function explorer(f, fixed, start = "map") {
     if (f.bbox) $("#nobox").onclick = () => { delete f.bbox; update(); };
     if (f.set) $("#noset").onclick = () => { delete f.set; update(); };
     if (f.mine) $("#nomine").onclick = () => { delete f.mine; update(); };
+    fillMinePick();
     if (f.atsite) $("#nosite").onclick = () => { delete f.atsite; update(); };
     const key = found.map(c => c.name).join(), auto = !fit && view === "map" && read("autofit", false) && fitted != null && key !== fitted; fitted = key;
     if (fit && shown.length) { const b = bounds(shown); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 6, animate: false }); } else if (auto && shown.length) fitShown(true);
@@ -1208,7 +1212,9 @@ async function explorer(f, fixed, start = "map") {
   document.querySelectorAll(".views [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
   useProduct(productNow()); setView(start); update(true);
   const toPlace = id => { const p = mineOf(id); if (p) ready(map).then(() => p.geometry.type === "Point" ? map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(5, map.getZoom()) }) : map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 9 })); };
-  state.usePlace = id => { f.mine = String(id); update(); toPlace(id); }; if (f.mine) toPlace(f.mine);
+  state.usePlace = id => { f.mine = String(id); update(); toPlace(id); };
+  $("#minepick").onchange = e => { const v = e.target.value; if (v) state.usePlace(v); else { delete f.mine; update(); } }; mine.after = () => { if (f.mine && !mineOf(f.mine)) { delete f.mine; update(); } else fillMinePick(); }; if (f.mine) toPlace(f.mine);
+  if (showing && mineOf(showing)) { $("#left-places").click(); if ($(".explorer")?.classList.contains("no-filters")) $("#hide-filters")?.click(); const go = () => { const l = [...document.querySelectorAll("#placespane .minelist")].find(b => b.open && b.redraw); if (!l) return setTimeout(go, 100); document.querySelectorAll("#placespane .minelist").forEach(b => b.open(showing)); toPlace(showing); }; go(); }
   if (find && state.byName.has(find)) { const c = state.byName.get(find); if (!shown.includes(c)) { $("#corrupt").value = "100"; update(); } if (shown.includes(c)) choose(c, true); } if (view === "show") slides.enter(null);
 }
 
@@ -2205,36 +2211,53 @@ function manageTable(el, list, kind) {
       const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
     } });
 }
-// all one's pins and regions of interest: two tables, import and export (Account, Pins and regions; also without an account)
+// all one's pins and regions of interest: a map to draw and change them, two tables, import and export (Account, Pins and
+// regions; also without an account)
 async function minePage(el) {
   const at = location.hash; await loadMine(true); if (location.hash !== at) return;
-  const acc = inAccount(), seen = state.captures, newest = l => l.reduce((a, c) => !a || c.ms > a.ms ? c : a, null);
-  const rows = mine.list.map((p, i) => { const over = overPlace(p, seen), last = newest(over); return { ...p, pid: p.id, id: i + 1, over: over.length, last: last ? day(last.time) : "", where: placeWhere(p), kind: SHAPE_WORDS[p.shape], watched: p.watch ? "yes" : "", when: p.changed ? new Date(p.changed * 1000).toISOString().slice(0, 10) : "" }; });
-  el.innerHTML = `<p class="mute">${acc ? "Kept in your account (up to 200). A watched pin or region gives you a message in your inbox when a new capture covers it." : `Kept in this browser only (up to ${LOCAL_MOST}).${state.user ? "" : " Signed in, they are kept in your account, follow you to other computers and can be watched."}`} Make them on the map: Explore, side bar, Places (a right click on any map also sets a pin).</p>
-    <div class="row" style="justify-content:start"><a class="button primary" href="#/captures" data-toplaces>Open the map</a><label class="button">Import GeoJSON<input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden id="mineimport"></label><button type="button" id="mineexport" ${rows.length ? "" : "disabled"}>Export GeoJSON</button></div><p class="problem" role="alert" id="mineproblem"></p>
+  const acc = inAccount(), rowId = p => typeof p.id === "number" ? p.id : 1e6 + +String(p.id).slice(1);
+  el.innerHTML = `<p class="mute">${acc ? "Kept in your account (up to 200). A watched pin or region gives you a message in your inbox when a new capture covers it." : `Kept in this browser only (up to ${LOCAL_MOST}).${state.user ? "" : " Signed in, they are kept in your account, follow you to other computers and can be watched."}`} The same are in Explore, side bar, Places, and under Go to on every map; a right click on any map sets a pin.</p>
+    <div class="row" style="justify-content:start"><span class="row minetools" role="group" aria-label="New"><button type="button" data-new="point">+ Pin</button><button type="button" data-new="box">▭ Rectangle</button><button type="button" data-new="polygon">⬠ Polygon</button></span><span class="grow"></span><a class="button" href="#/captures" data-toplaces>Open in Explore</a><label class="button">Import GeoJSON<input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden id="mineimport"></label><button type="button" id="mineexport">Export GeoJSON</button></div><p class="problem" role="alert" id="mineproblem"></p>
+    <section class="latest pickmap minemap" aria-label="Map of your pins and regions">${mapBox("", [SITES_TOO, false], { selects: "" })}</section>
     <div id="pinstable"></div><div id="roistable"></div>`;
   const problem = t => { $("#mineproblem").textContent = t; };
   $("[data-toplaces]", el).onclick = () => { try { localStorage.setItem("hypso.leftTab", JSON.stringify("places")); } catch { /* */ } };
-  $("#mineexport", el).onclick = () => saveText("hypso_pins_and_regions.geojson", placesToGeoJSON(mine.list));
+  $("#mineexport", el).onclick = () => mine.list.length ? saveText("hypso_pins_and_regions.geojson", placesToGeoJSON(mine.list)) : problem("Nothing to export yet.");
   $("#mineimport", el).onchange = async e => {
-    const file = e.target.files[0]; if (!file) return;
-    try { const got = placesFromGeoJSON(JSON.parse(await file.text())); if (!got.length) throw Error("No points or polygons in this file."); await mineDo("add", { places: got }); minePage(el); }
+    const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+    try { const got = placesFromGeoJSON(JSON.parse(await file.text())); if (!got.length) throw Error("no points or polygons in this file"); await mineDo("add", { places: got }); problem(""); if (map) fitAll(); }
     catch (x) { problem(`Not imported: ${x.message}`); }
   };
-  const columns = [["name", "Name", r => r.name], ["kind", "Kind", r => r.kind], ["where", "Where", r => r.where], ["over", "Captures", r => r.over], ["last", "Newest capture", r => r.last], ...(acc ? [["watched", "Watched", r => r.watched]] : []), ["note", "Note", r => r.note], ["when", "Changed", r => r.when]];
-  const detail = r => `<form class="mineedit wide" data-pid="${esc(String(r.pid))}"><div class="row" style="justify-content:start;align-items:end"><label>Name <input name="name" maxlength="80" required value="${esc(r.name)}"></label><label>Colour <input type="color" name="colour" value="${esc(r.colour || MINE_COLOUR)}"></label>${acc ? `<label class="check"><input type="checkbox" name="watch" ${r.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : ""}</div><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(r.note || "")}</textarea></label><p class="mute small">${esc(r.where)}</p><div class="row" style="justify-content:start"><button class="primary">Save</button><a class="button" href="#/captures?mine=${encodeURIComponent(r.pid)}">Captures here (${r.over})</a><button type="button" data-del>Delete</button></div><p class="problem small" role="alert"></p></form>`;
-  const wire = (t, r) => {
-    const f = $("form", t); if (!f) return;
-    f.onsubmit = async e => { e.preventDefault(); try { await mineDo("change", { id: r.pid, name: f.name.value, colour: f.colour.value, note: f.note.value, ...(f.watch ? { watch: f.watch.checked } : {}) }); minePage(el); } catch (x) { $(".problem", f).textContent = x.message; } };
-    $("[data-del]", f).onclick = async () => { if (confirm(`Delete ${r.name}?`)) { try { await mineDo("delete", { id: r.pid }); minePage(el); } catch (x) { $(".problem", f).textContent = x.message; } } };
+  let map = null;
+  const fitAll = () => { const b = new maplibregl.LngLatBounds(); mine.list.forEach(p => b.extend(placeBounds(p))); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 8 }); };
+  const showOn = p => { if (!map) return; $(".minemap", el).scrollIntoView({ behavior: "smooth", block: "nearest" }); isPin(p) ? map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, map.getZoom()) }) : map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 10 }); };
+  const tables = () => {
+    if (!document.body.contains(el)) { mine.after = null; return; }
+    const seen = state.captures, newest = l => l.reduce((a, c) => !a || c.ms > a.ms ? c : a, null);
+    const rows = mine.list.map(p => { const over = overPlace(p, seen), last = newest(over); return { ...p, pid: p.id, id: rowId(p), over: over.length, last: last ? day(last.time) : "", where: placeWhere(p), kind: SHAPE_WORDS[p.shape], watched: p.watch ? "yes" : "", when: p.changed ? new Date(p.changed * 1000).toISOString().slice(0, 10) : "" }; });
+    const columns = [["name", "Name", r => r.name], ["kind", "Kind", r => r.kind], ["where", "Where", r => r.where], ["over", "Captures", r => r.over], ["last", "Newest capture", r => r.last], ...(acc ? [["watched", "Watched", r => r.watched]] : []), ["note", "Note", r => r.note], ["when", "Changed", r => r.when]];
+    const detail = r => `<form class="mineedit wide"><div class="row" style="justify-content:start;align-items:end"><label>Name <input name="name" maxlength="80" required value="${esc(r.name)}"></label><label>Colour <input type="color" name="colour" value="${esc(r.colour || MINE_COLOUR)}"></label>${acc ? `<label class="check"><input type="checkbox" name="watch" ${r.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : ""}</div><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(r.note || "")}</textarea></label><p class="mute small">${esc(r.where)}${isPin(r) ? "; drag the pin on the map to move it" : ""}</p><div class="row" style="justify-content:start"><button class="primary">Save</button><button type="button" data-show>Show on the map</button>${isPin(r) ? "" : `<button type="button" data-corners>Edit corners</button>`}<a class="button" href="#/captures?show=${encodeURIComponent(r.pid)}" data-toplaces>Open in Explore</a><a class="button" href="#/captures?mine=${encodeURIComponent(r.pid)}">Captures here (${r.over})</a><button type="button" data-del>Delete</button></div><p class="problem small" role="alert"></p></form>`;
+    const wire = (t, r) => {
+      const f = $("form", t); if (!f) return; const p = mineOf(r.pid);
+      f.onsubmit = async e => { e.preventDefault(); try { await mineDo("change", { id: r.pid, name: f.name.value, colour: f.colour.value, note: f.note.value, ...(f.watch ? { watch: f.watch.checked } : {}) }); } catch (x) { $(".problem", f).textContent = x.message; } };
+      $("[data-show]", f).onclick = () => showOn(p);
+      if ($("[data-corners]", f)) $("[data-corners]", f).onclick = () => { showOn(p); editCorners(map, p); };
+      $("[data-del]", f).onclick = async () => { if (confirm(`Delete ${r.name}?`)) { try { await mineDo("delete", { id: r.pid }); } catch (x) { $(".problem", f).textContent = x.message; } } };
+    };
+    const common = { kinds: false, status: false, columns, detail, wire, sort: "name", find: "Find by name or note", hide: ["note", "when"], opened: [...el.querySelectorAll("tr.reqopen")].map(t => +t.previousElementSibling.dataset.r) };
+    requestTable($("#pinstable", el), rows.filter(isPin), { ...common, title: "Pins", key: "mine-pins", csv: "hypso_pins" });
+    requestTable($("#roistable", el), rows.filter(r => !isPin(r)), { ...common, title: "Regions of interest", key: "mine-rois", csv: "hypso_regions", filters: [["kind", "Kind", r => r.kind]] });
+    el.querySelectorAll("[data-toplaces]").forEach(a => a.onclick = () => { try { localStorage.setItem("hypso.leftTab", JSON.stringify("places")); } catch { /* */ } });
   };
-  const common = { kinds: false, status: false, columns, detail, wire, sort: "name", find: "Find by name or note" };
-  requestTable($("#pinstable", el), rows.filter(isPin), { ...common, title: "Pins", key: "mine-pins", csv: "hypso_pins", hide: ["note", "when"] });
-  requestTable($("#roistable", el), rows.filter(r => !isPin(r)), { ...common, title: "Regions of interest", key: "mine-rois", csv: "hypso_regions", hide: ["note", "when"], filters: [["kind", "Kind", r => r.kind]] });
+  mine.after = tables; tables();
+  map = makeMap($(".minemap .map", el), { globe: read("globe", true) }); await ready(map); if (!document.body.contains(map.getContainer())) return;
+  wireBase(map); wireShow($(".minemap", el), null, () => map); wireGoto($(".minemap", el), map); showSites(map); wireGlobe($("#lglobe"), () => map);
+  el.querySelectorAll(".minetools [data-new]").forEach(b => b.onclick = () => drawNew(map, b.dataset.new)); fitAll();
 }
+const ACCOUNT_TABS = [["requests", "Requests"], ["orders", "Saved orders"], ["places", "Pins and regions"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]];   // also the user menu, in this order
 async function account(tab = "requests") {
   if (!state.user) return signIn();
-  const tabs = [["requests", "Requests"], ["orders", "Saved orders"], ["places", "Pins and regions"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]]; if (!tabs.some(t => t[0] === tab)) tab = "requests";
+  const tabs = ACCOUNT_TABS; if (!tabs.some(t => t[0] === tab)) tab = "requests";
   const at = location.hash, u = state.user, [me, orders, requests, decide] = await Promise.all([api("profile"), tab === "orders" ? api("orders") : [], tab === "requests" ? api("requests") : [], tab === "requests" && (u.approves.length || u.role === "admin") ? api("decide") : []]);
   if (location.hash !== at) return;
   const p = me.profile;
@@ -2457,7 +2480,7 @@ function home() {
 const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 function route() {
-  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.usePlace = null; maps.forEach(m => m.drawOff && m.drawOff());
+  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.usePlace = null; mine.after = null; maps.forEach(m => m.drawOff && m.drawOff());
   pressed.clear(); $("#keyhelp")?.remove(); maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
@@ -2521,8 +2544,7 @@ function userMenu() {
   a.innerHTML = `${esc(u.name)} <span class="caret" aria-hidden="true">▾</span>`;
   const n = u.inbox || 0, item = (h, t, x = "") => `<a role="menuitem" href="${h}">${t}${x}</a>`;
   m.innerHTML = `<div class="who-head"><b>${esc(u.name)}</b><span class="mute small">${esc(u.role)}</span></div>`
-    + item("#/account/requests", "My requests", u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") + item("#/account/orders", "Saved orders") + item("#/account/usage", "Usage") + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "")
-    + item("#/account/profile", "Profile") + item("#/account/settings", "Settings")
+    + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + ACCOUNT_TABS.map(([k, t]) => item("#/account/" + k, t, k === "requests" && u.decide ? ` <span class="badge bell">${u.decide}</span>` : "")).join("")
     + (u.role === "admin" ? `<hr>${item("#/admin", "Manage the portal")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;
   a.onclick = e => { e.preventDefault(); showUserMenu(m.hidden); };
   $("#signout").onclick = async () => { showUserMenu(false); await api("logout", { everywhere: false }).catch(() => {}); await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; };

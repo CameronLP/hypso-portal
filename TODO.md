@@ -123,6 +123,11 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    the web server is another machine than the one with the mount; or (b) when the HTTPS proxy runs on aulus2: the portal checks
    rights and answers with X-Accel-Redirect, so nginx streams the file from the mount itself (no copy, no clean-up). Decide with
    the hosting (NTNU IT).
+40. **Browser tests that can be found again**: the site has been checked by hand with a Playwright install in a temporary folder,
+   which is gone, so the explode view's side bar, the list layout's locate button and the dataset citations (2026-12-02) were
+   pushed with a syntax check only. Wanted: Playwright in the project (a `dev` extra or `requirements-dev.txt`, browsers in a known
+   folder), a test server on spare accounts and catalog, and scripted checks of the main pages (home, Explore map/table/slideshow,
+   explode view, a capture, datasets and their Cite pages, requests, management) run with one command, also for the demo.
 
 ## Public repository
 

@@ -736,13 +736,13 @@ async function explorer(f, fixed, start = "map") {
   const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } }, onPoint: r => pointed(r, spot ? spot.shown : []), onPick: r => picked(r, spot ? spot.shown : []) });
   function spotPick() { spot.shown = spot.all.filter(c => (!spot.only || spot.only.has(c.name)) && (spot.from == null || c.ms >= spot.from) && (spot.to == null || c.ms <= spot.to)); }
   function spotFill() { spot.all = spot.get().sort((a, b) => b.ms - a.ms); if (!spot.all.length) return closeSpot(false); spotLine.data(spot.all.map(c => c.ms).filter(Number.isFinite)); spotPick(); outlines(); }
-  function openSpot(lngLat, get, label, time, stay) {
+  function openSpot(lngLat, get, label, time, stay, quiet) {
     closeSpot(false); if (chosen) choose(null);
     const dot = document.createElement("div"); dot.className = "spotdot";
     spot = { get, time: !!time, label: label || (n => `${n} captures here`), all: [], shown: [], from: null, to: null, marker: lngLat && !time ? new maplibregl.Marker({ element: dot }).setLngLat(lngLat).addTo(map) : null };
     $("#spotline").hidden = !!time;
-    $("#spot").hidden = false; $("#many").classList.add("atspot"); spotLine.reset(); spotFill(); drawList(); hideSide("results", false); mode("many"); step(); badges();
-    if (innerWidth <= 900 && !stay) $(".results").scrollIntoView({ behavior: "smooth" });
+    $("#spot").hidden = false; $("#many").classList.add("atspot"); spotLine.reset(); spotFill(); drawList(); if (!quiet) hideSide("results", false); mode("many"); step(); badges();
+    if (innerWidth <= 900 && !stay && !quiet) $(".results").scrollIntoView({ behavior: "smooth" });
   }
   function closeSpot(redraw = true) { if (!spot) return; spot.marker?.remove(); spot = null; $("#spot").hidden = true; $("#many").classList.remove("atspot"); outlines(); badges(); if (redraw) { drawList(); step(); mode("many"); } }
   $("#spotclose").onclick = () => closeSpot();
@@ -765,8 +765,12 @@ async function explorer(f, fixed, start = "map") {
   const showAs = as => { $("#list").classList.toggle("lines", as === "lines"); document.querySelectorAll("[data-as]").forEach(b => { b.classList.toggle("on", b.dataset.as === as); b.setAttribute("aria-pressed", String(b.dataset.as === as)); }); try { localStorage.setItem("hypso.sideAs", JSON.stringify(as)); } catch { /* */ } };
   document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => showAs(b.dataset.as)); showAs(read("sideAs", "tiles"));
   // several captures at one place: a ring of pictures, or the side bar when they are too many for that
-  function many(lngLat, list, get) { const names = new Set(list.map(c => c.name)), current = get || (() => shown.filter(c => names.has(c.name))); side(lngLat, list, current, severalNow() !== "list"); if (severalNow() !== "list") burst.open(lngLat, list, current); }
-  function side(lngLat, list, get, stay) { const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name))), null, false, stay); }
+  function many(lngLat, list, get) {             // the explode view keeps the side bar closed until one of its captures is chosen
+    const names = new Set(list.map(c => c.name)), current = get || (() => shown.filter(c => names.has(c.name))), exploding = severalNow() === "explode";
+    side(lngLat, list, current, severalNow() !== "list", exploding); if (severalNow() !== "list") burst.open(lngLat, list, current);
+    if (exploding && !hidden.results) { hideSide("results", true, false); explodeHid = true; }
+  }
+  function side(lngLat, list, get, stay, quiet) { const names = new Set(list.map(c => c.name)); openSpot(lngLat, get || (() => shown.filter(c => names.has(c.name))), null, false, stay, quiet); }
   const more = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) grow(room + TILES); }, { rootMargin: "600px" });
   function grow(to) {                          // tiles up to this number; more come when the end is scrolled to
     const list = $("#list"); if (!list) return more.disconnect(); const L = tiles(); list.querySelector(".end")?.remove();
@@ -835,12 +839,13 @@ async function explorer(f, fixed, start = "map") {
     if (view === "show") return c && slides.jump(c);
     chosen = c; overlay.set({ chosen: c, peek: null });
     map.getContainer().classList.toggle("haschosen", !!c); detail(c); burst.mark(c?.name); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
-    if (c) { hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
+    if (c) { explodeHid = false; hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
   }
   // the side bars can be hidden, so that the map gets the width; kept in this browser
   const hidden = { filters: false, results: false, ...read("sides", {}) }, box = $(".explorer");
-  function hideSide(side, on) { hidden[side] = on; const keepIt = view === "map" || view == null; box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.classList.toggle("on", !on); b.setAttribute("aria-pressed", String(!on)); b.title = `${on ? "Show" : "Hide"} the ${side === "filters" ? "filters" : "captures and details"}`; if (keepIt) { try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } } map.resize(); }
+  let explodeHid = false;                         // the explode view closed the side bar for a while (not kept)
+  function hideSide(side, on, save = true) { hidden[side] = on; const keepIt = save && (view === "map" || view == null); box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.classList.toggle("on", !on); b.setAttribute("aria-pressed", String(!on)); b.title = `${on ? "Show" : "Hide"} the ${side === "filters" ? "filters" : "captures and details"}`; if (keepIt) { try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } } map.resize(); }
   for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => side === "filters" && innerWidth <= 900 ? setMenu(true) : hideSide(side, !hidden[side]); $(`[data-hide=${side}]`).onclick = () => hideSide(side, true); }
   window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) { if (line.cursor() != null) setCursor(null); else if (chosen) choose(null); else closeSpot(); } });
   window.addEventListener("keydown", function arrows(e) {   // through the captures of the open place; before the map moves by them
@@ -940,7 +945,7 @@ async function explorer(f, fixed, start = "map") {
     fill(); apply();
     document.addEventListener("click", function out(e) { const m = $("details.sites"); if (!m) return document.removeEventListener("click", out); if (m.open && !m.contains(e.target)) m.open = false; });
   }
-  const opened = () => { somethingOpen = !ringed.closed() || !strip.closed(); outlines(); box.classList.toggle("stripped", !strip.closed()); };
+  const opened = () => { if (explodeHid && ringed.closed()) { explodeHid = false; hideSide("results", false, false); } somethingOpen = !ringed.closed() || !strip.closed(); outlines(); box.classList.toggle("stripped", !strip.closed()); };
   const ringed = explodeView(map, { choose: c => choose(c, false), hover, toggled: () => opened(),
     hoverMany: l => { overlay.set({ peeks: l ? l.slice(0, 60) : [], peek: null }); map.getContainer().classList.toggle("pointing", !!l); const names = new Set((l || []).map(c => c.name)); document.querySelectorAll("#list .thumb").forEach(b => b.classList.toggle("hi", names.has(b.dataset.n))); },
     opened: l => { if (spot && !spot.time) { spot.only = l ? new Set(l.map(c => c.name)) : null; spotPick(); drawList(); step(); } } }), strip = galleryStrip(map, { choose: c => choose(c, false), hover, toggled: () => opened(), picture: c => productNow() !== "l1c" && hasPicture(c, productNow()) ? pictureUrl(c, productNow(), fixed) : "" });
@@ -1020,8 +1025,10 @@ async function setPage(id) {
     ${x.mine ? `<details class="fold"><summary><h2>Manage</h2></summary><form id="edit"><label for="sname">Name</label><input id="sname" name="name" maxlength="80" required value="${esc(x.name)}"><label for="sdesc">Description</label><textarea id="sdesc" name="description" rows="3" maxlength="2000">${esc(x.description)}</textarea>${state.user.publishes || x.everyone ? `<label class="check"><input type="checkbox" name="everyone" value="1" ${x.everyone ? "checked" : ""}> Visible to everyone</label>` : "<p class='mute small'>Making datasets visible to everyone needs a privilege that an admin can give.</p>"}<p class="problem" role="status"></p><button class="primary">Save</button></form>
       <h3>Shared with</h3>${x.people.length ? `<ul class="people">${x.people.map(p => `<li><b>${esc(p.name)}</b> <select data-person="${esc(p.name)}" aria-label="Rights of ${esc(p.name)}"><option value="look" ${p.edit ? "" : "selected"}>can look</option><option value="edit" ${p.edit ? "selected" : ""}>can add and remove captures</option></select><button type="button" class="small" data-off="${esc(p.name)}">Remove</button></li>`).join("")}</ul>` : "<p class='mute'>Nobody yet.</p>"}<form id="share" class="row save"><input name="user" placeholder="Account name" maxlength="32" required><select name="edit" aria-label="Rights"><option value="">can look</option><option value="1">can add and remove captures</option></select><button>Share</button><span class="problem" role="alert"></span></form>
       <p><button id="del">Delete this dataset</button></p></details>` : ""}
+    <details class="fold"><summary><h2>Cite</h2></summary>${setCite(x, known)}</details>
     <div class="row sethead"><h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><span class="row"><details class="cols" id="setcols" hidden><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-setcol="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" id="setcsv">CSV</button><span class="pair" role="group" aria-label="Show as"><button type="button" data-setas="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-setas="table" title="Table" aria-label="Table">☰</button></span>${zoomButton()}</span></div><div id="setbody"></div></div>`;
   document.title = `${x.name} - HYPSO Data Portal`;
+  wireCopy(page);
   const bad = $(".problem"), act = async (a, d, after) => { try { const r = await api("sets/" + a, d); await loadSets(); (after || (() => setPage(id)))(r); } catch (e) { bad.textContent = e.message; } };
   $("#toorder").onclick = e => { const n = known.filter(c => c.processed).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in order`; };
   if ($("#copy")) $("#copy").onclick = () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { location.hash = `#/sets/${r.id}`; });
@@ -1977,13 +1984,27 @@ const PAGES = {
     <h2>Problems with the software</h2><p>${ext("https://github.com/NTNU-SmallSat-Lab/hypso-package/issues", "hypso-package on GitHub")} (processing), ${ext(REPOSITORY + "/issues", "hypso-portal on GitHub")} (this website)</p>`,
   cite: () => `<p>For one capture, open it and choose Cite there: it names the capture, its time and place. Generally:</p>${citations({ key: "hypso_data_portal", title: "HYPSO hyperspectral data", year: new Date().getUTCFullYear(), sat: "HYPSO-1 and HYPSO-2", when: "", note: "Accessed " + new Date().toISOString().slice(0, 10) })}`,
 };
-function citations({ key, title, year, sat, when, note }) {
+function citations({ key, title, year, sat, when, note, link = HOME }) {
   const tex = v => String(v).replace(/[&%$#_{}]/g, "\\$&");
-  const list = [["BibTeX", `@misc{${key},\n  title = {${tex(title)}},\n  author = {{${INSTITUTION}}},\n  year = {${year}},\n  publisher = {${LAB}},\n  howpublished = {Dataset},\n  url = {${HOME}},\n  note = {${tex(note)}}\n}`],
-    ["APA", `${INSTITUTION}. (${year}). ${title} [Data set]. ${LAB}. ${HOME}`], ["Chicago", `${INSTITUTION}. "${title}." ${LAB}, ${when || year}. ${HOME}.`], ["IEEE", `${INSTITUTION}, "${title}," ${LAB}, ${when || year}. [Online]. Available: ${HOME}`], ["Plain text", `${title}. ${sat} hyperspectral imager, ${LAB}, ${INSTITUTION}. ${when ? when + ". " : ""}${HOME}`]];
+  const list = [["BibTeX", `@misc{${key},\n  title = {${tex(title)}},\n  author = {{${INSTITUTION}}},\n  year = {${year}},\n  publisher = {${LAB}},\n  howpublished = {Dataset},\n  url = {${link}},\n  note = {${tex(note)}}\n}`],
+    ["APA", `${INSTITUTION}. (${year}). ${title} [Data set]. ${LAB}. ${link}`], ["Chicago", `${INSTITUTION}. "${title}." ${LAB}, ${when || year}. ${link}.`], ["IEEE", `${INSTITUTION}, "${title}," ${LAB}, ${when || year}. [Online]. Available: ${link}`], ["Plain text", `${title}. ${sat} hyperspectral imager, ${LAB}, ${INSTITUTION}. ${when ? when + ". " : ""}${link}`]];
   return list.map(([t, text]) => `<div class="row"><h3>${t}</h3><button type="button" data-copy>Copy</button></div><pre>${esc(text)}</pre>`).join("") + `<h3>Acknowledgement</h3><pre>${esc(`This research used data from ${sat}, provided by the ${LAB} at the ${INSTITUTION} (NTNU).`)}</pre>`;
 }
 function wireCopy(el) { el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.parentElement.nextElementSibling.textContent); b.textContent = "Copied"; } catch { const r = document.createRange(); r.selectNodeContents(b.parentElement.nextElementSibling); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = "Selected"; } setTimeout(() => { b.textContent = "Copy"; }, 1500); }); }
+// the address of a page of this portal, for citations (the HYPSO home page when the portal runs on this machine only)
+const portalLink = hash => ["localhost", "127.0.0.1", "::1", ""].includes(location.hostname) || state.demo ? HOME : `${location.origin}${location.pathname}${hash}`;
+function datasetCite(d) {                       // a catalog dataset: made from its title, captures, dates and profile
+  const caps = state.captures.filter(c => c.datasets.some(x => x.dataset === d.name)), sats = [...new Set(caps.map(c => c.satellite).filter(Boolean))].sort();
+  const sat = sats.length ? sats.join(" and ") : "HYPSO", span = d.first ? (day(d.first) === day(d.last) ? day(d.first) : `${day(d.first)} to ${day(d.last)}`) : "";
+  const note = `${d.captures} captures${span ? ", " + span : ""}${d.matchups ? `, ${d.matchups} matchups` : ""}; processing profile ${d.profile || "unknown"}. ${d.description || ""} Accessed ${new Date().toISOString().slice(0, 10)}.`;
+  return `<p>This dataset, as it is today (datasets grow: the note gives its size and the day you looked):</p>${citations({ key: "hypso_" + d.name.replace(/[^A-Za-z0-9]+/g, "_"), title: `${d.title}: ${sat} hyperspectral dataset`, year: d.last ? new Date(d.last).getUTCFullYear() : new Date().getUTCFullYear(), sat, when: span, note, link: portalLink(`#/datasets/${encodeURIComponent(d.name)}`) })}<p><a href="#/datasets/${encodeURIComponent(d.name)}">Open the dataset</a> · <a href="#/cite">Citing HYPSO data in general</a></p>`;
+}
+function setCite(x, caps) {                     // a dataset made by someone in the portal: the captures they chose
+  const ms = caps.filter(c => c.ms).map(c => c.ms), sats = [...new Set(caps.map(c => c.satellite).filter(Boolean))].sort(), sat = sats.length ? sats.join(" and ") : "HYPSO";
+  const span = ms.length ? [Math.min(...ms), Math.max(...ms)].map(t => new Date(t).toISOString().slice(0, 10)).filter((v, i, a) => a.indexOf(v) === i).join(" to ") : "";
+  return citations({ key: "hypso_set_" + x.id, title: `${x.name}: ${sat} hyperspectral captures`, year: ms.length ? new Date(Math.max(...ms)).getUTCFullYear() : new Date().getUTCFullYear(), sat, when: span,
+    note: `${caps.length} captures${span ? ", " + span : ""}, chosen by ${x.mine ? state.user?.name || "me" : x.owner}. Accessed ${new Date().toISOString().slice(0, 10)}.`, link: portalLink(`#/sets/${x.id}`) });
+}
 function captureCite(c, dataset) {
   const products = c.processed ? [...new Set(filesOf(c, dataset).filter(p => p.level).map(p => [p.level, p.grp, METHODS[p.method] || p.method].filter(Boolean).join(" ")))].sort().join(", ") : "", at = c.lat == null ? "" : ` Centre ${Math.abs(c.lat).toFixed(3)}°${c.lat < 0 ? "S" : "N"}, ${Math.abs(c.lon).toFixed(3)}°${c.lon < 0 ? "W" : "E"}.`;
   return `<p>This capture:</p>${citations({ key: c.name.replace(/[^A-Za-z0-9]+/g, "_"), title: `${c.satellite || "HYPSO"} hyperspectral capture ${c.name}, ${place(c)}`, year: new Date(c.ms).getUTCFullYear(), sat: c.satellite || "HYPSO", when: stamp(c), note: `Acquired ${stamp(c)}.${at}${products ? " Products: " + products + "." : ""}` })}<p><a href="#/cite">Citing HYPSO data in general</a></p>`;
@@ -2050,7 +2071,7 @@ function homeTable(el, cols, rows) {          // cols: [title, value, shown, lin
 }
 const captureTable = (el, list) => homeTable(el, HOME_COLUMNS.map(k => COLUMNS.find(c => c[0] === k)).map(c => [c[1], c[2], c[3], c[0] === "name" ? r => `#/captures/${encodeURIComponent(r.name)}` : null]), list);
 const datasetTable = (el, list) => homeTable(el, [["Dataset", d => d.title, null, d => `#/datasets/${encodeURIComponent(d.name)}`], ["Captures", d => d.captures], ["First", d => d.first && day(d.first)], ["Last", d => d.last && day(d.last)], ["Matchups", d => d.matchups], ["Profile", d => d.profile], ["Description", d => d.description]], list);
-const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""}</p></div>`;
+const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""} · <a href="#/datasets/${encodeURIComponent(d.name)}/cite">Cite</a></p></div>`;
 function home() {
   const processed = state.captures.filter(c => c.processed), latest = processed.find(c => c.hasImages);
   page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
@@ -2098,8 +2119,8 @@ function route() {
   pressed.clear(); $("#keyhelp")?.remove(); maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
-  const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : "#/cite";
-  $("#cite-link").href = about;                // from a capture: that capture's citation
+  const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : p[0] === "datasets" && p[1] ? `#/datasets/${encodeURIComponent(p[1])}/cite` : "#/cite";
+  $("#cite-link").href = about;                // from a capture: that capture's citation; from a dataset: the dataset's
   if (state.required && !state.user && !["join", "ask", "privacy", "contact"].includes(p[0])) return signIn();
   if (state.demo && p[0] === "join") page.innerHTML = `<div class="home"><h1>Not in the demo</h1><p>In the portal, the invited person would choose a password here. The demo has no passwords. <a href="#/">Home</a></p></div>`;
   else if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
@@ -2120,6 +2141,7 @@ function route() {
   else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();
+  else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1]) && p[2] === "cite") { const d = state.datasets.find(x => x.name === p[1]); infoPage("cite", datasetCite(d)); document.title = `Cite ${d.title} - HYPSO Data Portal`; wireCopy(page); }
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1], f.mode);
   else notFound();
 }

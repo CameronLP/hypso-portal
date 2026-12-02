@@ -1959,15 +1959,17 @@ function home() {
     if (table) (name === "datasets" ? datasetTable : captureTable)(el, list); else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileLink).join("")}</div>`;
   };
   page.querySelectorAll("[data-home] button").forEach(b => b.onclick = () => { const n = b.parentElement.dataset.home; how[n] = b.dataset.as; try { localStorage.setItem("hypso.homeAs", JSON.stringify(how)); } catch { /* */ } put(n); }); put("datasets");
+  // with a product chosen on the map, only the captures that have it: no mix of products and RGBs
+  const withPic = () => { const k = productNow(); return k === "l1c" ? processed : processed.filter(c => hasPicture(c, k)); };
   let from = 0; const PAGE = 12, turn = (to, by) => {  // newest captures, 12 at a time
-    from = Math.max(0, Math.min(to, Math.floor(Math.max(0, processed.length - 1) / PAGE) * PAGE)); const list = processed.slice(from, from + PAGE);
-    page12 = list; put("newest"); $("#newcount").textContent = list.length ? `${from + 1} to ${from + list.length} of ${processed.length} processed` : "none yet"; $("#newer").disabled = !from; $("#older").disabled = from + PAGE >= processed.length;
+    const all = withPic(); from = Math.max(0, Math.min(to, Math.floor(Math.max(0, all.length - 1) / PAGE) * PAGE)); const list = all.slice(from, from + PAGE);
+    page12 = list; put("newest"); $("#newcount").textContent = list.length ? `${from + 1} to ${from + list.length} of ${all.length} ${productNow() === "l1c" ? "processed" : "with this product"}` : "none yet"; $("#newer").disabled = !from; $("#older").disabled = from + PAGE >= all.length;
     if (by) $("#newtiles").focus({ preventScroll: true });   // a disabled button or a removed tile would lose the arrow keys
   };
   turn(0); $("#newer").onclick = () => turn(from - PAGE, true); $("#older").onclick = () => turn(from + PAGE, true);
   $("[data-fold=newest]").onkeydown = e => { const d = { ArrowLeft: -PAGE, ArrowRight: PAGE }[e.key]; if (d && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); turn(from + d, true); } };
-  const draw = () => { random12 = shuffled(processed.filter(c => c.hasImages)).slice(0, 12); put("random"); }; draw(); $("#again").onclick = draw;
-  if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)), () => ["newest", "random"].forEach(put)).catch(fail);
+  const draw = () => { random12 = shuffled(withPic().filter(c => c.hasImages)).slice(0, 12); put("random"); }; draw(); $("#again").onclick = draw;
+  if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)), () => { turn(0); draw(); }).catch(fail);
   const open = read("folds", {});              // which are open is kept in this browser
   page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };

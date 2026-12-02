@@ -18,9 +18,9 @@ import netCDF4
 
 FILE, VERSION = "provenance.json", 1
 FIELDS = {"calibration": "Calibration release", "radiometric": "Radiometric file", "spectral": "Spectral file", "smile": "Smile file", "destriping": "Destriping file",
-          "package": "hypso-package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
+          "package": "hypso-package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
           "profile": "Profile", "processed": "Processed on"}
-METHODS = ("ocsmart", "dps", "machi")
+METHODS = ("ocsmart", "dps", "machi", "polymer", "acolite")
 
 
 def _text(value) -> str:
@@ -47,7 +47,8 @@ def of_files(folder: Path, files) -> dict:
             tool = attribute("ac_tool")
             if tool in METHODS:
                 version, commit = attribute("ac_version"), attribute("ac_git_commit")[:8]
-                out[tool].add(f"{version}{f' ({commit})' if commit and commit not in version else ''}{', modified' if attribute('ac_git_dirty') == 'true' else ''}")
+                parts = [f"{p} {attribute(f'ac_{p}_git_commit')[:8]}" for p in ("eoread", "eotools", "core") if attribute(f"ac_{p}_git_commit")]   # POLYMER's other checkouts
+                out[tool].add(f"{version}{f' ({commit})' if commit and commit not in version else ''}{', modified' if attribute('ac_git_dirty') == 'true' else ''}{'; ' + ', '.join(parts) if parts else ''}")
             if attribute("product_format_version"):
                 out["format"].add(attribute("product_format_version"))
     return out

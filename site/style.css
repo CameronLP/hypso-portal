@@ -359,3 +359,16 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 /* buttons that are a symbol */
 .iconbtn { display:inline-flex; align-items:center; justify-content:center; gap:.2rem; padding:.3rem .45rem; } .iconbtn .fsicon { width:1.15rem; height:1.15rem; stroke-width:2; } #present span { font-size:.75rem; }
 .filters .viewpane .vrow { display:grid; margin:.3rem 0; font-size:.88rem; color:var(--ink); } .filters .viewpane .fade { display:flex; margin:0; color:var(--ink); } .filters .viewpane .showmenu .check, .filters .viewpane .sitebox label { margin:.2rem 0; }
+/* the scale of distances in the gallery: under the credits in full screen (the zoom buttons are gone there), and none over a
+   picture, which is not the map */
+[data-view=show] .mapbox:fullscreen .where-mouse { top:2.4rem; right:.6rem; } .picture .where-mouse { display:none; }
+/* Sites: a tab of its own in the left side bar */
+.filters .modes:has(#left-sites) { grid-template-columns:1fr 1fr 1fr auto; } .sitespane[hidden] { display:none; }
+.sitespane .sitebox { position:static; width:auto; max-width:none; box-shadow:none; border:0; padding:0; background:none; } .filters .sitespane label { margin:.2rem 0; }
+/* side bar tabs: words, or only symbols where the side bar is narrow */
+.filters, .results { container-type:inline-size; }
+.modes [role=tab] { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; min-width:0; } .modes .tabicon { width:1.05rem; height:1.05rem; stroke-width:1.9; }
+.modes .tl { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .modes .tn { display:none; font-size:.7rem; color:var(--mute); }
+@container (max-width:290px) { .modes:has(#left-sites) .tl { display:none; } }
+@container (max-width:230px) { .filters .modes .tl { display:none; } }
+@container (max-width:300px) { .results .modes .tl { display:none; } .results .modes .tn:not(:empty) { display:inline; } }

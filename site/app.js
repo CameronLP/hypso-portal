@@ -1738,6 +1738,32 @@ async function adminOverview(el, d, at) {
     <div class="block"><h3>Datasets</h3>${raw(Object.entries(perDataset).sort((a, b) => b[1] - a[1]).map(([k, n]) => [esc(k), num(n)]), ["Dataset", "Captures"])}</div>
     <div class="block"><h3>Rescans</h3>${raw((d.jobs || []).filter(j => j.name !== "all").map(j => [esc(j.title), j.state === "running" ? "running" : esc(j.last ? ago(j.last) : "no date")]), ["Rescan", "Last"])}<p class="small"><a href="#/admin/jobs">Start one</a></p></div></div>`;
 }
+// ---------------------------------------------------------------- browse: the captures as folders, dataset / target / year / month / capture / files
+const BROWSE_LEVELS = [["Dataset", (c, ds) => ds], ["Target", c => c.target || "unknown"], ["Year", c => (c.time || "").slice(0, 4) || "unknown"], ["Month", c => (c.time || "").slice(0, 7) || "unknown"]];
+function browsePage(path, word = "") {
+  const ds = path[0], held = d => state.captures.filter(c => c.datasets.some(x => x.dataset === d)), crumbs = ["Browse", ...path], link = n => "#/browse" + path.slice(0, n).map(x => "/" + encodeURIComponent(x)).join("");
+  let caps = ds ? held(ds) : []; for (let i = 1; i < Math.min(path.length, 4); i++) caps = caps.filter(c => BROWSE_LEVELS[i][1](c, ds) === path[i]);
+  const one = path.length === 5 ? caps.find(c => c.name === path[4]) : null, head = `<nav class="crumbs" aria-label="Where">${crumbs.map((x, i) => i < crumbs.length - 1 ? `<a href="${link(i)}">${esc(x)}</a>` : `<b>${esc(x)}</b>`).join('<span aria-hidden="true">/</span>')}</nav>`;
+  const filter = `<input id="bfind" type="search" placeholder="Find in this folder" aria-label="Find in this folder" value="${esc(word)}">`, match = t => !word || t.toLowerCase().includes(word.toLowerCase());
+  const day = c => (c.time || "").slice(0, 10), newest = l => l.reduce((a, c) => (c.time || "") > a ? c.time : a, "").slice(0, 10), oldest = l => l.reduce((a, c) => !a || (c.time || "") < a ? c.time : a, "").slice(0, 10);
+  let body;
+  if (one) {                                                    // a capture: its files
+    const files = filesOf(one, ds).sort((a, b) => (a.level + a.file).localeCompare(b.level + b.file)), may = state.may !== "view";
+    body = `<div class="bcap"><a class="thumb" href="#/datasets/${encodeURIComponent(ds)}/captures/${encodeURIComponent(one.name)}"><div class="pic">${thumb(one)}</div></a><div><h2>${heading(one)}</h2><p class="mute">${esc([one.satellite, latlon(one), one.name].filter(Boolean).join(" | "))}</p>${tags(one)}<p class="row" style="justify-content:start"><a class="button primary" href="#/datasets/${encodeURIComponent(ds)}/captures/${encodeURIComponent(one.name)}">Open the capture</a><a class="button" href="#/datasets/${encodeURIComponent(ds)}?q=${encodeURIComponent(one.name)}">Show in Explore</a></p></div></div>
+      ${files.length ? `<div class="scroll"><table class="browse"><thead><tr><th>File</th><th>Level</th><th>Product</th><th>Method</th><th class="n">Size</th></tr></thead><tbody>${files.filter(p => match(p.file)).map(p => `<tr><td>${'<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>'}${may ? `<a href="${url(one, p.file, ds)}" download>${esc(p.file.split("/").pop())}</a>` : esc(p.file.split("/").pop())}</td><td>${esc(p.level || "")}</td><td>${esc([p.grp, p.label].filter(Boolean).join(" "))}</td><td>${esc(METHODS[p.method] || p.method || "")}</td><td class="n">${size(p.size)}</td></tr>`).join("")}</tbody></table></div>${may ? "" : `<p class="mute">This account can see the files but not download them.</p>`}` : `<p class="mute">No files: not processed yet.</p>`}`;
+  } else if (path.length === 4) {                               // a month: its captures
+    const list = caps.filter(c => match(c.name + " " + place(c))).sort((a, b) => (b.time || "").localeCompare(a.time || ""));
+    body = `<div class="scroll"><table class="browse"><thead><tr><th>Capture</th><th>Place</th><th>Time (UTC)</th><th class="n">Cloud</th><th>Processed</th><th class="n">Files</th></tr></thead><tbody>${list.map(c => `<tr><td>${'<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>'}<a href="${link(4)}/${encodeURIComponent(c.name)}">${esc(c.name)}</a></td><td>${esc(place(c))}</td><td>${esc(stamp(c).replace(" UTC", ""))}</td><td class="n">${c.cloud == null ? "" : percent(c.cloud)}</td><td>${c.processed ? "yes" : "no"}</td><td class="n">${filesOf(c, ds).length}</td></tr>`).join("")}</tbody></table></div>`;
+  } else {                                                      // datasets, targets, years or months: folders with counts
+    const level = path.length, key = level ? BROWSE_LEVELS[level][1] : null, groups = new Map();
+    if (!level) for (const d of state.datasets) groups.set(d.name, held(d.name)); else for (const c of caps) { const k = key(c, ds); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
+    const rows = [...groups].filter(([k, l]) => match(k + " " + (level === 1 && l[0] ? place(l[0]) : ""))).sort((a, b) => level >= 2 ? b[0].localeCompare(a[0]) : a[0].localeCompare(b[0]));
+    body = `<div class="scroll"><table class="browse"><thead><tr><th>${BROWSE_LEVELS[level][0]}</th>${level === 1 ? "<th>Place</th>" : ""}<th class="n">Captures</th><th class="n">Processed</th><th>From</th><th>To</th></tr></thead><tbody>${rows.map(([k, l]) => `<tr><td>${'<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>'}<a href="${link(level)}/${encodeURIComponent(k)}">${esc(level === 3 ? `${MONTHS[+k.slice(5) - 1] || ""} ${k.slice(0, 4)}` : k)}</a></td>${level === 1 ? `<td class="mute">${l[0] ? esc(place(l[0])) : ""}</td>` : ""}<td class="n">${l.length}</td><td class="n">${l.filter(c => c.processed).length}</td><td>${oldest(l)}</td><td>${newest(l)}</td></tr>`).join("") || `<tr><td colspan="6" class="mute">Nothing here.</td></tr>`}</tbody></table></div>`;
+  }
+  page.innerHTML = `<div class="home info wideinfo browsepage"><h1>Browse</h1><p class="mute">The captures as folders: dataset, target, year, month, capture, files.</p><div class="row bbar">${head}${filter}</div>${body}</div>`;
+  document.title = `${crumbs.at(-1)} - Browse - HYPSO Data Portal`;
+  $("#bfind").oninput = e => { const at = e.target.selectionStart; browsePage(path, e.target.value); const i = $("#bfind"); i.focus(); i.setSelectionRange(at, at); };
+}
 const PROFILE_FIELDS = [["full_name", "Full name", "text", "name", 100], ["affiliation", "Affiliation", "text", "organization", 150], ["position", "Position", "text", "organization-title", 100], ["contact_email", "Contact e-mail", "email", "email", 254], ["phone", "Phone", "tel", "tel", 40], ["website", "Website", "url", "url", 200]];
 // Requests of one kind for who approves them, or an admin: answer new ones, start and follow processing, set a status (admins)
 function manageTable(el, list, kind) {
@@ -1971,6 +1997,7 @@ function route() {
   else if (p[0] === "request") requestProcessing(p[2]);
   else if (p[0] === "join" && p[1]) join(p[1]);
   else if (!p.length) home();
+  else if (p[0] === "browse") browsePage(p.slice(1), f.q || "");
   else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();

@@ -1218,11 +1218,11 @@ def _build_mask_conclusions(mask_summary):
     shadow = mask_summary.get('saturated_percent', 0)
 
     if cw > 70:
-        conclusions.append(("good", f"<b>Scene quality:</b> Excellent — {cw:.1f}% clear water pixels available for analysis."))
+        conclusions.append(("good", f"<b>Scene quality:</b> Excellent — {cw:.1f}% water pixels (no flags set) available for analysis."))
     elif cw > 40:
-        conclusions.append(("good", f"<b>Scene quality:</b> Good — {cw:.1f}% clear water, sufficient for bio-optical algorithms."))
+        conclusions.append(("good", f"<b>Scene quality:</b> Good — {cw:.1f}% water (no flags set), sufficient for bio-optical algorithms."))
     else:
-        conclusions.append(("warning", f"<b>Scene quality:</b> Poor — only {cw:.1f}% clear water. Results should be interpreted with caution."))
+        conclusions.append(("warning", f"<b>Scene quality:</b> Poor — only {cw:.1f}% water (no flags set). Results should be interpreted with caution."))
 
     if cloud > 30:
         conclusions.append(("warning", f"<b>WARNING:</b> High cloud coverage ({cloud:.1f}%) severely limits valid water pixels."))
@@ -1290,7 +1290,7 @@ def _build_stats_panel(page_key, stats, bgc_stats, iop_info, mask_summary):
         conclusions = _build_mask_conclusions(mask_summary)
         grid = f'''<div class="stats-grid">
   <div class="stat-item"><span>Total pixels</span><span class="stat-value">{mask_summary['total_pixels']:,}</span></div>
-  <div class="stat-item"><span>Clear water</span><span class="stat-value">{mask_summary['clear_water_percent']:.1f}%</span></div>
+  <div class="stat-item"><span>Water</span><span class="stat-value">{mask_summary['clear_water_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Cloud</span><span class="stat-value">{mask_summary['cloud_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Saturated</span><span class="stat-value">{mask_summary['saturated_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Land</span><span class="stat-value">{mask_summary['land_percent']:.1f}%</span></div>
@@ -3341,15 +3341,15 @@ def _build_mission_status(meta, mask_summary, ac_registry):
     """Generate verdict cards for capture quality assessment."""
     cards = []
     
-    # Clear water verdict
+    # Water verdict (pixels with no flag set)
     if mask_summary:
         cw = mask_summary['clear_water_percent']
         if cw > 70:
-            cards.append(('✅', 'Clear Water', f'{cw:.1f}% clear — BGC and IOP products viable', 'ok'))
+            cards.append(('✅', 'Water', f'{cw:.1f}% water — BGC and IOP products viable', 'ok'))
         elif cw > 30:
-            cards.append(('⚠️', 'Clear Water', f'{cw:.1f}% clear — reduced coverage for bio-optical products', 'warn'))
+            cards.append(('⚠️', 'Water', f'{cw:.1f}% water — reduced coverage for bio-optical products', 'warn'))
         else:
-            cards.append(('❌', 'Clear Water', f'{cw:.1f}% clear — insufficient for reliable bio-optical retrievals', 'bad'))
+            cards.append(('❌', 'Water', f'{cw:.1f}% water — insufficient for reliable bio-optical retrievals', 'bad'))
     
     # Solar zenith
     sza = meta.get('solar_zenith_angle', 0) or 0
@@ -3725,13 +3725,13 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
 <div style="background:var(--card);border:1px solid var(--figure-border);border-radius:10px;padding:16px;">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
 <span style="font-weight:600;">Scene Quality:</span>
-<span style="color:{quality_color};font-weight:700;">{quality_label} — {cw:.1f}% clear water</span>
+<span style="color:{quality_color};font-weight:700;">{quality_label} — {cw:.1f}% water</span>
 </div>
 <div class="quality-meter">
 <div class="clear" style="width:{cw:.1f}%;"></div>
 </div>
 <div style="display:flex;gap:16px;margin-top:12px;font-size:0.85em;flex-wrap:wrap;">
-<div><span style="color:#50fa7b;">●</span> Clear water: <b>{cw:.1f}%</b></div>
+<div><span style="color:#50fa7b;">●</span> Water: <b>{cw:.1f}%</b></div>
 <div><span style="color:#ff9f43;">●</span> Cloud: <b>{cloud:.1f}%</b></div>
 <div><span style="color:#bd93f9;">●</span> Land: <b>{land:.1f}%</b></div>
 <div><span style="color:#6272a4;">●</span> Shadow: <b>{shadow:.1f}%</b></div>

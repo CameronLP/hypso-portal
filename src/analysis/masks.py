@@ -72,7 +72,7 @@ def analyze_masks(capture, outdir):
     stated = ds["pixel_flags"].attrs
     masks = get_masks(pixel_flags, stated.get("flag_masks", (1, 2, 4, 8)), stated.get("flag_meanings", "saturated land cloud corrupted"))
     summary = summarize_masks(masks, pixel_flags)
-    print(f"  Clear water: {summary['clear_water_percent']:.1f}% | "
+    print(f"  Water: {summary['clear_water_percent']:.1f}% | "
           f"Land: {summary['land_percent']:.1f}% | "
           f"Cloud: {summary['cloud_percent']:.1f}% | "
           f"Cloud shadow: {summary['saturated_percent']:.1f}%")
@@ -128,7 +128,7 @@ def analyze_masks(capture, outdir):
         
         water_spectra = cube[clear_water, :]
         water_mean = np.nanmean(water_spectra, axis=0)
-        ax.plot(wls, water_mean, lw=1.5, color="#4fc3f7", label="Clear water")
+        ax.plot(wls, water_mean, lw=1.5, color="#4fc3f7", label="Water")
         
         all_valid = masks["valid"]
         all_mean = np.nanmean(cube[all_valid, :], axis=0)
@@ -147,7 +147,7 @@ def analyze_masks(capture, outdir):
         savefig(outdir / "mask_spectra.png")
 
         # Interactive chart
-        traces = [{"name": "Clear water", "y": water_mean, "color": "#4fc3f7", "width": 2}]
+        traces = [{"name": "Water", "y": water_mean, "color": "#4fc3f7", "width": 2}]
         traces.append({"name": "All valid", "y": all_mean, "color": "#888888", "width": 1.2})
         if np.any(masks["land"]):
             traces.append({"name": "Land only", "y": land_mean, "color": "#cc8844", "width": 1.2})
@@ -181,17 +181,17 @@ def analyze_masks(capture, outdir):
     labels = []
     sizes = []
     colors_map = {
-        "Clear Water": "#4fc3f7",
+        "Water": "#4fc3f7",
         "Cloud": "#eeeeee",
         "Land": "#cc8844",
-        "Cloud Shadow": "#999999",
+        "Saturated": "#e8590c",
         "Mixed Flags": "#bd93f9",
     }
     categories = [
-        ("Clear Water", clear),
+        ("Water", clear),
         ("Cloud", cloud_only),
         ("Land", land_only),
-        ("Cloud Shadow", saturated_only),
+        ("Saturated", saturated_only),
         ("Mixed Flags", mixed),
     ]
     for label, mask in categories:

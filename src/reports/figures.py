@@ -223,11 +223,11 @@ FIGURE_CAPTIONS = {
     ),
     "mask_pie.png": (
         "Scene Pixel Classification",
-        "Proportion of each pixel type in the scene. Clear water is the desired category for bio-optical algorithms.",
+        "Proportion of each pixel type in the scene. Water (no flag set) is the category the bio-optical algorithms use.",
     ),
     "mask_spectra.png": (
         "Mean Spectrum by Surface Type",
-        "Mean spectra for clear water, all valid pixels, and land (if present). "
+        "Mean spectra for water (no flag set), all valid pixels, and land (if present). "
         "Helps validate that water spectra are physically reasonable.",
     ),
 }

@@ -1793,7 +1793,8 @@ async function adminOverview(el, d, at) {
   const [reqs, steps] = await Promise.all([api("decide").catch(() => []), api("admin/logs/steps").catch(() => [])]); if (location.hash !== at) return;
   const caps = state.captures, s = d.system || {}, now = Date.now() / 1000, DAY = 86400, num = v => v == null || v === "" ? "?" : Number(v).toLocaleString("en"), pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "";
   const count = (list, key) => list.reduce((o, x) => { const k = key(x); o[k] = (o[k] || 0) + 1; return o; }, {});
-  const raw = (rows, head) => `<div class="scroll"><table>${head ? `<thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(r => `<tr>${r.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const raw = (rows, head, nw = []) => `<div class="scroll"><table class="ovt">${head ? `<thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(r => `<tr>${r.map((v, i) => `<td${nw.includes(i) ? ' class="nw"' : ""}>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const folds = read("ovOpen", {}), sec = (id, title, body, wide = false) => `<details class="block ovsec${wide ? " wide" : ""}" data-ov="${id}" ${folds[id] === false ? "" : "open"}><summary><h3>${title}</h3></summary>${body}</details>`;
   const stat = (v, t, h) => `<${h ? `a href="${h}"` : "div"} class="stat">${"<b>" + v + "</b>"}<span>${t}</span></${h ? "a" : "div"}>`;
   const processed = caps.filter(c => c.processed).length, users = d.users || [], seen = u => u.last_seen || u.last_login || 0;
   const active = users.filter(u => u.enabled && u.joined).length, recent = users.filter(u => seen(u) > now - 7 * DAY).length, waiting = (d.account_requests || []).length + reqs.filter(r => r.status === "new").length;
@@ -1815,13 +1816,14 @@ async function adminOverview(el, d, at) {
   const kinds = [...new Set(reqs.map(r => r.kind))].sort(), rstat = ["new", "accepted", "queued", "running", "done", "failed", "rejected"];
   const perDataset = count(caps.flatMap(c => (c.datasets || []).map(x => x.dataset)), x => x);
   el.innerHTML = `<div class="stats overview">${tiles.join("")}</div>
-    <div class="blocks"><div class="block wide"><h3>Captures per month of acquisition</h3>${bars}</div>
-    <div class="block wide"><h3>Processing steps</h3>${stepRows.length ? raw(stepRows, ["Step", "Done", "Failed", "Skipped", "Other", "Last (UTC)"]) : '<p class="mute">Nothing recorded.</p>'}<p class="small"><a href="#/admin/log/processing">Log of processing</a></p></div>
-    <div class="block wide"><h3>Latest failures</h3>${fails.length ? raw(fails, ["When (UTC)", "Capture", "Step", "Why"]) : '<p class="mute">None.</p>'}</div>
-    <div class="block"><h3>Accounts</h3>${raw([...Object.entries(roles).sort().map(([k, n]) => [esc(k), num(n)]), ["<i>active, invited, disabled</i>", [states.active || 0, states.invited || 0, states.disabled || 0].join(", ")], ["<i>new in 30 days</i>", num(users.filter(u => u.created > now - 30 * DAY).length)], ["<i>used in 30 days</i>", num(users.filter(u => seen(u) > now - 30 * DAY).length)], ["<i>asking for an account or role</i>", num((d.account_requests || []).length)]], ["Role", "Accounts"])}</div>
-    <div class="block"><h3>Requests</h3>${kinds.length ? raw(kinds.map(k => [esc(k), ...rstat.map(x => num(reqs.filter(r => r.kind === k && r.status === x).length))]), ["Kind", ...rstat]) : '<p class="mute">None yet.</p>'}</div>
-    <div class="block"><h3>Datasets</h3>${raw(Object.entries(perDataset).sort((a, b) => b[1] - a[1]).map(([k, n]) => [esc(k), num(n)]), ["Dataset", "Captures"])}</div>
-    <div class="block"><h3>Rescans</h3>${raw((d.jobs || []).filter(j => j.name !== "all").map(j => [esc(j.title), j.state === "running" ? "running" : esc(j.last ? ago(j.last) : "no date")]), ["Rescan", "Last"])}<p class="small"><a href="#/admin/jobs">Start one</a></p></div></div>`;
+    <div class="blocks">${sec("months", "Captures per month of acquisition", bars, true)}
+    ${sec("steps", "Processing steps", (stepRows.length ? raw(stepRows, ["Step", "Done", "Failed", "Skipped", "Other", "Last (UTC)"], [5]) : '<p class="mute">Nothing recorded.</p>') + '<p class="small"><a href="#/admin/log/processing">Log of processing</a></p>', true)}
+    ${sec("fails", "Latest failures", fails.length ? raw(fails, ["When (UTC)", "Capture", "Step", "Why"], [0, 2]) : '<p class="mute">None.</p>', true)}
+    ${sec("accounts", "Accounts", raw([...Object.entries(roles).sort().map(([k, n]) => [esc(k), num(n)]), ["<i>active, invited, disabled</i>", [states.active || 0, states.invited || 0, states.disabled || 0].join(", ")], ["<i>new in 30 days</i>", num(users.filter(u => u.created > now - 30 * DAY).length)], ["<i>used in 30 days</i>", num(users.filter(u => seen(u) > now - 30 * DAY).length)], ["<i>asking for an account or role</i>", num((d.account_requests || []).length)]], ["Role", "Accounts"], [1]) + '<p class="small"><a href="#/admin/users">Accounts</a></p>')}
+    ${sec("requests", "Requests", kinds.length ? raw(rstat.map(x => [x, ...kinds.map(k => num(reqs.filter(r => r.kind === k && r.status === x).length))]), ["Status", ...kinds.map(esc)]) + '<p class="small"><a href="#/account/requests">Answer requests</a></p>' : '<p class="mute">None yet.</p>')}
+    ${sec("datasets", "Datasets", raw(Object.entries(perDataset).sort((a, b) => b[1] - a[1]).map(([k, n]) => [`<a href="#/datasets/${encodeURIComponent(k)}">${esc(k)}</a>`, num(n)]), ["Dataset", "Captures"], [1]))}
+    ${sec("rescans", "Rescans", raw((d.jobs || []).filter(j => j.name !== "all").map(j => [esc(j.title), j.state === "running" ? "running" : esc(j.last ? ago(j.last) : "no date")]), ["Rescan", "Last"], [1]) + '<p class="small"><a href="#/admin/jobs">Start one</a></p>', true)}</div>`;
+  el.querySelectorAll("[data-ov]").forEach(x => x.ontoggle = () => { folds[x.dataset.ov] = x.open; try { localStorage.setItem("hypso.ovOpen", JSON.stringify(folds)); } catch { /* */ } });
 }
 // ---------------------------------------------------------------- browse: the captures as folders, dataset / target / year / month / capture / files
 const BROWSE_LEVELS = [["Dataset", (c, ds) => ds], ["Target", c => c.target || "unknown"], ["Year", c => (c.time || "").slice(0, 4) || "unknown"], ["Month", c => (c.time || "").slice(0, 7) || "unknown"]];

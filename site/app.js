@@ -97,9 +97,22 @@ async function placeOrder() {
 function orderId(names) { let h = 0x811c9dc5; for (const ch of [...names].sort().join("\n")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0; return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z_${h.toString(16).padStart(8, "0")}`; }
 const orderNote = n => { const l = state.limits || {}, wait = l.until ? Math.max(1, Math.round((l.until * 1000 - Date.now()) / 6e4)) : 0, parts = [l.max ? `At most ${l.max} captures in one order${n > l.max ? `: <b>${n - l.max} too many</b>` : ""}.` : "", l.wait ? `${l.wait} min between two orders${wait ? `: <b>the next one in ${wait} min</b> (the same order again is always possible)` : ""}.` : ""].filter(Boolean); return parts.length ? `<p class="mute small">${parts.join(" ")}</p>` : ""; };
 const orderSort = { key: "time", down: true };
+// the order: files to download, nobody approves it; a page of its own (#/order) with the saved orders under it
+function orderPage() {
+  document.title = "Order - HYPSO Data Portal";
+  if (state.may !== "order") { page.innerHTML = `<div class="home account"><h1>Order</h1><p>Ordering files needs an account here. <a href="#/account">Sign in</a></p></div>`; return; }
+  page.innerHTML = `<div class="home account wideinfo orderpage"><div id="basket"></div><div id="savedorders"></div></div>`; showBasket();
+}
+async function savedOrders() {
+  const el = $("#savedorders"); if (!el || !state.user) return; const orders = await api("orders").catch(() => []); if (!document.body.contains(el)) return;
+  el.innerHTML = `<h2>Saved orders</h2>${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}" title="Make it the order above">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet: Save as order, above.</p>"}`;
+  el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); window.scrollTo(0, 0); page.scrollTop = 0; });
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (confirm(`Delete the saved order ${orders.find(x => x.id === +b.dataset.del)?.name}?`)) { await api("orders/delete", { id: +b.dataset.del }); savedOrders(); } });
+}
 function showBasket() {
   if (state.may !== "order") return;
-  const box = $("#basket"), caps = [...basket.items].map(n => state.byName.get(n)).filter(Boolean);
+  if (location.hash.split("?")[0] !== "#/order") { location.hash = "#/order"; return; }
+  const box = $("#basket"); if (!box) return; const caps = [...basket.items].map(n => state.byName.get(n)).filter(Boolean);
   const kinds = [...new Set(caps.flatMap(c => filesOf(c).map(kind)))].sort();
   const chosen = caps.flatMap(c => filesOf(c).filter(p => basket.kinds.has(kind(p))).map(p => [c, p]));
   const total = chosen.reduce((n, [, p]) => n + p.size, 0), base = new URL(".", location.href.split("#")[0]).href;
@@ -110,28 +123,27 @@ function showBasket() {
   const head = [["name", "Capture"], ["place", "Place"], ["time", "Time (UTC)"], ["satellite", "Satellite"], ["files", "Files"], ["size", "Size"]];
   const rows = caps.map(c => { const mine = filesOf(c).filter(p => basket.kinds.has(kind(p))); return { c, name: c.name, place: place(c), time: stamp(c).replace(" UTC", ""), satellite: c.satellite || "", files: mine.length, size: mine.reduce((n, p) => n + p.size, 0) }; });
   rows.sort((a, b) => { const x = a[orderSort.key], y = b[orderSort.key]; return (typeof x === "number" ? x - y : x.localeCompare(y)) * (orderSort.down ? -1 : 1); });
-  const at = $(".ordersheet", box), was = at && box.open ? [at.scrollTop, at.scrollLeft, box.scrollTop] : null;
-  box.innerHTML = `<div class="row"><h2>Order</h2><button id="close">Close</button></div>
-    ${caps.length ? "" : "<p class='mute'>Nothing chosen yet. Add captures in the explorer.</p>"}
-    ${caps.length ? `<p><b>${caps.length} capture${caps.length === 1 ? "" : "s"}</b></p><div class="sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th ${k === orderSort.key ? `aria-sort="${orderSort.down ? "descending" : "ascending"}"` : ""}><button type="button" data-osort="${k}">${t}${k === orderSort.key ? (orderSort.down ? " ▾" : " ▴") : ""}</button></th>`).join("")}<th></th></tr></thead>
+  const at = $(".ordersheet", box), was = at ? [at.scrollTop, at.scrollLeft] : null;
+  box.innerHTML = `<div class="row"><h1>Order</h1><a class="button" href="#/captures">Choose more in Explore</a></div><p class="mute">Files of processed captures to download, by a script or a list of links; nobody needs to approve an order. Captures not processed yet: ${mayProcess() ? "Process captures" : "Request processing"}.</p>
+    ${caps.length ? "" : "<p class='mute'>Nothing chosen yet. Add captures in Explore (Add to order).</p>"}
+    ${caps.length ? `<h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><div class="sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th ${k === orderSort.key ? `aria-sort="${orderSort.down ? "descending" : "ascending"}"` : ""}><button type="button" data-osort="${k}">${t}${k === orderSort.key ? (orderSort.down ? " ▾" : " ▴") : ""}</button></th>`).join("")}<th></th></tr></thead>
       <tbody>${rows.map(r => `<tr><td><a href="#/captures/${encodeURIComponent(r.c.name)}">${esc(r.c.name)}</a></td><td>${esc(r.place)}</td><td>${esc(r.time)}</td><td>${esc(r.satellite)}</td><td class="n">${r.files}</td><td class="n">${size(r.size)}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Remove from the order">×</button></td></tr>`).join("")}</tbody></table></div>` : ""}
-    <h3>Which files</h3><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
+    <h2>Which files</h2><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
     <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
     ${orderNote(caps.length)}<p class="problem" id="orderbad" role="alert"></p>${state.scripts ? "" : `<p class="mute">Downloads by script are switched off here: download files on the page of each capture.</p>`}<div class="row">${state.scripts ? `<button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button>` : ""}<button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">${mayProcess() ? "Process these" : "Request processing of these"}</a>` : ""}</div>
     ${state.user && state.may === "order" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}
     <pre ${state.scripts ? "" : "hidden"}>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
   if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; } } catch (err) { note.textContent = err.message; } };
   wireSetMenu(box, () => [...basket.items]);
-  $("#close", box).onclick = () => box.close();
   $("#empty", box).onclick = () => { basket.items.clear(); keep(); showBasket(); };
   const take = async (name, text) => { try { const key = await placeOrder(); saveText(name, useKey(key, text)); } catch (e) { $("#orderbad", box).textContent = e.message; } };
   if (state.scripts) $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines);
   if (state.scripts) $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n");
   box.querySelectorAll("[data-kind]").forEach(i => i.onchange = () => { i.checked ? basket.kinds.add(i.dataset.kind) : basket.kinds.delete(i.dataset.kind); keep(); showBasket(); });
   box.querySelectorAll("[data-osort]").forEach(b => b.onclick = () => { const k = b.dataset.osort; if (orderSort.key === k) orderSort.down = !orderSort.down; else Object.assign(orderSort, { key: k, down: ["time", "files", "size"].includes(k) }); showBasket(); $(`[data-osort="${k}"]`, box).focus({ preventScroll: true }); });
-  if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; box.scrollTop = was[2]; }
+  if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; }
   box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => { toggleBasket([b.dataset.drop], false); showBasket(); });
-  if (!box.open) box.showModal();
+  savedOrders();
 }
 function saveText(name, text) { if (demo) text = demo.text(name, text); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); }
 
@@ -751,7 +763,7 @@ function galleryStrip(map, { choose, hover, toggled = () => {}, picture = c => "
     g.ondblclick = () => { size = film(FILM[1], true); }; g.onkeydown = e => { const d = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); size = film(size + d, true); } };
     el.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(+b.dataset.go)); $("[data-close]", el).onclick = close; $(".films", el).onwheel = e => { if (!e.deltaX) { e.preventDefault(); $(".films", el).scrollLeft += e.deltaY; } }; mark(on);
   }
-  window.addEventListener("keydown", function key(e) { if (!document.body.contains(el)) return window.removeEventListener("keydown", key); if (e.key === "Escape" && !$("#basket").open) close(); });
+  window.addEventListener("keydown", function key(e) { if (!document.body.contains(el)) return window.removeEventListener("keydown", key); if (e.key === "Escape" && !$("#basket")?.open) close(); });
   return {
     open(lngLat, captures, get) { now = { captures, get }; on = null; el.hidden = false; draw(); toggled(); }, close, mark,
     refresh() { if (!now?.get) return; const next = now.get().sort((a, b) => b.ms - a.ms); if (next.length === now.captures.length && next.every((c, i) => c === now.captures[i])) return; now.captures = next; draw(); },
@@ -1078,10 +1090,10 @@ async function explorer(f, fixed, start = "map") {
   let explodeHid = false;                         // the explode view closed the side bar for a while (not kept)
   function hideSide(side, on, save = true) { hidden[side] = on; const keepIt = save && (view === "map" || view == null); box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.classList.toggle("on", !on); b.setAttribute("aria-pressed", String(!on)); b.title = `${on ? "Show" : "Hide"} the ${side === "filters" ? "side bar of filters, view and places" : "captures and details"}`; if (keepIt) { try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } } map.resize(); }
   for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => { if (side === "results") explodeHid = false; side === "filters" && innerWidth <= 900 ? setMenu(true) : hideSide(side, !hidden[side]); }; $(`[data-hide=${side}]`).onclick = () => { if (side === "results") explodeHid = false; hideSide(side, true); }; }   // a side bar opened or closed by hand stays so when the explode view closes
-  window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) { if (line.cursor() != null) setCursor(null); else if (chosen) choose(null); else closeSpot(); } });
+  window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && burst.closed() && !document.body.classList.contains("menu") && !$("#basket")?.open) { if (line.cursor() != null) setCursor(null); else if (chosen) choose(null); else closeSpot(); } });
   window.addEventListener("keydown", function arrows(e) {   // through the captures of the open place; before the map moves by them
     if (!document.body.contains(box)) return window.removeEventListener("keydown", arrows, true);
-    if (!spot || !["ArrowLeft", "ArrowRight"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest?.(".timeline, .modes, .grip") || $("#basket").open) return;
+    if (!spot || !["ArrowLeft", "ArrowRight"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest?.(".timeline, .modes, .grip") || $("#basket")?.open) return;
     e.preventDefault(); e.stopPropagation(); stepBy(e.key === "ArrowRight" ? 1 : -1);
   }, true);
   // the width of the side bars: dragging their inner edge, or the arrow keys on it; kept in this browser
@@ -1966,7 +1978,7 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
   $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); e.target.blur(); arrange(); show(); }; $("#gview").onchange = e => { const now = current(); set.view = e.target.value; keepSet(); e.target.blur(); overlay.reset(); moves(); arrange(now); show(); }; $("#gspeed").onchange = e => { set.speed = +e.target.value; keepSet(); e.target.blur(); run(); };
   for (const e of ["wheel", "dragstart", "touchstart"]) map.on(e, () => on && playing && play(false));   // looking around pauses the show
-  const keys = e => { if (!on || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket").open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f" && !e.ctrlKey && !e.metaKey) $("#full").click(); };
+  const keys = e => { if (!on || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket")?.open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f" && !e.ctrlKey && !e.metaKey) $("#full").click(); };
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (on && !moving) run(); };
   let x0 = null; const slide = $(".slide", stage); slide.onpointerdown = e => { x0 = e.clientX; }; slide.onpointerup = e => { if (!onMap() && x0 != null && Math.abs(e.clientX - x0) > 60) go(e.clientX < x0 ? 1 : -1); x0 = null; };
   function leave() {
@@ -2301,7 +2313,7 @@ async function minePage(el) {
   wireBase(map); wireShow($(".minemap", el), null, () => map); wireGoto($(".minemap", el), map); showSites(map); wireGlobe($("#lglobe"), () => map);
   el.querySelectorAll(".minetools [data-new]").forEach(b => b.onclick = () => drawNew(map, b.dataset.new)); fitAll();
 }
-const ACCOUNT_TABS = [["requests", "Requests"], ["orders", "Saved orders"], ["places", "Pins and regions"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]];   // also the user menu, in this order
+const ACCOUNT_TABS = [["requests", "Requests"], ["orders", "Orders"], ["places", "Pins and regions"], ["usage", "Usage"], ["profile", "Profile"], ["settings", "Settings"]];   // also the user menu, in this order
 async function account(tab = "requests") {
   if (!state.user) return signIn();
   const tabs = ACCOUNT_TABS; if (!tabs.some(t => t[0] === tab)) tab = "requests";
@@ -2321,9 +2333,7 @@ async function account(tab = "requests") {
   } else if (tab === "places") {
     minePage(el);
   } else if (tab === "orders") {
-    el.innerHTML = orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet. Open Order, then Save to my account.</p>";
-    el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); });
-    el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("orders/delete", { id: +b.dataset.del }); account("orders"); });
+    return location.replace("#/order");
   } else if (tab === "usage") {
     await usageTab(el);
   } else if (tab === "profile") {
@@ -2545,6 +2555,7 @@ function route() {
   else if (p[0] === "account" && p[1] === "places" && !state.user) { page.innerHTML = `<div class="home account wideinfo"><div id="acc"></div></div>`; minePage($("#acc")); }
   else if (p[0] === "account") account(p[1]);
   else if (p[0] === "ask") askPage();
+  else if (p[0] === "order") orderPage();
   else if (p[0] === "request" && p[1] === "edit") editRequest(p[2]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();
   else if (p[0] === "request") requestProcessing(p[2]);
@@ -2632,7 +2643,7 @@ function fail(e) {
   box.innerHTML = `<span>${esc(text)}</span><button type="button" aria-label="Dismiss">×</button>`; box.hidden = false; $("button", box).onclick = () => { box.hidden = true; };
 }
 window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEventListener("error", e => fail(e.error || e.message));
-$("#basket-button").onclick = showBasket; window.addEventListener("hashchange", () => { const d = $("#basket"); if (d.open) d.close(); route(); });
+$("#basket-button").onclick = () => { location.hash = "#/order"; }; window.addEventListener("hashchange", route);
 whoAmI().then(() => {
   if (state.required && !state.user) { keep(); return route(); }
   return load().then(() => { keep(); route(); if (demo) demo.page(async () => { await whoAmI(); await loadSets(); route(); }).catch(fail); });

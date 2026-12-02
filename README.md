@@ -81,6 +81,10 @@ recording what people do, and automatic deletion (what people did 180 days at fi
 switch downloads by script (curl) on or off; a script of a signed-in person carries a key for its captures, valid for 7 days, so it also
 works with `--require-login` and `--visitors view`.
 
+Words used on the site: an **order** is files of processed captures to download (page Order, `#/order`: a script or a list
+of links; saved orders under it); nobody approves it. A **request** is something a person approves: processing of captures,
+or a target to capture. **Process captures** starts processing directly, without a request (permission process).
+
 Requests are managed under Requests in the account of who approves that kind (admins: all). Approving a processing request: approve only (start it later from the request), queue it (hypso-prod's `queue.sh`, after the
 jobs that wait), or run it now beside the queue (at most 10 captures, one request at a time, 26 GB of memory free). Only admins,
 and approvers of processing with the privilege "start processing", can start anything. Requests are processed with the profile

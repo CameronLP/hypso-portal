@@ -202,9 +202,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 51. **Right side bar header** (done 2026-12-02): its buttons and menus (tiles or list, enlarge, more, Add to order, To dataset) of one height.
 52. **Timeline layout** (done 2026-12-02: below 900 px of map area the timeline has the first row, the controls a slim row below): its controls (play, zoom + and -, All, the period) take the room of the timeline itself; one compact row, or the
    controls beside it in a narrow column, so the bars keep the width. Goes with 25 (its functions, done) and 21 (phones).
-53. **Order as a page**, not a window over Explore: `#/order` with the captures, the files, sizes, script and list, save; Explore's Order
+53. **Order as a page** (done 2026-12-02: `#/order`, saved orders under it; Account, Orders goes there), not a window over Explore: `#/order` with the captures, the files, sizes, script and list, save; Explore's Order
    button goes there. A step towards 45 (one basket for downloads and processing).
-54. **Words: order, request, processing** harmonized on all pages (menus, buttons, titles, messages, README). Now: an order is files to
+54. **Words: order, request, processing** (done 2026-12-02: order = files to download, nobody approves; request = a person approves, processing or a target; Process captures = directly; README) harmonized on all pages (menus, buttons, titles, messages, README). Now: an order is files to
    download (no person decides), a request is processing or a target that a person decides on, Process captures starts processing
    directly. Decide the words with 45 and 53, then one pass over the site.
 55. **Map controls harmonized again** (done 2026-12-02: the bar above the other maps has Map, Captures, Tools and Places, named and filled like the folds of Explore's View and Places tabs) (follow-up of 20 and 23): Explore's View tab now has folds (On the map, Map, Pictures, Captures,

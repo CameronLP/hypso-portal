@@ -386,3 +386,6 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .filters details.sec:last-child { border-bottom:0; } .filters details.sec > summary:hover, .filters details.regions > summary:hover { color:var(--accent); }
 .filters .viewpane .showmenu.sec > div { padding-top:.1rem; }
 .filters .viewpane .vrow input[type=range] { width:100%; min-width:0; } .filters .viewpane .vrow input[type=range]:disabled { opacity:.45; }
+/* the tick and the locate button belong to the tile (the card), not to its picture */
+#list .thumb { position:relative; } #list .thumb .pic { position:static; }
+.lines .thumb .locate { top:50%; transform:translateY(-50%); }

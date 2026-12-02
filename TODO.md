@@ -182,6 +182,20 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    person or kind. Find out first how `queue.sh` picks the next job and whether renaming a waiting job is safe while it runs;
    record every change in the log.
 
+48. **Places of one's own** (the user, 2026-12-02): the red markers (Explore, Places tab; now kept in the browser only) editable:
+   name, colour, a note, moved by dragging, deleted; a list in the Places tab with what is known there (captures, the newest,
+   matchups). Later kept in the account (a table of places per person), so that they follow the person, can be chosen as the
+   place in Request a target and in Request processing (captures over it), and can be watched: a message (inbox, e-mail
+   later) when a new capture covers one. Decide: one list for markers and regions of interest (49), or two.
+49. **Regions of interest** (later): draw a rectangle or a polygon on the map (or paste coordinates or a GeoJSON/KML file), named
+   and kept like the places of 48; used as the area filter (today "Use the map view as area" is a box), for requests, for
+   matchup statistics and for watching. Drawing: a small editor of our own on MapLibre (points that can be dragged), or
+   maplibre-gl-draw (check its size and licence; the site bundles everything).
+50. **Other projections** (later): MapLibre draws only Web Mercator and the globe, so polar views (north and south polar
+   stereographic for the Arctic and Antarctic captures) would need another way: the globe turned to a pole (cheap, already
+   possible by hand: a button "North pole" / "South pole"), or a second map library (OpenLayers, which reprojects, with the
+   pictures warped), or the polar views as pictures made on the server. Start with the globe buttons; see who needs more.
+
 ## Public repository
 
 - Branch `l1c-levels` pushed 2026-12-01; `main` unchanged.

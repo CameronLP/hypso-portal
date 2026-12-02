@@ -372,3 +372,11 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 @container (max-width:290px) { .modes:has(#left-sites) .tl { display:none; } }
 @container (max-width:230px) { .filters .modes .tl { display:none; } }
 @container (max-width:300px) { .results .modes .tl { display:none; } .results .modes .tn:not(:empty) { display:inline; } }
+/* Places: go to, one's markers, the cal/val sites; menus in a side pane are open sections */
+.sidepane[hidden] { display:none; } .filters .modes { grid-template-columns:1fr 1fr 1fr auto; }
+.sidepane .gotomenu { display:block; } .sidepane .gotomenu > summary { display:none; } .sidepane .gotomenu > div { position:static; width:auto; max-width:none; box-shadow:none; border:0; padding:0; background:none; }
+.placespane .sitebox { position:static; width:auto; max-width:none; box-shadow:none; border:0; padding:0; background:none; } .filters .placespane label { margin:.2rem 0; } .filters .placespane .gotomenu form input { width:auto; flex:1; }
+@container (max-width:290px) { .filters .modes .tl { display:none; } }
+/* the gallery's settings, by its player; More of the captures' header */
+.gsettings > div { grid-template-columns:1fr; min-width:280px; } .gsettings .vrow { margin:.15rem 0; } .gsettings > summary, .moremenu > summary { white-space:nowrap; }
+.moremenu > div { left:auto; right:0; grid-template-columns:1fr; } .moremenu > div button { text-align:left; } #badges.on::after { content:" ✓"; }

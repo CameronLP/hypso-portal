@@ -226,7 +226,9 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   return map;
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
-const kept = () => { const x = read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; return x; };   // the old usual colour
+// the Show menu keeps its choices for maps, and apart for the slideshow (which starts with those of the maps)
+const EXTRAS = { key: "extras", hidden: "outlinesHidden" };
+const kept = () => { const x = read(EXTRAS.key, null) ?? read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; return x; };   // the old usual colour
 const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, gridText: true, space: true, coords: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, ...kept() });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
@@ -312,7 +314,7 @@ function groupsOf(list) {
 }
 // The outlines: fainter where many overlap, the others dimmed when a place is open (only), or hidden except for the capture
 // chosen or pointed at, whose own lines are always drawn. Hidden is transparent, so captures can still be pointed at and clicked.
-const outlinesHidden = () => read("outlinesHidden", false);
+const outlinesHidden = () => read(EXTRAS.hidden, null) ?? read("outlinesHidden", false);
 function setOutlines(map, { hide = outlinesHidden(), only = null, line = 1 } = {}) {
   const inside = (yes, no) => only ? ["case", ["in", ["get", "name"], ["literal", only]], yes, no] : yes, hover = v => ["case", ["boolean", ["feature-state", "hover"], false], 0.5, v];
   const { shade, shadeStrength: k } = extras(); map.setPaintProperty("fp-fill", "fill-opacity", hide || !shade ? 0 : hover(inside(["min", 0.9, ["*", k, ["coalesce", ["get", "fill"], 0.18]]], 0.02)));
@@ -355,11 +357,11 @@ function wireGoto(box, map) {
 }
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
-  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save("outlinesHidden", !i.checked); outlines && outlines(); } else { save("extras", { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(showColours); maps.forEach(showSpace); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts") dotsOn(); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
-  const put = (k, v) => { save("extras", { ...extras(), [k]: v }); fillColours(d); k === "dotColour" ? dotsOn && dotsOn() : maps.forEach(showColours); };
+  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save(EXTRAS.hidden, !i.checked); outlines && outlines(); } else { save(EXTRAS.key, { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(showColours); maps.forEach(showSpace); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts") dotsOn(); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
+  const put = (k, v) => { save(EXTRAS.key, { ...extras(), [k]: v }); fillColours(d); k === "dotColour" ? dotsOn && dotsOn() : maps.forEach(showColours); };
   d.querySelectorAll("[data-colour]").forEach(i => i.oninput = () => put(i.dataset.colour, i.value)); d.querySelectorAll("[data-colourreset]").forEach(b => b.onclick = e => { e.preventDefault(); put(b.dataset.colourreset, OWN[b.dataset.colourreset]); }); fillColours(d);
-  const st = $("[data-strength]", d); if (st) { st.value = extras().shadeStrength; st.oninput = () => { save("extras", { ...extras(), shadeStrength: +st.value }); outlines(); }; }
-  const dens = $("[data-density]", d); dens.value = extras().density; const gt = $("[data-show=gridText]", d); dens.disabled = gt.disabled = !extras().grid; dens.onchange = () => { save("extras", { ...extras(), density: dens.value }); maps.forEach(showExtras); };
+  const st = $("[data-strength]", d); if (st) { st.value = extras().shadeStrength; st.oninput = () => { save(EXTRAS.key, { ...extras(), shadeStrength: +st.value }); outlines(); }; }
+  const dens = $("[data-density]", d); dens.value = extras().density; const gt = $("[data-show=gridText]", d); dens.disabled = gt.disabled = !extras().grid; dens.onchange = () => { save(EXTRAS.key, { ...extras(), density: dens.value }); maps.forEach(showExtras); };
   $("[data-show=grid]", d).addEventListener("change", e => { dens.disabled = gt.disabled = !e.target.checked; });
   const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; }; document.addEventListener("click", out);
 }
@@ -941,7 +943,9 @@ async function explorer(f, fixed, start = "map") {
   const slides = slideView({ map, overlay, dataset: fixed, stage: $(".mapbox"), list: () => shown, product: k => { $("#product").value = k; useProduct(k); }, onSlide: c => { chosen = c; detail(c); document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", b.dataset.n === c.name)); } });
   function setView(v) {
     if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (before === "show") slides.leave(); stop();
-    view = v; box.dataset.view = v; document.querySelectorAll("[data-view].on, .views button").forEach(b => { if (b.parentElement.classList.contains("views")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", String(b.dataset.view === v)); } });
+    view = v; box.dataset.view = v; Object.assign(EXTRAS, v === "show" ? { key: "extrasShow", hidden: "outlinesHiddenShow" } : { key: "extras", hidden: "outlinesHidden" });
+    wireShow($(".mapbar"), outlines, null, dots); ready(map).then(() => { if (!maps.includes(map)) return; showExtras(map); showColours(map); showSpace(map); showMe(map, extras().me); dots(); outlines(); });
+    document.querySelectorAll("[data-view].on, .views button").forEach(b => { if (b.parentElement.classList.contains("views")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", String(b.dataset.view === v)); } });
     document.querySelectorAll(".tools").forEach(t => { t.hidden = t.dataset.for !== v; }); $(".tableview").hidden = v !== "table"; $(".slide").hidden = v !== "show";
     const kept = { filters: false, results: false, ...read("sides", {}) };   // the slideshow gets the whole width, the table the right side bar too
     hideSide("filters", v === "show" || kept.filters); hideSide("results", v === "show" || (v === "table" && !chosen) || (v === "map" && kept.results));
@@ -1931,6 +1935,7 @@ function home() {
 const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 function route() {
+  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" });
   pressed.clear(); $("#keyhelp")?.remove(); maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);

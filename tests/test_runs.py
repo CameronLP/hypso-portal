@@ -127,12 +127,11 @@ def test_a_run_that_died_is_noticed(made):
     assert accounts.request(r)["status"] == "failed"
 
 
-def test_charged_at_start_given_back_when_not_processed(made):
+def test_counted_at_start_given_back_when_not_processed(made):
     runs, accounts, who, root = made
     usage = Usage(accounts)
     runs.usage = usage
     (runs.tree / "profiles/standard.yaml").write_text("methods: [dps, machi, ocsmart]\n")
-    usage.set_settings({"price_process_unit": 1})
     r = accounts.add_request(who("ann"), "processing", ASK)
     accounts.decide(who("pat"), r, True, "")
     request, _ = accounts.claim_start(who("boss"), r, "queue")
@@ -141,7 +140,7 @@ def test_charged_at_start_given_back_when_not_processed(made):
     runs.start(request, "queue")
     runs.cancel(r)
     runs.follow()
-    assert usage.balance("ann") == 0 and usage.used("ann", 0)["units"] == 0       # taken out of the queue: all back
+    assert usage.used("ann", 0)["units"] == 0       # taken out of the queue: all back
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     usage.charge_process("ann", *runs.units(request), f"request {r}", "boss")
     runs.start(request, "queue")
@@ -149,7 +148,7 @@ def test_charged_at_start_given_back_when_not_processed(made):
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
     (root / f"requests/{r}/state").write_text("failed\n")
     runs.follow()
-    assert usage.balance("ann") == -3
+    assert usage.used("ann", 0)["units"] == 3                                   # the failed capture given back
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     assert runs.units(request) == (3, 1)                                        # tried again: venice is done, not charged again
 

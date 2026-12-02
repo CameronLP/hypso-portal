@@ -147,40 +147,40 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    - **Done 2026-12-02**: permission `process` (an extra, like publish; admins have it). Request processing becomes Process
      captures (Process: queue, Process now, Send as a request; the reason optional unless it becomes a request); `POST
      /api/process`; kept as a request with `direct = 1`, accepted and started by its person, who may cancel and start it again;
-     audit "process directly". Over the quota, cooldown or credits (`usage.OverAllocation`) it becomes a new request with the
+     audit "process directly". Over the quota or the wait (`usage.OverAllocation`) it becomes a new request with the
      reason in its note and in the approvers' message; an approver starting a request over its person's allocation is asked
      and may start it anyway (`over: true`, audit "start ... over the allocation"), charged all the same; never one's own.
    - Left: the profile is always `standard` (a choice of profile needs profiles of their own, with 45); the basket picks
      captures from the servers' list only (captures processed here elsewhere are found by name).
-44. **Allocation, metering and billing of processing and downloads** (the user, 2026-12-02: processing is a resource to allocate
-   to people, and both processing and downloads may be sold). One usage ledger for both:
-   - Metering: every processing run (captures x methods = processing units, and machine hours from the run's log) and every
-     download (files, bytes, captures; orders by script and single files) is written to a usage table: who, when, what, units,
-     and the request or order it belongs to.
-   - Quota: per person (defaults in Management, Accounts, overrides per person, or per group/affiliation): processing units and
-     download volume per day/week/month, captures per run, a cooldown between runs, runs at a time. Resets by itself.
-   - Credits: a balance per person (or group/project) that admins grant or top up, with an expiry if wanted; a run or download
-     costs credits by a price list (per processing unit by profile/method, per GB or per capture downloaded, free tiers); both
-     limits apply: the quota as a rate limit, the credits as the budget. A cost estimate before a run or order, and a refusal (or
-     a request for approval) when it is over.
-   - Reports: usage per person, group and period in Management (tables, CSV), one's own usage and balance in the account page,
-     and statements/invoices per period (PDF or HTML: lines from the ledger, prices, totals, reference numbers), with the ledger
-     kept unchanged (corrections as new lines) so that statements can be reproduced.
-   - Decided 2026-12-02: statements only, not invoices.
-   - **Done 2026-12-02** (`portal/usage.py`, Management, Usage; Account, Usage; `#/statement/NAME/YYYY-MM`): the ledger (process,
-     download, grant, refund, adjust; never changed), per person; quotas of processing units and GB downloaded in a rolling
-     period, a cooldown between runs, own quotas per person; credits granted by admins, prices per processing unit and per GB
-     (0: free, credits not checked); admins not limited. Processing is charged to the requester at start (captures not done yet
-     x methods of `standard`), failed or cancelled captures given back; data files are metered as sent (bytes, also broken-off
-     downloads and ranges; by session or download key; pictures not), refused with 402 (the site asks first with `?check`).
-     Monthly statements to print (opening and closing balance, totals, lines, reference STMT-YYYYMM-NAME).
-   - Left: groups or projects as payers; machine hours from the logs; a price list by method or per capture; captures per run
-     and runs at a time; credit expiry; a cost estimate in the basket and the processing request before sending (with 45); over
-     the allocation, a request for approval instead of a refusal (done with 43).
+44. **Allocation and metering of processing and downloads** (the user, 2026-12-02: processing is a resource to allocate to
+   people). **Done 2026-12-02**, simplified the same day (credits, prices and statements taken out: 46):
+   - `portal/usage.py`; Management, Usage; Account, Usage. One ledger (process, download, refund; never changed), per person.
+   - Two separate allocations, 0 at first (no limit): processing units (captures x methods) in a processing period, with a
+     wait between two runs of a person; GB of data files in a download period. Own quotas per person; admins not limited;
+     visitors have no download quota.
+   - Processing is counted for the requester at start (captures not done yet x methods of `standard`), failed or cancelled
+     captures given back. Data files are counted as sent (bytes, also broken-off downloads and ranges; by session or download
+     key; pictures not), refused with 402 over the quota (the site asks first with `?check`).
+   - Left: groups or projects with a quota of their own; machine hours from the logs; captures per run and runs at a time.
 45. **One front door for orders and processing** (see the answer of 2026-12-02): a basket where each capture is either downloaded
-   (processed products that exist) or processed (a profile chosen), with one checkout and one cost estimate (44): processed
+   (processed products that exist) or processed (a profile chosen), with one checkout and one estimate of the quota it uses (44): processed
    captures become an order, the rest a processing run (directly with `process` and within the allocation, else a processing
    request). Keep the two records (orders, requests) behind it; target requests (new acquisitions) stay apart.
+
+46. **Credits, prices and statements** (maybe later; only if processing or downloads are sold, or costs are split between
+   projects). Built and taken out on 2026-12-02: the code is in hypso-portal commit `4c5873c` (`portal/usage.py`,
+   `usageTab`, `statementPage`, `usageAdmin` in `site/app.js`, `tests/test_usage.py`), and the `credits` column of the usage
+   table is still there. It had: a balance per person that admins grant (negative grants as corrections); prices per
+   processing unit and per GB (0: free, credits not checked); a refusal without enough credits (downloads 402, visitors refused
+   once a price is set); monthly statements to print, `#/statement/NAME/YYYY-MM`, reference STMT-YYYYMM-NAME, opening and
+   closing balance, "a statement, not an invoice" (decided: statements only). Also wanted then: groups or projects as payers,
+   a price list by method or per capture, free tiers, credit expiry, a cost estimate in the basket (45). Note: the data is
+   open access for scientific and educational use; prices on downloads would contradict that.
+47. **Manage the processing queue** (later): in Management (and for who starts processing), the jobs that wait in hypso-prod's
+   queue (`<root>/queue/*.job`, run in the order of their names by `queue.sh`): see them with who asked and how many captures,
+   move one up or down or to the front, hold and release, take out (requests already can be), and perhaps a priority per
+   person or kind. Find out first how `queue.sh` picks the next job and whether renaming a waiting job is safe while it runs;
+   record every change in the log.
 
 ## Public repository
 

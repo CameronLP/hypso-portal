@@ -1770,60 +1770,46 @@ async function logTab(el, options, sub = "processing") {
     fillJobs(main); if ($("#scans")) $("#scans").onchange = e => fillJobs(e.target.checked ? list : main);
   } else dataSheet(sheet, ["UTC", "Who", "Action", "Detail", "As"], list.map(x => [new Date(x.time * 1000).toISOString().slice(0, 19).replace("T", " "), x.admin, x.action, x.detail, x.kind === "admin" ? "admin or approver" : "person"]), { name: "actions", group: 4 });
 }
-// ---------------------------------------------------------------- usage: quota, credits and statements (statements only, not invoices)
-const USAGE_SETTINGS = [["usage_period_days", "Period of the quotas", "days, counted back from now"], ["quota_process_units", "Processing quota", "units (captures × methods) in the period; 0: none"], ["quota_download_gb", "Download quota", "GB in the period; 0: none"], ["process_cooldown_min", "Wait between two processing runs", "minutes; 0: none"], ["price_process_unit", "Price of a processing unit", "credits; 0: free"], ["price_download_gb", "Price of a GB downloaded", "credits; 0: free"]];
-const fmtCredits = v => v == null ? "" : (+v).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// ---------------------------------------------------------------- usage: processing and downloads, each with its own quota
+const USAGE_PROCESS = [["quota_process_units", "Processing quota", "units (captures × methods) in the period; 0: none"], ["process_period_days", "Period", "days, counted back from now"], ["process_cooldown_min", "Wait between two runs of a person", "minutes; 0: none"]];
+const USAGE_DOWNLOAD = [["quota_download_gb", "Download quota", "GB of data files in the period; 0: none"], ["download_period_days", "Period", "days, counted back from now"]];
 const usageWhen = t => new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ");
 const usageUse = x => x.kind === "download" || x.bytes ? size(x.bytes) : x.units ? `${+(+x.units).toFixed(3)} units, ${x.captures} captures` : "";
-const usageRows = (lines, kinds, who = false) => lines.map(x => [usageWhen(x.time), ...(who ? [x.who] : []), kinds[x.kind] || x.kind, x.ref, usageUse(x), x.detail, x.credits ? Math.round(x.credits * 100) / 100 : "", x.by]);
-const usageHead = (who = false) => ["UTC", ...(who ? ["Who"] : []), "Kind", "Reference", "Use", "Detail", "Credits", "By"];
+const usageRows = (lines, kinds, who = false) => lines.map(x => [usageWhen(x.time), ...(who ? [x.who] : []), kinds[x.kind] || x.kind, x.ref, usageUse(x), x.detail, x.by]);
+const usageHead = (who = false) => ["UTC", ...(who ? ["Who"] : []), "Kind", "Reference", "Use", "Detail", "By"];
 const usageMeter = (n, of) => { if (!of) return ""; const f = Math.min(1, n / of); return `<span class="meter" title="${Math.round(100 * f)}%"><i class="${f >= 1 ? "bad" : f > .8 ? "warn" : "ok"}" style="width:${(100 * f).toFixed(1)}%"></i></span>`; };
-// Account, Usage: what one used, the quota left, the balance, and the statements of the months
+// Account, Usage: what one used of the processing and of the downloads, against each quota
 async function usageTab(el) {
   const at = location.hash, a = await api("usage"); if (location.hash !== at) return;
-  const q = a.quota, u = a.used, priced = a.prices.process_unit || a.prices.download_gb, gbUsed = u.bytes / 1e9;
+  const q = a.quota, p = a.process, d = a.download, gbUsed = d.bytes / 1e9, free = a.exempt ? " Admins are not limited; their use is recorded like everyone's." : "";
   const stat = (v, t, extra = "") => `<div class="stat"><b>${v}</b><span>${t}</span>${extra}</div>`;
-  el.innerHTML = `<p class="mute">What you used of the processing and the downloads of data files (pictures are not counted), in the last ${a.period_days} days.${a.exempt ? " Admins are not limited; their use is recorded like everyone's." : ""}</p>
-    <div class="stats">${stat(`${+(+u.units).toFixed(3)}${q.process_units && !a.exempt ? ` / ${q.process_units}` : ""}`, "processing units (captures × methods)", a.exempt ? "" : usageMeter(u.units, q.process_units))}${stat(u.runs, "processing runs")}${stat(`${gbUsed.toFixed(2)}${q.download_gb && !a.exempt ? ` / ${q.download_gb}` : ""} GB`, "downloaded", a.exempt ? "" : usageMeter(gbUsed, q.download_gb))}${stat(u.captures, "captures downloaded")}${priced || a.balance ? stat(fmtCredits(a.balance), "credits") : ""}</div>
-    <p class="small">${a.exempt ? "" : `${q.process_units ? `Processing: at most ${q.process_units} units in ${a.period_days} days.` : "Processing: no quota."} ${q.download_gb ? `Downloads: at most ${q.download_gb} GB in ${a.period_days} days.` : "Downloads: no quota."} `}${priced ? `Prices: ${fmtCredits(a.prices.process_unit)} credits a processing unit, ${fmtCredits(a.prices.download_gb)} a GB downloaded.` : "Processing and downloads are free."}${a.cooldown_until ? ` <b>Your next processing run can start from ${usageWhen(a.cooldown_until)} UTC.</b>` : ""} Processing is counted when it starts, for whoever asked for it; captures that fail are given back.</p>
-    <h2>Statements</h2>${a.months.length ? `<p>${a.months.map(m => `<a class="button" href="#/statement/${encodeURIComponent(state.user.name)}/${m}">${m}</a>`).join(" ")}</p><p class="mute small">A statement of use for each month, to print or save as PDF. Statements only, not invoices.</p>` : "<p class='mute'>None yet: nothing used.</p>"}
+  el.innerHTML = `<p class="mute">What you used of the processing and of the downloads of data files (pictures are not counted).${free}</p>
+    <h2>Processing</h2><p class="mute small">In the last ${a.process_days} days. Counted when a run starts, for whoever asked for it; captures that fail are given back.</p>
+    <div class="stats">${stat(`${+(+p.units).toFixed(3)}${q.process_units && !a.exempt ? ` / ${q.process_units}` : ""}`, "processing units (captures × methods)", a.exempt ? "" : usageMeter(p.units, q.process_units))}${stat(p.runs, "processing runs")}</div>
+    <p class="small">${a.exempt || !q.process_units ? "No processing quota." : `At most ${q.process_units} units in ${a.process_days} days.`}${!a.exempt && a.cooldown_min ? ` ${a.cooldown_min} minutes between two runs.` : ""}${a.cooldown_until ? ` <b>Your next processing run can start from ${usageWhen(a.cooldown_until)} UTC.</b>` : ""}</p>
+    <h2>Downloads</h2><p class="mute small">In the last ${a.download_days} days.</p>
+    <div class="stats">${stat(`${gbUsed.toFixed(2)}${q.download_gb && !a.exempt ? ` / ${q.download_gb}` : ""} GB`, "downloaded", a.exempt ? "" : usageMeter(gbUsed, q.download_gb))}${stat(d.files, "files")}${stat(d.captures, "captures")}</div>
+    <p class="small">${a.exempt || !q.download_gb ? "No download quota." : `At most ${q.download_gb} GB in ${a.download_days} days.`}</p>
     <h2>Recent use</h2><div id="uselines"></div>`;
   if (a.lines.length) dataSheet($("#uselines", el), usageHead(), usageRows(a.lines, a.kinds), { name: `usage_${state.user.name}`, group: 1 }); else $("#uselines", el).innerHTML = "<p class='mute'>Nothing yet.</p>";
 }
-// A statement of one person and month, to print; from the account (one's own) or from management (anyone's)
-async function statementPage(name, month) {
-  if (!state.user) return signIn();
-  const at = location.hash, back = state.user.name === name ? "#/account/usage" : "#/admin/usage"; let s;
-  try { s = await api(`statement/${encodeURIComponent(name)}/${encodeURIComponent(month)}`); } catch (e) { page.innerHTML = `<div class="home info"><h1>Statement</h1><p class="problem">${esc(e.message)}</p><p><a href="${back}">Usage</a></p></div>`; return; }
-  if (location.hash !== at) return;
-  const u = s.used, totals = Object.entries(s.totals).filter(([, v]) => v);
-  page.innerHTML = `<div class="home info statement"><div class="row noprint"><a href="${back}">← Usage</a><button type="button" class="primary" id="print">Print or save as PDF</button></div>
-    <div class="row stmthead"><div><h1>Statement of use</h1><p><b>A statement, not an invoice:</b> nothing is to be paid on the basis of it.</p></div><p class="right small">HYPSO Data Portal<br>${esc(LAB)}<br>${esc(HOME)}</p></div>
-    ${table([["Reference", s.reference], ["Account", s.who], ["Month", `${s.month} (UTC)`], ["Made", `${usageWhen(s.made)} UTC`]])}
-    <h2>Use</h2><p>Processing: ${+(+u.units).toFixed(3)} units in ${u.runs} run${u.runs === 1 ? "" : "s"}. Downloads: ${size(u.bytes) || "0 kB"}, ${u.files} file${u.files === 1 ? "" : "s"} of ${u.captures} capture${u.captures === 1 ? "" : "s"}.</p>
-    <h2>Credits</h2>${table([["Balance at the start", fmtCredits(s.opening)], ...totals.map(([k, v]) => [s.kinds[k] || k, fmtCredits(v)]), ["Balance at the end", fmtCredits(s.closing)]], ["", "Credits"])}
-    <h2>Lines</h2>${s.lines.length ? table(usageRows(s.lines, s.kinds), usageHead()) : "<p class='mute'>Nothing in this month.</p>"}</div>`;
-  document.title = `${s.reference} - HYPSO Data Portal`; $("#print").onclick = () => window.print();
-}
-// Management, Usage: limits and prices, each person's use, balance and own quota, credits, the whole ledger
+// Management, Usage: the two quotas, each person's use and own quotas, the whole ledger
 async function usageAdmin(el, act) {
   const at = location.hash, d = await api("admin/usage"); if (location.hash !== at) return;
   const s = d.settings, month = new Date().toISOString().slice(0, 7), gb = b => (b / 1e9).toFixed(2), n = v => +(+v).toFixed(3);
   const own = (p, k, t) => p.account ? `<input type="number" min="0" max="${d.limits[k][1]}" step="1" data-own="${k}" value="${p.own[k] ?? ""}" placeholder="${s[k] || "none"}" aria-label="${t} of ${esc(p.name)}">` : "";
-  el.innerHTML = `<p class="mute">Processing (captures × methods of the profile, counted when a run starts, for whoever asked; captures that fail are given back) and downloads of data files (pictures are not counted, nor asking whether a file may be downloaded) are recorded for everyone. Quotas and prices hold for everyone but admins. Credits count only when a price is above 0; nobody can buy them here: admins grant them. Statements are statements of use, not invoices.</p>
-    <form id="useset"><h2>Quotas and prices</h2><div class="usegrid">${USAGE_SETTINGS.map(([k, t, x]) => `<label>${t}<span class="row nowrap"><input type="number" name="${k}" min="${k === "usage_period_days" ? 1 : 0}" max="${d.limits[k][1]}" step="1" value="${s[k]}" required><span class="mute small">${x}</span></span></label>`).join("")}</div><p class="problem" role="status"></p><button class="primary">Save</button></form>
-    <h2>People</h2><p class="mute small">In the period (${s.usage_period_days} days) and in ${month}. A person's own quota replaces the default above; empty: the default.</p>
-    <div class="scroll"><table class="usepeople"><thead><tr><th>Name</th><th>Units, period</th><th>GB, period</th><th>Units, month</th><th>GB, month</th><th>Credits</th><th>Own processing quota</th><th>Own download quota (GB)</th><th>Statement</th></tr></thead><tbody>${d.people.map(p => `<tr data-name="${esc(p.name)}"><td>${esc(p.name)}${p.account ? "" : ' <span class="mute small">(no account)</span>'}</td><td class="n">${n(p.period.units)}</td><td class="n">${gb(p.period.bytes)}</td><td class="n">${n(p.month.units)}</td><td class="n">${gb(p.month.bytes)}</td><td class="n">${fmtCredits(p.balance)}</td><td>${own(p, "quota_process_units", "Processing quota")}</td><td>${own(p, "quota_download_gb", "Download quota")}</td><td><input type="month" value="${month}" aria-label="Month of the statement of ${esc(p.name)}"> <button type="button" class="small" data-stmt>Open</button></td></tr>`).join("")}</tbody></table></div>
-    <form id="grant" class="row save"><b>Credits:</b><select name="name" aria-label="To whom" required>${d.people.filter(p => p.account).map(p => `<option>${esc(p.name)}</option>`).join("")}</select><input type="number" name="credits" step="any" required placeholder="Credits (negative: take away)" aria-label="Credits"><input name="note" maxlength="500" placeholder="Note, shown on the statement" aria-label="Note"><button>Grant</button><span class="problem" role="alert"></span></form>
-    <h2>Ledger</h2><p class="mute small">Every line, newest first (5000 at most here). Lines are never changed or deleted; corrections are new lines.</p><div id="ledger"></div>`;
-  onForm($("#useset", el), async f => { const v = Object.fromEntries(USAGE_SETTINGS.map(([k]) => [k, Math.round(+f[k])])); const was = s.price_process_unit || s.price_download_gb; if (!was && (v.price_process_unit || v.price_download_gb) && !confirm("Set a price?\n\nFrom now on, people without enough credits cannot process or download data files, and visitors without an account cannot download data files at all.")) return; await api("admin/usage_settings", v); await whoAmI(); await adminPage("usage"); $("#useset .problem").textContent = "Saved."; });
-  onForm($("#grant", el), async f => { const c = +f.credits; if (!c) throw Error("credits: a number other than 0"); if (!confirm(`${c > 0 ? "Grant" : "Take away"} ${fmtCredits(Math.abs(c))} credits ${c > 0 ? "to" : "from"} ${f.name}?`)) return; await api("admin/grant", { name: f.name, credits: c, note: f.note }); await adminPage("usage"); });
+  const fields = list => `<div class="usegrid">${list.map(([k, t, x]) => `<label>${t}<span class="row nowrap"><input type="number" name="${k}" min="${k.endsWith("_days") ? 1 : 0}" max="${d.limits[k][1]}" step="1" value="${s[k]}" required><span class="mute small">${x}</span></span></label>`).join("")}</div>`;
+  el.innerHTML = `<p class="mute">Processing (captures × methods of the profile, counted when a run starts, for whoever asked; captures that fail are given back) and downloads of data files (pictures are not counted, nor asking whether a file may be downloaded) are recorded for everyone. The quotas hold for everyone but admins; visitors without an account have no download quota.</p>
+    <form id="useset"><h2>Processing</h2>${fields(USAGE_PROCESS)}<p class="mute small">Over it, a run that its person starts directly becomes a request; who approves may start it anyway.</p><h2>Downloads</h2>${fields(USAGE_DOWNLOAD)}<p class="mute small">Over it, data files are refused (scripts stop).</p><p class="problem" role="status"></p><button class="primary">Save</button></form>
+    <h2>People</h2><p class="mute small">Processing in its period (${s.process_period_days} days), downloads in theirs (${s.download_period_days} days), and both in ${month}. A person's own quota replaces the default above; empty: the default.</p>
+    <div class="scroll"><table class="usepeople"><thead><tr><th>Name</th><th>Units, period</th><th>Units, month</th><th>Own processing quota</th><th>GB, period</th><th>GB, month</th><th>Own download quota (GB)</th></tr></thead><tbody>${d.people.map(p => `<tr data-name="${esc(p.name)}"><td>${esc(p.name)}${p.account ? "" : ' <span class="mute small">(no account)</span>'}</td><td class="n">${n(p.process.units)}</td><td class="n">${n(p.month.units)}</td><td>${own(p, "quota_process_units", "Processing quota")}</td><td class="n">${gb(p.download.bytes)}</td><td class="n">${gb(p.month.bytes)}</td><td>${own(p, "quota_download_gb", "Download quota")}</td></tr>`).join("")}</tbody></table></div>
+    <h2>Ledger</h2><p class="mute small">Every line, newest first (5000 at most here). Lines are never changed or deleted.</p><div id="ledger"></div>`;
+  onForm($("#useset", el), async f => { await api("admin/usage_settings", Object.fromEntries([...USAGE_PROCESS, ...USAGE_DOWNLOAD].map(([k]) => [k, Math.round(+f[k])]))); await whoAmI(); await adminPage("usage"); $("#useset .problem").textContent = "Saved."; });
   el.querySelectorAll("tr[data-name]").forEach(tr => { const name = tr.dataset.name, v = k => { const i = $(`[data-own=${k}]`, tr); return !i || i.value === "" ? null : Math.round(+i.value); };
-    tr.querySelectorAll("[data-own]").forEach(i => i.onchange = () => act("usage_limits", { name, quota_process_units: v("quota_process_units"), quota_download_gb: v("quota_download_gb") }, async () => { await whoAmI(); adminPage("usage"); }));
-    $("[data-stmt]", tr).onclick = () => { const m = $("input[type=month]", tr).value; if (m) location.hash = `#/statement/${encodeURIComponent(name)}/${m}`; }; });
+    tr.querySelectorAll("[data-own]").forEach(i => i.onchange = () => act("usage_limits", { name, quota_process_units: v("quota_process_units"), quota_download_gb: v("quota_download_gb") }, async () => { await whoAmI(); adminPage("usage"); })); });
   if (d.lines.length) dataSheet($("#ledger", el), usageHead(true), usageRows(d.lines, d.kinds, true), { name: "usage", group: 2 }); else $("#ledger", el).innerHTML = "<p class='mute'>Nothing yet.</p>";
 }
-// with quotas or prices set, a data file is asked about first, so that a refusal is a message and not a file of the error
+// with a download quota set, a data file is asked about first, so that a refusal is a message and not a file of the error
 document.addEventListener("click", async e => {
   const a = e.target.closest?.('a[href^="files/"]'); if (!a || !state.metered || demo || a.dataset.asked || e.button || e.ctrlKey || e.metaKey) return;
   if (a.getAttribute("href").split("/")[3] === "images") return;
@@ -2209,7 +2195,6 @@ function route() {
   else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/requests");
   else if (p[0] === "admin") adminPage(p[1], p[2]);
   else if (p[0] === "account") account(p[1]);
-  else if (p[0] === "statement" && p[1] && p[2]) statementPage(p[1], p[2]);
   else if (p[0] === "ask") askPage();
   else if (p[0] === "request" && p[1] === "edit") editRequest(p[2]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();

@@ -184,17 +184,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "sign in first"}, body, 401)
             else:
                 u = self.usage
-                self.send_json({**u.allowance(user), "lines": u.lines(user["name"], limit=200), "months": u.months(user["name"]), "kinds": KINDS}, body)
-            return
-        if parts[:2] == ["api", "statement"] and len(parts) == 4:
-            user = self.user()
-            if not user or (user["name"] != parts[2] and user["role"] != "admin"):
-                self.send_json({"error": "only your own, or an admin"}, body, 403 if user else 401)
-            else:
-                try:
-                    self.send_json(self.usage.statement(parts[2], parts[3]), body)
-                except AccountError as error:
-                    self.send_json({"error": str(error)}, body, 400)
+                self.send_json({**u.allowance(user), "lines": u.lines(user["name"], limit=200), "kinds": KINDS}, body)
             return
         if parts == ["api", "sets"]:
             user = self.user()
@@ -264,7 +254,7 @@ class Handler(SimpleHTTPRequestHandler):
         size = path.stat().st_size
         metered = parts[:1] == ["files"] and len(parts) >= 4 and parts[3:4] != ["images"]           # data files, not pictures
         payer = (self.user() or self.accounts.key_owner(self.headers.get("X-Download-Key"), parts[2])) if metered else None
-        if metered and urlsplit(self.path).query == "check":      # the site asks first, when limits or prices are set
+        if metered and urlsplit(self.path).query == "check":      # the site asks first, when a download quota is set
             try:
                 self.usage.check_download(payer, size)
                 self.send_json({"ok": True, "size": size}, body)
@@ -390,16 +380,13 @@ class Handler(SimpleHTTPRequestHandler):
                         raise AccountError("no such log")
                     a.note(user["name"], "prune log", f"{what} older than {days} days: {n}")
                     self.send_json({"deleted": n}, True)
-                elif action in ("admin/usage_settings", "admin/usage_limits", "admin/grant"):
+                elif action in ("admin/usage_settings", "admin/usage_limits"):
                     u, what = self.usage, action.removeprefix("admin/")
                     if what == "usage_settings":
                         detail = ", ".join(f"{k} {v}" for k, v in u.set_settings(data).items())
-                    elif what == "usage_limits":
+                    else:
                         u.set_limits(word("name"), data)
                         detail = f"{word('name')}: {data.get('quota_process_units')} units, {data.get('quota_download_gb')} GB"
-                    else:
-                        u.grant(user["name"], word("name"), data.get("credits"), word("note"))
-                        detail = f"{word('name')} {data.get('credits')}"
                     a.note(user["name"], what.replace("_", " "), detail)
                     self.send_json({"ok": True}, True)
                 elif action == "admin/run":

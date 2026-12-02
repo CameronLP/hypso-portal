@@ -6,7 +6,7 @@ import pytest
 
 from portal.accounts import AccountError, Accounts
 from portal.serve import make_server
-from portal.usage import GB, Usage
+from portal.usage import GB, OverAllocation, Usage
 from test_serve import get, server  # noqa: F401  (the server fixture: one capture with a 100-byte data file)
 
 
@@ -25,77 +25,57 @@ def usage(tmp_path):
     return Usage(accounts)
 
 
-def test_free_and_unlimited_at_first(usage):
+def test_unlimited_at_first(usage):
     ann = usage.accounts.person("ann")
     usage.check_download(ann, 10 * GB)
     usage.check_process(ann, 10_000)
-    usage.check_download(None, GB)                          # visitors, as long as downloads are free
+    usage.check_download(None, GB)                          # visitors have no quota
     usage.charge_download("ann", "d/c_1/a.nc", "c_1", 500)
     usage.charge_download("ann", "d/c_1/b.nc", "c_1", 300)
     usage.charge_process("ann", 6, 2, "request 1", "boss")
-    assert usage.used("ann", 0) == {"units": 6, "bytes": 800, "files": 2, "captures": 1, "runs": 1} and usage.balance("ann") == 0
+    assert usage.used("ann", 0) == {"units": 6, "bytes": 800, "files": 2, "captures": 1, "runs": 1} and not usage.limited()
 
 
-def test_quota_cooldown_and_credits(usage):
+def test_two_quotas_and_the_wait(usage):
     ann, boss = usage.accounts.person("ann"), usage.accounts.person("boss")
-    usage.set_settings({"quota_process_units": 10, "quota_download_gb": 1, "process_cooldown_min": 60, "price_process_unit": 2, "price_download_gb": 100})
-    with pytest.raises(AccountError, match="not enough credits"):
-        usage.check_process(ann, 3)
-    with pytest.raises(AccountError, match="sign in"):
-        usage.check_download(None, 1)
-    usage.grant("boss", "ann", 50, "project X")
+    usage.set_settings({"quota_process_units": 10, "process_period_days": 2, "process_cooldown_min": 60, "quota_download_gb": 1, "download_period_days": 30})
+    assert usage.limited()
     usage.check_process(ann, 3)
     usage.charge_process("ann", 3, 1, "request 1", "boss")
-    assert usage.balance("ann") == 44
-    with pytest.raises(AccountError, match="wait until"):          # the cooldown
+    with pytest.raises(OverAllocation, match="wait until"):
         usage.check_process(ann, 3)
     usage.clock.now += 3600
-    with pytest.raises(AccountError, match="processing quota"):     # 3 used + 9 > 10
+    with pytest.raises(OverAllocation, match="processing quota"):     # 3 used + 9 > 10
         usage.check_process(ann, 9)
     usage.check_process(ann, 7)
+    usage.charge_download("ann", "d/c/a.nc", "c", GB // 2)
     with pytest.raises(AccountError, match="download quota"):
-        usage.check_download(ann, 2 * GB)
-    with pytest.raises(AccountError, match="not enough credits"):   # 0.5 GB costs 50
-        usage.check_download(ann, GB // 2)
+        usage.check_download(ann, GB)
     usage.check_download(boss, 5 * GB)                               # admins are not limited
     usage.set_limits("ann", {"quota_process_units": 100, "quota_download_gb": None})
-    usage.check_process(ann, 20)                                      # over the default quota, 40 of the 44 credits
+    usage.check_process(ann, 20)
     assert usage.allowance(ann)["quota"] == {"process_units": 100, "download_gb": 1}
-    usage.clock.now += 8 * 86400                                     # out of the period
-    assert usage.allowance(ann)["used"]["units"] == 0
-    for bad in ({"quota_process_units": -1}, {"usage_period_days": 0}, {"price_download_gb": 1.5}, {}):
+    usage.clock.now += 3 * 86400                                     # out of the processing period, not of the download period
+    a = usage.allowance(ann)
+    assert a["process"]["units"] == 0 and a["download"]["bytes"] == GB // 2
+    for bad in ({"quota_process_units": -1}, {"process_period_days": 0}, {"download_period_days": 0}, {"quota_download_gb": 1.5}, {"price_download_gb": 1}, {}):
         with pytest.raises(AccountError):
             usage.set_settings(bad)
     with pytest.raises(AccountError):
-        usage.grant("boss", "nobody", 5, "")
+        usage.set_limits("nobody", {})
 
 
-def test_refund_and_statement(usage):
-    usage.set_settings({"price_process_unit": 2})
-    usage.grant("boss", "ann", 100, "start")
+def test_refunds(usage):
     usage.charge_process("ann", 12, 4, "request 7", "boss")
-    usage.set_settings({"price_process_unit": 5})                   # a new price does not change what was charged
     usage.refund_process("ann", 1, "request 7", "1 of 4 captures not processed")
-    usage.refund_process("ann", 9, "request 7", "again")                     # never more than was charged and not given back yet
-    usage.refund_process("ann", 1, "request 8", "")                          # nothing charged
-    assert usage.balance("ann") == 100 - 24 + 24
-    usage.charge_process("ann", 12, 4, "request 7", "boss")                 # tried again (at the price of then)
+    usage.refund_process("ann", 9, "request 7", "again")                     # never more than was counted and not given back yet
+    usage.refund_process("ann", 1, "request 8", "")                          # nothing counted
+    assert usage.used("ann", 0)["units"] == 0
+    usage.charge_process("ann", 12, 4, "request 7", "boss")                 # tried again
     usage.refund_process("ann", 3, "request 7", "3 of 4 captures not processed")
-    assert usage.balance("ann") == 100 - 60 + 45 and usage.used("ann", 0)["units"] == 3
-    usage.clock.now = calendar.timegm((2027, 1, 5, 0, 0, 0))
-    usage.grant("boss", "ann", -10, "correction")
-    december = usage.statement("ann", "2026-12")
-    assert december["reference"] == "STMT-202612-ann" and december["opening"] == 0 and december["closing"] == 85
-    assert [r["kind"] for r in december["lines"]] == ["grant", "process", "refund", "refund", "process", "refund"] and december["totals"]["process"] == -84
-    january = usage.statement("ann", "2027-01")
-    assert january["opening"] == 85 and january["closing"] == 75 and [r["kind"] for r in january["lines"]] == ["adjust"]
-    assert usage.statement("ann", "2026-12") == december | {"made": usage.clock.now}     # the same, made again later
-    assert usage.months("ann") == ["2027-01", "2026-12"]
-    for bad in ("2026-13", "26-12", None):
-        with pytest.raises(AccountError):
-            usage.statement("ann", bad)
+    assert usage.used("ann", 0)["units"] == 3 and [r["kind"] for r in usage.lines("ann")] == ["refund", "process", "refund", "refund", "process"]
     usage.accounts.remove("ann")                                       # the ledger stays
-    assert usage.balance("ann") == 75 and [p["account"] for p in usage.people() if p["name"] == "ann"] == [False]
+    assert [p["account"] for p in usage.people() if p["name"] == "ann"] == [False] and usage.used("ann", 0)["units"] == 3
 
 
 def settled(read, want):
@@ -116,16 +96,18 @@ def test_downloads_are_metered_and_limited(server, tmp_path):  # noqa: F811
     assert get(server, data)[0] == 200                                                        # a visitor
     u = Usage(people)
     assert settled(lambda: u.used("ann", 0), {"units": 0, "bytes": 110, "files": 1, "captures": 1, "runs": 0}) and settled(lambda: u.used("(visitor)", 0)["bytes"], 100)
-    u.set_settings({"price_download_gb": 1_000_000})                 # 100 bytes cost 0.1 credits
+    u.set_settings({"quota_download_gb": 1})                         # 1 GB: 210 bytes used
+    u.record("ann", "download", bytes=GB - 150, ref="d/venice_1/big.nc", detail="venice_1")
     status, body, _ = get(server, data, Cookie=ann)
-    assert status == 402 and b"not enough credits" in body and get(server, data)[0] == 402
+    assert status == 402 and b"download quota" in body and get(server, data)[0] == 200               # visitors have no quota
     assert get(server, data + "?check", Cookie=ann)[0] == 402 and b'"metered": true' in get(server, "/api/me")[1]
-    u.grant("boss", "ann", 1, "")
-    status, body, _ = get(server, data + "?check", Cookie=ann)
-    assert status == 200 and b'"size": 100' in body and u.balance("ann") == 1            # asking costs nothing
-    assert get(server, data, Cookie=ann)[0] == 200 and settled(lambda: round(u.balance("ann"), 6), 0.9)
+    status, body, _ = get(server, data + "?check")
+    assert status == 200 and b'"size": 100' in body
+    assert get(server, data, Cookie=ann, Range="bytes=90-")[0] == 206 and settled(lambda: u.used("ann", 0)["bytes"], GB - 150 + 110 + 10)   # 10 bytes fit
     key = people.download_key(people.person("ann"), ["venice_1"])
     s = make_server(tmp_path / "catalog", port=0, reports=tmp_path / "reports", accounts=tmp_path / "accounts.sqlite", require_login=True, visitors="view")
     threading.Thread(target=s.serve_forever, daemon=True).start()
-    assert get(s.server_address[1], data, **{"X-Download-Key": key})[0] == 200 and settled(lambda: round(u.balance("ann"), 6), 0.8)     # a script: charged to its owner
+    assert get(s.server_address[1], data, **{"X-Download-Key": key})[0] == 402                    # a script: counted for its owner
+    u.set_limits("ann", {"quota_process_units": None, "quota_download_gb": 2})
+    assert get(s.server_address[1], data, **{"X-Download-Key": key})[0] == 200 and settled(lambda: u.used("ann", 0)["bytes"], GB - 150 + 220)
     s.shutdown()

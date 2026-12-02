@@ -66,34 +66,27 @@
   const sets = u => db.sets.filter(s => s.everyone || (u && (s.owner === u.name || s.people.some(p => p.name === u.name)))).map(s => { const p = u && s.people.find(x => x.name === u.name), mine = !!u && s.owner === u.name; return { id: s.id, name: s.name, description: s.description, owner: s.owner, everyone: !!s.everyone, mine, shared: !!p, edit: mine || !!p?.edit, created: s.created, changed: s.changed, captures: s.captures, people: mine ? s.people.map(x => ({ name: x.name, edit: !!x.edit })) : [] }; });
   const setOf = (u, id, owner = true) => { const s = db.sets.find(x => x.id === id); need(s && (s.owner === u.name || (!owner && s.people.some(p => p.name === u.name && p.edit))), "no such dataset of yours"); return s; };
 
-  // usage: quotas, credits and statements (statements only); a small made-up ledger, kept in this browser like the rest
-  const USAGE_KINDS = { process: "Processing", download: "Download", grant: "Credits granted", refund: "Refund", adjust: "Correction" };
-  const USAGE_LIMITS = { usage_period_days: [7, 366], quota_process_units: [0, 1e7], quota_download_gb: [0, 1e7], process_cooldown_min: [0, 10080], price_process_unit: [0, 1e6], price_download_gb: [0, 1e6] };
-  const line = (who, kind, x, hours) => ({ time: now() - hours * HOUR, who, kind, units: 0, bytes: 0, captures: 0, credits: 0, ref: "", detail: "", by: "", ...x });
-  const ledger = () => db.usage || (db.usage = { settings: Object.fromEntries(Object.entries(USAGE_LIMITS).map(([k, v]) => [k, v[0]])), own: {}, lines: [
-    line("demo-member", "grant", { credits: 100, detail: "Example project (made up)", by: "demo-admin" }, 900), line("demo-member", "process", { units: 6, captures: 2, ref: "request 3", by: "demo-approver" }, 200),
+  // usage: processing and downloads, each with its own quota; a small made-up ledger, kept in this browser like the rest
+  const USAGE_KINDS = { process: "Processing", download: "Download", refund: "Given back" };
+  const USAGE_LIMITS = { quota_process_units: [0, 1e7], process_period_days: [7, 366], process_cooldown_min: [0, 10080], quota_download_gb: [0, 1e7], download_period_days: [7, 366] };
+  const line = (who, kind, x, hours) => ({ time: now() - hours * HOUR, who, kind, units: 0, bytes: 0, captures: 0, ref: "", detail: "", by: "", ...x });
+  const ledger = () => db.ledger || (db.ledger = { settings: Object.fromEntries(Object.entries(USAGE_LIMITS).map(([k, v]) => [k, v[0]])), own: {}, lines: [
+    line("demo-member", "process", { units: 6, captures: 2, ref: "request 3", by: "demo-approver" }, 100),
     line("demo-member", "download", { bytes: 812e6, captures: 1, ref: "example/example_capture/file.nc", detail: "example_capture" }, 30), line("example-a", "download", { bytes: 2.4e9, captures: 1, ref: "example/example_b/file.nc", detail: "example_b" }, 4)].map((x, i) => ({ ...x, id: i + 1 })) });
   const within = (who, since, until = 1e18) => ledger().lines.filter(x => x.who === who && x.time >= since && x.time < until);
-  const balance = (who, until = 1e18) => within(who, 0, until).reduce((a, x) => a + x.credits, 0);
   const used = (who, since, until) => { const l = within(who, since, until), dl = l.filter(x => x.kind === "download"); return { units: l.filter(x => ["process", "refund"].includes(x.kind)).reduce((a, x) => a + x.units, 0), bytes: dl.reduce((a, x) => a + x.bytes, 0), files: new Set(dl.map(x => x.ref)).size, captures: new Set(dl.map(x => x.detail)).size, runs: l.filter(x => x.kind === "process").length }; };
-  const months = who => [...new Set(within(who, 0).map(x => new Date(x.time * 1000).toISOString().slice(0, 7)))].sort().reverse();
-  const newest = l => [...l].sort((a, b) => b.time - a.time);
+  const newest = l => [...l].sort((a, b) => b.time - a.time), days = k => now() - ledger().settings[k] * 86400;
   function allowance(u) {
     const s = ledger().settings, own = ledger().own[u.name] || { quota_process_units: null, quota_download_gb: null }, q = k => own[k] ?? s[k];
-    return { period_days: s.usage_period_days, prices: { process_unit: s.price_process_unit, download_gb: s.price_download_gb }, exempt: u.role === "admin", used: used(u.name, now() - s.usage_period_days * 86400), quota: { process_units: q("quota_process_units"), download_gb: q("quota_download_gb") }, own, balance: balance(u.name), cooldown_until: 0 };
-  }
-  function statement(u, who, month) {
-    need(u.name === who || u.role === "admin", "only your own, or an admin"); const m = /^(\d{4})-(\d{2})$/.exec(month || ""); need(m && +m[2] >= 1 && +m[2] <= 12, "a month as YYYY-MM");
-    const from = Date.UTC(+m[1], +m[2] - 1, 1) / 1000, to = Date.UTC(+m[1], +m[2], 1) / 1000, lines = within(who, from, to).sort((a, b) => a.time - b.time);
-    return { reference: `STMT-${m[1]}${m[2]}-${who}`, who, month, from, to, made: now(), opening: balance(who, from), closing: balance(who, to), totals: Object.fromEntries(Object.keys(USAGE_KINDS).map(k => [k, lines.filter(x => x.kind === k).reduce((a, x) => a + x.credits, 0)])), used: used(who, from, to), lines, kinds: USAGE_KINDS };
+    return { process_days: s.process_period_days, download_days: s.download_period_days, cooldown_min: s.process_cooldown_min, exempt: u.role === "admin", process: used(u.name, days("process_period_days")), download: used(u.name, days("download_period_days")), quota: { process_units: q("quota_process_units"), download_gb: q("quota_download_gb") }, own, cooldown_until: 0 };
   }
   const GET = {
     me: u => ({ user: u && { name: u.name, role: u.role, permissions: full(u).process ? ["process"] : [], approves: u.approves, publishes: full(u).publishes, starts: full(u).starts, decide: db.requests.filter(r => r.status === "new" && r.user !== u.name && u.approves.includes(r.kind)).length, answers: db.requests.filter(r => r.user === u.name && r.unseen).length, inbox: db.messages.filter(m => m.user === u.name && !m.read).length }, required: false, may: u ? may(u.role) : "download", limits: limits(u), asking: !!db.asking, scripts: !!db.options.scripts, demo: true }),
     sets: u => sets(u),
-    usage: u => ({ ...allowance(u), lines: newest(within(u.name, 0)), months: months(u.name), kinds: USAGE_KINDS }),
+    usage: u => ({ ...allowance(u), lines: newest(within(u.name, 0)), kinds: USAGE_KINDS }),
     "admin/usage": u => { need(u.role === "admin", "only admins"); const s = ledger().settings, month = new Date().toISOString().slice(0, 7), from = Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 1) / 1000, known = new Set(db.users.map(x => x.name));
       const names = [...new Set([...known, ...ledger().lines.map(x => x.who)])].sort();
-      return { settings: s, people: names.map(n => ({ name: n, account: known.has(n), period: used(n, now() - s.usage_period_days * 86400), month: used(n, from), balance: balance(n), own: ledger().own[n] || { quota_process_units: null, quota_download_gb: null } })), lines: newest(ledger().lines), kinds: USAGE_KINDS, limits: USAGE_LIMITS }; },
+      return { settings: s, people: names.map(n => ({ name: n, account: known.has(n), process: used(n, days("process_period_days")), download: used(n, days("download_period_days")), month: used(n, from), own: ledger().own[n] || { quota_process_units: null, quota_download_gb: null } })), lines: newest(ledger().lines), kinds: USAGE_KINDS, limits: USAGE_LIMITS }; },
     orders: u => db.orders.filter(o => o.user === u.name), requests: u => db.requests.filter(r => r.user === u.name).map(progress), inbox: u => db.messages.filter(m => m.user === u.name),
     profile: u => ({ name: u.name, role: u.role, approves: u.approves, created: u.created, last_login: u.last_login, sessions: 1, profile: u.profile, settings: u.settings }),
     my_data: u => ({ demo: "made-up data", ...GET.profile(u), orders: GET.orders(u), requests: GET.requests(u), messages: GET.inbox(u), datasets: sets(u).filter(s => s.mine) }),
@@ -156,9 +149,8 @@
       x.role = p.has("admin") ? "admin" : { view: "viewer", "download view": "downloader", "datasets download order request view": "member" }[core] || "custom";
       x.approves = ["processing", "target"].filter(k => p.has("approve_" + k)); x.publishes = p.has("publish"); x.starts = p.has("start_processing"); x.permissions = [...p];
     } else if (action === "role") { x.role = d.role; delete x.permissions; } else if (action === "enabled") x.enabled = d.enabled ? 1 : 0; else if (action === "approver") x.approves = [...d.kinds].sort(); else if (action === "publisher") x.publishes = !!d.on; else if (action === "starter") x.starts = !!d.on; else if (action === "remove") gone(x);
-    else if (action === "usage_settings") { const bad = Object.entries(d).find(([k, v]) => !USAGE_LIMITS[k] || !Number.isInteger(v) || v < (k === "usage_period_days" ? 1 : 0) || v > USAGE_LIMITS[k][1]); need(!bad, `${bad?.[0]}: a whole number in range`); Object.assign(ledger().settings, d); }
+    else if (action === "usage_settings") { const bad = Object.entries(d).find(([k, v]) => !USAGE_LIMITS[k] || !Number.isInteger(v) || v < (k.endsWith("_days") ? 1 : 0) || v > USAGE_LIMITS[k][1]); need(!bad, `${bad?.[0]}: a whole number in range`); Object.assign(ledger().settings, d); }
     else if (action === "usage_limits") ledger().own[name] = { quota_process_units: d.quota_process_units ?? null, quota_download_gb: d.quota_download_gb ?? null };
-    else if (action === "grant") { need(typeof d.credits === "number" && d.credits, "credits: a number other than 0"); const l = ledger().lines; l.push(line(name, d.credits > 0 ? "grant" : "adjust", { id: l.length + 1, credits: d.credits, detail: (d.note || "").slice(0, 500), by: u.name }, 0)); }
     else if (action === "limits") db.limits = { order_max: +d.order_max, order_wait: +d.order_wait }; else if (action === "user_limits") Object.assign(x, { order_max: d.order_max, order_wait: d.order_wait });
     else if (action === "decide") { const r = request(d.id); Object.assign(r, { status: d.status, note: (d.note || "").trim(), decided_by: u.name }); if (["running", "queued"].includes(r.status)) r.started = now(); answered(r, d.status, u.name); }
     else need(false, "no such action"); note(u, action, name || d.id || JSON.stringify(d));
@@ -166,7 +158,6 @@
   async function api(action, data) {
     await open(); tick(); const u = who();
     if (!data && action.startsWith("admin/log/")) { need(u?.role === "admin", "only admins"); return { text: "2026-12-01 12:00:00 INFO: an example of a log\n2026-12-01 12:00:09 INFO: done\n" }; }
-    if (!data && action.startsWith("statement/")) { need(u, "sign in first"); const [, who, month] = action.split("/").map(decodeURIComponent); return clone(statement(u, who, month)); }
     if (!data) { need(GET[action], "not in the demo"); need(u || ["me", "sets"].includes(action), "sign in first"); return clone(GET[action](u)); }
     if (["login", "join", "password"].includes(action)) throw new Refused("The demo has no passwords: choose who you are at the top.");
     if (action === "ask_account") { need(db.asking, "accounts cannot be asked for here"); const steps = ["viewer", "downloader", "member"], role = u ? steps[steps.indexOf(u.role) + 1] : steps[0]; need(role && (!u || steps.includes(u.role)), "your account may do that already"); need((data.reason || "").trim(), "please say what you want to do with it"); db.asks = db.asks.filter(a => !(u && a.name === u.name)); db.asks.push({ id: ++db.next, has: !!u, now: null, name: u ? u.name : data.name, role, full_name: data.full_name || "", affiliation: data.affiliation || "", contact_email: data.contact_email || "", reason: data.reason.trim(), created: now() }); tell(["demo-admin"], u ? `${u.name} asks to become ${role}` : `${data.full_name} asks for an account (${role})`, "#/admin/users"); store(); return { ok: true }; }

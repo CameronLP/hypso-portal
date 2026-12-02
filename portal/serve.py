@@ -35,7 +35,7 @@ from portal.runs import Runs
 SITE = Path(__file__).resolve().parents[1] / "site"
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
-OPEN = ("index.html", "app.js", "style.css")            # without signing in: the page itself, and vendor/
+OPEN = ("index.html", "app.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/
 mimetypes.add_type("image/webp", ".webp")
 
 

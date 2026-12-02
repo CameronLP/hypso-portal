@@ -117,6 +117,12 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    table (site, time difference, method, release, window, quality), filters, and per matchup the spectra of HYPSO's methods,
    AERONET-OC (or another source) and PACE on one plot, the window on the RGB, and the scatter and statistics per band from
    hypso-calval-analysis. Reads hypso-calval's tables (see its TODO on where matchups are kept).
+39. **Downloads from a local disk, not the network mount** (for the public portal): either (a) staging: an order is copied by a
+   background job to a local disk of the public web server under an unguessable link (/dl/<token>/), the person is told when it
+   is ready (inbox, e-mail), and orders are deleted after N days; limits per order and in all (100 captures ~30 GB); needed when
+   the web server is another machine than the one with the mount; or (b) when the HTTPS proxy runs on aulus2: the portal checks
+   rights and answers with X-Accel-Redirect, so nginx streams the file from the mount itself (no copy, no clean-up). Decide with
+   the hosting (NTNU IT).
 
 ## Public repository
 

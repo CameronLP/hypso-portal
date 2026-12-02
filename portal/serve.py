@@ -39,6 +39,58 @@ OPEN = ("index.html", "app.js", "style.css")            # without signing in: th
 mimetypes.add_type("image/webp", ".webp")
 
 
+_LOADED: dict = {}
+
+
+def load_json(path: Path):
+    """A JSON file, read again only when it changed."""
+    stamp = path.stat().st_mtime_ns
+    kept = _LOADED.get(path)
+    if not kept or kept[0] != stamp:
+        kept = _LOADED[path] = (stamp, json.loads(path.read_text()))
+    return kept[1]
+
+
+def catalog_datasets(catalog: Path) -> dict:
+    """{name: the visibility the catalog gives it} for the catalog's datasets."""
+    try:
+        return {d["name"]: d.get("visibility") or "" for d in load_json(Path(catalog) / "datasets.json")["datasets"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def hidden_captures(catalog: Path, hidden: set) -> set:
+    """Captures that are only in hidden datasets."""
+    try:
+        captures = load_json(Path(catalog) / "captures.json")["captures"]
+    except (OSError, ValueError, KeyError):
+        return set()
+    return {c["name"] for c in captures if c.get("datasets") and all(d["dataset"] in hidden for d in c["datasets"])}
+
+
+def without_hidden(name: str, value, hidden: set, gone: set):
+    """A catalog or report JSON as someone sees it who may not see the hidden datasets: they and the captures only in
+    them left out, the hidden datasets taken off the other captures."""
+    if name == "datasets.json":
+        return {**value, "datasets": [d for d in value["datasets"] if d["name"] not in hidden]}
+    if name == "captures.json":
+        out = []
+        for c in value["captures"]:
+            if c["name"] in gone:
+                continue
+            kept = [d for d in c.get("datasets", []) if d["dataset"] not in hidden]
+            out.append({**c, "datasets": kept} if len(kept) != len(c.get("datasets", [])) else c)
+        return {**value, "captures": out}
+    if name == "footprints.json":
+        return {**value, "features": [f for f in value["features"]
+                                      if ((f.get("properties") or {}).get("name") or f.get("id")) not in gone]}
+    if name == "available.json":
+        return [x for x in value if x.split("/", 1)[0] not in hidden]
+    if isinstance(value, dict) and isinstance(value.get("captures"), dict):        # facts, places, renders, swaths, ...
+        return {**value, "captures": {k: v for k, v in value["captures"].items() if k not in gone}}
+    return value
+
+
 def find_file(catalog: Path, dataset: str, capture: str, name: str) -> Path | None:
     """Where a listed file is; None when the catalog does not list it for this dataset's capture."""
     with sqlite3.connect(f"file:{catalog / 'catalog.sqlite'}?mode=ro", uri=True) as db:
@@ -113,7 +165,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "only admins"}, body, 403 if user else 401)
             elif parts == ["api", "admin"]:
                 a = self.accounts
-                self.send_json({"users": a.users(), "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
+                self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             elif parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
                 self.send_json(self.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(self.root)[:20000], body)   # the newest; the rest stays in the files
@@ -139,6 +191,23 @@ class Handler(SimpleHTTPRequestHandler):
         if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user() and not self.key_opens(parts):
             self.send_json({"error": "sign in first"}, body, 401)
             return
+        # datasets shown to admins only (until an admin shows them): for everyone else they and their captures are not there
+        hidden = self.accounts.hidden_datasets(self.user(), catalog_datasets(self.catalog)) if parts[:1] in (["catalog"], ["files"], ["reports"], ["swaths"]) else set()
+        if hidden:
+            gone = hidden_captures(self.catalog, hidden)
+            if (parts[:1] in (["files"], ["swaths"]) or (parts[:1] == ["reports"] and len(parts) >= 4)) and len(parts) >= 4 and (parts[1] in hidden or parts[2] in gone):
+                self.send_error(404)
+                return
+            if parts == ["reports", "available.json"]:
+                self.send_json(without_hidden("available.json", available_reports(self.catalog, self.reports), hidden, gone), body)
+                return
+            if (parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES) or (len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1])):
+                source = (self.catalog if parts[0] == "catalog" else self.reports) / parts[1]
+                if not source.is_file():
+                    self.send_error(404)
+                    return
+                self.send_json(without_hidden(parts[1], load_json(source), hidden, gone), body)
+                return
         if parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES:
             path = self.catalog / parts[1]
         elif parts[:1] == ["files"] and len(parts) >= 4:

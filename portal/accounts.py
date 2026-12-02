@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS account_requests (id INTEGER PRIMARY KEY, user INTEGE
     data TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS download_keys (key TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires REAL NOT NULL, captures TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS datasets_shown (name TEXT PRIMARY KEY, shown INTEGER NOT NULL, changed REAL NOT NULL, by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
 KINDS = ("processing", "target")
@@ -213,6 +214,28 @@ class Accounts:
     def option(self, name: str) -> int:
         return self.options()[name]
 
+    # ---- datasets of the catalog: shown to everyone, or to admins only until an admin shows them
+    def datasets_shown(self, catalog) -> dict:
+        """{name: shown} for the catalog's datasets ({name: visibility of the catalog}, or names). The first time, the
+        datasets there are shown (nothing visible disappears), except those the catalog marks ``admins``; a dataset the
+        catalog gets later is shown to admins only until an admin shows it."""
+        marks = catalog if isinstance(catalog, dict) else {n: "" for n in catalog}
+        names = sorted(marks)
+        with self._db() as db:
+            seeded = db.execute("SELECT value FROM options WHERE name = 'datasets_seeded'").fetchone()
+            if not seeded:
+                db.executemany("INSERT OR IGNORE INTO datasets_shown (name, shown, changed, by) VALUES (?, ?, ?, 'existing')",
+                               [(n, int(marks[n] != "admins"), self.clock()) for n in names])
+                db.execute("INSERT INTO options (name, value) VALUES ('datasets_seeded', 1)")
+            kept = {r["name"]: bool(r["shown"]) for r in db.execute("SELECT name, shown FROM datasets_shown")}
+        return {n: kept.get(n, False) for n in names}
+
+    def hidden_datasets(self, user, catalog_names) -> set:
+        """The datasets this person does not see: none for an admin."""
+        if user and user.get("role") == "admin":
+            return set()
+        return {n for n, shown in self.datasets_shown(catalog_names).items() if not shown}
+
     # ---- downloads by a script: its key stands for the person, for the captures it was made for, for some days
     def download_key(self, user: dict, captures: list[str]) -> str:
         if not self.option("scripts"):
@@ -244,6 +267,15 @@ class Accounts:
             raise AccountError("no such account")
         if action in ("role", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
+        if action == "dataset_shown":
+            dataset = data.get("dataset")
+            if not isinstance(dataset, str) or not dataset or len(dataset) > 100 or not isinstance(data.get("shown"), bool):
+                raise AccountError("a dataset and shown: true or false")
+            with self._db() as db:
+                db.execute("INSERT INTO datasets_shown (name, shown, changed, by) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
+                           "shown = excluded.shown, changed = excluded.changed, by = excluded.by", (dataset, int(data["shown"]), self.clock(), admin["name"]))
+            self.note(admin["name"], "show dataset" if data["shown"] else "hide dataset", dataset)
+            return out
         if action == "invite":
             if name in known:
                 raise AccountError("this account exists: use Reset")

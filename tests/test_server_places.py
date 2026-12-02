@@ -38,3 +38,27 @@ def test_prune_audit(tmp_path):
     t[0] += 40 * 86400
     a.note("x", "new", "")
     assert a.prune("admin", 30) == 1 and [e["action"] for e in a.audit()] == ["new"]
+
+
+def test_datasets_shown_to_admins_first(tmp_path):
+    from portal.accounts import Accounts
+    a = Accounts(tmp_path / "a.sqlite")
+    a.invite("boss", "admin")
+    first = a.datasets_shown({"aeronet_oc": "internal", "snr": "admins"})
+    assert first == {"aeronet_oc": True, "snr": False}                   # existing shown, marked admins hidden
+    assert a.datasets_shown({"aeronet_oc": "", "snr": "", "new": ""})["new"] is False     # later ones: admins only
+    admin = {"name": "boss", "role": "admin"}
+    assert a.hidden_datasets(admin, {"snr": "", "new": ""}) == set()
+    assert a.hidden_datasets(None, {"aeronet_oc": "", "snr": "", "new": ""}) == {"snr", "new"}
+    a.manage(admin, "dataset_shown", {"dataset": "new", "shown": True})
+    assert a.hidden_datasets({"name": "x", "role": "viewer"}, {"aeronet_oc": "", "snr": "", "new": ""}) == {"snr"}
+
+
+def test_without_hidden():
+    from portal.serve import without_hidden
+    caps = {"captures": [{"name": "a", "datasets": [{"dataset": "x"}]}, {"name": "b", "datasets": [{"dataset": "x"}, {"dataset": "h"}]},
+                         {"name": "c", "datasets": [{"dataset": "h"}]}]}
+    out = without_hidden("captures.json", caps, {"h"}, {"c"})
+    assert [c["name"] for c in out["captures"]] == ["a", "b"] and out["captures"][1]["datasets"] == [{"dataset": "x"}]
+    assert without_hidden("facts.json", {"captures": {"a": 1, "c": 2}}, {"h"}, {"c"}) == {"captures": {"a": 1}}
+    assert without_hidden("available.json", ["x/a", "h/c"], {"h"}, {"c"}) == ["x/a"]

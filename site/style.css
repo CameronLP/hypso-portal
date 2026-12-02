@@ -330,3 +330,17 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .wideinfo.manage { max-width:min(1600px, 100%); }
 .usetwo { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:.8rem; margin:.4rem 0 .8rem; } .usetwo .card { padding:.6rem .9rem; } .usetwo h2, .usetwo h3 { margin:.1rem 0 .3rem; } .usetwo .usegrid { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
 .reqbar .cols > div { left:auto; right:0; }
+/* Explore: tiles ticked for an order or a dataset; the box shows on hover, and on all tiles once one is ticked */
+.thumb .tick { position:absolute; left:.3rem; top:.3rem; width:1.35rem; height:1.35rem; border-radius:5px; background:var(--card); border:2px solid var(--mute); box-shadow:0 1px 4px #0005; opacity:0; display:grid; place-items:center; cursor:pointer; }
+.thumb:hover .tick, .thumb:focus-visible .tick, .ticking .tick, .thumb.ticked .tick { opacity:1; } @media (hover:none) { .thumb .tick { opacity:.9; } }
+.thumb.ticked .tick { background:var(--accent); border-color:var(--accent); } .thumb.ticked .tick::after { content:"✓"; color:var(--accent-ink); font-size:.85rem; font-weight:700; line-height:1; }
+.thumb.ticked { outline:2px solid color-mix(in srgb, var(--accent) 60%, transparent); } .thumb.ticked.on { outline:3px solid var(--accent); }
+.lines .thumb .tick { left:.45rem; top:50%; transform:translateY(-50%); width:1.1rem; height:1.1rem; }
+.tickbar { gap:.5rem; margin:.1rem 0 .4rem; padding:.3rem .5rem; border-radius:8px; background:color-mix(in srgb, var(--accent) 12%, var(--card)); } .tickbar[hidden] { display:none; } .tickbar .mute { flex:1; }
+/* the gallery strip: pictures as large as its grip is dragged */
+.film { flex-basis:var(--film, 92px); } .film .pic { height:var(--film, 92px); }
+.stripgrip { position:absolute; left:2rem; right:2rem; top:-6px; height:12px; cursor:row-resize; touch-action:none; border-radius:6px; }
+.stripgrip::before { content:""; position:absolute; left:50%; top:4px; width:48px; height:4px; margin-left:-24px; border-radius:2px; background:var(--line); }
+.stripgrip:hover::before, .stripgrip.on::before, .stripgrip:focus-visible::before { background:var(--accent); } .stripgrip:focus-visible { outline:none; }
+/* the bar of controls over the map never covers MapLibre's zoom and compass at the top right: its empty space lets clicks through */
+.mapbar { right:3.4rem; pointer-events:none; } .mapbar > * { pointer-events:auto; }

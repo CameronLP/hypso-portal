@@ -1302,7 +1302,7 @@ async function inboxPage() {
 async function whoAmI() {
   const before = state.user?.name;
   const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.scripts = me ? !!me.scripts : true; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
-  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); $("#manage").hidden = state.user?.role !== "admin"; a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in"; userMenu();
+  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in"; userMenu();
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
   if (before !== state.user?.name || !state.setsLoaded) { state.setsLoaded = true; await loadSets(); }

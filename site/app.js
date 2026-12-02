@@ -876,19 +876,29 @@ async function explorer(f, fixed, start = "map") {
     <aside class="filters" aria-label="Filters and view"><div class="modes" role="tablist" aria-label="Left side bar">${tabButton("left-filters", "filters", "Filters")}${tabButton("left-view", "view", "View")}${tabButton("left-places", "sites", "Places")}<button type="button" class="x" data-hide="filters" title="Collapse" aria-label="Collapse this side bar">«</button></div>
     <form class="filterform" id="filterform" aria-label="Filters"><div class="row"><b>${D ? esc(D.title) : "All captures"}</b><span class="row"><button type="button" id="fitall" title="Show all captures that were found on the map">Fit</button><button type="button" id="clear">Clear</button></span></div>
       ${D ? `<p class="mute">${esc(D.description)} Processing profile: ${esc(D.profile || "none")}. <a href="#/captures">All captures</a></p>` : ""}
+      <details class="regions fsec" data-fold="flt-find" data-active="${f.q || f.dataset || f.sat ? 1 : ""}"><summary>Search</summary>
       <label for="q">Place, target or name</label><input id="q" name="q" value="${esc(f.q)}" placeholder="venice 2025-03">
       ${D ? "" : `<label for="dataset">Dataset</label><select id="dataset" name="dataset">${options(state.datasets.map(d => d.name), f.dataset, Object.fromEntries(state.datasets.map(d => [d.name, d.title])))}</select>`}
       <label for="sat">Satellite</label><select id="sat" name="sat">${options(uniq(all, c => [c.satellite]), f.sat)}</select>
+      </details>
+      <details class="regions fsec" data-fold="flt-when" data-active="${f.from || f.to || f.cloud || (f.corrupt && f.corrupt !== CORRUPT) ? 1 : ""}"><summary>Dates and quality</summary>
       <label>Dates</label><div class="two"><input type="date" name="from" aria-label="From" value="${esc(f.from)}"><input type="date" name="to" aria-label="To" value="${esc(f.to)}"></div>
       <label for="cloud">Cloud at most (%)</label><input id="cloud" name="cloud" type="number" min="0" max="100" value="${esc(f.cloud)}">
       <label for="corrupt">Corrupted lines at most (%)</label><input id="corrupt" name="corrupt" type="number" min="0" max="100" value="${esc(f.corrupt)}" placeholder="all"><p class="mute small" id="corruptnote"></p>
+      </details>
+      <details class="regions fsec" data-fold="flt-products" data-active="${f.level || f.method || f.georef || f.processed ? 1 : ""}"><summary>Products</summary>
       <label for="level">Level</label><select id="level" name="level">${options(uniq(all, c => [...c.levels]), f.level)}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
       <label for="georef">Georeferencing</label><select id="georef" name="georef">${options(uniq(all, c => [c.georeferencing]), f.georef)}</select>
-      <label for="site">Matchup site</label><select id="site" name="site">${options(uniq(all, c => c.networks), f.site)}</select>
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
+      </details>
+      <details class="regions fsec" data-fold="flt-matchups" data-active="${f.site || f.matchup ? 1 : ""}"><summary>Matchups</summary>
+      <label for="site">Matchup site</label><select id="site" name="site">${options(uniq(all, c => c.networks), f.site)}</select>
       <label class="check"><input type="checkbox" name="matchup" value="1" ${f.matchup ? "checked" : ""}> with a matchup</label>
-      <label>Area</label><button type="button" id="box">Use the map view as area</button><label for="minepick">Over a pin or region</label><select id="minepick" title="Captures whose footprint covers the pin, or overlaps the region"></select><p class="mute" id="boxnote"></p><label class="check"><input type="checkbox" id="autofit"> fit the map when filters change</label>
+      </details>
+      <details class="regions fsec" data-fold="flt-area" data-active="${f.bbox || f.mine || f.atsite || f.set ? 1 : ""}"><summary>Area</summary>
+      <button type="button" id="box">Use the map view as area</button><label for="minepick">Over a pin or region</label><select id="minepick" title="Captures whose footprint covers the pin, or overlaps the region"></select><p class="mute" id="boxnote"></p><label class="check"><input type="checkbox" id="autofit"> fit the map when filters change</label>
+      </details>
       <details class="regions" ${f.region ? "open" : ""}><summary>Region</summary>${[["Countries", uniq(all, c => [country(c)])], ["Seas and bays", SEAS.map(x => x[0])]].map(([t, l]) => { const has = l.map(r => [r, all.filter(c => inRegion(c, r)).length]).filter(x => x[1]); return has.length ? `<p class="small mute">${t}</p>${has.map(([r, n]) => `<label class="check"><input type="checkbox" name="region" value="${esc(r)}" ${(f.region || "").split("|").includes(r) ? "checked" : ""}> ${esc(r)} <span class="mute small">${n}</span></label>`).join("")}` : ""; }).join("")}</details>
       ${Object.keys(state.prov.captures).length ? `<details class="regions provs" ${f.prov || f.pfrom || f.pto ? "open" : ""}><summary>Processing and calibration</summary>${Object.entries(state.prov.fields).filter(([k]) => k !== "processed").map(([k, t]) => { const now = Object.fromEntries(provParts(f.prov))[k] || "", count = new Map(); let none = 0; for (const c of all) { if (!c.processed) continue; const v = provOf(c, k); if (!v.length) none++; for (const x of v) count.set(x, (count.get(x) || 0) + 1); } return count.size ? `<label for="pv-${k}">${esc(t)}</label><select id="pv-${k}" data-prov="${k}"><option value="">any</option>${[...count].sort((a, b) => a[0] < b[0] ? 1 : -1).map(([v, n]) => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(v)} (${n})</option>`).join("")}${none ? `<option value="!" ${now === "!" ? "selected" : ""}>not stated (${none})</option>` : ""}</select>` : ""; }).join("")}<label>Processed on</label><div class="two"><input type="date" name="pfrom" aria-label="Processed from" value="${esc(f.pfrom)}"><input type="date" name="pto" aria-label="Processed until" value="${esc(f.pto)}"></div></details>` : ""}
       <button type="button" class="primary only-small" id="show">Show captures</button></form>
@@ -1111,7 +1121,7 @@ async function explorer(f, fixed, start = "map") {
   for (const t in PANES) $("#left-" + t).onclick = () => leftTab(t); leftTab(read("leftTab", "filters") in PANES ? read("leftTab", "filters") : "filters", false);
 
   { const d = $("#viewpane .showmenu"); d.dataset.fold = "view-show"; d.classList.add("sec"); }    // the sections of the side panes fold, and stay as they were left
-  for (const d of document.querySelectorAll(".sidepane [data-fold]")) d.open = read("fold." + d.dataset.fold, true); wireFolds($("#viewpane")); wireFolds($("#placespane"));
+  for (const d of document.querySelectorAll(".sidepane [data-fold]")) d.open = read("fold." + d.dataset.fold, true); wireFolds($("#viewpane")); wireFolds($("#placespane")); $("#filterform").querySelectorAll("details.fsec").forEach(d => { d.open = !!d.dataset.active || read("fold." + d.dataset.fold, true); }); wireFolds($("#filterform"));
   wireBase(map);
   $("#colour").onchange = e => { try { localStorage.setItem("hypso.extras", JSON.stringify({ ...extras(), outlineColour: null, shadeColour: null })); } catch { /* */ } fillColours($("#viewpane .showmenu")); setColour(map, e.target.value); };   // instead of a colour of one's own
   $("#box").onclick = () => { const b = map.getBounds(); f.bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(3)).join(","); update(); };

@@ -445,3 +445,4 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .pvline { margin:0 0 .5rem; min-height:1.3rem; overflow-wrap:anywhere; }
 .fieldname { font-weight:600; margin:.2rem 0 .3rem; } .methods { justify-content:start; gap:1rem; flex-wrap:wrap; }
 @media (max-width:640px) { .pickpage #find.findgrid { grid-template-columns:minmax(0,1fr); } .minefilter { grid-template-columns:minmax(0,1fr); } }
+.filters details.fsec > label:first-of-type { margin-top:.1rem; } .filters details.fsec #box { width:100%; margin:.2rem 0 .3rem; }

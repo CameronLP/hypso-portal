@@ -473,3 +473,14 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .manytools { gap:.3rem; align-items:center; flex-wrap:wrap; justify-content:end; }
 .manytools > .pair > button, .manytools > button, .manytools > details > summary { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; height:2rem; margin:0; padding:0 .55rem; font-size:.85rem; line-height:1; white-space:nowrap; }
 .manytools > details { margin:0; } .manytools .zoombtn .icon { width:16px; height:16px; }
+/* the timeline keeps its width (TODO 52): when the map area is narrower than 900 px (side bars open, small screens), the timeline
+   has the whole first row and the controls one slim row below it, the player left, zoom and All right */
+.mapbox { container-type:inline-size; container-name:mapbox; }
+@container mapbox (max-width: 900px) {
+  .time { flex-wrap:wrap; row-gap:.1rem; padding:.15rem .45rem .25rem; gap:.3rem; }
+  .time #timeline { order:-1; flex:1 1 100%; }
+  .time .pair.player button, .time .tzoom button, .time #alltime, .time #tspeed { height:1.75rem; min-width:1.9rem; padding:0 .4rem; font-size:.78rem; }
+  .time .tzoom { margin-left:auto; }
+  .time-on .tableview { bottom:8.4rem; } .time-on .strip { bottom:9.2rem; } .time-on .where-mouse { bottom:9.1rem; } .explode .count { bottom:10.9rem; }
+  .maplegend { bottom:10.1rem; } .stripped .maplegend { bottom:19.7rem; }
+}

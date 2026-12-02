@@ -199,8 +199,8 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    stereographic for the Arctic and Antarctic captures) would need another way: the globe turned to a pole (cheap, already
    possible by hand: a button "North pole" / "South pole"), or a second map library (OpenLayers, which reprojects, with the
    pictures warped), or the polar views as pictures made on the server. Start with the globe buttons; see who needs more.
-51. **Top bar of Explore** (the user, 2026-12-02): the buttons on the right (Side bar, the views, CSV, Order, ...) of one height.
-52. **Timeline layout**: its controls (play, zoom + and -, All, the period) take the room of the timeline itself; one compact row, or the
+51. **Right side bar header** (done 2026-12-02): its buttons and menus (tiles or list, enlarge, more, Add to order, To dataset) of one height.
+52. **Timeline layout** (done 2026-12-02: below 900 px of map area the timeline has the first row, the controls a slim row below): its controls (play, zoom + and -, All, the period) take the room of the timeline itself; one compact row, or the
    controls beside it in a narrow column, so the bars keep the width. Goes with 25 (its functions, done) and 21 (phones).
 53. **Order as a page**, not a window over Explore: `#/order` with the captures, the files, sizes, script and list, save; Explore's Order
    button goes there. A step towards 45 (one basket for downloads and processing).

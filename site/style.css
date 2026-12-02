@@ -285,3 +285,4 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
   .time .pair.player button { min-width:2.1rem; } .time > #alltime { margin-left:auto; }
   .time-on .tableview { bottom:9rem; } .time-on .strip { bottom:9.9rem; } .time-on .where-mouse { bottom:9.8rem; } .explode .count { bottom:11.6rem; } .maplegend { bottom:10.8rem; } .stripped .maplegend { bottom:20.4rem; }
 }
+.no-badges #list .badges { display:none; } #badges.on { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }

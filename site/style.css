@@ -469,3 +469,7 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .pickpage .pickmain button.small, .pickpage .pvline button.small { min-height:1.9rem; padding:.2rem .6rem; font-size:.82rem; }
 .pickpage .pickmain .formbtns { justify-content:start; align-items:stretch; gap:.5rem; flex-wrap:wrap; margin-top:.5rem; }
 .pickpage .pickmain .formbtns > button, .pickpage .pickmain .formbtns > .button { min-height:2.5rem; padding:.45rem 1.1rem; font-size:.95rem; }
+/* Explore, right side bar: the buttons and menus of its header row of one height */
+.manytools { gap:.3rem; align-items:center; flex-wrap:wrap; justify-content:end; }
+.manytools > .pair > button, .manytools > button, .manytools > details > summary { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; height:2rem; margin:0; padding:0 .55rem; font-size:.85rem; line-height:1; white-space:nowrap; }
+.manytools > details { margin:0; } .manytools .zoombtn .icon { width:16px; height:16px; }

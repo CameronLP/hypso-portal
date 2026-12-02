@@ -33,10 +33,11 @@ def may(role: str) -> str:
 PERMISSIONS = {"view": "look at captures", "download": "download files", "order": "order captures", "request": "request targets and processing",
                "datasets": "make datasets", "publish": "show own datasets to everyone", "approve_processing": "approve processing requests",
                "approve_target": "approve target requests", "start_processing": "start approved processing",
+               "process": "process captures directly, within one's allocation",
                "admin": "everything: accounts, all requests, logs, settings"}
 PRESETS = {"viewer": ("view",), "downloader": ("view", "download"), "member": ("view", "download", "order", "request", "datasets"),
            "admin": ("view", "download", "order", "request", "datasets", "admin")}
-EXTRAS = ("publish", "approve_processing", "approve_target", "start_processing")          # given on top of a preset
+EXTRAS = ("publish", "approve_processing", "approve_target", "start_processing", "process")          # given on top of a preset
 
 
 def effective(permissions) -> set:
@@ -104,7 +105,8 @@ ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
                      "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''", "last_seen": "REAL"},                  # added to databases made before
-           "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL"},
+           "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL",
+                        "direct": "INTEGER NOT NULL DEFAULT 0"},          # processed directly by its person (permission process), not approved by another
            "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
@@ -820,27 +822,41 @@ class Accounts:
         return f"target {data['name']}" if kind == "target" else f"processing of {len(data['captures'])} capture{'s' if len(data['captures']) > 1 else ''}"
 
     # ---- requests: kept for a person to decide; nothing starts by itself
-    def add_request(self, user: dict, kind, data, known=None) -> int:
+    def add_request(self, user: dict, kind, data, known=None, over: str = "") -> int:
+        """A request for a person to decide. over: why it was not processed directly (over the allocation), told to who decides."""
         if "request" not in user["permissions"]:
-            raise AccountError("your account cannot make requests")
+            raise AccountError(f"{over}; your account cannot make requests" if over else "your account cannot make requests")
         clean = check_request(kind, data, known)
         with self._db() as db:
             if db.execute("SELECT count(*) FROM requests WHERE user = ? AND status = 'new'", (user["id"],)).fetchone()[0] >= 50:
                 raise AccountError("50 open requests at most")
-            new = db.execute("INSERT INTO requests (user, kind, data, created) VALUES (?, ?, ?, ?)",
-                             (user["id"], kind, json.dumps(clean), self.clock())).lastrowid
+            new = db.execute("INSERT INTO requests (user, kind, data, created, note) VALUES (?, ?, ?, ?, ?)",
+                             (user["id"], kind, json.dumps(clean), self.clock(), over)).lastrowid
             people = db.execute("SELECT id, role, approves FROM users WHERE enabled = 1 AND id != ?", (user["id"],)).fetchall()
             approvers = [p["id"] for p in people if kind in p["approves"].split()]
             admins = [p["id"] for p in people if p["role"] == "admin" and p["id"] not in approvers]
-            self._tell(db, approvers, f"New request {new} from {user['name']}: {self._what(kind, clean)}", "#/account/requests")
-            self._tell(db, admins, f"New request {new} from {user['name']}: {self._what(kind, clean)}" + ("" if approvers else " (nobody approves such requests yet)"), "#/account/requests")
-            self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}", "#/account")
+            what = f"New request {new} from {user['name']}: {self._what(kind, clean)}" + (f" ({over})" if over else "")
+            self._tell(db, approvers, what, "#/account/requests")
+            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), "#/account/requests")
+            self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}" + (f" (not processed directly: {over})" if over else ""), "#/account")
             return new
+
+    def add_direct(self, user: dict, data, known=None) -> int:
+        """Processing that its person starts themself (permission process): kept as an approved request, done by them. A reason
+        is not needed. Nobody else is told; it is in the log."""
+        if "process" not in user["permissions"]:
+            raise AccountError("your account cannot process directly: send a request")
+        clean = check_request("processing", {**data, "reason": data.get("reason") if isinstance(data, dict) and str(data.get("reason") or "").strip() else "processed directly"} if isinstance(data, dict) else data, known)
+        with self._db() as db:
+            new = db.execute("INSERT INTO requests (user, kind, data, created, status, changed, decided_by, note, direct) VALUES (?, 'processing', ?, ?, 'accepted', ?, ?, 'processed directly', 1)",
+                             (user["id"], json.dumps(clean), self.clock(), self.clock(), user["name"])).lastrowid
+        self.note(user["name"], "process directly", f"{new}: {self._what('processing', clean)}")
+        return new
 
     def requests(self, user: dict | None = None) -> list[dict]:
         """One person's, or all (for who runs the portal)."""
         with self._db() as db:
-            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note, r.decided_by, r.unseen, r.edited_by, r.edited FROM requests r JOIN users u ON u.id = r.user "
+            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note, r.decided_by, r.unseen, r.edited_by, r.edited, r.direct FROM requests r JOIN users u ON u.id = r.user "
                               "WHERE ? IS NULL OR r.user = ? ORDER BY r.id DESC", (user and user["id"], user and user["id"])).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
@@ -914,7 +930,12 @@ class Accounts:
         return found
 
     def may_start(self, user: dict, request: dict) -> bool:
-        return bool(user["starts"]) and request["kind"] == "processing" and (user["role"] == "admin" or request["kind"] in user["approves"])
+        """Who starts approved processing; and one's own direct processing, again after a failure, with the permission process."""
+        if request["kind"] != "processing":
+            return False
+        if request.get("direct") and request["user"] == user["name"] and "process" in user["permissions"]:
+            return True
+        return bool(user["starts"]) and (user["role"] == "admin" or request["kind"] in user["approves"])
 
     def claim_start(self, user: dict, number: int, mode: str) -> tuple[dict, str]:
         """Before it is started: the request, and the status to go back to should that fail. Two people cannot both start it."""

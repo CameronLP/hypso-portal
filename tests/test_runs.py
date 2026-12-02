@@ -152,3 +152,41 @@ def test_charged_at_start_given_back_when_not_processed(made):
     assert usage.balance("ann") == -3
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     assert runs.units(request) == (3, 1)                                        # tried again: venice is done, not charged again
+
+
+def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
+    import threading
+
+    from portal.serve import make_server
+    from test_accounts import call
+    runs, accounts, who, root = made
+    (runs.tree / "profiles/standard.yaml").write_text("methods: [dps, machi, ocsmart]\n")
+    (tmp_path / "catalog").mkdir()
+    (tmp_path / "catalog/captures.json").write_text("{}")
+    s = make_server(tmp_path / "catalog", port=0, reports=root / "reports", accounts=tmp_path / "a.sqlite", tree=runs.tree)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    session = {n: accounts.login(n, "a long password") for n in ("ann", "pat", "boss")}
+    post = lambda n, action, data: (lambda r: (r[0], json.loads(r[1])))(call(s, "POST", "/api/" + action, data, session[n]))  # noqa: E731
+    want = {"captures": ASK["captures"], "methods": ["dps"], "mask": True}
+    assert post("ann", "process", {"data": want}) == (400, {"error": "your account cannot process directly: send a request"})
+    accounts.set_permissions("ann", accounts.permissions("ann") | {"process"})
+    status, out = post("ann", "process", {"data": want, "mode": "queue"})
+    assert status == 200 and out["started"] == "queue"
+    r = accounts.request(out["id"])
+    assert (r["status"], r["direct"], r["decided_by"], r["data"]["reason"]) == ("queued", 1, "ann", "processed directly") and called(root, "queue.sh") == ["run"]
+    assert Usage(accounts).used("ann", 0)["units"] == 6 and any(a["action"] == "process directly" for a in accounts.audit())
+    assert post("ann", "requests/cancel", {"id": r["id"]})[0] == 200                     # their own: they can take it out again
+    assert accounts.request(r["id"])["status"] == "accepted" and post("ann", "requests/start", {"id": r["id"], "mode": "queue"})[0] == 200
+    Usage(accounts).set_settings({"quota_process_units": 8})                             # 6 used: the next 6 are over
+    status, out = post("ann", "process", {"data": want})
+    assert status == 400 and "over the processing quota" in out["error"] and "say what it is for" in out["error"]
+    status, out = post("ann", "process", {"data": {**want, "reason": "a time series"}})
+    assert status == 200 and out["request"] and accounts.request(out["id"])["status"] == "new" and "over the processing quota" in accounts.request(out["id"])["note"]
+    assert any("over the processing quota" in m["text"] for m in accounts.inbox(who("pat")))     # who approves is told why
+    accounts.decide(who("pat"), out["id"], True, "")
+    accounts.manage(who("boss"), "starter", {"name": "pat", "on": True})
+    status, err = post("pat", "requests/start", {"id": out["id"], "mode": "queue"})
+    assert status == 400 and err["over"] is True and accounts.request(out["id"])["status"] == "accepted"
+    assert post("pat", "requests/start", {"id": out["id"], "mode": "queue", "over": True})[0] == 200       # asked, and started anyway
+    assert Usage(accounts).used("ann", 0)["units"] == 12 and accounts.request(out["id"])["status"] == "queued"
+    s.shutdown()

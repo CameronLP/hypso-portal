@@ -65,7 +65,7 @@ accounts or server lists; paths are taken out, and it refuses to finish when any
 
 By invitation; looking needs none unless the server runs with `--require-login`. What someone may do is a set of permissions:
 view, download, order, request, datasets (make them), publish (datasets for everyone), approve_processing, approve_target,
-start_processing, admin (everything). The roles are presets of them: viewer (view), downloader (also download), member (also order,
+start_processing, process (directly, see below), admin (everything). The roles are presets of them: viewer (view), downloader (also download), member (also order,
 request, datasets), admin; publish, approve and start processing are given on top, and any other mix is shown as custom. Visitors without an account may download unless the server runs with
 `--visitors view` (or `--require-login`): without one of these a viewer only has to sign out to download.
 
@@ -86,6 +86,12 @@ jobs that wait), or run it now beside the queue (at most 10 captures, one reques
 and approvers of processing with the privilege "start processing", can start anything. Requests are processed with the profile
 `standard` (OC-SMART, MACHI and DPS, masked), whatever methods were ticked; their captures come into the dataset "Requested
 captures". A request's folder is `<root>/requests/<number>`; its status follows the run and the person is told.
+
+With the permission process (given on top, like publish; admins have it) the page becomes Process captures: the captures are
+queued (or run now, with the same limits) at once, without anybody approving. Within one's allocation (Usage, below) this is kept as
+a request of that person, approved and started by them, and recorded in the log; they can take it out of the queue or start it
+again after a failure. Over the allocation it becomes an ordinary request (a reason is then needed), and who approves is told
+why; when they start it, they are asked whether to start it over the person's allocation, which is then charged all the same.
 
 Usage (Management, Usage): every processing run and every data file downloaded is recorded in a ledger, per person: processing
 units (captures not processed yet x the methods of the profile), charged to whoever asked when the run starts, captures that

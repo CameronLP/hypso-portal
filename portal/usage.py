@@ -12,7 +12,8 @@ Limits, all 0 at first (no limit, free), set by admins in Management, Usage, wit
   ``price_download_gb`` credits, and are refused when the balance is too small (checked only when the price is above 0).
 
 Admins are not limited (they are metered like everyone). Processing is charged to whoever made the request, when it starts;
-the captures that fail are given back when the run ends. Statements per person and month are statements only, not invoices.
+the captures that fail are given back when the run ends. Over the allocation, processing that its person starts directly
+(permission process) becomes a request; who approves may start a request over its person's allocation (they are asked first). Statements per person and month are statements only, not invoices.
 """
 from __future__ import annotations
 
@@ -21,6 +22,12 @@ import re
 import time
 
 from portal.accounts import AccountError
+
+
+
+class OverAllocation(AccountError):
+    """A processing run over its person's quota, cooldown or credits."""
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS usage (id INTEGER PRIMARY KEY, time REAL NOT NULL, user INTEGER, who TEXT NOT NULL, kind TEXT NOT NULL,
@@ -169,13 +176,13 @@ class Usage:
         if a["exempt"]:
             return
         if a["cooldown_until"]:
-            raise AccountError(f"{who['name']} has to wait until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(a['cooldown_until']))} between two processing runs")
+            raise OverAllocation(f"{who['name']} has to wait until {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(a['cooldown_until']))} between two processing runs")
         q = a["quota"]["process_units"]
         if q and a["used"]["units"] + units > q:
-            raise AccountError(f"over the processing quota of {who['name']}: {q} units in {a['period_days']} days ({a['used']['units']:g} used, {units:g} asked)")
+            raise OverAllocation(f"over the processing quota of {who['name']}: {q} units in {a['period_days']} days ({a['used']['units']:g} used, {units:g} asked)")
         cost = units * a["prices"]["process_unit"]
         if cost and a["balance"] < cost:
-            raise AccountError(f"not enough credits for {who['name']}: this run costs {cost:g}, the balance is {a['balance']:g}")
+            raise OverAllocation(f"not enough credits for {who['name']}: this run costs {cost:g}, the balance is {a['balance']:g}")
 
     def charge_process(self, who: str, units: float, captures: int, ref: str, by: str) -> None:
         self.record(who, "process", units=units, captures=captures, credits=-units * self.settings()["price_process_unit"], ref=ref, by=by)

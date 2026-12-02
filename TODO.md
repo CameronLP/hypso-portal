@@ -138,12 +138,20 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    approve_processing, approve_target, start_processing, admin), stored in users.permissions; the roles are presets
    (`PRESETS`), with publish/approve/start on top, any other mix "custom". Old accounts files migrate on opening (nobody gains or
    loses anything; role, approves, publishes, starts are kept in step for older code). Management, Accounts: a preset and the
-   permissions one by one; `python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]`. Left: the permission `process`
-   comes with 43 (the per-person limits came with 44).
+   permissions one by one; `python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]`. The permission `process`
+   came with 43, the per-person limits with 44.
 43. **Process directly, without a request** (after 42): a permission `process`; people with it choose captures (Explore, Table,
    a dataset, the servers' captures in Request processing) and process them at once: the same profile choice and queue (hypso-prod
    `queue.sh`) as an approved request, recorded in the log and in their requests as done by them. Over their allocation (44) it
    becomes an ordinary request for an approver.
+   - **Done 2026-12-02**: permission `process` (an extra, like publish; admins have it). Request processing becomes Process
+     captures (Process: queue, Process now, Send as a request; the reason optional unless it becomes a request); `POST
+     /api/process`; kept as a request with `direct = 1`, accepted and started by its person, who may cancel and start it again;
+     audit "process directly". Over the quota, cooldown or credits (`usage.OverAllocation`) it becomes a new request with the
+     reason in its note and in the approvers' message; an approver starting a request over its person's allocation is asked
+     and may start it anyway (`over: true`, audit "start ... over the allocation"), charged all the same; never one's own.
+   - Left: the profile is always `standard` (a choice of profile needs profiles of their own, with 45); the basket picks
+     captures from the servers' list only (captures processed here elsewhere are found by name).
 44. **Allocation, metering and billing of processing and downloads** (the user, 2026-12-02: processing is a resource to allocate
    to people, and both processing and downloads may be sold). One usage ledger for both:
    - Metering: every processing run (captures x methods = processing units, and machine hours from the run's log) and every
@@ -168,7 +176,7 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
      Monthly statements to print (opening and closing balance, totals, lines, reference STMT-YYYYMM-NAME).
    - Left: groups or projects as payers; machine hours from the logs; a price list by method or per capture; captures per run
      and runs at a time; credit expiry; a cost estimate in the basket and the processing request before sending (with 45); over
-     the allocation, a request for approval instead of a refusal (with 43).
+     the allocation, a request for approval instead of a refusal (done with 43).
 45. **One front door for orders and processing** (see the answer of 2026-12-02): a basket where each capture is either downloaded
    (processed products that exist) or processed (a profile chosen), with one checkout and one cost estimate (44): processed
    captures become an order, the rest a processing run (directly with `process` and within the allocation, else a processing

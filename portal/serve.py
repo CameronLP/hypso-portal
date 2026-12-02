@@ -25,8 +25,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from portal.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, level
-from portal.usage import KINDS, SETTINGS, Usage
+from portal.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, check_request, level
+from portal.usage import KINDS, SETTINGS, OverAllocation, Usage
 from portal import logs
 from portal.admin import Jobs, system
 from portal.previews import preview
@@ -410,7 +410,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -456,8 +456,10 @@ class Handler(SimpleHTTPRequestHandler):
                     except AccountError as error:
                         told = f"Approved, but not started: {error}"
                 self.send_json({"ok": True, "told": told}, True)
+            elif action == "process":
+                self.send_json(self.process_directly(user, data), True)
             elif action == "requests/start":
-                self.start_request(user, data.get("id"), word("mode"))
+                self.start_request(user, data.get("id"), word("mode"), data.get("over") is True)
                 self.send_json({"ok": True}, True)
             elif action == "requests/cancel":
                 if not a.may_start(user, a.request(data.get("id"))):
@@ -479,14 +481,15 @@ class Handler(SimpleHTTPRequestHandler):
         except AccountError as error:
             if action == "login":
                 self.record("failed sign-in", next(({"name": u["name"]} for u in a.users() if u["name"] == word("name").strip().lower()), {"name": "(unknown name)"}), {})
-            self.send_json({"error": str(error)}, True, 400)
+            self.send_json({"error": str(error), **({"over": True} if isinstance(error, OverAllocation) else {})}, True, 400)
 
     def record(self, action: str, user, data: dict) -> None:
         """What was done, for the log: names and numbers, never what was written."""
         n = lambda k: len(data[k]) if isinstance(data.get(k), list) else 0  # noqa: E731
         what = {"login": ("sign in", ""), "failed sign-in": ("failed sign-in", ""), "join": ("password set by invitation", ""), "logout": ("sign out", "everywhere" if data.get("everywhere") else ""),
                 "password": ("password changed", ""), "orders": ("order saved", f"{n('items')} captures"), "orders/place": ("order taken out", f"{n('items')} captures"), "orders/delete": ("order deleted", ""),
-                "requests": ("request made", str(data.get("kind"))), "requests/withdraw": ("request withdrawn", str(data.get("id"))), "ask_account": ("account or role requested", ""),
+                "requests": ("request made", str(data.get("kind"))), "requests/withdraw": ("request withdrawn", str(data.get("id"))),
+                "process": ("processing started directly", f"{len(data['data']['captures']) if isinstance(data.get('data'), dict) and isinstance(data['data'].get('captures'), list) else 0} captures"), "ask_account": ("account or role requested", ""),
                 "sets/add": ("dataset made", f"{n('captures')} captures"), "sets/change": ("dataset changed", str(data.get("id"))), "sets/items": ("dataset changed", f"{data.get('id')}: {n('add')} added, {n('remove')} removed"),
                 "sets/share": ("dataset no longer shared" if data.get("off") else "dataset shared", f"{data.get('id')} with {data.get('user')}"), "sets/delete": ("dataset deleted", str(data.get("id"))),
                 "profile": ("profile changed", ""), "settings": ("settings changed", "")}.get(action)
@@ -497,21 +500,55 @@ class Handler(SimpleHTTPRequestHandler):
             except sqlite3.Error as error:                             # the action itself is done
                 print(f"log: {error}", file=sys.stderr)
 
-    def start_request(self, user: dict, number, mode: str) -> None:
+    def start_request(self, user: dict, number, mode: str, over: bool = False) -> None:
+        """over: who approves starts it although it is over its person's allocation (they were asked); never one's own."""
         if mode not in ("now", "queue"):
             raise AccountError("start: now or queue")
         request, before = self.accounts.claim_start(user, number, mode)
         units, captures = self.runs.units(request)
-        asker = self.accounts.person(request["user"])
+        asker, forced = self.accounts.person(request["user"]), False
         try:
             if asker is not None:
-                self.usage.check_process(asker, units)
+                try:
+                    self.usage.check_process(asker, units)
+                except OverAllocation:
+                    if not over or asker["name"] == user["name"]:
+                        raise
+                    forced = True
             self.runs.start(request, mode)
         except Exception:
             self.accounts.unclaim(number, before)
             raise
         self.usage.charge_process(request["user"], units, captures, f"request {request['id']}", user["name"])
-        self.accounts.note(user["name"], f"start {mode}", str(number))
+        self.accounts.note(user["name"], f"start {mode}" + (" over the allocation" if forced else ""), str(number))
+
+    def process_directly(self, user: dict, data: dict) -> dict:
+        """Permission process: the captures are processed at once, as a request done by their person. Over their allocation it
+        becomes an ordinary request for who approves (then a reason is needed)."""
+        mode, wanted = data.get("mode", "queue"), data.get("data")
+        if mode not in ("now", "queue"):
+            raise AccountError("start: now or queue")
+        if "process" not in user["permissions"]:
+            raise AccountError("your account cannot process directly: send a request")
+        if not isinstance(wanted, dict):
+            raise AccountError("not a request")
+        known = known_captures(self.reports)
+        clean = check_request("processing", {**wanted, "reason": "-"}, known)      # checked here for the units; the reason is optional
+        if not clean["mask"]:
+            raise AccountError("unmasked processing needs a profile of its own: send a request")
+        units, _ = self.runs.units({"data": clean})
+        try:
+            self.usage.check_process(user, units)
+        except OverAllocation as over:
+            if not str(wanted.get("reason") or "").strip():
+                raise AccountError(f"{over}. It can be sent as a request for an approver: please say what it is for") from None
+            return {"id": self.accounts.add_request(user, "processing", wanted, known, over=str(over)), "request": True, "why": str(over)}
+        number = self.accounts.add_direct(user, wanted, known)
+        try:
+            self.start_request(user, number, mode)
+        except AccountError as error:                     # kept as their own, approved: they can start it again from their requests
+            return {"id": number, "started": False, "why": str(error)}
+        return {"id": number, "started": mode}
 
     def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
         data = json.dumps(value).encode()

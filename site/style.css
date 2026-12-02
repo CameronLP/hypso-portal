@@ -492,3 +492,8 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .barmenu .vrow select { margin-left:0; }
 .lbar .gotomenu > summary { list-style:none; } .lbar .gotomenu > summary::-webkit-details-marker { display:none; }
 .gotomenu .pinshead:first-child { margin-top:0; }
+/* the basket (TODO 45): Download and Process as numbered boxes */
+.orderpage .basketpart { margin:1rem 0; } .orderpage .basketpart pre { max-height:9rem; overflow:auto; }
+.orderpage .formbtns { justify-content:start; align-items:stretch; gap:.5rem; flex-wrap:wrap; margin-top:.5rem; }
+.orderpage .formbtns > button { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:2.5rem; margin:0; padding:.45rem 1.1rem; font-size:.95rem; line-height:1.2; }
+.orderpage .fieldgrid > label { display:grid; gap:.25rem; margin:0; font-size:.82rem; color:var(--mute); } .orderpage .fieldgrid textarea { width:100%; box-sizing:border-box; color:var(--ink); }

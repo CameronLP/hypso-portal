@@ -162,7 +162,7 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
      captures given back. Data files are counted as sent (bytes, also broken-off downloads and ranges; by session or download
      key; pictures not), refused with 402 over the quota (the site asks first with `?check`).
    - Left: groups or projects with a quota of their own; machine hours from the logs; captures per run and runs at a time.
-45. **One front door for orders and processing** (see the answer of 2026-12-02): a basket where each capture is either downloaded
+45. **One front door for orders and processing** (done 2026-12-02: the Basket, `#/basket`; processed captures go to Download (an order), the others to Process (directly within the allocation, else a request), each with the estimate against the allocation; old `#/order` links lead there. Left: a profile choice, and the servers' captures that are not in the catalog, which still go through Process captures) (see the answer of 2026-12-02): a basket where each capture is either downloaded
    (processed products that exist) or processed (a profile chosen), with one checkout and one estimate of the quota it uses (44): processed
    captures become an order, the rest a processing run (directly with `process` and within the allocation, else a processing
    request). Keep the two records (orders, requests) behind it; target requests (new acquisitions) stay apart.
@@ -210,6 +210,17 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 55. **Map controls harmonized again** (done 2026-12-02: the bar above the other maps has Map, Captures, Tools and Places, named and filled like the folds of Explore's View and Places tabs) (follow-up of 20 and 23): Explore's View tab now has folds (On the map, Map, Pictures, Captures,
    Tools) while the other maps (home, capture page, Request a target, Process captures, Pins and regions) have the bar above the map
    (Show, Go to, globe, base map). Same names, order and choices everywhere; maybe one side panel for all maps.
+56. **Top bar buttons on the right of one height** (the user again, 2026-12-02, after 51 was done for the right side bar's header):
+   check the site's top bar (Basket, Inbox, the name) and Explore's top bar; make them one height.
+57. **Pins set by accident**: a right click on a map sets a pin at once, which is easy to do by mistake. Make the new pin easy
+   to take back (a small "Pin set: Undo" note, or a right click opens a menu "Add a pin here"), and let a pin be changed
+   (name, colour, delete) from its popup on the map, not only from the side bar.
+58. **Pins show through the globe**: the markers of pins (HTML markers) stay visible on the far side of the 3D globe; hide
+   those behind it (MapLibre's marker occlusion, or draw pins as a layer).
+59. **My location under the compass**: in Explore, the "my location" button as a map control under the zoom and compass
+   (top right), not only in Show, Tools.
+60. **Gallery from off-nadir angles**: in the 3D globe view of the gallery, an option to look at each capture from an angle
+   (pitch, and bearing along the track or from the sun), not only straight down.
 
 ## Public repository
 

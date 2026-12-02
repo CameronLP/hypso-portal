@@ -73,13 +73,13 @@ function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...
 const kind = p => [p.level, p.grp, p.method, p.label].filter(Boolean).join(" ");
 function toggleBasket(names, on) {            // false: it would be more than one order may have
   const most = state.limits?.max || 0, after = on && most ? new Set([...basket.items, ...names]).size : 0;
-  if (on && most && after > most) { fail(`An order may have at most ${most} captures: ${basket.items.size} are in it, ${after - basket.items.size} more were chosen.`); return false; }
+  if (on && most && after > most) { fail(`The basket may have at most ${most} captures: ${basket.items.size} are in it, ${after - basket.items.size} more were chosen.`); return false; }
   for (const n of names) on ? basket.items.add(n) : basket.items.delete(n); keep(); return true;
 }
 // "Add N to order", for what is listed or ticked
 function addAllButton(b, list, done) {
-  const usable = list.filter(c => c.processed), full = usable.length > 0 && usable.every(c => basket.items.has(c.name)), most = state.limits?.max || 0, much = !full && most > 0 && new Set([...basket.items, ...usable.map(c => c.name)]).size > most;
-  b.textContent = full ? `Remove ${usable.length} from order` : `Add ${usable.length} to order`; b.disabled = !usable.length || much; b.title = much ? `An order may have at most ${most} captures. Filter or choose fewer.` : "";
+  const usable = list.filter(basketable), full = usable.length > 0 && usable.every(c => basket.items.has(c.name)), most = state.limits?.max || 0, much = !full && most > 0 && new Set([...basket.items, ...usable.map(c => c.name)]).size > most;
+  b.textContent = full ? `Remove ${usable.length} from basket` : `Add ${usable.length} to basket`; b.disabled = !usable.length || much; b.title = much ? `The basket may have at most ${most} captures. Filter or choose fewer.` : "";
   b.onclick = () => { if (toggleBasket(usable.map(c => c.name), !full)) done(); };
 }
 // taking the order out: the portal's limits (server, or kept in the browser without an account)
@@ -97,48 +97,78 @@ async function placeOrder() {
 function orderId(names) { let h = 0x811c9dc5; for (const ch of [...names].sort().join("\n")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0; return `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z_${h.toString(16).padStart(8, "0")}`; }
 const orderNote = n => { const l = state.limits || {}, wait = l.until ? Math.max(1, Math.round((l.until * 1000 - Date.now()) / 6e4)) : 0, parts = [l.max ? `At most ${l.max} captures in one order${n > l.max ? `: <b>${n - l.max} too many</b>` : ""}.` : "", l.wait ? `${l.wait} min between two orders${wait ? `: <b>the next one in ${wait} min</b> (the same order again is always possible)` : ""}.` : ""].filter(Boolean); return parts.length ? `<p class="mute small">${parts.join(" ")}</p>` : ""; };
 const orderSort = { key: "time", down: true };
-// the order: files to download, nobody approves it; a page of its own (#/order) with the saved orders under it
-function orderPage() {
-  document.title = "Order - HYPSO Data Portal";
-  if (state.may !== "order") { page.innerHTML = `<div class="home account"><h1>Order</h1><p>Ordering files needs an account here. <a href="#/account">Sign in</a></p></div>`; return; }
-  page.innerHTML = `<div class="home account wideinfo orderpage"><div id="basket"></div><div id="savedorders"></div></div>`; showBasket();
+// the basket (TODO 45): one front door. Processed captures are downloaded (an order: files, nobody approves it); the others
+// are processed (directly with the permission process, within the allocation; else a request that a person approves).
+// Its page (#/basket) has the saved orders under it.
+const basketable = c => c.processed ? state.may === "order" : !!(mayRequest() || mayProcess());
+let allowNow = null;                             // the person's allocation (Account, Usage), for the estimates
+function basketPage() {
+  document.title = "Basket - HYPSO Data Portal";
+  if (state.may !== "order") { page.innerHTML = `<div class="home account"><h1>Basket</h1><p>Downloading several captures at once, or having them processed, needs an account here. <a href="#/account">Sign in</a></p></div>`; return; }
+  page.innerHTML = `<div class="home account wideinfo orderpage"><div id="basket"></div><div id="savedorders"></div></div>`; allowNow = null; showBasket();
+  if (state.user && !state.demo) api("usage").then(a => { allowNow = a; if ($("#basket")) showBasket(); }).catch(() => {});
 }
 async function savedOrders() {
   const el = $("#savedorders"); if (!el || !state.user) return; const orders = await api("orders").catch(() => []); if (!document.body.contains(el)) return;
-  el.innerHTML = `<h2>Saved orders</h2>${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}" title="Make it the order above">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet: Save as order, above.</p>"}`;
+  el.innerHTML = `<h2>Saved orders</h2>${orders.length ? `<div class="downloads">${orders.map(o => `<div class="line"><b>${esc(o.name)}</b> <span class="mute">${new Date(o.created * 1000).toISOString().slice(0, 10)}, ${o.items.length} captures</span><span class="right"><button data-open="${o.id}" title="Put these captures in the basket, instead of what is in it">Open</button><button data-del="${o.id}" aria-label="Delete ${esc(o.name)}">Delete</button></span></div>`).join("")}</div>` : "<p class='mute'>None yet: Save as order, above.</p>"}`;
   el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); keep(); showBasket(); window.scrollTo(0, 0); page.scrollTop = 0; });
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (confirm(`Delete the saved order ${orders.find(x => x.id === +b.dataset.del)?.name}?`)) { await api("orders/delete", { id: +b.dataset.del }); savedOrders(); } });
 }
+function basketEstimate(units, bytes) {          // what the basket uses of the allocation (44)
+  const a = allowNow; if (!a) return { process: "", download: "" }; if (a.exempt) return { process: "Not limited (admin).", download: "Not limited (admin)." };
+  const q = a.quota || {}, left = q.process_units ? q.process_units - a.process.units : null, gb = q.download_gb ? q.download_gb - a.download.bytes / 1e9 : null;
+  const wait = a.cooldown_until ? ` Your next processing is possible after ${new Date(a.cooldown_until * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC.` : "";
+  return { process: (left == null ? `${units} units (captures × ${REQUEST_METHODS.length} methods); processing is not limited for you.` : `${units} units (captures × ${REQUEST_METHODS.length} methods) of the ${Math.max(0, left).toLocaleString("en")} left of ${q.process_units.toLocaleString("en")} in ${a.process_days} days${units > left ? ": <b>more than is left</b>, so it becomes a request" : ""}.`) + wait,
+    download: gb == null ? "Downloads are not limited for you." : `${size(bytes)} of the ${Math.max(0, gb).toFixed(2)} GB left of ${q.download_gb} GB in ${a.download_days} days${bytes / 1e9 > gb ? ": <b>more than is left</b>" : ""}.` };
+}
 function showBasket() {
   if (state.may !== "order") return;
-  if (location.hash.split("?")[0] !== "#/order") { location.hash = "#/order"; return; }
+  if (location.hash.split("?")[0] !== "#/basket") { location.hash = "#/basket"; return; }
   const box = $("#basket"); if (!box) return; const caps = [...basket.items].map(n => state.byName.get(n)).filter(Boolean);
-  const kinds = [...new Set(caps.flatMap(c => filesOf(c).map(kind)))].sort();
-  const chosen = caps.flatMap(c => filesOf(c).filter(p => basket.kinds.has(kind(p))).map(p => [c, p]));
+  const done = caps.filter(c => c.processed), todo = caps.filter(c => !c.processed), direct = mayProcess();
+  const kinds = [...new Set(done.flatMap(c => filesOf(c).map(kind)))].sort();
+  const chosen = done.flatMap(c => filesOf(c).filter(p => basket.kinds.has(kind(p))).map(p => [c, p]));
   const total = chosen.reduce((n, [, p]) => n + p.size, 0), base = new URL(".", location.href.split("#")[0]).href;
-  const id = orderId(chosen.map(([c, p]) => p.sha256 || c.name + p.file));
+  const id = orderId(chosen.map(([c, p]) => p.sha256 || c.name + p.file)), est = basketEstimate(todo.length * REQUEST_METHODS.length, total);
   const lines = ["#!/bin/sh", `# HYPSO Data Portal, order ${id}`, `# ${chosen.length} files, ${size(total)}. An interrupted download goes on when this is run again.`, "set -e",
     ...chosen.map(([c, p]) => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${base}${url(c, p.file)}'`),
     "cat > SHA256SUMS <<'EOF'", ...chosen.filter(([, p]) => p.sha256).map(([c, p]) => `${p.sha256}  ${c.name}/${p.file.split("/").pop()}`), "EOF", "sha256sum -c SHA256SUMS"].join("\n") + "\n";
-  const head = [["name", "Capture"], ["place", "Place"], ["time", "Time (UTC)"], ["satellite", "Satellite"], ["files", "Files"], ["size", "Size"]];
-  const rows = caps.map(c => { const mine = filesOf(c).filter(p => basket.kinds.has(kind(p))); return { c, name: c.name, place: place(c), time: stamp(c).replace(" UTC", ""), satellite: c.satellite || "", files: mine.length, size: mine.reduce((n, p) => n + p.size, 0) }; });
+  const head = [["name", "Capture"], ["place", "Place"], ["time", "Time (UTC)"], ["satellite", "Satellite"], ["then", "Then"], ["files", "Files"], ["size", "Size"]];
+  const rows = caps.map(c => { const mine = c.processed ? filesOf(c).filter(p => basket.kinds.has(kind(p))) : []; return { c, name: c.name, place: place(c), time: stamp(c).replace(" UTC", ""), satellite: c.satellite || "", then: c.processed ? "download" : "process", files: mine.length, size: mine.reduce((n, p) => n + p.size, 0) }; });
   rows.sort((a, b) => { const x = a[orderSort.key], y = b[orderSort.key]; return (typeof x === "number" ? x - y : x.localeCompare(y)) * (orderSort.down ? -1 : 1); });
-  const at = $(".ordersheet", box), was = at ? [at.scrollTop, at.scrollLeft] : null;
-  box.innerHTML = `<div class="row"><h1>Order</h1><a class="button" href="#/captures">Choose more in Explore</a></div><p class="mute">Files of processed captures to download, by a script or a list of links; nobody needs to approve an order. Captures not processed yet: ${mayProcess() ? "Process captures" : "Request processing"}.</p>
-    ${caps.length ? "" : "<p class='mute'>Nothing chosen yet. Add captures in Explore (Add to order).</p>"}
-    ${caps.length ? `<h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><div class="sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th ${k === orderSort.key ? `aria-sort="${orderSort.down ? "descending" : "ascending"}"` : ""}><button type="button" data-osort="${k}">${t}${k === orderSort.key ? (orderSort.down ? " ▾" : " ▴") : ""}</button></th>`).join("")}<th></th></tr></thead>
-      <tbody>${rows.map(r => `<tr><td><a href="#/captures/${encodeURIComponent(r.c.name)}">${esc(r.c.name)}</a></td><td>${esc(r.place)}</td><td>${esc(r.time)}</td><td>${esc(r.satellite)}</td><td class="n">${r.files}</td><td class="n">${size(r.size)}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Remove from the order">×</button></td></tr>`).join("")}</tbody></table></div>` : ""}
-    <h2>Which files</h2><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
-    <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>
-    ${orderNote(caps.length)}<p class="problem" id="orderbad" role="alert"></p>${state.scripts ? "" : `<p class="mute">Downloads by script are switched off here: download files on the page of each capture.</p>`}<div class="row">${state.scripts ? `<button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button>` : ""}<button id="empty">Empty the order</button>${caps.length ? `<a class="button" href="#/request/processing">${mayProcess() ? "Process these" : "Request processing of these"}</a>` : ""}</div>
-    ${state.user && state.may === "order" && caps.length ? `<form class="row save" id="save"><input name="name" aria-label="Name of the order" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}
-    <pre ${state.scripts ? "" : "hidden"}>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre>`;
-  if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; } } catch (err) { note.textContent = err.message; } };
+  const at = $(".ordersheet", box), was = at ? [at.scrollTop, at.scrollLeft] : null, reason = $("#breason", box)?.value || "";
+  box.innerHTML = `<div class="row"><h1>Basket</h1><a class="button" href="#/captures">Choose more in Explore</a></div><p class="mute">Captures that are processed are downloaded: an order, files by a script or a list of links. The others are processed: ${direct ? "directly, within your allocation; over it, a request that a person approves" : "a request that a person approves"}. New captures of a place: <a href="#/request/target">Request a target</a>.</p>
+    ${caps.length ? "" : "<p class='mute'>Nothing in it yet. Add captures in Explore (Add to basket).</p>"}
+    ${caps.length ? `<div class="row"><h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><span class="mute">${done.length} to download, ${todo.length} to process</span><button type="button" id="empty">Empty the basket</button></div><div class="sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th ${k === orderSort.key ? `aria-sort="${orderSort.down ? "descending" : "ascending"}"` : ""}><button type="button" data-osort="${k}">${t}${k === orderSort.key ? (orderSort.down ? " ▾" : " ▴") : ""}</button></th>`).join("")}<th></th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td><a href="#/captures/${encodeURIComponent(r.c.name)}">${esc(r.c.name)}</a></td><td>${esc(r.place)}</td><td>${esc(r.time)}</td><td>${esc(r.satellite)}</td><td><span class="badge ${r.then === "process" ? "st-new" : "st-done"}">${r.then}</span></td><td class="n">${r.c.processed ? r.files : ""}</td><td class="n">${r.c.processed ? size(r.size) : ""}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Take out of the basket">×</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${done.length ? `<section class="card basketpart"><div class="boxhead"><h2><span class="step">1</span>Download ${done.length} capture${done.length === 1 ? "" : "s"}</h2></div>
+      <p class="fieldname">Which files</p><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
+      <p><b>${chosen.length} files, ${size(total)}</b> <span class="mute">order ${id}</span></p>${est.download ? `<p class="mute small">${est.download}</p>` : ""}
+      ${orderNote(done.length)}<p class="problem" id="orderbad" role="alert"></p>${state.scripts ? "" : `<p class="mute">Downloads by script are switched off here: download files on the page of each capture.</p>`}<div class="row formbtns">${state.scripts ? `<button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button>` : ""}</div>
+      <pre ${state.scripts ? "" : "hidden"}>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre></section>` : ""}
+    ${todo.length ? `<section class="card basketpart"><div class="boxhead"><h2><span class="step">${done.length ? 2 : 1}</span>Process ${todo.length} capture${todo.length === 1 ? "" : "s"}</h2></div>
+      <p class="mute small">With the profile standard: OC-SMART, MACHI and DPS, masked. ${est.process}</p>${todo.some(c => c.satellite === "HYPSO-1") ? `<p class="mute small">HYPSO-1: atmospheric correction is not developed yet; it may only give Level 1.</p>` : ""}
+      <div class="fieldgrid"><label class="wide">What it is for, and anything special${direct ? " (needed for a request)" : ""}<textarea id="breason" rows="3" maxlength="2000">${esc(reason)}</textarea></label></div><p class="problem" id="processbad" role="alert"></p>
+      <div class="row formbtns">${direct ? `<button class="primary" data-run="queue">Process: queue</button><button data-run="now">Process now in the background</button><button data-run="request">Send as a request</button>` : `<button class="primary" data-run="request">Send request</button>`}</div></section>` : ""}
+    ${state.user && caps.length ? `<h2>Keep</h2><form class="row save" id="save"><input name="name" aria-label="Name" placeholder="Name" maxlength="80" required><button value="order">Save as order</button><button value="set">Save as new dataset</button><span class="problem" role="alert"></span></form>${datasetMenu(caps, "Add to existing dataset")}` : ""}`;
+  if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); note.textContent = "Saved under Datasets."; } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); note.textContent = "Saved."; savedOrders(); } } catch (err) { note.textContent = err.message; } };
   wireSetMenu(box, () => [...basket.items]);
-  $("#empty", box).onclick = () => { basket.items.clear(); keep(); showBasket(); };
+  if ($("#empty", box)) $("#empty", box).onclick = () => { if (confirm("Take everything out of the basket?")) { basket.items.clear(); keep(); showBasket(); } };
   const take = async (name, text) => { try { const key = await placeOrder(); saveText(name, useKey(key, text)); } catch (e) { $("#orderbad", box).textContent = e.message; } };
-  if (state.scripts) $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines);
-  if (state.scripts) $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n");
+  if (state.scripts && $("#script", box)) { $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines); $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n"); }
+  box.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
+    const how = b.dataset.run, text = $("#breason", box).value, bad = $("#processbad", box); bad.textContent = "";
+    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: text };
+    if (how === "request" && !text.trim()) { bad.textContent = "Please say what it is for."; return; }
+    if (how === "now" && !confirm(`Process ${todo.length} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
+    box.querySelectorAll("[data-run]").forEach(x => { x.disabled = true; });
+    try {
+      let said;
+      if (how === "request") { const r = await api("requests", { kind: "processing", data }); said = `Sent as request ${r.id}: a person decides; the answer comes to your inbox.`; }
+      else { const r = await api("process", { data, mode: how }); said = r.request ? `Sent as request ${r.id} for an approver: ${r.why}` : r.started ? `Request ${r.id}: ${r.started === "now" ? "processing started" : "queued"}.` : `Request ${r.id} is kept, but was not started: ${r.why}. Start it again from your requests.`; }
+      todo.forEach(c => basket.items.delete(c.name)); keep(); fail(said); if (allowNow) api("usage").then(a => { allowNow = a; showBasket(); }).catch(() => {}); showBasket();
+    } catch (e) { bad.textContent = e.message; box.querySelectorAll("[data-run]").forEach(x => { x.disabled = false; }); }
+  });
   box.querySelectorAll("[data-kind]").forEach(i => i.onchange = () => { i.checked ? basket.kinds.add(i.dataset.kind) : basket.kinds.delete(i.dataset.kind); keep(); showBasket(); });
   box.querySelectorAll("[data-osort]").forEach(b => b.onclick = () => { const k = b.dataset.osort; if (orderSort.key === k) orderSort.down = !orderSort.down; else Object.assign(orderSort, { key: k, down: ["time", "files", "size"].includes(k) }); showBasket(); $(`[data-osort="${k}"]`, box).focus({ preventScroll: true }); });
   if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; }
@@ -931,7 +961,7 @@ async function explorer(f, fixed, start = "map") {
     <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="maplegend" hidden></div><div class="slide" hidden><div class="slabels"></div><div class="sgrid" hidden></div><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gbar"><i></i></div><div class="fsbar" role="group" aria-label="Gallery"><button type="button" data-fs="gprev" aria-label="Before">|◀</button><button type="button" data-fs="gplay" aria-label="Play or pause"></button><button type="button" data-fs="gnext" aria-label="Next">▶|</button><span class="fscount"></span><button type="button" data-fs="exit" class="iconbtn" title="Leave full screen (Esc)" aria-label="Leave full screen">${FS_OUT}</button></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div>
       <div class="time"><span class="pair player"><button type="button" id="tprev" title="Capture before (in time)" aria-label="Capture before">|◀</button><button type="button" id="tback" title="Play backwards, capture by capture" aria-label="Play backwards">◀</button><button type="button" id="play" aria-label="Play" title="Play: from the cursor capture by capture; without a cursor the chosen period moves">▶</button><button type="button" id="tnext" title="Capture after (in time)" aria-label="Capture after">▶|</button><button type="button" id="tstop" title="Stop, and remove the time marker" aria-label="Stop and remove the time marker">■</button></span><select id="tspeed" aria-label="Speed of playing"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><div id="timeline"></div><span class="pair tzoom"><button type="button" id="tout" title="Zoom out (also with the wheel over the timeline)" aria-label="Zoom out of the timeline">−</button><button type="button" id="tin" title="Zoom in (also with the wheel over the timeline, or two fingers)" aria-label="Zoom into the timeline">+</button><button type="button" id="tfit" title="Zoom to the chosen period" aria-label="Zoom to the chosen period">⇤⇥</button></span><button type="button" id="alltime" title="All dates, and no zoom">All</button><button type="button" id="notime" class="x" title="Hide the timeline" aria-label="Hide the timeline">▾</button></div><button type="button" id="showtime" hidden>▴ Timeline</button></div></div>
     <section class="results" aria-label="Results"><div class="modes" role="tablist" aria-label="Side bar">${tabButton("mode-many", "many", "Captures")}${tabButton("mode-one", "one", "Details")}<button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button></div>
-      <div id="many"><div id="spot" hidden><div class="row nowrap"><b id="spotname"></b><span class="pair tzoom"><button type="button" id="stout" title="Zoom out" aria-label="Zoom out of the timeline">−</button><button type="button" id="stin" title="Zoom in" aria-label="Zoom into the timeline">+</button><button type="button" id="stfit" title="Zoom to the chosen period" aria-label="Zoom to the chosen period">⇤⇥</button></span><button type="button" class="x" id="spotclose" aria-label="Back to all captures" title="Back to all captures (Esc)">×</button></div><div id="spotline"></div></div><div class="row"><b id="count"></b><span class="row manytools"><span class="pair" role="group" aria-label="Show as"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="lines" title="List" aria-label="List">☰</button></span>${zoomButton()}<details class="cols moremenu"><summary title="More" aria-label="More">⋯</summary><div><button type="button" id="badges" title="Labels of sites and matchups on the captures">Labels on the tiles</button><button type="button" id="csv" title="What was found, as a CSV file">CSV of these captures</button></div></details><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="row nowrap tickbar" id="tickbar" hidden><b id="tickn"></b><span class="mute small">Add to order and To dataset take these.</span><button type="button" id="tickall" class="small">Tick all</button><button type="button" id="ticknone" class="small">Untick</button></div><div class="thumbs" id="list"></div></div>
+      <div id="many"><div id="spot" hidden><div class="row nowrap"><b id="spotname"></b><span class="pair tzoom"><button type="button" id="stout" title="Zoom out" aria-label="Zoom out of the timeline">−</button><button type="button" id="stin" title="Zoom in" aria-label="Zoom into the timeline">+</button><button type="button" id="stfit" title="Zoom to the chosen period" aria-label="Zoom to the chosen period">⇤⇥</button></span><button type="button" class="x" id="spotclose" aria-label="Back to all captures" title="Back to all captures (Esc)">×</button></div><div id="spotline"></div></div><div class="row"><b id="count"></b><span class="row manytools"><span class="pair" role="group" aria-label="Show as"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="lines" title="List" aria-label="List">☰</button></span>${zoomButton()}<details class="cols moremenu"><summary title="More" aria-label="More">⋯</summary><div><button type="button" id="badges" title="Labels of sites and matchups on the captures">Labels on the tiles</button><button type="button" id="csv" title="What was found, as a CSV file">CSV of these captures</button></div></details><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="row nowrap tickbar" id="tickbar" hidden><b id="tickn"></b><span class="mute small">Add to basket and To dataset take these.</span><button type="button" id="tickall" class="small">Tick all</button><button type="button" id="ticknone" class="small">Untick</button></div><div class="thumbs" id="list"></div></div>
       <div id="one" hidden><div class="row step"><button type="button" id="before" aria-label="Previous capture">‹ Newer</button><span class="mute small" id="place"></span><button type="button" id="after" aria-label="Next capture">Older ›</button></div><div id="detail"></div><p class="mute" id="nothing">No capture chosen. Click one on the map or under Captures.</p></div></section></div>`;
   const map = makeMap($(".map")); await ready(map);
   if (!document.body.contains(map.getContainer())) return;
@@ -1288,7 +1318,7 @@ async function setPage(id) {
   const x = setOf(id); if (!x) { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This dataset does not exist or is not shared with you.${state.user ? "" : ' <a href="#/account">Sign in</a>'} <a href="#/datasets">Datasets</a></p></div>`; return; }
   const caps = x.captures.map(n => state.byName.get(n) || { name: n, unknown: true }), known = caps.filter(c => !c.unknown), q = `set=${x.id}`;
   page.innerHTML = `<div class="home info wideinfo"><p><a href="#/datasets">Datasets</a></p><h1>${esc(x.name)}</h1><p class="mute">${x.mine ? "Yours" : `By ${esc(x.owner)}`}, ${x.everyone ? "for everyone" : x.mine ? (x.people.length ? `shared with ${x.people.length}` : "private") : `shared with you${x.edit ? ", you may edit" : ""}`}; changed ${esc(ago(x.changed))}</p><p class="pre">${esc(x.description)}</p>
-    <div class="row" style="justify-content:start"><a class="button primary" href="#/captures?${q}">On the map</a><a class="button" href="#/list?${q}">Table</a><a class="button" href="#/gallery?${q}">Gallery</a><button id="toorder">Add to order</button>${mayMakeSets() ? `<button id="copy">Copy as mine</button>` : ""}${!x.mine && x.everyone && state.user?.role === "admin" ? `<button id="del">Delete</button>` : ""}</div><p class="problem" role="alert"></p>
+    <div class="row" style="justify-content:start"><a class="button primary" href="#/captures?${q}">On the map</a><a class="button" href="#/list?${q}">Table</a><a class="button" href="#/gallery?${q}">Gallery</a><button id="toorder">Add to basket</button>${mayMakeSets() ? `<button id="copy">Copy as mine</button>` : ""}${!x.mine && x.everyone && state.user?.role === "admin" ? `<button id="del">Delete</button>` : ""}</div><p class="problem" role="alert"></p>
     ${x.mine ? `<details class="fold"><summary><h2>Manage</h2></summary><form id="edit"><label for="sname">Name</label><input id="sname" name="name" maxlength="80" required value="${esc(x.name)}"><label for="sdesc">Description</label><textarea id="sdesc" name="description" rows="3" maxlength="2000">${esc(x.description)}</textarea>${state.user.publishes || x.everyone ? `<label class="check"><input type="checkbox" name="everyone" value="1" ${x.everyone ? "checked" : ""}> Visible to everyone</label>` : "<p class='mute small'>Making datasets visible to everyone needs a privilege that an admin can give.</p>"}<p class="problem" role="status"></p><button class="primary">Save</button></form>
       <h3>Shared with</h3>${x.people.length ? `<ul class="people">${x.people.map(p => `<li><b>${esc(p.name)}</b> <select data-person="${esc(p.name)}" aria-label="Rights of ${esc(p.name)}"><option value="look" ${p.edit ? "" : "selected"}>can look</option><option value="edit" ${p.edit ? "selected" : ""}>can add and remove captures</option></select><button type="button" class="small" data-off="${esc(p.name)}">Remove</button></li>`).join("")}</ul>` : "<p class='mute'>Nobody yet.</p>"}<form id="share" class="row save"><input name="user" placeholder="Account name" maxlength="32" required><select name="edit" aria-label="Rights"><option value="">can look</option><option value="1">can add and remove captures</option></select><button>Share</button><span class="problem" role="alert"></span></form>
       <p><button id="del">Delete this dataset</button></p></details>` : ""}
@@ -1297,7 +1327,7 @@ async function setPage(id) {
   document.title = `${x.name} - HYPSO Data Portal`;
   wireCopy(page);
   const bad = $(".problem"), act = async (a, d, after) => { try { const r = await api("sets/" + a, d); await loadSets(); (after || (() => setPage(id)))(r); } catch (e) { bad.textContent = e.message; } };
-  $("#toorder").onclick = e => { const n = known.filter(c => c.processed).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in order`; };
+  $("#toorder").onclick = e => { const n = known.filter(basketable).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in the basket`; };
   if ($("#copy")) $("#copy").onclick = () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { location.hash = `#/sets/${r.id}`; });
   if ($("#del")) $("#del").onclick = () => { if (confirm(`Delete the dataset ${x.name}? Captures and their files stay.`)) act("delete", { id: x.id }, () => { location.hash = "#/datasets"; }); };
   // its captures: tiles, or a table with the columns of the list page
@@ -1335,12 +1365,12 @@ function datasetsPage() {
   const as = v => { $("#setcards").hidden = v === "table"; $("#settable").hidden = v !== "table"; page.querySelectorAll("[data-home=sets] button").forEach(b => { b.classList.toggle("on", b.dataset.as === v); b.setAttribute("aria-pressed", String(b.dataset.as === v)); b.onclick = () => { try { localStorage.setItem("hypso.setsAs", JSON.stringify(b.dataset.as)); } catch { /* */ } as(b.dataset.as); }; }); }; as(read("setsAs", "tiles") === "table" ? "table" : "tiles");
   if ($("#newset")) onForm($("#newset"), async f => { const r = await api("sets/add", { name: f.name, description: f.description, everyone: !!f.everyone, captures: [] }); await loadSets(); location.hash = `#/sets/${r.id}`; });
 }
-const orderButton = c => c.processed && state.may === "order" ? `<button type="button" class="primary" data-order aria-pressed="${basket.items.has(c.name)}">${basket.items.has(c.name) ? "Remove from order" : "Add to order"}</button>` : "";
+const orderButton = c => basketable(c) ? `<button type="button" class="primary" data-order aria-pressed="${basket.items.has(c.name)}" title="${c.processed ? "To download it, with others" : "To have it processed, with others"}">${basket.items.has(c.name) ? "Remove from basket" : "Add to basket"}</button>` : "";
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
   return `<div class="panel card"><div class="row nowrap"><b>${heading(c)}</b><button type="button" class="x" data-unselect aria-label="Deselect this capture" title="Deselect (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<div class="actions"><a class="button primary" href="${link}">Open this capture</a>${orderButton(c)}</div>${datasetMenu([c.name])}${c.hasImages ? `<figure class="pics"><img alt="RGB of ${esc(c.name)}, north up" src="${url(c, "images/map.webp", dataset)}"><figcaption>TOA reflectance RGB, reprojected, north up</figcaption></figure>` : ""}${facts(c)}</div>`;
 }
-function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from order" : "Add to order"; b.setAttribute("aria-pressed", String(basket.items.has(c.name))); done && done(); }; }
+function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "Remove from basket" : "Add to basket"; b.setAttribute("aria-pressed", String(basket.items.has(c.name))); done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
 // variables (figures and listing) and metadata. Products and downloads come from the catalog, so every processed capture
 // has them; the analysis (page.json) fills in the rest when it has been made.
@@ -1463,7 +1493,7 @@ function downloads(el, c, dataset, files, made, from) {
   const by = l => files.filter(p => p.level === l).sort((a, b) => a.file < b.file ? -1 : 1).map(file), total = files.reduce((n, p) => n + p.size, 0);
   const csvs = made ? [...new Map(made.sections.flatMap(s => s.figures || []).filter(f => f.csv).map(f => [f.csv, f])).values()] : [];
   const src = f => from + f.split("/").map(encodeURIComponent).join("/");
-  el.innerHTML = `<div class="row"><p>${files.length} files, ${size(total)}. <span class="ordering">Several captures at once: <b>Add to order</b>, then Order.</span></p>${state.scripts ? `<button type="button" class="primary" id="whole" ${files.length ? "" : "disabled"}>Script for all files (curl)</button>` : ""}</div>
+  el.innerHTML = `<div class="row"><p>${files.length} files, ${size(total)}. <span class="ordering">Several captures at once: <b>Add to basket</b>, then Basket.</span></p>${state.scripts ? `<button type="button" class="primary" id="whole" ${files.length ? "" : "disabled"}>Script for all files (curl)</button>` : ""}</div>
     ${group("Level 1", [...by("L1A"), ...by("L1B"), ...by("L1C")])}${group("Level 2A", by("L2A"))}${group("Level 2B", by("L2B"))}
     ${group("Images", c.hasImages ? [plain("RGB map", url(c, "images/map.webp", dataset), "Web Mercator, north up"), plain("Full RGB", url(c, "images/rgb.webp", dataset), "the swath as recorded"), plain("Thumbnail", url(c, "images/thumb.webp", dataset), "")] : [])}
     ${group("Footprint", (made?.downloads || []).map(d => plain(d.split(".").pop() === "wkt" ? "WKT" : "GeoJSON", from + encodeURIComponent(d), "outline of the capture")))}
@@ -1688,7 +1718,7 @@ function tableView({ el, sort, list, chosen, choose, changed }) {
   function tools() {                          // act on what is ticked; the CSV on all when nothing is
     const p = t.picked(), all = $("#pickall", tab); $("#tcount").textContent = p.length ? `${p.length} of ${found.length} ticked` : `${found.length} capture${found.length === 1 ? "" : "s"}`;
     all.checked = p.length > 0 && p.length === found.length; all.indeterminate = p.length > 0 && p.length < found.length;
-    addAllButton($("#tadd"), p, () => t.draw()); if (!p.length) { $("#tadd").textContent = "Add to order"; $("#tadd").title = "Tick captures first"; } else if (!p.some(c => c.processed)) $("#tadd").title = "None of these is processed";
+    addAllButton($("#tadd"), p, () => t.draw()); if (!p.length) { $("#tadd").textContent = "Add to basket"; $("#tadd").title = "Tick captures first"; } else if (!p.some(basketable)) $("#tadd").title = "None of these can go in the basket";
     $("#tcsv").disabled = !found.length; $("#tcsv").textContent = p.length ? `CSV (${p.length})` : "CSV"; const m = $(".tools[data-for=table] .setmenu"); if (m) m.hidden = !p.length;
   }
   tab.onclick = e => {
@@ -2333,7 +2363,7 @@ async function account(tab = "requests") {
   } else if (tab === "places") {
     minePage(el);
   } else if (tab === "orders") {
-    return location.replace("#/order");
+    return location.replace("#/basket");
   } else if (tab === "usage") {
     await usageTab(el);
   } else if (tab === "profile") {
@@ -2555,7 +2585,8 @@ function route() {
   else if (p[0] === "account" && p[1] === "places" && !state.user) { page.innerHTML = `<div class="home account wideinfo"><div id="acc"></div></div>`; minePage($("#acc")); }
   else if (p[0] === "account") account(p[1]);
   else if (p[0] === "ask") askPage();
-  else if (p[0] === "order") orderPage();
+  else if (p[0] === "basket") basketPage();
+  else if (p[0] === "order") location.replace("#/basket");
   else if (p[0] === "request" && p[1] === "edit") editRequest(p[2]);
   else if (p[0] === "request" && p[1] === "target") requestTarget();
   else if (p[0] === "request") requestProcessing(p[2]);
@@ -2643,7 +2674,7 @@ function fail(e) {
   box.innerHTML = `<span>${esc(text)}</span><button type="button" aria-label="Dismiss">×</button>`; box.hidden = false; $("button", box).onclick = () => { box.hidden = true; };
 }
 window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEventListener("error", e => fail(e.error || e.message));
-$("#basket-button").onclick = () => { location.hash = "#/order"; }; window.addEventListener("hashchange", route);
+$("#basket-button").onclick = () => { location.hash = "#/basket"; }; window.addEventListener("hashchange", route);
 whoAmI().then(() => {
   if (state.required && !state.user) { keep(); return route(); }
   return load().then(() => { keep(); route(); if (demo) demo.page(async () => { await whoAmI(); await loadSets(); route(); }).catch(fail); });

@@ -110,6 +110,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 36. **Labels on captures, one by one**: the Labels button hides all of them; also a choice of which to show: networks (AERONET-OC in red and
    others), matchups (green "1 matchup"), and any later kind, e.g. a small menu by the Labels button with a box per kind, kept in the browser,
    the same in the capture list, the tiles of the home page and datasets, and the slideshow captions.
+37. **Explore: lock captures on the map**: a lock on a capture (in the details, the list and the slideshow) keeps its picture and
+   outline on the map after clicking elsewhere or choosing another capture; several can be locked, each unlocked with its own
+   button or all at once, kept in the browser. Goes with the explode view's lock.
 
 ## Public repository
 

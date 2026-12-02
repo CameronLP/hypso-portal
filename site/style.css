@@ -380,3 +380,8 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 /* the gallery's settings, by its player; More of the captures' header */
 .gsettings > div { grid-template-columns:1fr; min-width:280px; } .gsettings .vrow { margin:.15rem 0; } .gsettings > summary, .moremenu > summary { white-space:nowrap; }
 .moremenu > div { left:auto; right:0; grid-template-columns:1fr; } .moremenu > div button { text-align:left; } #badges.on::after { content:" ✓"; }
+/* the sections of the side bars: each a fold with a heading, like Show (also Region and Processing in the filters) */
+.filters details.sec, .filters details.regions { display:block; width:100%; margin:.15rem 0 .35rem; padding:0 0 .45rem; border:0; border-bottom:1px solid var(--line); border-radius:0; background:none; }
+.filters details.sec > summary, .filters details.regions > summary { display:list-item; cursor:pointer; padding:.35rem 0; font-weight:600; font-size:.95rem; color:var(--ink); border:0; background:none; }
+.filters details.sec:last-child { border-bottom:0; } .filters details.sec > summary:hover, .filters details.regions > summary:hover { color:var(--accent); }
+.filters .viewpane .showmenu.sec > div { padding-top:.1rem; }

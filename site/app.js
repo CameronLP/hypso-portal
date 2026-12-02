@@ -180,10 +180,10 @@ const BASES = {
   topo: { title: "Topographic (OpenTopoMap)", tiles: ["a", "b", "c"].map(k => `https://${k}.tile.opentopomap.org/{z}/{x}/{y}.png`), maxzoom: 16, by: "© OpenStreetMap contributors, SRTM; style © OpenTopoMap (CC-BY-SA)" },
   blue: { title: "Blue Marble (NASA)", tiles: ["https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg"], maxzoom: 8, by: "NASA GIBS, Blue Marble" },
 };
-// the street and topographic maps have no dark version: in dark mode they are inverted (with the hues kept); the satellite picture stays
+// the street map has no dark version: in dark mode it is inverted (with the hues kept); the topographic map and the satellite picture stay
 const isDark = () => document.documentElement.dataset.theme === "dark";
 function darkBase(map) {
-  if (!map.getLayer("base")) return; const on = isDark() && map.baseKey !== "blue", put = (k, v) => map.setPaintProperty("base", "raster-" + k, v);
+  if (!map.getLayer("base")) return; const on = isDark() && !["blue", "topo"].includes(map.baseKey), put = (k, v) => map.setPaintProperty("base", "raster-" + k, v);
   put("brightness-min", on ? 0.92 : 0); put("brightness-max", on ? 0.06 : 1); put("hue-rotate", on ? 180 : 0); put("saturation", on ? -0.35 : 0); put("contrast", on ? -0.08 : 0);
 }
 function setBase(map, key) {
@@ -769,9 +769,9 @@ async function explorer(f, fixed, start = "map") {
   const more = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) grow(room + TILES); }, { rootMargin: "600px" });
   function grow(to) {                          // tiles up to this number; more come when the end is scrolled to
     const list = $("#list"); if (!list) return more.disconnect(); const L = tiles(); list.querySelector(".end")?.remove();
-    const html = L.slice(room, to).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}" title="${esc(c.name)}"><div class="pic">${thumb(c)}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("");
+    const html = L.slice(room, to).map(c => `<button type="button" class="thumb ${chosen === c ? "on" : ""}" data-n="${esc(c.name)}" title="${esc(c.name)}"><div class="pic">${thumb(c)}${c.lon != null ? `<span class="locate" data-locate role="button" tabindex="-1" title="Find it on the map" aria-label="Find ${esc(c.name)} on the map"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></span>` : ""}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)} ${basket.items.has(c.name) ? "· in order" : ""}</span></button>`).join("");
     const old = list.children.length; list.insertAdjacentHTML("beforeend", html); room = Math.min(to, L.length);
-    for (const b of [...list.children].slice(old)) { const c = state.byName.get(b.dataset.n); b.onclick = () => choose(c, !spot); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); }
+    for (const b of [...list.children].slice(old)) { const c = state.byName.get(b.dataset.n); b.onclick = e => e.target.closest("[data-locate]") ? locate(c) : choose(c, !spot); b.onmouseenter = () => hover(c.name, true); b.onmouseleave = () => hover(c.name, false); }
     more.disconnect(); if (room < L.length) { list.insertAdjacentHTML("beforeend", `<p class="end mute">${L.length - room} more</p>`); more.observe(list.lastElementChild); }
   }
   const pick = () => { shown = found.filter(c => (span.from == null || c.ms >= span.from) && (span.to == null || c.ms <= span.to)); };
@@ -818,8 +818,15 @@ async function explorer(f, fixed, start = "map") {
   for (const [id, d] of [["before", -1], ["after", 1]]) $("#" + id).onclick = () => stepBy(d);
   function stepBy(d) { const L = tiles(), c = chosen && L.includes(chosen) ? L[L.indexOf(chosen) + d] : L[0]; if (c) choose(c, !spot); }
   function detail(c) {
-    $("#detail").innerHTML = c ? panel(c, fixed) : ""; $("#nothing").hidden = !!c; step();
+    $("#detail").innerHTML = c ? (c.lon != null ? `<button type="button" class="locatebtn" id="locate" title="Zoom the map to this capture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg> Find on the map</button>` : "") + panel(c, fixed) : ""; $("#nothing").hidden = !!c; step(); if (c && $("#locate")) $("#locate").onclick = () => locate(c);
     if (c) { wirePanel($("#detail"), c, () => update(), () => view === "show" ? detail(null) : choose(null)); wireSetMenu($("#detail"), [c.name]); }
+  }
+  // to the capture on the map, with its outline lit for a moment: to see where it is
+  let litTimer = 0;
+  function locate(c) {
+    if (view !== "map") setView("map"); const b = bounds([c]); if (b.isEmpty()) return;
+    burst.close?.(); map.fitBounds(b, { padding: 90, maxZoom: 8, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1200 });
+    clearTimeout(litTimer); overlay.set({ peek: c }); hover(c.name, true); litTimer = setTimeout(() => { overlay.set({ peek: null }); hover(c.name, false); }, 2600);
   }
   function choose(c, fly) {
     if (view === "show") return c && slides.jump(c);

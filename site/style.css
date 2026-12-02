@@ -453,3 +453,7 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .pickfold > summary.boxhead { justify-content:start; } .pickfold[open] > summary.boxhead { margin-bottom:.6rem; }
 .pickfold > summary:hover h2 { color:var(--accent); }
 .pvline { justify-content:space-between; align-items:center; gap:.5rem; }
+/* the Show menu in three folds: Captures, Map, Tools */
+details.showgrp { margin:.25rem 0 .1rem; padding:0 0 .2rem; border:0; border-top:1px solid var(--line); background:none; }
+details.showgrp > summary { cursor:pointer; padding:.3rem 0 .15rem; font-size:.78rem; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); border:0; background:none; }
+details.showgrp > summary:hover { color:var(--accent); } details.showgrp > .check:first-of-type { margin-top:.1rem; }

@@ -1302,7 +1302,7 @@ async function inboxPage() {
 async function whoAmI() {
   const before = state.user?.name;
   const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.scripts = me ? !!me.scripts : true; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
-  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); $("#manage").hidden = state.user?.role !== "admin"; a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in";
+  document.body.classList.toggle("is-admin", state.user?.role === "admin"); const a = $("#account"); $("#manage").hidden = state.user?.role !== "admin"; a.hidden = !me; a.textContent = state.user ? state.user.name : "Sign in"; userMenu();
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
   if (before !== state.user?.name || !state.setsLoaded) { state.setsLoaded = true; await loadSets(); }
@@ -1941,9 +1941,28 @@ window.addEventListener("keydown", e => {
 });
 window.addEventListener("keyup", e => { const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); pressed.delete(k); if (k === "shift") pressed.delete("shift"); if (pressed.size === 1 && pressed.has("shift")) pressed.clear(); });
 window.addEventListener("blur", () => pressed.clear()); document.addEventListener("focusin", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) pressed.clear(); });
+// ---------------------------------------------------------------- the account menu under the name
+function userMenu() {
+  const a = $("#account"), m = $("#usermenu"), u = state.user;
+  a.setAttribute("aria-haspopup", u ? "menu" : "false"); a.setAttribute("aria-expanded", "false"); m.hidden = true;
+  if (!u) { a.onclick = null; m.innerHTML = ""; return; }
+  a.innerHTML = `${esc(u.name)} <span class="caret" aria-hidden="true">▾</span>`;
+  const n = u.inbox || 0, item = (h, t, x = "") => `<a role="menuitem" href="${h}">${t}${x}</a>`;
+  m.innerHTML = `<div class="who-head"><b>${esc(u.name)}</b><span class="mute small">${esc(u.role)}</span></div>`
+    + item("#/account/requests", "My requests", u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") + item("#/account/orders", "Saved orders") + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "")
+    + item("#/account/profile", "Profile") + item("#/account/settings", "Settings")
+    + (u.role === "admin" ? `<hr>${item("#/admin", "Manage the portal")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;
+  a.onclick = e => { e.preventDefault(); showUserMenu(m.hidden); };
+  $("#signout").onclick = async () => { showUserMenu(false); await api("logout", { everywhere: false }).catch(() => {}); await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; };
+}
+function showUserMenu(open) { const m = $("#usermenu"); m.hidden = !open; $("#account").setAttribute("aria-expanded", open); if (open) $("a, button", m)?.focus(); }
+document.addEventListener("click", e => { if (!$("#usermenu").hidden && !$("#who").contains(e.target)) showUserMenu(false); });
+window.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#usermenu").hidden) { showUserMenu(false); $("#account").focus(); } });
+window.addEventListener("hashchange", () => showUserMenu(false));
 // ---------------------------------------------------------------- small screens: sidebar or filters in a drawer
 function setMenu(open) {
   document.body.classList.toggle("menu", open); $("#menu").setAttribute("aria-expanded", open);
+  if (open) document.documentElement.style.setProperty("--navh", $("header nav").offsetHeight + "px");
   if (open) $(".side [aria-current]")?.scrollIntoView({ block: "center" });
 }
 $("#menu").onclick = () => setMenu(!document.body.classList.contains("menu"));

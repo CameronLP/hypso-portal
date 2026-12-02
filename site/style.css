@@ -389,3 +389,4 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 /* the tick and the locate button belong to the tile (the card), not to its picture */
 #list .thumb { position:relative; } #list .thumb .pic { position:static; }
 .lines .thumb .locate { top:50%; transform:translateY(-50%); }
+.thumb .locate, .thumb .tick { padding:0; box-sizing:border-box; line-height:0; } .thumb .locate svg { display:block; }

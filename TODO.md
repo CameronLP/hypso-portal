@@ -128,6 +128,42 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    pushed with a syntax check only. Wanted: Playwright in the project (a `dev` extra or `requirements-dev.txt`, browsers in a known
    folder), a test server on spare accounts and catalog, and scripted checks of the main pages (home, Explore map/table/slideshow,
    explode view, a capture, datasets and their Cite pages, requests, management) run with one command, also for the demo.
+41. **Water types in the scene composition** (later): the composition has one class, Water (no flag set; key `clear_water`,
+   renamed from "Clear water" 2026-12-02 because it read as an optical water type). Wanted: (a) clear vs complex water (Case 1 /
+   Case 2) as parts of Water, from the L2A reflectance (e.g. a blue/green or red/NIR test, or the methods' own flags), and (b)
+   optical water types (OWT) per pixel, e.g. Jackson et al. 2017 or Spyrakos et al. 2018 classes mapped to HYPSO bands, with the
+   share of each type in the composition, a map of the types, and their mean spectra. Choose the scheme and the method (which
+   L2A) first; computed in portal.facts or in the analysis pages; a new key in facts.json, so the old one stays readable.
+42. **Roles into permissions** (done 2026-12-02): `accounts.PERMISSIONS` (view, download, order, request, datasets, publish,
+   approve_processing, approve_target, start_processing, admin), stored in users.permissions; the roles are presets
+   (`PRESETS`), with publish/approve/start on top, any other mix "custom". Old accounts files migrate on opening (nobody gains or
+   loses anything; role, approves, publishes, starts are kept in step for older code). Management, Accounts: a preset and the
+   permissions one by one; `python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]`. Left: the permission `process`
+   and the per-person limits come with 43 and 44.
+43. **Process directly, without a request** (after 42): a permission `process`; people with it choose captures (Explore, Table,
+   a dataset, the servers' captures in Request processing) and process them at once: the same profile choice and queue (hypso-prod
+   `queue.sh`) as an approved request, recorded in the log and in their requests as done by them. Over their allocation (44) it
+   becomes an ordinary request for an approver.
+44. **Allocation, metering and billing of processing and downloads** (the user, 2026-12-02: processing is a resource to allocate
+   to people, and both processing and downloads may be sold). One usage ledger for both:
+   - Metering: every processing run (captures x methods = processing units, and machine hours from the run's log) and every
+     download (files, bytes, captures; orders by script and single files) is written to a usage table: who, when, what, units,
+     and the request or order it belongs to.
+   - Quota: per person (defaults in Management, Accounts, overrides per person, or per group/affiliation): processing units and
+     download volume per day/week/month, captures per run, a cooldown between runs, runs at a time. Resets by itself.
+   - Credits: a balance per person (or group/project) that admins grant or top up, with an expiry if wanted; a run or download
+     costs credits by a price list (per processing unit by profile/method, per GB or per capture downloaded, free tiers); both
+     limits apply: the quota as a rate limit, the credits as the budget. A cost estimate before a run or order, and a refusal (or
+     a request for approval) when it is over.
+   - Reports: usage per person, group and period in Management (tables, CSV), one's own usage and balance in the account page,
+     and statements/invoices per period (PDF or HTML: lines from the ledger, prices, totals, reference numbers), with the ledger
+     kept unchanged (corrections as new lines) so that statements can be reproduced.
+   - Decide first: who pays (people, groups, projects), the price list, and whether invoices are real (accounting at NTNU) or
+     statements only.
+45. **One front door for orders and processing** (see the answer of 2026-12-02): a basket where each capture is either downloaded
+   (processed products that exist) or processed (a profile chosen), with one checkout and one cost estimate (44): processed
+   captures become an order, the rest a processing run (directly with `process` and within the allocation, else a processing
+   request). Keep the two records (orders, requests) behind it; target requests (new acquisitions) stay apart.
 
 ## Public repository
 

@@ -25,7 +25,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from portal.accounts import AccountError, Accounts, may
+from portal.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, level
 from portal import logs
 from portal.admin import Jobs, system
 from portal.previews import preview
@@ -156,7 +156,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = None
         if parts == ["api", "me"]:
             user = self.user()
-            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
                             "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts"))}, body)
             return
         if parts[:2] == ["api", "admin"]:
@@ -165,7 +165,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": "only admins"}, body, 403 if user else 401)
             elif parts == ["api", "admin"]:
                 a = self.accounts
-                self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
+                self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "permissions": PERMISSIONS, "presets": PRESETS, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
                                 "system": system(self.root, self.catalog, self.reports)}, body)
             elif parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
                 self.send_json(self.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(self.root)[:20000], body)   # the newest; the rest stays in the files
@@ -285,7 +285,7 @@ class Handler(SimpleHTTPRequestHandler):
         return len(parts) >= 4 and parts[0] == "files" and self.accounts.key_opens(self.headers.get("X-Download-Key"), parts[2])
 
     def may(self, user) -> str:
-        return may(user["role"]) if user else self.visitors
+        return level(user["permissions"]) if user else self.visitors
 
     def cookie(self, token: str | None) -> str:
         age = 30 * 86400 if token else 0

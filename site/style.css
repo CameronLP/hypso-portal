@@ -95,7 +95,7 @@ details { border:1px solid var(--line); border-radius:8px; background:var(--card
 .facts { margin-bottom:1rem; } .facts h3 { margin:.9rem 0 .4rem; font-size:1rem; } .block h3 { margin:0 0 .4rem; } .small { font-size:.76rem; margin:.5rem 0 0; }
 .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:.6rem; } .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:.55rem .7rem; } .stat b { display:block; font-size:1.15rem; font-variant-numeric:tabular-nums; white-space:nowrap; } .stat span { font-size:.75rem; color:var(--mute); }
 .blocks { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:.8rem; margin-top:.8rem; } .block { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:.8rem .9rem; min-width:0; }
-.compo { display:flex; height:22px; border-radius:6px; overflow:hidden; background:var(--line); gap:1px; } .compo i { min-width:2px; } .key { display:flex; flex-wrap:wrap; gap:.2rem .9rem; font-size:.82rem; margin-top:.5rem; } .key i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:.35rem; }
+.compo { display:flex; height:22px; border-radius:6px; overflow:hidden; background:var(--line); gap:1px; } .compo i { min-width:2px; } .key { display:flex; flex-wrap:wrap; gap:.2rem .9rem; font-size:.82rem; margin-top:.5rem; } .key i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:.35rem; } .key span { white-space:nowrap; } .block > .row { flex-wrap:wrap; gap:.2rem .8rem; } .block p, .verdict span { overflow-wrap:anywhere; }
 .part-clear_water { background:#1c7ed6; } .part-land { background:#8a9a3b; } .part-cloud { background:#adb5bd; } .part-saturated { background:#e8590c; } .part-corrupted { background:#c2255c; }
 .meter { display:block; height:7px; border-radius:99px; background:var(--line); overflow:hidden; } .meter i { display:block; height:100%; border-radius:99px; background:var(--accent); } .meter .ok { background:#2b8a3e; } .meter .warn { background:#e8a90c; } .meter .bad { background:#c92a2a; }
 .cover { display:grid; grid-template-columns:5.2rem 1fr 3.2rem; align-items:center; gap:.6rem; font-size:.85rem; margin:.35rem 0; } .cover b { text-align:right; font-variant-numeric:tabular-nums; } .qty { display:grid; grid-template-columns:1fr auto; gap:0 .6rem; font-size:.86rem; margin:.3rem 0; } .qty > small { grid-column:1 / -1; }
@@ -269,8 +269,8 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 @media (max-width:900px) { header #account { max-width:7rem; overflow:hidden; text-overflow:ellipsis; } #usermenu { position:fixed; right:.5rem; top:52px; } }
 .stats.overview { margin:.4rem 0 .6rem; } a.stat { color:var(--ink); } a.stat:hover { text-decoration:none; border-color:var(--accent); } .stat small { font-size:.7em; color:var(--mute); font-weight:400; }
 .block.wide { grid-column:1 / -1; } .monthbars { display:flex; align-items:flex-end; gap:2px; height:140px; border-bottom:1px solid var(--line); } .monthbars .mb { flex:1; display:flex; flex-direction:column; justify-content:flex-end; height:100%; min-width:2px; }
-.monthbars i { display:block; background:var(--line); } .monthbars i.p, .key.p { background:var(--accent); } .monthbars .mb:hover i { filter:brightness(1.15); } .monthaxis { display:flex; justify-content:space-between; font-size:.75rem; color:var(--mute); margin-top:.2rem; }
-.key { display:inline-block; width:.7rem; height:.7rem; border-radius:2px; background:var(--line); vertical-align:middle; margin-left:.4rem; }
+.monthbars i { display:block; background:var(--line); } .monthbars i.p, .swatch.p { background:var(--accent); } .monthbars .mb:hover i { filter:brightness(1.15); } .monthaxis { display:flex; justify-content:space-between; font-size:.75rem; color:var(--mute); margin-top:.2rem; }
+.swatch { display:inline-block; width:.7rem; height:.7rem; border-radius:2px; background:var(--line); vertical-align:middle; margin-left:.4rem; }
 /* phones: the menu of the hamburger looks like the account menu (a card), the page's side bar below it as a second card */
 @media (max-width:900px) {
   .menu header nav { left:.5rem; top:52px; width:min(300px, calc(100vw - 1rem)); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0003; padding:.3rem 0; }
@@ -307,3 +307,13 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .ovt td.nw { white-space:nowrap; } .ovt td { vertical-align:top; } .ovsec .scroll { overflow-x:auto; } .ovsec { align-self:start; }
 .pastebox { margin-top:1rem; } .pastebox textarea { margin:.3rem 0; font-family:ui-monospace, monospace; font-size:.85rem; } .pastebox > summary { cursor:pointer; font-weight:600; }
 .hometabs button { padding:.3rem .8rem; } .pager .grow { flex:1; } [data-hpanel][hidden] { display:none !important; }
+
+/* the details side bar's buttons: Open filled; Find on the map, Add to dataset, Add to order alike (outline, text colour, shading) */
+.panel .actions > .setmenu { margin:0; }
+.panel .actions > .button, .panel .actions > button, .panel .actions > .setmenu > summary { display:flex; align-items:center; justify-content:center; gap:.35rem; min-height:2.4rem; padding:.45rem .6rem; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-weight:600; text-align:center; box-shadow:0 1px 2px #0000000f; filter:none; }
+.panel .actions > button:hover, .panel .actions > .setmenu > summary:hover, .panel .actions > .setmenu[open] > summary { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 7%, var(--card)); text-decoration:none; }
+.panel .actions > .button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.panel .actions > .button.primary:hover { background:var(--accent); color:var(--accent-ink); filter:brightness(1.08); }
+.panel .actions > [data-order][aria-pressed="true"] { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 13%, var(--card)); }
+.panel .actions > button svg { flex:none; }
+.permgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(11rem,1fr)); gap:0 .8rem; flex:1 1 24rem; } .permgrid > span { grid-column:1 / -1; } .permgrid .check { margin:.1rem 0; }

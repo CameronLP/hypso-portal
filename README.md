@@ -63,8 +63,10 @@ accounts or server lists; paths are taken out, and it refuses to finish when any
 
 ## Accounts
 
-By invitation; looking needs none unless the server runs with `--require-login`. Roles: viewer (looks only), downloader (also
-downloads), member (also orders, requests, datasets), admin. Visitors without an account may download unless the server runs with
+By invitation; looking needs none unless the server runs with `--require-login`. What someone may do is a set of permissions:
+view, download, order, request, datasets (make them), publish (datasets for everyone), approve_processing, approve_target,
+start_processing, admin (everything). The roles are presets of them: viewer (view), downloader (also download), member (also order,
+request, datasets), admin; publish, approve and start processing are given on top, and any other mix is shown as custom. Visitors without an account may download unless the server runs with
 `--visitors view` (or `--require-login`): without one of these a viewer only has to sign out to download.
 
     python -m portal.accounts invite NAME [--role viewer|downloader|member|admin]   # prints a one-time link to give to that person
@@ -72,6 +74,7 @@ downloads), member (also orders, requests, datasets), admin. Visitors without an
     python -m portal.accounts disable|enable|reset NAME
     python -m portal.accounts role NAME ROLE
     python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
+    python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]  # show or set what someone may do
 
 Management, Log (admins): the steps of every capture, the jobs with the end of their logs, and what people did, with CSV. Under Settings there: switch off
 recording what people do, and automatic deletion (what people did 180 days at first; the rest is kept until a number of days is set). Management, Accounts:

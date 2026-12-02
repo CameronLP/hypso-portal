@@ -1,6 +1,6 @@
 """Quick facts of every processed capture, read from its products: ``python -m portal.facts`` writes ``<reports>/facts.json``.
 
-Each pixel is counted once: corrupted, else cloud, else land, else saturated, else clear water. ``usable`` is clear water as
+Each pixel is counted once: corrupted, else cloud, else land, else saturated, else water (no flag set, key ``clear_water``). ``usable`` is that water as
 a share of what is not land. A capture is read again only when its products changed. Takes a few seconds per capture.
 """
 from __future__ import annotations

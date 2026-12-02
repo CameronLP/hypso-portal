@@ -133,7 +133,7 @@ def test_api(server):
     status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
     assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     session = cookie.split(";")[0].split("=", 1)[1]
-    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member", "approves": [], "publishes": False, "starts": False, "decide": 0, "answers": 0, "inbox": 0}
+    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "member", "permissions": ["view", "download", "order", "request", "datasets"], "approves": [], "publishes": False, "starts": False, "decide": 0, "answers": 0, "inbox": 0}
     assert json.loads(call(server, "GET", "/api/me")[1])["user"] is None
     order = {"name": "o", "items": ["a"], "kinds": []}
     for bad in ({"origin": None}, {"origin": "http://evil.example"}, {"kind": "text/plain"}):
@@ -180,7 +180,7 @@ def test_managing_accounts(accounts):
                          ("invite", {"name": "ann"}), ("remove", {"name": "nobody"}), ("role", {"name": "ann", "role": "god"}), ("shell", {}), ("decide", {"id": True}), ("decide", {"id": 99, "status": "done"})):
         with pytest.raises(AccountError):
             accounts.manage(boss, action, data)
-    r = accounts.add_request(accounts.user(accounts.login("new", "a long password")) | {"role": "member"}, "target", TARGET)
+    r = accounts.add_request(accounts.user(accounts.login("new", "a long password")) | {"role": "member", "permissions": ["view", "download", "order", "request", "datasets"]}, "target", TARGET)
     accounts.manage(boss, "decide", {"id": r, "status": "rejected", "note": "no pass"})
     assert accounts.requests()[0]["status"] == "rejected"
     accounts.manage(boss, "remove", {"name": "new"})
@@ -433,3 +433,61 @@ def test_asking_for_an_account(tmp_path):
     a.manage(boss, "options", {"account_requests": False})
     with pytest.raises(AccountError, match="cannot be asked"):
         a.ask_account(None, good, "9.9.9.9")
+
+
+def test_old_roles_and_flags_become_permissions(tmp_path):
+    # an accounts file from before the permissions: everyone keeps exactly what they could do
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "a.sqlite")
+    db.executescript("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL, password TEXT, enabled INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, last_login REAL,"
+                     " approves TEXT NOT NULL DEFAULT '', publishes INTEGER NOT NULL DEFAULT 0, starts INTEGER NOT NULL DEFAULT 0);"
+                     "INSERT INTO users (name, role, created) VALUES ('vv', 'viewer', 1), ('dd', 'downloader', 1), ('mm', 'member', 1), ('aa', 'admin', 1);"
+                     "INSERT INTO users (name, role, created, approves, publishes, starts) VALUES ('pp', 'member', 1, 'processing target', 1, 1);")
+    db.close()
+    a = Accounts(tmp_path / "a.sqlite")
+    got = {u["name"]: (u["role"], u["permissions"]) for u in a.users()}
+    assert got == {"vv": ("viewer", ["view"]), "dd": ("downloader", ["view", "download"]), "mm": ("member", ["view", "download", "order", "request", "datasets"]),
+                   "aa": ("admin", ["view", "download", "order", "request", "datasets", "admin"]),
+                   "pp": ("member", ["view", "download", "order", "request", "datasets", "publish", "approve_processing", "approve_target", "start_processing"])}
+    p = a.user(a.join(a.invite("pp"), "a long password"))
+    assert p["approves"] == ["processing", "target"] and p["publishes"] and p["starts"]
+    boss = a.user(a.join(a.invite("aa"), "a long password"))
+    assert boss["approves"] == [] and boss["publishes"] and boss["starts"] and "start_processing" in boss["permissions"]
+
+
+def test_permissions(accounts):
+    from portal.accounts import level, preset_of
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"))}
+    boss = accounts.user(sessions["boss"])
+    ann = lambda: accounts.user(sessions["ann"])  # noqa: E731
+    # one by one: a custom mix; the old flags follow
+    accounts.manage(boss, "permissions", {"name": "ann", "permissions": ["view", "download", "approve_target"]})
+    assert ann()["role"] == "downloader" and ann()["approves"] == ["target"] and level(ann()["permissions"]) == "download"     # a preset and an extra
+    accounts.manage(boss, "permissions", {"name": "ann", "permissions": ["view", "download", "order", "approve_target"]})
+    assert ann()["role"] == "custom" and level(ann()["permissions"]) == "order"                     # orders, but no requests or datasets
+    with pytest.raises(AccountError):
+        accounts.add_request(ann(), "target", TARGET)
+    with pytest.raises(AccountError):
+        accounts.add_set(ann(), {"name": "x", "captures": []})
+    # a preset keeps the extras
+    accounts.manage(boss, "role", {"name": "ann", "role": "member"})
+    assert ann()["role"] == "member" and ann()["approves"] == ["target"] and "request" in ann()["permissions"]
+    accounts.manage(boss, "publisher", {"name": "ann", "on": True})
+    assert ann()["publishes"] and preset_of(accounts.permissions("ann")) == "member"
+    # admin is everything, and is labelled admin however it was given
+    accounts.manage(boss, "permissions", {"name": "ann", "permissions": ["admin"]})
+    assert ann()["role"] == "admin" and ann()["starts"] and accounts.admins() == 2
+    for bad in (["fly"], "view", None):
+        with pytest.raises(AccountError):
+            accounts.manage(boss, "permissions", {"name": "ann", "permissions": bad})
+    with pytest.raises(AccountError):                      # not one's own
+        accounts.manage(boss, "permissions", {"name": "boss", "permissions": ["view"]})
+
+
+def test_permissions_on_the_command_line(accounts, capsys):
+    from portal.accounts import main
+    accounts.invite("ann", "viewer")
+    main(["--accounts", str(accounts.path), "permissions", "ann", "+download", "+publish"])
+    assert capsys.readouterr().out.strip() == "ann: downloader: view download publish"
+    main(["--accounts", str(accounts.path), "permissions", "ann", "view"])
+    assert capsys.readouterr().out.strip() == "ann: viewer: view"

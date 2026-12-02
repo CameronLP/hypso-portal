@@ -446,3 +446,10 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .fieldname { font-weight:600; margin:.2rem 0 .3rem; } .methods { justify-content:start; gap:1rem; flex-wrap:wrap; }
 @media (max-width:640px) { .pickpage #find.findgrid { grid-template-columns:minmax(0,1fr); } .minefilter { grid-template-columns:minmax(0,1fr); } }
 .filters details.fsec > label:first-of-type { margin-top:.1rem; } .filters details.fsec #box { width:100%; margin:.2rem 0 .3rem; }
+/* Process captures: every box a fold */
+.pickfold { margin:0; } .pickside { display:grid; gap:.8rem; }
+.pickfold > summary.boxhead { list-style:none; cursor:pointer; margin:0; } .pickfold > summary::-webkit-details-marker { display:none; }
+.pickfold > summary.boxhead::before { content:"▸"; color:var(--mute); font-size:.85rem; } .pickfold[open] > summary.boxhead::before { content:"▾"; }
+.pickfold > summary.boxhead { justify-content:start; } .pickfold[open] > summary.boxhead { margin-bottom:.6rem; }
+.pickfold > summary:hover h2 { color:var(--accent); }
+.pvline { justify-content:space-between; align-items:center; gap:.5rem; }

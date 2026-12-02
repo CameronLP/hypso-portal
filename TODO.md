@@ -113,6 +113,10 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 37. **Explore: lock captures on the map**: a lock on a capture (in the details, the list and the slideshow) keeps its picture and
    outline on the map after clicking elsewhere or choosing another capture; several can be locked, each unlocked with its own
    button or all at once, kept in the browser. Goes with the explode view's lock.
+38. **Cal/val viewer for HYPSO matchups**: a page per dataset with matchups (and a tab on the capture page): the matchups as a
+   table (site, time difference, method, release, window, quality), filters, and per matchup the spectra of HYPSO's methods,
+   AERONET-OC (or another source) and PACE on one plot, the window on the RGB, and the scatter and statistics per band from
+   hypso-calval-analysis. Reads hypso-calval's tables (see its TODO on where matchups are kept).
 
 ## Public repository
 

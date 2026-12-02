@@ -567,7 +567,7 @@ function galleryStrip(map, { choose, hover, toggled = () => {}, picture = c => "
 }
 function explodeView(map, { choose, hover, toggled = () => {}, hoverMany = () => {}, opened = () => {} }) {
   const layer = document.createElement("div"); layer.className = "explode"; layer.hidden = true; map.getContainer().appendChild(layer);
-  let list = [], now = null, locked = false, frame = 0, big = new Set(), on = null, pointedAt = null, path = [];
+  let list = [], now = null, locked = true, frame = 0, big = new Set(), on = null, pointedAt = null, path = [];
   // what is shown: captures, or groups of them, inside the groups that were opened
   const inside = () => path.reduce((l, g) => l.filter(g.test), now.captures), holds = (it, name) => it.caps.some(c => c.name === name);
   function fill() {
@@ -587,10 +587,10 @@ function explodeView(map, { choose, hover, toggled = () => {}, hoverMany = () =>
     if (now?.at) layer.querySelectorAll("g[data-k]").forEach((g, k) => { const l = g.querySelector("line"), dot = g.querySelector("circle"), q = { x: +dot.getAttribute("cx"), y: +dot.getAttribute("cy") }, e = k === at && list[k].single ? edge(list[k].c, +l.getAttribute("x2"), +l.getAttribute("y2"), q) : q; l.setAttribute("x1", e.x); l.setAttribute("y1", e.y); g.classList.toggle("at", k === at); });
     layer.classList.toggle("pointing", at >= 0);
   };
-  const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); if (pointedAt) hover(pointedAt, false); hoverMany(null); list = []; now = null; locked = false; path = []; toggled(); };
+  const close = () => { if (layer.hidden) return; layer.hidden = true; layer.innerHTML = ""; map.getContainer().classList.remove("exploding"); if (pointedAt) hover(pointedAt, false); hoverMany(null); list = []; now = null; path = []; toggled(); };
   const enlarge = names => { big = names; point(names.size === 1 ? [...names][0] : null); layer.querySelectorAll(".burst").forEach((e, k) => e.classList.toggle("big", !!list[k] && list[k].caps.some(c => big.has(c.name)))); };   // e.g. from the timeline
   const mark = name => { on = name; layer.querySelectorAll(".burst").forEach((e, k) => e.classList.toggle("on", !!list[k] && holds(list[k], on))); };
-  const loosely = e => { if (!locked) return close(); if (e?.type === "resize" && now) now.at = null; if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (now) draw(false); }); };   // locked: the lines go with the map, the pictures stay
+  const loosely = e => { if (layer.hidden) return; if (e?.type === "resize" && now) now.at = null; if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (now) draw(false); }); };   // panning and zooming keep it open (the lines go with the map, the pictures stay); it stays open until dismissed (× Dismiss, Escape, a click on empty map) or another place is opened
   // where the pictures go: columns at the left and right edges of the map, so that the captures between them stay free
   function sides(W, H, n, lngLat) {
     const small = W < 600, top = small ? 100 : 118, bottom = 138, gap = 8, b = bounds(list.flatMap(it => it.caps).slice(0, 200)), p = map.project(lngLat); let x0 = p.x, x1 = p.x;
@@ -615,16 +615,16 @@ function explodeView(map, { choose, hover, toggled = () => {}, hoverMany = () =>
     const W = layer.clientWidth, H = layer.clientHeight, n = list.length, p = map.project(lngLat); if (!now.at || now.at.n !== n || now.at.W !== W || now.at.H !== H) now.at = sides(W, H, n, lngLat); const { at, w, h } = now.at, total = inside().length;
     layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y, left], k) => { const q = centre(list[k]); return `<g data-k="${k}" class="${pointedAt && holds(list[k], pointedAt) ? "at" : ""}"><line x1="${q.x}" y1="${q.y}" x2="${left ? x + w / 2 : x - w / 2}" y2="${y}"/><circle cx="${q.x}" cy="${q.y}" r="${list[k].single ? 3.5 : 5}"/></g>`; }).join("")}</svg>
       ${list.map((it, k) => `<button type="button" class="burst ${it.single ? "" : "stack"} ${at[k][2] ? "atleft" : "atright"} ${it.caps.some(c => big.has(c.name)) ? "big" : ""} ${on && holds(it, on) ? "on" : ""}" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-k="${k}" title="${esc(it.single ? title(it.c) : `${it.label}: ${it.caps.length} captures, click to open`)}"><span class="pic">${thumb(it.c)}${it.single ? "" : `<b class="num">${it.caps.length}</b>`}</span><span class="d">${esc(it.label)}</span></button>`).join("")}
-      <div class="count">${path.length ? `<button type="button" data-up="0" title="All captures here">All ${now.captures.length}</button>${path.map((g, k) => ` › <button type="button" data-up="${k + 1}" ${k === path.length - 1 ? "disabled" : ""}>${esc(g.label)}</button>`).join("")} <span class="mute">${total}</span>` : `${total} captures here`} <button type="button" data-lock aria-pressed="${locked}" title="${locked ? "Unlock: it closes when the map moves or a capture is chosen" : "Lock: it stays open when the map moves or a capture is chosen"}">${locked ? "Locked" : "Lock"}</button> <button type="button" data-close aria-label="Close">×</button></div>`;
+      <div class="count">${path.length ? `<button type="button" data-up="0" title="All captures here">All ${now.captures.length}</button>${path.map((g, k) => ` › <button type="button" data-up="${k + 1}" ${k === path.length - 1 ? "disabled" : ""}>${esc(g.label)}</button>`).join("")} <span class="mute">${total}</span>` : `${total} captures here`} <button type="button" data-close aria-label="Dismiss" title="Dismiss (Escape)">× Dismiss</button></div>`;
     layer.querySelectorAll(".burst").forEach((e, k) => {
       const it = list[k], into = () => { hoverMany(null); path.push({ label: it.label, test: it.test }); fill(); draw(true); point(null); };
       e.onclick = () => { if (!it.single) return into(); if (locked) mark(it.c.name); else close(); choose(it.c); };
       e.onmouseenter = e.onfocus = () => { if (it.single) hover(it.c.name, true); else { hoverMany(it.caps); point(it.c.name); } }; e.onmouseleave = e.onblur = () => { if (it.single) hover(it.c.name, false); else { hoverMany(null); point(null); } };
     });
     layer.querySelectorAll("[data-up]").forEach(b => b.onclick = () => { path.length = +b.dataset.up; fill(); draw(true); });
-    layer.querySelector("[data-close]").onclick = close; layer.querySelector("[data-lock]").onclick = () => { locked = !locked; draw(false); };
+    layer.querySelector("[data-close]").onclick = close;
   }
-  map.on("movestart", loosely); map.on("move", () => locked && loosely()); map.on("resize", loosely);
+  map.on("move", loosely); map.on("resize", loosely);
   window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
   return { open, close, refresh, enlarge, mark, point, closed: () => layer.hidden, locked: () => locked };
 }
@@ -752,7 +752,7 @@ async function explorer(f, fixed, start = "map") {
     marks.forEach(m => m.remove()); marks = []; if (spot || view !== "map" || map.getZoom() < 5) return;
     const b = map.getBounds().toArray(), pad = 1, near = g => g.list.length > 1 && g.lat > b[0][1] - pad && g.lat < b[1][1] + pad && (b[1][0] - b[0][0] > 180 || ((g.lon - b[0][0] + pad + 720) % 360) < b[1][0] - b[0][0] + 2 * pad);
     const { dots: withDots, counts } = extras(); if (!withDots && !counts) return;
-    for (const g of groupsOf(shown).filter(near).sort((x, y) => y.list.length - x.list.length).slice(0, 60)) { const e = document.createElement("button"); e.type = "button"; e.className = "badgeon"; e.textContent = counts ? g.list.length : ""; e.title = `${g.list.length} captures here`; e.onclick = v => { v.stopPropagation(); if (burst.locked()) return; burst.close(); many(new maplibregl.LngLat(g.lon, g.lat), g.list, () => shown.filter(c => c.lon != null && Math.abs(c.lat - g.lat) < 0.7 && Math.abs(((c.lon - g.lon + 540) % 360) - 180) * Math.cos(g.lat * Math.PI / 180) < 0.7)); }; marks.push(new maplibregl.Marker({ element: e }).setLngLat([g.lon, g.lat]).addTo(map)); }
+    for (const g of groupsOf(shown).filter(near).sort((x, y) => y.list.length - x.list.length).slice(0, 60)) { const e = document.createElement("button"); e.type = "button"; e.className = "badgeon"; e.textContent = counts ? g.list.length : ""; e.title = `${g.list.length} captures here`; e.onclick = v => { v.stopPropagation(); burst.close(); many(new maplibregl.LngLat(g.lon, g.lat), g.list, () => shown.filter(c => c.lon != null && Math.abs(c.lat - g.lat) < 0.7 && Math.abs(((c.lon - g.lon + 540) % 360) - 180) * Math.cos(g.lat * Math.PI / 180) < 0.7)); }; marks.push(new maplibregl.Marker({ element: e }).setLngLat([g.lon, g.lat]).addTo(map)); }
   }
   map.on("moveend", badges);
   // dots and numbers of captures: shown or not, and the dots' colour
@@ -846,7 +846,7 @@ async function explorer(f, fixed, start = "map") {
   const hidden = { filters: false, results: false, ...read("sides", {}) }, box = $(".explorer");
   let explodeHid = false;                         // the explode view closed the side bar for a while (not kept)
   function hideSide(side, on, save = true) { hidden[side] = on; const keepIt = save && (view === "map" || view == null); box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.classList.toggle("on", !on); b.setAttribute("aria-pressed", String(!on)); b.title = `${on ? "Show" : "Hide"} the ${side === "filters" ? "filters" : "captures and details"}`; if (keepIt) { try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } } map.resize(); }
-  for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => side === "filters" && innerWidth <= 900 ? setMenu(true) : hideSide(side, !hidden[side]); $(`[data-hide=${side}]`).onclick = () => hideSide(side, true); }
+  for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => { if (side === "results") explodeHid = false; side === "filters" && innerWidth <= 900 ? setMenu(true) : hideSide(side, !hidden[side]); }; $(`[data-hide=${side}]`).onclick = () => { if (side === "results") explodeHid = false; hideSide(side, true); }; }   // a side bar opened or closed by hand stays so when the explode view closes
   window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && burst.closed() && !document.body.classList.contains("menu") && !$("#basket").open) { if (line.cursor() != null) setCursor(null); else if (chosen) choose(null); else closeSpot(); } });
   window.addEventListener("keydown", function arrows(e) {   // through the captures of the open place; before the map moves by them
     if (!document.body.contains(box)) return window.removeEventListener("keydown", arrows, true);
@@ -951,7 +951,8 @@ async function explorer(f, fixed, start = "map") {
     opened: l => { if (spot && !spot.time) { spot.only = l ? new Set(l.map(c => c.name)) : null; spotPick(); drawList(); step(); } } }), strip = galleryStrip(map, { choose: c => choose(c, false), hover, toggled: () => opened(), picture: c => productNow() !== "l1c" && hasPicture(c, productNow()) ? pictureUrl(c, productNow(), fixed) : "" });
   const each = f => { f(ringed); f(strip); }, burst = { open: (...a) => { each(x => x.close()); (severalNow() === "gallery" ? strip : ringed).open(...a); }, close: () => each(x => x.close()), refresh: () => each(x => x.refresh()), enlarge: n => each(x => x.enlarge(n)), mark: n => each(x => x.mark(n)), closed: () => ringed.closed() && strip.closed(), locked: () => ringed.locked() };
   map.on("click", async e => {                // one capture: choose it; several: explode view
-    if (view !== "map" || map.placing) return; const kept = burst.locked(); if (!kept) burst.close(); closeSpot();
+    if (view !== "map" || map.placing) return; const kept = !ringed.closed();   // an open explode view is held until dismissed (the gallery strip closes as before)
+    if (!kept) { burst.close(); closeSpot(); }
     const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "cluster-count", "point"] }), group = here.find(f => f.properties.cluster_id != null);
     if (group) {
       const src = map.getSource("pt"), all = (await src.getClusterLeaves(group.properties.cluster_id, 1e5, 0)).map(f => state.byName.get(f.properties.name)).sort((a, b) => b.ms - a.ms);
@@ -961,7 +962,8 @@ async function explorer(f, fixed, start = "map") {
       return;
     }
     const under = map.getZoom() >= 2.5 ? capturesAt(shown, e.lngLat) : [], dot = here.find(f => f.layer.id === "point"), list = [...new Set([...(dot ? [state.byName.get(dot.properties.name)] : []), ...under])];
-    if (kept) { if (list.length === 1) choose(list[0], false); return; }
+    if (kept && !list.length) { burst.close(); closeSpot(); return; }   // a click on empty map dismisses the explode view
+    if (kept && list.length === 1) { choose(list[0], false); return; }   // one capture: chosen, the explode view stays open
     if (list.length > 1) many(e.lngLat, list, dot ? null : () => capturesAt(shown, e.lngLat)); else if (list.length) choose(list[0], false);
   });
   // map, table and slideshow of the same captures

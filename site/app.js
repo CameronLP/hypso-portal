@@ -64,7 +64,7 @@ function filesOf(c, dataset) { const h = holder(c, dataset); return c.files.filt
 function url(c, file, dataset) { return `files/${[holder(c, dataset).dataset, c.name, ...file.split("/")].map(encodeURIComponent).join("/")}`; }
 // the product chosen, when it is not the RGB and this capture has it
 const tilePicture = c => productNow() !== "l1c" && hasPicture(c, productNow()) ? pictureUrl(c, productNow()) : "";
-function thumb(c) { const p = tilePicture(c); if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : (c.processed ? "no image" : "not processed"); }
+function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" && hasPicture(c, k) ? pictureUrl(c, k) : ""; if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : (c.processed ? "no image" : "not processed"); }
 
 // ---------------------------------------------------------------- order (kept in this browser)
 const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds", ["L1C", "L2A RRS ocsmart"])) };
@@ -818,7 +818,9 @@ async function explorer(f, fixed, start = "map") {
   for (const [id, d] of [["before", -1], ["after", 1]]) $("#" + id).onclick = () => stepBy(d);
   function stepBy(d) { const L = tiles(), c = chosen && L.includes(chosen) ? L[L.indexOf(chosen) + d] : L[0]; if (c) choose(c, !spot); }
   function detail(c) {
-    $("#detail").innerHTML = c ? (c.lon != null ? `<button type="button" class="locatebtn" id="locate" title="Zoom the map to this capture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg> Find on the map</button>` : "") + panel(c, fixed) : ""; $("#nothing").hidden = !!c; step(); if (c && $("#locate")) $("#locate").onclick = () => locate(c);
+    $("#detail").innerHTML = c ? panel(c, fixed) : ""; $("#nothing").hidden = !!c; step();
+    const acts = c && $("#detail .actions");             // the buttons two by two: open, find on the map, add to dataset, add to order
+    if (acts) { if (c.lon != null) { acts.firstElementChild.insertAdjacentHTML("afterend", `<button type="button" class="locatebtn" id="locate" title="Zoom the map to this capture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg> Find on the map</button>`); $("#locate").onclick = () => locate(c); } const m = acts.nextElementSibling; if (m?.matches(".setmenu")) acts.insertBefore(m, $("[data-order]", acts)); }
     if (c) { wirePanel($("#detail"), c, () => update(), () => view === "show" ? detail(null) : choose(null)); wireSetMenu($("#detail"), [c.name]); }
   }
   // to the capture on the map, with its outline lit for a moment: to see where it is
@@ -1953,7 +1955,11 @@ async function frontMap(every, changed) {
   wireGlobe($("#lglobe"), () => map); wireWide($(".front"), () => map, () => show(true));
 }
 // on the home page: tiles or a table, per section, kept in this browser
-const asPair = name => `<span class="pair" role="group" aria-label="Show as" data-home="${name}"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="table" title="Table" aria-label="Table">☰</button></span>`;
+const asPair = name => `<span class="pair" role="group" aria-label="Show as" data-home="${name}"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="table" title="Table" aria-label="Table">☰</button>${name === "datasets" ? "" : `<button type="button" data-as="carousel" title="Carousel: one large picture at a time" aria-label="Carousel">▭</button>`}</span>`;
+// the newest or random captures one large picture at a time, side by side to scroll through
+const tileWith = k => c => `<a class="thumb" href="#/captures/${encodeURIComponent(c.name)}"><div class="pic">${thumb(c, k)}</div><span><span class="t">${esc(place(c))}</span><span class="w">${esc(stamp(c))}</span><small class="mute">${esc(c.name)}</small>${tags(c)}</span></a>`;
+const carousel = (list, k) => `<div class="carousel"><button type="button" class="cgo" data-go="-1" aria-label="Before">‹</button><div class="ctrack">${list.map((c, i) => `<a class="cslide" href="#/captures/${encodeURIComponent(c.name)}"><div class="cpic"><img loading="lazy" alt="" src="${pictureUrl(c, hasPicture(c, k) ? k : "l1c", undefined, k !== "l1c")}"></div><span class="ccap"><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span><small>${i + 1} of ${list.length}</small></span></a>`).join("")}</div><button type="button" class="cgo" data-go="1" aria-label="Next">›</button></div>`;
+function wireCarousel(el) { const t = $(".ctrack", el); if (!t) return; el.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const w = t.clientWidth, n = Math.round(t.scrollLeft / w) + +b.dataset.go, last = t.children.length - 1; t.scrollTo({ left: (n < 0 ? last : n > last ? 0 : n) * w, behavior: "smooth" }); }); }
 const HOME_COLUMNS = ["name", "place", "time", "satellite", "sites", "clear", "cloud", "corrupted", "matchups", "bytes"];
 function homeTable(el, cols, rows) {          // cols: [title, value, shown, link]; sorted by clicking a column
   let key = null, down = false;
@@ -1976,26 +1982,27 @@ function home() {
       : [["#/account", "person", "My account", `${esc(state.user.name)}, ${esc(state.user.role)}`], state.asking ? ["#/ask", "mail", state.user.role === "viewer" ? "Request downloads" : "Request a member account", state.user.role === "viewer" ? "The next step after looking" : "Orders, requests and datasets"] : ["#/contact", "mail", "Contact", "Orders, requests and datasets need a member account"]]
       : [["#/account", "person", "Sign in", "To order, request targets or processing, and make datasets"], state.asking ? ["#/ask", "mail", "Request an account", ""] : ["#/contact", "mail", "Contact", "Accounts are by invitation"]]).map(([h, k, t, x]) => `<a class="entry quiet" href="${h}">${icon(k)}<span><b>${t}</b>${x}</span></a>`).join("")}</div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map">${mapBox('<span class="pair player"><button type="button" id="lprev" title="Before" aria-label="Before">|◀</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" title="Next" aria-label="Next">▶|</button></span>', [SITES_TOO], { selects: '<select id="lproduct" aria-label="What the pictures show" title="What the pictures show, here and on the tiles"></select>', over: '<a class="lcap" id="lcap"></a><div class="gbar"><i></i></div>' })}</section>` : ""}</div>
     <details class="fold" data-fold="datasets"><summary>${icon("layers")}<h2>Datasets</h2><span class="mute">${state.datasets.length}</span></summary><div class="row pager">${asPair("datasets")}</div><div id="homesets"></div></details>
-    <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute" id="newcount"></span></summary><div class="row pager"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button>${asPair("newest")}${zoomButton()}</div><div id="newtiles" tabindex="-1"></div></details>
-    <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><div class="row pager"><button type="button" id="again">Refresh</button>${asPair("random")}${zoomButton()}</div><div id="randoms"></div></details></div>`;
-  const how = { datasets: "tiles", newest: "tiles", random: "tiles", ...read("homeAs", {}) }; let page12 = [], random12 = [];
+    <details class="fold" data-fold="newest"><summary>${icon("new")}<h2>Newest captures</h2><span class="mute" id="newcount"></span></summary><div class="row pager"><button type="button" id="newer" aria-label="Newer captures">‹ Newer</button><button type="button" id="older" aria-label="Older captures">Older ›</button><select data-prod="newest" aria-label="Picture of the newest captures"></select>${asPair("newest")}${zoomButton()}</div><div id="newtiles" tabindex="-1"></div></details>
+    <details class="fold" data-fold="random"><summary>${icon("dice")}<h2>Random captures</h2><span class="mute">12 of ${processed.length} processed</span></summary><div class="row pager"><button type="button" id="again">Refresh</button><select data-prod="random" aria-label="Picture of the random captures"></select>${asPair("random")}${zoomButton()}</div><div id="randoms"></div></details></div>`;
+  const how = { datasets: "tiles", newest: "tiles", random: "tiles", ...read("homeAs", {}) }, prod = { newest: "l1c", random: "l1c", ...read("homeProd", {}) }; let page12 = [], random12 = [];
   const put = name => {
     const el = $({ datasets: "#homesets", newest: "#newtiles", random: "#randoms" }[name]), table = how[name] === "table", list = { datasets: state.datasets, newest: page12, random: random12 }[name];
     page.querySelectorAll(`[data-home=${name}] button`).forEach(b => { b.classList.toggle("on", b.dataset.as === how[name]); b.setAttribute("aria-pressed", String(b.dataset.as === how[name])); });
-    if (table) (name === "datasets" ? datasetTable : captureTable)(el, list); else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileLink).join("")}</div>`;
+    if (table) (name === "datasets" ? datasetTable : captureTable)(el, list); else if (how[name] === "carousel" && name !== "datasets") { el.innerHTML = carousel(list, prod[name]); wireCarousel(el); } else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}</div>`;
   };
   page.querySelectorAll("[data-home] button").forEach(b => b.onclick = () => { const n = b.parentElement.dataset.home; how[n] = b.dataset.as; try { localStorage.setItem("hypso.homeAs", JSON.stringify(how)); } catch { /* */ } put(n); }); put("datasets");
   // with a product chosen on the map, only the captures that have it: no mix of products and RGBs
-  const withPic = () => { const k = productNow(); return k === "l1c" ? processed : processed.filter(c => hasPicture(c, k)); };
+  const withPic = name => { const k = prod[name], fine = processed.filter(c => !(c.corrupted * 100 > +CORRUPT)); return k === "l1c" ? fine : fine.filter(c => hasPicture(c, k)); };   // badly corrupted ones not, as on the map
   let from = 0; const PAGE = 12, turn = (to, by) => {  // newest captures, 12 at a time
-    const all = withPic(); from = Math.max(0, Math.min(to, Math.floor(Math.max(0, all.length - 1) / PAGE) * PAGE)); const list = all.slice(from, from + PAGE);
-    page12 = list; put("newest"); $("#newcount").textContent = list.length ? `${from + 1} to ${from + list.length} of ${all.length} ${productNow() === "l1c" ? "processed" : "with this product"}` : "none yet"; $("#newer").disabled = !from; $("#older").disabled = from + PAGE >= all.length;
+    const all = withPic("newest"); from = Math.max(0, Math.min(to, Math.floor(Math.max(0, all.length - 1) / PAGE) * PAGE)); const list = all.slice(from, from + PAGE);
+    page12 = list; put("newest"); $("#newcount").textContent = list.length ? `${from + 1} to ${from + list.length} of ${all.length} ${prod.newest === "l1c" ? "processed" : "with this picture"}` : "none yet"; $("#newer").disabled = !from; $("#older").disabled = from + PAGE >= all.length;
     if (by) $("#newtiles").focus({ preventScroll: true });   // a disabled button or a removed tile would lose the arrow keys
   };
+  page.querySelectorAll("[data-prod]").forEach(s => { const n = s.dataset.prod; s.innerHTML = productOptions(prod[n], processed); s.value = prod[n]; s.onchange = () => { prod[n] = s.value; try { localStorage.setItem("hypso.homeProd", JSON.stringify(prod)); } catch { /* */ } n === "newest" ? turn(0) : draw(); }; });
   turn(0); $("#newer").onclick = () => turn(from - PAGE, true); $("#older").onclick = () => turn(from + PAGE, true);
   $("[data-fold=newest]").onkeydown = e => { const d = { ArrowLeft: -PAGE, ArrowRight: PAGE }[e.key]; if (d && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); turn(from + d, true); } };
-  const draw = () => { random12 = shuffled(withPic().filter(c => c.hasImages)).slice(0, 12); put("random"); }; draw(); $("#again").onclick = draw;
-  if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)), () => { turn(0); draw(); }).catch(fail);
+  const draw = () => { random12 = shuffled(withPic("random").filter(c => c.hasImages)).slice(0, 12); put("random"); }; draw(); $("#again").onclick = draw;
+  if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)), () => {}).catch(fail);
   const open = read("folds", {});              // which are open is kept in this browser
   page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };

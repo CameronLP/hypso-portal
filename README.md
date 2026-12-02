@@ -28,6 +28,16 @@ By itself (Python 3.11 or newer):
 
 After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/*.py`: start the server again.
 
+### In the background (keeps running after the terminal closes)
+
+    nohup setsid .venv/bin/python -m portal.serve > portal.log 2>&1 < /dev/null &   # start; the log in portal.log
+    ss -ltnp | grep 8123                                                          # is it running? (shows its pid)
+    fuser -k 8123/tcp                                                             # stop: whatever listens on port 8123
+
+Stop it by its port (use `-k 8124/tcp` and so on for another `--port`). Don't stop it with `pkill -f portal.serve`: that name also
+matches the other portal jobs (`portal.server_captures`, `portal.server_places`) and the shell that started them. To restart, stop
+it, then start it again.
+
 ## What it shows, and what makes it
 
 | Files (in `~/HYPSO`) | Made by |

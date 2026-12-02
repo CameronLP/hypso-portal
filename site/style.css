@@ -428,3 +428,20 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 /* section headings of Request a target inside their box, not on its border */
 .reqgroups fieldset.card { padding:.8rem .9rem .9rem; } .reqgroups fieldset.card > legend { float:left; width:100%; padding:0; margin:0 0 .5rem; border:0; font-weight:600; font-size:1rem; line-height:1.3; } .reqgroups fieldset.card > legend + * { clear:both; }
 .reqgroups fieldset.card { display:block; min-width:0; } .reqgroups fieldset.card > label { display:block; }
+/* Process captures: titled boxes, filters in labelled rows */
+.pickpage .pickgrid { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); }
+.boxhead { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin:0 0 .6rem; }
+.boxhead h2 { margin:0; font-size:1.05rem; display:flex; align-items:center; gap:.45rem; }
+.step { display:inline-grid; place-items:center; width:1.45rem; height:1.45rem; border-radius:50%; background:var(--accent); color:#fff; font-size:.8rem; font-weight:700; }
+.pickpage #find.findgrid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:.5rem .7rem; align-items:end; margin-bottom:.7rem; }
+.findgrid > label, .minefilter > label { display:grid; gap:.2rem; font-size:.8rem; color:var(--mute); margin:0; }
+.findgrid input, .findgrid select { width:100%; color:var(--ink); font-size:.9rem; }
+.findgrid .wide { grid-column:1 / -1; } .findgrid .check { display:flex; flex-direction:row; align-items:center; gap:.4rem; color:var(--ink); font-size:.86rem; }
+.findgrid .check input { width:auto; }
+.minefilter { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:.5rem .7rem; } .minefilter[hidden] { display:none; }
+.findbar { align-items:center; gap:.6rem; border-top:1px solid var(--line); padding-top:.6rem; margin-bottom:.4rem; flex-wrap:wrap; }
+.picklist.short { height:200px; }
+.pickpage .pastebox { margin-top:.7rem; } .pickpage .pastebox > summary { font-weight:500; font-size:.9rem; }
+.pvline { margin:0 0 .5rem; min-height:1.3rem; overflow-wrap:anywhere; }
+.fieldname { font-weight:600; margin:.2rem 0 .3rem; } .methods { justify-content:start; gap:1rem; flex-wrap:wrap; }
+@media (max-width:640px) { .pickpage #find.findgrid { grid-template-columns:minmax(0,1fr); } .minefilter { grid-template-columns:minmax(0,1fr); } }

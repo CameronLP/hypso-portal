@@ -344,3 +344,18 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .stripgrip:hover::before, .stripgrip.on::before, .stripgrip:focus-visible::before { background:var(--accent); } .stripgrip:focus-visible { outline:none; }
 /* the bar of controls over the map never covers MapLibre's zoom and compass at the top right: its empty space lets clicks through */
 .mapbar { right:3.4rem; pointer-events:none; } .mapbar > * { pointer-events:auto; }
+/* Explore: the left side bar has two tabs, Filters and View; the view options are sections there, not menus over the map */
+.filters .modes { grid-template-columns:1fr 1fr auto; } @media (max-width:900px) { .filters .modes { top:-.8rem; } }
+.viewpane[hidden], .filterform[hidden] { display:none; }
+.vsec { border-bottom:1px solid var(--line); padding:.2rem 0 .7rem; margin-bottom:.5rem; } .vsec:last-child { border-bottom:0; } .vsec h3 { font-size:.95rem; margin:.3rem 0 .45rem; }
+.vrow { display:grid; grid-template-columns:minmax(6.5rem, 40%) minmax(0,1fr); align-items:center; gap:.4rem; margin:.3rem 0; font-size:.88rem; color:var(--ink); } .vrow > span:first-child { color:var(--mute); }
+.vrow select, .vrow button, .vrow .fade { width:100%; min-width:0; } .vrow .row { gap:.4rem; } .vrow .row select { flex:1; } .viewpane .fade { display:flex; align-items:center; gap:.3rem; font-size:.8rem; margin:0; border:0; padding:0; background:none; } .viewpane .fade input { flex:1; min-width:60px; }
+.viewpane .showmenu, .viewpane .sites { display:block; width:100%; margin:.2rem 0 .6rem; }
+.viewpane .showmenu > summary, .viewpane .sites > summary { border:0; background:none; padding:.3rem 0; font-weight:600; font-size:.95rem; }
+.viewpane .showmenu > div, .viewpane .sitebox { position:static; width:auto; max-width:none; box-shadow:none; border:0; padding:.1rem 0 .3rem; background:none; }
+.viewpane .showmenu .check { font-size:.88rem; } .viewpane .showmenu select { margin-left:0; max-width:100%; }
+.vgallery { display:none; } [data-view=show] .vgallery { display:block; } [data-view=table] .vpics { display:none; }
+#viewtop.on { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+/* buttons that are a symbol */
+.iconbtn { display:inline-flex; align-items:center; justify-content:center; gap:.2rem; padding:.3rem .45rem; } .iconbtn .fsicon { width:1.15rem; height:1.15rem; stroke-width:2; } #present span { font-size:.75rem; }
+.filters .viewpane .vrow { display:grid; margin:.3rem 0; font-size:.88rem; color:var(--ink); } .filters .viewpane .fade { display:flex; margin:0; color:var(--ink); } .filters .viewpane .showmenu .check, .filters .viewpane .sitebox label { margin:.2rem 0; }

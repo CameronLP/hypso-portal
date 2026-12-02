@@ -267,3 +267,7 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 #usermenu a:hover, #usermenu button:hover, #usermenu a:focus-visible, #usermenu button:focus-visible { background:var(--bg); text-decoration:none; } #usermenu hr { border:0; border-top:1px solid var(--line); margin:.3rem 0; width:100%; }
 #usermenu .who-head { display:flex; flex-direction:column; padding:.3rem .9rem .5rem; border-bottom:1px solid var(--line); margin-bottom:.3rem; }
 @media (max-width:900px) { header #account { max-width:7rem; overflow:hidden; text-overflow:ellipsis; } #usermenu { position:fixed; right:.5rem; top:52px; } }
+.stats.overview { margin:.4rem 0 .6rem; } a.stat { color:var(--ink); } a.stat:hover { text-decoration:none; border-color:var(--accent); } .stat small { font-size:.7em; color:var(--mute); font-weight:400; }
+.block.wide { grid-column:1 / -1; } .monthbars { display:flex; align-items:flex-end; gap:2px; height:140px; border-bottom:1px solid var(--line); } .monthbars .mb { flex:1; display:flex; flex-direction:column; justify-content:flex-end; height:100%; min-width:2px; }
+.monthbars i { display:block; background:var(--line); } .monthbars i.p, .key.p { background:var(--accent); } .monthbars .mb:hover i { filter:brightness(1.15); } .monthaxis { display:flex; justify-content:space-between; font-size:.75rem; color:var(--mute); margin-top:.2rem; }
+.key { display:inline-block; width:.7rem; height:.7rem; border-radius:2px; background:var(--line); vertical-align:middle; margin-left:.4rem; }

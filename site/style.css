@@ -385,3 +385,4 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .filters details.sec > summary, .filters details.regions > summary { display:list-item; cursor:pointer; padding:.35rem 0; font-weight:600; font-size:.95rem; color:var(--ink); border:0; background:none; }
 .filters details.sec:last-child { border-bottom:0; } .filters details.sec > summary:hover, .filters details.regions > summary:hover { color:var(--accent); }
 .filters .viewpane .showmenu.sec > div { padding-top:.1rem; }
+.filters .viewpane .vrow input[type=range] { width:100%; min-width:0; } .filters .viewpane .vrow input[type=range]:disabled { opacity:.45; }

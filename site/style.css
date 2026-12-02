@@ -321,3 +321,12 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .usegrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.5rem 1rem; margin:.4rem 0; } .usegrid label { display:flex; flex-direction:column; gap:.2rem; font-weight:600; } .usegrid input { width:8rem; } .usegrid .mute { font-weight:400; }
 .usepeople input[type=number] { width:6.5rem; } .usepeople input[type=month] { width:9.5rem; } .usepeople td { white-space:nowrap; }
 .stat .meter { margin-top:.35rem; }
+/* wide sheets (management, requests, usage): the first column stays in view sideways, the details of an open row too, and the
+   last row is never under the sideways scroll bar (also where scroll bars float over the content) */
+.reqsheet .reqrow td:first-child, .reqsheet thead th:first-child { position:sticky; left:0; z-index:2; box-shadow:inset -1px 0 0 var(--line), 4px 0 6px -4px #0003; }
+.reqsheet thead th:first-child { z-index:4; }
+.reqsheet .reqdetail { position:sticky; left:0; max-width:min(820px, 88vw); }
+.reqsheet::after, .datasheet .sheet::after { content:""; display:block; height:14px; }
+.wideinfo.manage { max-width:min(1600px, 100%); }
+.usetwo { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:.8rem; margin:.4rem 0 .8rem; } .usetwo .card { padding:.6rem .9rem; } .usetwo h2, .usetwo h3 { margin:.1rem 0 .3rem; } .usetwo .usegrid { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
+.reqbar .cols > div { left:auto; right:0; }

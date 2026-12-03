@@ -51,7 +51,14 @@ stop it, then start it again. A server started by a version before `--stop` has 
 | `reports/sites.json` matchup sites, tags | `python -m portal.sites <hypso-calval>/configs/sites.yaml` |
 | `reports/swaths/`, `swaths.json` RGBs of the products as recorded | `python -m portal.swaths`, seconds per capture |
 | `reports/server_captures.json` captures on the HYPSO servers, for requests | `python -m portal.server_captures`, seconds, needs hypso-workflow |
+| `reports/provenance.json` software of each product, AC release tags | `python -m portal.provenance [--releases FILE]`, seconds per capture |
 | `portal/accounts.sqlite` accounts | `python -m portal.accounts` |
+
+**AC release tags**: each L2 file shows which release of its method made it (capture page, Files; filter "AC release" in
+Explore). The names come from `ac_releases.yaml` beside `reports/` (or `$HYPSO_AC_RELEASES`, or `--releases`), which maps a
+commit of OC-SMART, POLYMER or ACOLITE to a name such as `2026.12`; MACHI and DPS take the hypso-package version. A commit
+without a name shows as "untagged (commit)", and a changed checkout adds "(modified)". After adding a name, run
+`portal.provenance` again.
 
 Only the catalog is required; what else is missing is simply not shown. Run the commands again after new captures: each does
 only what is new. `refresh.sh` of hypso-prod does all of it while the processing queue runs. Only files that the catalog lists
@@ -62,6 +69,13 @@ can be downloaded. Everything is bundled; only the base maps of others (OpenStre
 `python -m portal.demo OUT [--analysis N] [--zip]` writes a static copy for any web server that only serves files: the site, the
 catalog of processed captures, the pictures, and the analysis of the N newest captures that have one. No NetCDF or CSV files,
 accounts or server lists; paths are taken out, and it refuses to finish when any are found. What is copied becomes public where it is put.
+
+`--view-only` makes a copy for looking only, for example for a university web space: map, gallery, datasets and capture pages with
+their pictures and analysis, but no accounts, basket, orders, requests or downloads (those pages lead back home, and the download
+lists say why). `--analysis 999` includes the analysis of every capture; `--newest N` keeps only the N newest captures (for a
+quick test). A `README.txt` in the folder says how to put it on a web server. Copy the whole folder as it is.
+
+The site says on its About page and in the footer that it was created using an LLM.
 
 ## Accounts
 
@@ -113,11 +127,21 @@ never changed.
 Pins and regions of interest: points, rectangles and polygons drawn on the maps (Explore, side bar, Places; a right click on
 any map offers to set a pin), with a name, colour and note, listed under Account, Pins and regions (a map to draw and change them, links to Explore, CSV, GeoJSON import and export).
 Explore filters by them (Filters, Over a pin or region: captures whose footprint covers the pin or overlaps the region).
+Account, Places lists **new captures at your places**: captures within 50 km of a pin or over a region that you have not marked
+as seen, processed or still only on the servers. From there an order (processed captures, to the basket) or a request (the
+others, with the captures already chosen) is drafted for you to check and send.
+
+Map options (View menu of Explore): what to show zoomed out (dots, numbers, a heatmap, any of them together, or nothing, and
+whether to hide them while a capture is chosen), the opacity of the outlines, and "Toward the sides": pictures, outlines or both
+drawn fewer and fainter away from the centre of the view, at most a chosen number at once, optionally without overlap. The
+gallery (slide show) can show all outlines, only the current one or none, labels and lines on arrival or all along, and keeps
+several captures shown at once from overlapping.
 Signed in they are kept in the account (up to 200) and can be watched: a message in the inbox when a capture new to the
 catalog covers one (checked when `catalog/footprints.json` changes). Without an account they are kept in the browser.
 
 Members can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
-privilege "publish datasets" (admins have it) visible to everyone. The datasets of hypso-prod are separate and are not changed here.
+privilege "publish datasets" (admins have it) visible to everyone.
+Every account has Favourites (the hearts); it cannot be renamed or deleted. The datasets of hypso-prod are separate and are not changed here.
 
 The first admin is made with `invite NAME --role admin`. Admins have a management page (from their account): invite, role,
 disable, reset and remove accounts, and their privileges; rescans (library, server lists, sites, places, facts, RGBs,

@@ -1911,6 +1911,14 @@ const csvName = list => `hypso_captures_${orderId(list.map(c => c.name))}.csv`;
 function saveCsv(list) { if (state.may === "view") return; saveText(csvName(list), "\ufeff" + toCsv(list)); }
 const MODES = [["map", "Map"], ["table", "Table"], ["show", "Gallery"]];
 // the table of the explorer
+// the columns that stay at the left when the table is scrolled sideways: the first one, and Place too when it is next to
+// Granule; their places are measured, because the widths follow the names
+function freeze(tab, cols) {
+  const ths = tab.querySelectorAll("thead th"); if (ths.length < 3) return;
+  const keys = cols.slice(0, 2).map(k => k[0]), two = keys.includes("name") && keys.includes("place");
+  tab.style.setProperty("--f1", ths[0].offsetWidth + "px");
+  tab.classList.toggle("frz2", two); if (two) tab.style.setProperty("--f2", ths[0].offsetWidth + ths[1].offsetWidth + "px");
+}
 function tableView({ el, sort, list, chosen, choose, changed, point = () => {} }) {
   const saved = read("columns", null), on = new Set(Array.isArray(saved) ? saved : COLUMNS.filter(k => k[4]).map(k => k[0])); on.add("name");
   const tab = $("table", el), t = { key: COLUMNS.some(k => k[0] === sort.key) ? sort.key : "time", room: 200 }; t.down = sort.dir ? sort.dir === "down" : t.key === "time"; let found = [], last = null; const picked = new Set();
@@ -1928,7 +1936,7 @@ function tableView({ el, sort, list, chosen, choose, changed, point = () => {} }
       th.ondragstart = e => { dragged = th.dataset.key; e.dataTransfer.effectAllowed = "move"; th.classList.add("dragging"); }; th.ondragend = () => th.classList.remove("dragging");
       th.ondragover = e => { if (dragged && dragged !== th.dataset.key) { e.preventDefault(); th.classList.add("dropon"); } }; th.ondragleave = () => th.classList.remove("dropon");
       th.ondrop = e => { e.preventDefault(); th.classList.remove("dropon"); if (!dragged || dragged === th.dataset.key) return; const o = columnsInOrder().map(k => k[0]); o.splice(o.indexOf(dragged), 1); o.splice(o.indexOf(th.dataset.key), 0, dragged); try { localStorage.setItem("hypso.colOrder", JSON.stringify(o)); } catch { /* */ } dragged = null; t.draw(); };
-    }); const more = $("#more", tab); if (more) more.onclick = () => { t.room += 500; t.draw(); };
+    }); freeze(tab, cols); const more = $("#more", tab); if (more) more.onclick = () => { t.room += 500; t.draw(); };
   };
   function tools() {                          // act on what is ticked; the CSV on all when nothing is
     const p = t.picked(), all = $("#pickall", tab); $("#tcount").textContent = p.length ? `${p.length} of ${found.length} ticked` : `${found.length} capture${found.length === 1 ? "" : "s"}`;

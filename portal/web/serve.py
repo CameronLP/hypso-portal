@@ -6,6 +6,9 @@ and figures, made by ``python -m portal.reports``); ``/reports/available.json`` 
 captures have a report; ``/swaths/<dataset>/<capture>/<product>.webp`` their RGBs as recorded (``portal.swaths``). Nothing else on the disk can be reached: the file's place comes from the catalog,
 never from the address. Only this machine can connect unless ``--host`` says otherwise.
 
+The server starts nothing itself: rescans and requests go to the worker (``python -m portal.worker``, see portal.common.outbox),
+which also does the background work (following requests, watched places, clean-up).
+
 Accounts (``portal.accounts``): ``/api/...``. Looking needs no account unless ``--require-login``. Another ``--host`` than this
 machine needs ``--behind-https``: passwords and sessions must not cross a network in the clear.
 """
@@ -34,6 +37,7 @@ from portal.common import config, security
 from portal.web import logs
 from portal.web.admin import Jobs, system
 from portal.common.previews import preview
+from portal.common.catalog import catalog_datasets, footprints, hidden_captures, load_json
 from portal.common.paths import MARKER, report_dir
 from portal.web.runs import Runs
 
@@ -42,43 +46,6 @@ CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
 OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/
 mimetypes.add_type("image/webp", ".webp")
-
-
-_LOADED: dict = {}
-
-
-def load_json(path: Path):
-    """A JSON file, read again only when it changed."""
-    stamp = path.stat().st_mtime_ns
-    kept = _LOADED.get(path)
-    if not kept or kept[0] != stamp:
-        kept = _LOADED[path] = (stamp, json.loads(path.read_text()))
-    return kept[1]
-
-
-def catalog_datasets(catalog: Path) -> dict:
-    """{name: the visibility the catalog gives it} for the catalog's datasets."""
-    try:
-        return {d["name"]: d.get("visibility") or "" for d in load_json(Path(catalog) / "datasets.json")["datasets"]}
-    except (OSError, ValueError, KeyError):
-        return {}
-
-
-def footprints(catalog: Path) -> dict:
-    """{capture: footprint geometry} of the catalog."""
-    try:
-        return {(f.get("properties") or {}).get("name") or f.get("id"): f.get("geometry") for f in load_json(Path(catalog) / "footprints.json")["features"]}
-    except (OSError, ValueError, KeyError):
-        return {}
-
-
-def hidden_captures(catalog: Path, hidden: set) -> set:
-    """Captures that are only in hidden datasets."""
-    try:
-        captures = load_json(Path(catalog) / "captures.json")["captures"]
-    except (OSError, ValueError, KeyError):
-        return set()
-    return {c["name"] for c in captures if c.get("datasets") and all(d["dataset"] in hidden for d in c["datasets"])}
 
 
 def without_hidden(name: str, value, hidden: set, gone: set):
@@ -653,33 +620,6 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     return ThreadingHTTPServer((host, port), handler)
 
 
-def keep_clean(people: Accounts, root: Path, pause: float = 3600) -> None:
-    """Every hour: delete what is older than the admins have set."""
-    while True:
-        try:
-            people.purge()
-            logs.purge(root, people.option("log_job_days"))
-        except (OSError, sqlite3.Error) as error:
-            print(f"clean-up: {error}", file=sys.stderr)
-        time.sleep(pause)
-
-
-def watch_places(handler, pause: float = 300) -> None:
-    """When the catalog's footprints change: tell the people of watched places about new captures there."""
-    last = None
-    while True:
-        try:
-            stamp = (handler.catalog / "footprints.json").stat().st_mtime_ns
-            if stamp != last:
-                people = handler.accounts
-                hidden = lambda user: hidden_captures(handler.catalog, people.hidden_datasets(user, catalog_datasets(handler.catalog)))  # noqa: E731
-                handler.places.watch(footprints(handler.catalog), hidden)
-                last = stamp
-        except (OSError, sqlite3.Error) as error:
-            print(f"watching places: {error}", file=sys.stderr)
-        time.sleep(pause)
-
-
 def restart_on_change() -> None:
     here = Path(__file__).resolve().parents[1]                         # all of portal/: web, common, build
     stamp = lambda: {p: p.stat().st_mtime for p in here.rglob("*.py")}  # noqa: E731
@@ -754,10 +694,6 @@ def main(argv=None) -> int:
         parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
     server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors)
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
-    threading.Thread(target=server.RequestHandlerClass.runs.follow_forever, daemon=True).start()
-    threading.Thread(target=keep_clean, args=(server.RequestHandlerClass.accounts, server.RequestHandlerClass.root), daemon=True).start()
-    threading.Thread(target=watch_places, args=(server.RequestHandlerClass,), daemon=True).start()
-    threading.Thread(target=server.RequestHandlerClass.jobs.schedule_forever, daemon=True).start()   # fetches set to run every so many hours
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()
     pid_path.parent.mkdir(parents=True, exist_ok=True)

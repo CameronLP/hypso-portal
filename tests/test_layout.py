@@ -33,3 +33,10 @@ def test_web_does_not_import_build():
         assert "portal.build" not in f.read_text(), f.name
     for f in (HERE / "portal" / "common").glob("*.py"):
         assert "portal.build" not in f.read_text() and "portal.web" not in f.read_text(), f.name
+
+
+def test_the_server_starts_nothing():
+    """No process and no background work in the server's own code: that is the worker's (portal.worker)."""
+    serve = (HERE / "portal/web/serve.py").read_text()
+    assert "subprocess" not in serve and "Popen" not in serve
+    assert "follow_forever" not in serve and "schedule_forever" not in serve and "watch_places" not in serve

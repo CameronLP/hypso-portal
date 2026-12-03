@@ -40,6 +40,21 @@ stop it, then start it again. A server started by a version before `--stop` has 
 `fuser -k 8123/tcp`. Don't stop it with `pkill -f portal.serve`: that name also matches the other portal jobs
 (`portal.server_captures`, `portal.server_places`) and the shell that started them.
 
+### The worker (needed for rescans, requests and watched places)
+
+The server starts nothing itself. What the site starts (rescans from Management, processing requests) and the background work
+(following the requests that run, the rescans due every so many hours, telling people about new captures at their watched pins
+and regions, cleaning up old sessions and logs) is done by a second process, the worker. The server hands it jobs as small files
+in `~/HYPSO/portal/outbox/`; the worker writes a heartbeat (`~/HYPSO/portal/worker.json`), and without one the site refuses to
+start anything and says so on the Management pages.
+
+    nohup setsid .venv/bin/python -m portal.worker > worker.log 2>&1 < /dev/null &   # start, detached
+    .venv/bin/python -m portal.worker --status                                      # running? (pid, last heartbeat)
+    .venv/bin/python -m portal.worker --stop                                        # stop it and wait
+
+One worker per data folder (a lock). It runs as the user that may start processing (hypso-prod's `run_request.sh`,
+`queue.sh`); the server needs no such right. Stopped during a rescan, that rescan shows as failed and can be started again.
+
 ## What it shows, and what makes it
 
 | Files (in `~/HYPSO`) | Made by |
@@ -156,6 +171,7 @@ For other machines put https in front of the server and add `--host ADDRESS --be
 | | |
 |---|---|
 | `site/` | the website: `index.html`, `app.js`, `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
+| `portal/worker/` | the worker: takes the server's jobs (rescans, requests) and does the background work; `python -m portal.worker` |
 | `portal/web/` | the server and what it answers: accounts, usage, ratings, pins and regions, requests, admin jobs. Needs only `requirements-web.txt` (no numpy, matplotlib or netCDF4; `tests/test_layout.py` checks) |
 | `portal/build/` | the makers of what the site shows: analysis pages and their WebP figures, RGBs, pictures, facts, places, sites, provenance, server lists, the static copies |
 | `portal/common/` | shared by both: paths from the environment (`HYPSO_ROOT`, `HYPSO_PROD`), security headers, where an analysis is, the HYPSO servers |

@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 
 from portal.web.accounts import CAPTURE, AccountError
+from portal.common import outbox
 from portal.web.admin import free_gb
 
 NOW_CAPTURES, NOW_MEMORY_GB, QUEUE_CAPTURES = 10, 26, 500
@@ -92,7 +93,10 @@ class Runs:
         return any((p / "mode").is_file() and (p / "mode").read_text() == "now" and self.state(p.name) == "running" for p in (self.root / "requests").glob("[0-9]*"))
 
     def start(self, request: dict, mode: str) -> None:
-        """mode: now (beside the queue) or queue (after the jobs that wait)."""
+        """(the server) mode: now (beside the queue) or queue (after the jobs that wait). Checks, prepares the request's
+        folder (and its queue job), then hands the start to the worker (``launch``)."""
+        if not outbox.alive(self.root):
+            raise AccountError("the portal's worker is not running (python -m portal.worker): nothing can be started now")
         with self.lock:
             number = len(request["data"].get("captures", []))
             if mode == "now":
@@ -111,12 +115,8 @@ class Runs:
             folder = self.prepare(request)
             (folder / "mode").write_text(mode)
             (folder / "state").write_text("running\n" if mode == "now" else "waiting\n")
-            env = {**os.environ, "HYPSO_ROOT": str(self.root)}
-            quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "env": env, "start_new_session": True}
             try:
-                if mode == "now":
-                    subprocess.Popen([str(self.tree / "run_request.sh"), str(int(request["id"]))], **quiet)
-                else:
+                if mode == "queue":
                     queue = self.root / "queue"
                     queue.mkdir(parents=True, exist_ok=True)
                     name = f"request-{int(request['id'])}"
@@ -124,10 +124,26 @@ class Runs:
                     part = job.with_suffix(".part")
                     part.write_text(f"{name}\n0\n\n")
                     part.rename(job)
-                    subprocess.Popen([str(self.tree / "queue.sh"), "run"], **quiet)      # does nothing when the queue runs already
+                outbox.put(self.root, "request", id=int(request["id"]), mode=mode)
             except OSError as error:
                 (folder / "state").write_text("failed\n")
                 raise AccountError(f"could not be started: {error}") from None
+
+    def launch(self, request: int, mode: str) -> None:
+        """(the worker) Start what ``start`` prepared: run_request.sh beside the queue, or queue.sh, which does nothing when
+        the queue runs already. Only the request's number goes into the command."""
+        env = {**os.environ, "HYPSO_ROOT": str(self.root)}
+        quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "env": env, "start_new_session": True}
+        try:
+            if mode == "now":
+                if self.state(request) != "running":           # cancelled or failed in between
+                    return
+                subprocess.Popen([str(self.tree / "run_request.sh"), str(int(request))], **quiet)
+            elif mode == "queue":
+                subprocess.Popen([str(self.tree / "queue.sh"), "run"], **quiet)
+        except OSError as error:
+            (self.folder(request) / "state").write_text("failed\n")
+            print(f"request {int(request)} could not be started: {error}", flush=True)
 
     def cancel(self, request: int) -> None:
         """Only while it waits in the queue."""
@@ -183,14 +199,6 @@ class Runs:
                 self.accounts.run_status(r["id"], "accepted", "taken out of the queue")
                 if self.usage is not None:
                     self.usage.refund_process(r["user"], None, f"request {r['id']}", "taken out of the queue")
-
-    def follow_forever(self, seconds: float = 20) -> None:
-        while True:
-            try:
-                self.follow()
-            except Exception as error:  # noqa: BLE001  following must not stop
-                print(f"following requests: {type(error).__name__}: {error}", flush=True)
-            time.sleep(seconds)
 
     def with_progress(self, requests: list[dict]) -> list[dict]:
         return [{**r, "progress": self.progress(r["id"])} if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "failed") else r for r in requests]

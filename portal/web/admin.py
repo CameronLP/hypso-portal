@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from portal.common import config
+from portal.common import config, outbox
 from pathlib import Path
 
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
@@ -43,8 +43,12 @@ def reports_running() -> bool:
 
 
 class Jobs:
-    def __init__(self, tree: Path, catalog: Path, reports: Path, logs: Path, python: str | None = None):
+    """The rescans. The server asks for one (``start``: checks, then a job in the outbox); the worker runs it (``run``) and
+    keeps the state of each in ``<root>/portal/jobs.json``, which the server shows (``view``)."""
+
+    def __init__(self, tree: Path, catalog: Path, reports: Path, logs: Path, python: str | None = None, root: Path | None = None):
         self.tree, self.catalog, self.reports, self.logs = Path(tree), Path(catalog), Path(reports), Path(logs)
+        self.root = Path(root) if root else self.reports.parent
         venv = self.tree / ".venv/bin"
         self.python = python or (str(venv / "python") if (venv / "python").is_file() else sys.executable)
         self.lock, self.jobs = threading.Lock(), {}
@@ -61,20 +65,52 @@ class Jobs:
                 "pages": portal("reports", *catalog, "--limit", "10"),
                 **{k: portal("server_places", "--satellite", sat, "--per-minute", str(max(1, int(self.setting(rate))))) for k, (sat, rate, _) in FETCHES.items()}}
 
+    def states(self) -> dict:
+        """{job: its state}: the worker's file, and "waiting" for those asked for and not taken yet."""
+        try:
+            out = json.loads((self.root / "portal" / "jobs.json").read_text())
+        except (OSError, ValueError):
+            out = {}
+        for _, job in outbox.waiting(self.root):
+            if job.get("kind") == "rescan" and out.get(job.get("name"), {}).get("state") != "running":
+                out[job["name"]] = {"state": "waiting", "started": job.get("asked"), "ended": None, "now": "", "text": ""}
+        return out
+
+    def busy(self, name: str, states: dict) -> bool:
+        running = lambda n: states.get(n, {}).get("state") in ("running", "waiting")  # noqa: E731
+        return running(name) or (name != "all" and name in ALL and running("all"))
+
     def start(self, name: str) -> str | None:
-        """A reason why not, or None when started."""
+        """(the server) A reason why not, or None when the worker has it."""
         if name not in TITLES and name != "all":
             return "no such job"
         if name == "pages" and free_gb() < PAGE_MEMORY_GB:
             return f"not now: {free_gb():.0f} GB of memory free, pages need {PAGE_MEMORY_GB} GB (processing comes first)"
         if name == "pages" and reports_running():
             return "pages are being made already"
+        if not outbox.alive(self.root):
+            return "the portal's worker is not running (python -m portal.worker): nothing can be started"
         with self.lock:
-            if self.jobs.get(name, {}).get("state") == "running" or (name != "all" and self.jobs.get("all", {}).get("state") == "running" and name in ALL):
+            if self.busy(name, self.states()):
                 return "this is running already"
-            job = self.jobs[name] = {"state": "running", "started": time.time(), "ended": None, "now": "", "text": ""}
-        threading.Thread(target=self._run, args=(name, job), daemon=True).start()
+            outbox.put(self.root, "rescan", name=name)
         return None
+
+    def run(self, name: str) -> None:
+        """(the worker) Do the job now, in this thread; its state goes to jobs.json."""
+        with self.lock:
+            if name not in TITLES and name != "all" or self.busy(name, self.jobs):
+                return
+            job = self.jobs[name] = {"state": "running", "started": time.time(), "ended": None, "now": "", "text": ""}
+            self._save()
+        try:
+            self._run(name, job)
+        finally:
+            with self.lock:
+                self._save()
+
+    def _save(self) -> None:
+        outbox.write_json(self.root / "portal" / "jobs.json", self.jobs)
 
     def _run(self, name: str, job: dict) -> None:
         failed = []
@@ -85,6 +121,8 @@ class Jobs:
             with open(log, "w") as out:
                 for step in ALL if name == "all" else (name,):
                     job["now"] = step
+                    with self.lock:
+                        self._save()
                     out.write(f"== {step}\n")
                     out.flush()
                     done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=6 * 3600)
@@ -113,25 +151,21 @@ class Jobs:
             return None
 
     def due(self, now: float | None = None) -> list[str]:
-        """The fetches whose hours have passed (0 hours: only by hand)."""
+        """(the worker) The fetches whose hours have passed (0 hours: only by hand)."""
         now = time.time() if now is None else now
         return [k for k, (_, _, every) in FETCHES.items() if (h := int(self.setting(every))) > 0 and self.jobs.get(k, {}).get("state") != "running" and (self.last(k) or 0) < now - h * 3600]
 
-    def schedule_forever(self, pause: float = 300) -> None:
-        while True:
-            for name in self.due():
-                self.start(name)
-            time.sleep(pause)
-
     def view(self) -> list[dict]:
-        with self.lock:
-            return [{"name": n, "title": t, "last": self.last(n), **{k: v for k, v in self.jobs.get(n, {"state": "", "started": None, "ended": None, "now": "", "text": ""}).items()}}
-                    for n, t in {"all": "Rescan everything (all below except pages, rebuild and the places from the servers)", **TITLES}.items()]
+        """(the server) Every job with its last run and its state."""
+        states = self.states()
+        return [{"name": n, "title": t, "last": self.last(n), **{k: v for k, v in states.get(n, {"state": "", "started": None, "ended": None, "now": "", "text": ""}).items()}}
+                for n, t in {"all": "Rescan everything (all below except pages, rebuild and the places from the servers)", **TITLES}.items()]
 
 
 def system(root: Path, catalog: Path, reports: Path) -> dict:
     """A picture of the processing and of the website; only reading."""
-    out: dict = {"memory_gb": round(free_gb(), 1), "disk_tb": None, "queue": [], "datasets": {}, "pages": 0, "captures": 0, "processed": 0, "catalog": ""}
+    beat = outbox.heartbeat(root)
+    out: dict = {"worker": {**(beat or {}), "alive": outbox.alive(root)}, "memory_gb": round(free_gb(), 1), "disk_tb": None, "queue": [], "datasets": {}, "pages": 0, "captures": 0, "processed": 0, "catalog": ""}
     try:
         out["disk_tb"] = round(shutil.disk_usage(root).free / 1e12, 1)
         out["pages"] = sum(1 for _ in reports.glob("*/*/report.json"))

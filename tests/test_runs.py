@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from portal.common import outbox
 from portal.web import runs as module
 from portal.web.accounts import AccountError, Accounts
 from portal.web.runs import Runs
@@ -26,10 +27,15 @@ def made(tmp_path, monkeypatch):
     people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"))}
     accounts.set_approver("pat", ["processing"])
     monkeypatch.setattr(module, "free_gb", lambda: 40)
+    outbox.beat(root)                                              # a worker is there
     return Runs(tree, root, accounts), accounts, lambda n: accounts.user(people[n]), root
 
 
 def called(root, name):
+    """What the script was called with, after the worker (here: by hand) has taken the server's jobs."""
+    for path, job in outbox.waiting(root):
+        path.unlink()
+        Runs(root.parent / "tree", root, None).launch(job["id"], job["mode"])
     for _ in range(100):
         if (root / f"{name}.called").is_file():
             return (root / f"{name}.called").read_text().split()
@@ -189,3 +195,24 @@ def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
     assert post("pat", "requests/start", {"id": out["id"], "mode": "queue", "over": True})[0] == 200       # asked, and started anyway
     assert Usage(accounts).used("ann", 0)["units"] == 12 and accounts.request(out["id"])["status"] == "queued"
     s.shutdown()
+
+
+def test_nothing_starts_without_the_worker(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    (root / "portal/worker.json").unlink()
+    with pytest.raises(AccountError, match="worker is not running"):
+        runs.start(request, "queue")
+    assert runs.state(r) == "" and not list((root / "queue").glob("*.job")) if (root / "queue").exists() else True
+
+
+def test_the_server_only_writes_a_job(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "now")
+    runs.start(request, "now")
+    assert not (root / "run_request.sh.called").exists()                     # nothing started by the server
+    assert [j for _, j in outbox.waiting(root)][0]["kind"] == "request" and called(root, "run_request.sh") == [str(r)]

@@ -214,25 +214,6 @@ def test_admin_api_is_for_admins(server):
     assert call(server, "GET", "/api/admin/users", cookie=boss)[0] == 404
 
 
-def test_jobs(tmp_path, monkeypatch):
-    import sys
-    import time
-    from portal.web.admin import Jobs
-    jobs = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs", python=sys.executable)
-    ok = [sys.executable, "-c", "print('fine')"]
-    monkeypatch.setattr(jobs, "commands", lambda: {n: ok if n != "facts" else [sys.executable, "-c", "raise SystemExit(3)"] for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")})
-    assert jobs.start("nothing") == "no such job"
-    assert jobs.start("index") is None
-    assert jobs.start("all") is None
-    for _ in range(200):
-        state = {j["name"]: j for j in jobs.view()}
-        if state["all"]["state"] != "running" and state["index"]["state"] != "running":
-            break
-        time.sleep(0.05)
-    assert state["index"]["state"] == "done" and "fine" in state["index"]["text"]
-    assert state["all"]["state"] == "failed" and state["all"]["now"] == "facts"
-
-
 def test_approvers(accounts):
     def person(name, role="member", kinds=()):
         session = accounts.join(accounts.invite(name, role), "a long password")

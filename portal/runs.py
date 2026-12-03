@@ -58,7 +58,11 @@ class Runs:
     def status(self, name: str) -> str:
         """Of one capture in the library: "done" | "failed" | "started" | "waiting"."""
         try:
-            steps = json.loads((self.root / "library/standard/captures" / name / "state.json").read_text())
+            # one folder per capture (hypso-workflow's one library); the folder per profile of before, until it is moved
+            path = next((p for p in (self.root / "library/captures" / name / "state.json",
+                                     self.root / "library/standard/captures" / name / "state.json") if p.is_file()),
+                        self.root / "library/captures" / name / "state.json")
+            steps = json.loads(path.read_text())
             statuses = {k: v.get("status") for k, v in steps.items()}
             return "failed" if "failed" in statuses.values() else "done" if statuses.get("record") == "done" else "started"
         except (OSError, ValueError, AttributeError):

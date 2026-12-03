@@ -1252,7 +1252,7 @@ async function explorer(f, fixed, start = "map") {
   }
   function choose(c, fly) {
     if (view === "show") return c && slides.jump(c);
-    chosen = c; overlay.set({ chosen: c, peek: null }); const dz = $("#deselect"); if (dz) { dz.hidden = !c; dz.onclick = () => choose(null); }
+    chosen = c; overlay.set({ chosen: c, peek: null }); deselectShow();
     map.getContainer().classList.toggle("haschosen", !!c); detail(c); burst.mark(c?.name); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
     if (c) { explodeHid = false; hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (innerWidth <= 900 && $(".results").classList.contains("peek")) sheetTo("half"); if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
     document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", c && b.dataset.n === c.name));
@@ -1267,6 +1267,12 @@ async function explorer(f, fixed, start = "map") {
   $(".results .modes").addEventListener("click", e => { if (innerWidth <= 900 && e.target.closest("[role=tab]") && $(".results").classList.contains("peek")) sheetTo("half"); });
   function hideSide(side, on, save = true) { hidden[side] = on; const keepIt = save && (view === "map" || view == null); box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.classList.toggle("on", !on); b.setAttribute("aria-pressed", String(!on)); b.title = `${on ? "Show" : "Hide"} the ${side === "filters" ? "side bar of filters, view and places" : "captures and details"}`; if (keepIt) { try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } } map.resize(); }
   for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => { if (side === "results") explodeHid = false; side === "filters" && innerWidth <= 900 ? setDrawer(!document.body.classList.contains("drawer")) : side === "results" && innerWidth <= 900 ? sheetTo("half") : hideSide(side, !hidden[side]); }; $(`[data-hide=${side}]`).onclick = () => { if (side === "results") explodeHid = false; if (innerWidth <= 900) return side === "filters" ? setDrawer(false) : sheetTo("peek"); hideSide(side, true); }; }   // a side bar opened or closed by hand stays so when the explode view closes
+  // Deselect in the top bar: whenever something is chosen or opened on the map (a capture, a place's captures, the explode view
+  // or its strip); it closes all of them at once
+  function deselectShow() { const dz = $("#deselect"); if (!dz) return; const what = [chosen && "the capture", spot && "the captures here", (() => { try { return !burst.closed(); } catch { return false; } })() && "the explode view"].filter(Boolean); const hide = !what.length || view === "show", title = what.length ? `Close ${what.join(", ")} (Esc)` : ""; if (dz.hidden !== hide) dz.hidden = hide; if (dz.title !== title) dz.title = title; }   // only on a change: the observer below watches this button too
+  $("#deselect").onclick = () => { burst.close(); if (chosen) choose(null); closeSpot(); deselectShow(); };
+  new MutationObserver(deselectShow).observe(box, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  deselectShow();
   window.addEventListener("keydown", function esc(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", esc); if (e.key === "Escape" && burst.closed() && !drawn() && !$("#basket")?.open) { if (line.cursor() != null) setCursor(null); else if (chosen) choose(null); else closeSpot(); } });
   window.addEventListener("keydown", function arrows(e) {   // through the captures of the open place; before the map moves by them
     if (!document.body.contains(box)) return window.removeEventListener("keydown", arrows, true);

@@ -102,7 +102,8 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 33. **Catalog on the server** when it grows past about 10,000 captures: filtering, sorting and paging there instead of sending all to every
    browser (the table itself is fine: 10,000 tested).
 34. **Plain file index** under `/files/` (listings for `wget -r`), only if people ask for bulk downloads without the order; the same rights as downloads.
-35. **Security audit, automated, for a deployed portal**: a script (and a job in management) that checks a running portal from outside and
+35. **Security audit, automated, for a deployed portal** (the headers, the CSP and the sign-in limit behind a proxy are done, item 83;
+   the audit script is not): a script (and a job in management) that checks a running portal from outside and
    inside: headers (CSP, HSTS behind https, nosniff, frame options), cookies (Secure, HttpOnly, SameSite), that every /api route refuses
    without a session and with a wrong role, rate limits of sign-in, that no file outside the catalog is served (path tricks), that data files
    are refused to viewers, open ports and TLS, versions of dependencies with known flaws (pip-audit), and the code with a static check
@@ -294,6 +295,18 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    names per checkout in a YAML file, `--releases`, hypso-prod `AC/releases.yaml`; DPS and MACHI take the package version);
    a tag on each file of the capture page and the filter Processing and calibration, AC release. Still open: the tag written
    into the products by hypso-package, and a column in the table.
+81. **Table: Place beside Granule** (the user, 2026-12-03; done 2026-12-03): Place stayed hidden under the frozen Granule column
+   when the table was scrolled sideways, and long names were cut. Now Granule and Place both stay at the left while they are next
+   to each other (their places measured, as the widths follow the names), Place at full width, the tick column no longer covered.
+82. **Capture page map: back to the capture** (the user, 2026-12-03; done 2026-12-03): a button at the top left of the overview
+   map (the small maps hide their top right) flies back to the capture; it is filled while the capture is out of sight.
+83. **Re-architecture** (the user, 2026-12-03; plan in hypso-prod `PLAN.md` item 14, diagrams in hypso-architecture page 6).
+   Live since 2026-12-03: security headers and a content security policy on every answer, no inline scripts, `/api/health`,
+   paths from `HYPSO_ROOT`/`HYPSO_PROD`, the sign-in limit per visitor behind a proxy (step 1; part of item 35); analysis
+   figures as lossless WebP beside the PNGs (`portal.webp`, step 2b); the package in parts, `portal/web`, `portal/build`,
+   `portal/common`, with the `python -m portal.<name>` commands kept (step 2); the worker, `python -m portal.worker`, which
+   starts what the site asks for and does the background work, so the server starts nothing (step 3). Next: Starlette (4),
+   Caddy in front (5), `app.js` as ES modules (6).
 
 ## Public repository
 

@@ -280,6 +280,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    its own); and the usability on phones in general.
 76. **A view-only portal** (the user, 2026-12-03): a build of the portal without accounts, orders or requests: only browsing
    and Explore (whether downloads stay is to be decided); a setting in the configuration, or a variant of the static demo.
+77. **Gallery caption: more choices** (the user, 2026-12-03): besides Caption (full, name and time, none), a choice to hide the
+   pill badges (AERONET-OC, matchups) and the favourites heart under the caption; and where the caption sits (bottom left,
+   bottom right, top left, top right, or centred at the bottom).
 
 ## Public repository
 

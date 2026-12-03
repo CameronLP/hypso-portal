@@ -414,6 +414,16 @@ function setGlobe(map, on) { project(map, on); try { localStorage.setItem("hypso
 // the bar above a map (all maps but Explore's): Map, Captures, Tools and Places, as the folds of Explore's View and Places tabs
 const barMenu = (title, body) => `<details class="barmenu"><summary>${title}</summary><div>${body}</div></details>`;
 const mapBox = (player, more, inner) => { const x = showParts(...more); return `<div class="lbar">${player}<span class="grow"></span><button type="button" class="widen"></button><div class="showmenu barmenus">${barMenu("Map", `<label class="vrow"><span>Base map</span>${baseControl()}</label><div class="vrow"><span>Shape</span><button type="button" id="lglobe"></button></div>${x.map}`)}${barMenu("Captures", x.captures)}${barMenu("Tools", x.tools + x.reset)}</div>${GOTO}<span class="lselects">${inner.selects}</span></div><div class="lmap"><div class="map"></div><div class="maplegend" hidden></div>${inner.over || ""}</div>` };
+// a button on the map (top left: the small maps hide the top right) that brings the capture back after panning or zooming away; it stands out
+// while the capture is out of sight
+function centreButton(map, b) {
+  const box = document.createElement("div"); box.className = "maplibregl-ctrl maplibregl-ctrl-group centrectl";
+  box.innerHTML = `<button type="button" title="Centre on the capture" aria-label="Centre on the capture"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7.5"/></svg></button>`;
+  box.firstChild.onclick = () => map.fitBounds(b, { padding: 50, maxZoom: 9, duration: 800 });
+  map.addControl({ onAdd: () => box, onRemove: () => box.remove() }, "top-left");
+  const away = () => { const v = map.getBounds(), c = b.getCenter(); box.classList.toggle("lost", !v.contains(c)); };
+  map.on("moveend", away); away();
+}
 function wireWide(holder, map, refit) {
   const b = $(".widen", holder), put = on => { holder.classList.toggle("widemap", on); b.textContent = on ? "Narrow" : "Wide"; b.title = on ? "Back to its usual width" : "Give the map the whole width"; b.setAttribute("aria-pressed", String(on)); };
   put(read("wideMap", false)); b.onclick = () => { const on = !holder.classList.contains("widemap"); try { localStorage.setItem("hypso.wideMap", JSON.stringify(on)); } catch { /* */ } put(on); requestAnimationFrame(() => { map().resize(); refit(); }); };
@@ -1751,6 +1761,7 @@ async function overview(el, c, dataset, made, from, base) {
   const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); const use = k => { shown.reset(); shown.picture = k === "l1c" ? null : x => pictureUrl(x, k, dataset); showLegend($(".maplegend"), k); shown.draw(); };
   const first = hasPicture(c, productNow()) ? productNow() : "l1c"; $("#product").innerHTML = productOptions(first, [c]).replace(/ \(\d+\)<\/option>/g, "</option>"); $("#product").onchange = e => { try { localStorage.setItem("hypso.product", JSON.stringify(e.target.value)); } catch { /* */ } use(e.target.value); }; use(first); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
   wireGlobe($("#lglobe"), () => map); wireWide($(".capture"), () => map, () => { if (!b.isEmpty()) map.fitBounds(b, { padding: 40, maxZoom: 9, animate: false }); });
+  if (!b.isEmpty()) centreButton(map, b);
   wireBase(map); wireShow($(".latest"), null, () => map); wireGoto($(".latest"), map); showSites(map);
 }
 

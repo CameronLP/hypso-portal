@@ -48,6 +48,12 @@ def test_favourites_are_a_private_dataset(ratings):
     assert next(x for x in a.sets(ann) if x["id"] == one)["captures"] == ["cap_b", "cap_c"]
     with pytest.raises(AccountError):
         a.favourites(ann, "cap_a", True)
+    with pytest.raises(AccountError):                                   # kept: not deleted, not renamed
+        a.delete_set(ann, one)
+    with pytest.raises(AccountError):
+        a.change_set(ann, {"id": one, "name": "Old ones"})
+    a.change_set(ann, {"id": one, "name": "Favourites", "description": "mine"})
+    assert next(x for x in a.sets(ann) if x["id"] == one)["favourites"]
     ratings.rate(ann, "b", 4, "", {"b"})
     assert ratings.my_data(ann) == {"ratings": [{"capture": "b", "stars": 4, "note": "", "time": Clock.now}]}
     a.remove("ann")                                                     # ratings and the dataset go with the account

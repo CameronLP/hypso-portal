@@ -31,6 +31,11 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
     assert leaks(out) == []
     (out / "reports/facts.json").write_text('{"x": "/home/someone/data"}')
     assert leaks(out)
+    view = tmp_path / "view"                                            # only for looking: no simulated accounts, nothing to ask for
+    build(view, catalog, reports, 5, view_only=True)
+    index = (view / "index.html").read_text()
+    assert "window.hypsoView = true" in index and "demo.js" not in index and not (view / "demo.js").exists() and not (view / "reports/server_captures.json").exists()
+    assert "view-only" in (view / "README.txt").read_text() and leaks(view) == []
 
 
 def test_the_real_portal_does_not_load_it():

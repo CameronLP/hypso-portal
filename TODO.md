@@ -283,6 +283,17 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 77. **Gallery caption: more choices** (the user, 2026-12-03): besides Caption (full, name and time, none), a choice to hide the
    pill badges (AERONET-OC, matchups) and the favourites heart under the caption; and where the caption sits (bottom left,
    bottom right, top left, top right, or centred at the bottom).
+78. **Map: hide the capture counts, or a heatmap** (the user, 2026-12-03; done 2026-12-03: View, Captures, "Zoomed out": dots with numbers, dots, numbers only, heatmap, heatmap and dots, all three, nothing; also an opacity slider for the outlines, and View, Pictures, "Toward the sides": fewer and fainter pictures, outlines or both, optionally none on top of each other, with "At once"; in the gallery: Outlines (all, only the current, none), labels and their lines on arrival by default, several at once never overlapping): a setting to hide the numbers on the map's
+   clusters (dots only), and another view of the same captures as a heatmap of how many there are where (density, on the
+   map and the globe), maybe weighted by the filters in use (only matchups, only a dataset).
+79. **New captures at pins and regions** (the user, 2026-12-03; done 2026-12-03, Pins and regions, "New captures at your places"): per
+   place, processed captures over it and the servers' captures with the target inside or within 50 km, new until marked seen
+   (in the browser); an order draft (the basket) or a request (processing) draft with them chosen, both checked and sent by the
+   person. Still open: "seen" in the account rather than the browser; the request draft tried with a real account.
+80. **AC release tags** (the user, 2026-12-03; done 2026-12-03): `portal.provenance` tags every AC product ("POLYMER 2026.12";
+   names per checkout in a YAML file, `--releases`, hypso-prod `AC/releases.yaml`; DPS and MACHI take the package version);
+   a tag on each file of the capture page and the filter Processing and calibration, AC release. Still open: the tag written
+   into the products by hypso-package, and a column in the table.
 
 ## Public repository
 

@@ -24,5 +24,16 @@ def test_provenance(tmp_path):
     assert provenance.update(tmp_path / "catalog", tmp_path / "reports") == (1, 0)
     v = json.loads((tmp_path / "reports/provenance.json").read_text())["captures"]["venice_1"]["values"]
     assert v == {"calibration": ["V3.1", "V3.1v2spec"], "radiometric": ["cal_v31.npz"], "spectral": ["s_v2.npz"], "destriping": ["none"], "package": ["26.12.0 (fcea03ad)"], "ocsmart": ["git:x (848b5fc2), modified"],
-                 "masking": ["land, saturated"], "georeferencing": ["indirect"], "format": ["3.0"], "profile": ["standard"], "processed": ["2026-12-02"]}
+                 "masking": ["land, saturated"], "georeferencing": ["indirect"], "format": ["3.0"], "profile": ["standard"], "processed": ["2026-12-02"],
+                 "release": ["OC-SMART untagged (848b5fc2) (modified)"]}
+    (tmp_path / "ac_releases.yaml").write_text("ocsmart:\n  '848b5fc2': {tag: '2026.11', note: fork}\n")      # named later: the next run tags it, nothing read again
     assert provenance.update(tmp_path / "catalog", tmp_path / "reports") == (0, 1)
+    c = json.loads((tmp_path / "reports/provenance.json").read_text())["captures"]["venice_1"]
+    assert c["values"]["release"] == ["OC-SMART 2026.11 (modified)"] and c["releases"] == {"a.L2A.RRS.ocsmart.nc": "OC-SMART 2026.11 (modified)"}
+
+
+def test_release_names():
+    names = {"polymer": {"46e3bbab": {"tag": "2026.12"}}}
+    assert provenance.release_of("polymer", "v2 (46e3bbab); eoread 75d2918a", names) == "POLYMER 2026.12"
+    assert provenance.release_of("dps", "hypso 26.12.0 (fcea03ad)", names) == "DPS 26.12.0"
+    assert provenance.release_of("acolite", "git checkout (15d17319)", names) == "ACOLITE untagged (15d17319)"

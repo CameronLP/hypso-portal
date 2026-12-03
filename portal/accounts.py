@@ -587,10 +587,10 @@ class Accounts:
         with self._db() as db:
             rows = db.execute("SELECT s.*, u.name AS owner_name, p.edit FROM sets s JOIN users u ON u.id = s.owner LEFT JOIN set_people p ON p.collection = s.id AND p.user = ? "
                               "WHERE s.everyone = 1 OR s.owner = ? OR p.user IS NOT NULL ORDER BY s.name COLLATE NOCASE", (me, me)).fetchall()
-            out = []
+            out, fav = [], self._favourites_id(db, me)
             for r in rows:
                 mine = r["owner"] == me
-                out.append({"id": r["id"], "name": r["name"], "description": r["description"], "owner": r["owner_name"], "everyone": bool(r["everyone"]), "mine": mine,
+                out.append({"id": r["id"], "name": r["name"], "favourites": mine and r["id"] == fav, "description": r["description"], "owner": r["owner_name"], "everyone": bool(r["everyone"]), "mine": mine,
                             "edit": mine or bool(r["edit"]), "shared": r["edit"] is not None, "created": r["created"], "changed": r["changed"],
                             "captures": [x[0] for x in db.execute("SELECT capture FROM set_items WHERE collection = ? ORDER BY capture", (r["id"],))],
                             "people": [dict(x) for x in db.execute("SELECT u.name, p.edit FROM set_people p JOIN users u ON u.id = p.user WHERE p.collection = ? ORDER BY u.name", (r["id"],))] if mine else []})
@@ -633,6 +633,8 @@ class Accounts:
 
     def change_set(self, user: dict, data: dict) -> None:
         before, (name, text), everyone = self._my_set(user, data.get("id")), self._set_texts(data), bool(data.get("everyone"))
+        if before["favourites"] and name != self.FAVOURITES:
+            raise AccountError("Favourites keeps its name")
         if everyone and not before["everyone"] and not user["publishes"]:
             raise AccountError("you may not make datasets for everyone")
         with self._db() as db:
@@ -642,12 +644,18 @@ class Accounts:
 
     FAVOURITES = "Favourites"
 
+    def _favourites_id(self, db, owner: int) -> int | None:
+        """One's Favourites (the first own dataset of that name): it cannot be deleted or renamed."""
+        row = db.execute("SELECT id FROM sets WHERE owner = ? AND name = ? ORDER BY id LIMIT 1", (owner, self.FAVOURITES)).fetchone()
+        return row["id"] if row else None
+
     def favourites(self, user: dict, captures, on: bool) -> int | None:
         """The heart on a capture (TODO 64): its private dataset "Favourites", made at the first heart; also for people who may
         not make datasets otherwise. Returns the dataset's id (None when there is none and nothing was added)."""
         captures = self._set_captures(captures)
         with self._db() as db:
-            row = db.execute("SELECT id FROM sets WHERE owner = ? AND name = ? ORDER BY id LIMIT 1", (user["id"], self.FAVOURITES)).fetchone()
+            row = self._favourites_id(db, user["id"])
+            row = {"id": row} if row else None
             if row is None:
                 if not on:
                     return None
@@ -695,6 +703,8 @@ class Accounts:
         found = next((x for x in self.sets(user) if x["id"] == collection), None) if isinstance(collection, int) else None
         if found is None or not (found["mine"] or (user["role"] == "admin" and found["everyone"])):
             raise AccountError("no such dataset of yours")
+        if found["favourites"] or (not found["mine"] and found["name"] == self.FAVOURITES):
+            raise AccountError("Favourites cannot be deleted; take the hearts off its captures instead")
         with self._db() as db:
             self._drop_set(db, found["id"])
         if not found["mine"]:

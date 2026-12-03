@@ -1,5 +1,8 @@
 """A static copy of the portal, for any web server that only serves files: ``python -m portal.demo OUT [--analysis N] [--zip]``.
 
+``--view-only``: a copy only for looking at the library (no accounts, simulated or not; no basket, orders, requests, processing or
+downloads), for example for a university web space. ``--newest N``: only the N newest captures, for a smaller copy.
+
 Copied: the site, the catalog (processed captures only, without folders and checksums), the RGB pictures, the swath pictures, and
 the analysis (figures as WebP) of the N newest captures that have one. Not copied: products (NetCDF), CSV files, accounts, orders,
 requests, the list of captures on the servers. Accounts are simulated in the visitor's browser (``demo/demo.js``) with made-up people.
@@ -71,16 +74,27 @@ def copy_report(source: Path, target: Path) -> int:
     return done
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int) -> dict:
+VIEW_README = """HYPSO Data Portal, view-only copy
+================================
+A static copy for looking at the data library: Explore, Browse, Datasets, the pictures and analysis pages. No accounts, orders,
+requests or downloads. Open index.html through a web server (not by double-clicking the file); no PHP, database or other setup.
+"""
+
+
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0) -> dict:
     shutil.copytree(SITE, out)
     index = (out / "index.html").read_text()
     script = '<script src="app.js" type="module"></script>'
     if script not in index:
         raise SystemExit("index.html has changed: where is app.js loaded?")
-    (out / "index.html").write_text(index.replace("<title>", '<meta name="robots" content="noindex, nofollow">\n<title>', 1).replace(script, '<script src="demo.js"></script>\n' + script))
-    shutil.copyfile(DEMO, out / "demo.js")
+    first = '<script>window.hypsoView = true;</script>\n' if view_only else '<script src="demo.js"></script>\n'
+    (out / "index.html").write_text(index.replace("<title>", '<meta name="robots" content="noindex, nofollow">\n<title>', 1).replace(script, first + script))
+    if not view_only:
+        shutil.copyfile(DEMO, out / "demo.js")
     data = json.loads((catalog / "captures.json").read_text())
     captures = [c for c in data["captures"] if c["processed"]]
+    if newest:
+        captures = sorted(captures, key=lambda c: c["time"], reverse=True)[:newest]
     names = {c["name"] for c in captures}
     made, counts = [], {"captures": len(captures), "pictures": 0, "swaths": 0, "analysis": 0, "figures": 0}
     for c in sorted(captures, key=lambda c: c["time"], reverse=True):
@@ -126,8 +140,9 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int) -> dict:
     servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has
     for c in captures:
         servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])
-    write(out / "reports/server_captures.json", {"captures": servers})
-    (out / "README.txt").write_text(README.format(name=out.name))
+    if not view_only:
+        write(out / "reports/server_captures.json", {"captures": servers})
+    (out / "README.txt").write_text((VIEW_README + "\n" + README.split("\n", 3)[3] if view_only else README).format(name=out.name))
     for p in out.rglob("*"):
         p.chmod(0o755 if p.is_dir() else 0o644)
     out.chmod(0o755)
@@ -151,11 +166,13 @@ def main() -> None:
     parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
     parser.add_argument("--analysis", type=int, default=10, metavar="N", help="with the figures of the N newest captures that have them (default 10)")
     parser.add_argument("--zip", action="store_true", help="also OUT.zip")
+    parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")
+    parser.add_argument("--newest", type=int, default=0, metavar="N", help="only the N newest processed captures (default: all)")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
     if out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis)
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest)
     found = leaks(out)
     if found:
         sys.exit("private information in the copy, do not publish it:\n" + "\n".join(found))

@@ -15,6 +15,8 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
+from portal.variants import preferred, variants
+
 FILE, VERSION = "facts.json", 1
 ORDER = ("corrupted", "cloud", "land", "saturated")
 META = {"bands": "bands", "gsd_across": "gsd_across_m", "gsd_along": "gsd_along_m", "area": "area_km2", "exposure": "exposure_ms",
@@ -51,7 +53,10 @@ def _spread(values) -> dict | None:
 def facts_of(folder: Path, products) -> dict:
     """products: (file, level, group, method, label) of the folder."""
     out: dict = {"coverage": {}, "water": {}}
-    folder = Path(folder)
+    folder, found = Path(folder), variants(products)
+    products = preferred(products)
+    if found:                                    # the methods whose numbers come from a variant (unmasked ...)
+        out["variants"] = {m: lab for (lv, g, m), lab in found.items() if lv == "L2A"}
     l1c = next((f for f, level, _, _, label in products if level == "L1C" and not label), None) or next(f for f, level, *_ in products if level == "L1C")
     with netCDF4.Dataset(folder / l1c) as ds:
         v = ds["pixel_flags"]

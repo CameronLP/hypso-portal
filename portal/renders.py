@@ -17,6 +17,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
+from portal.variants import preferred, variants
 from portal.reports import report_dir
 from portal.swaths import FOLDER, _wavelengths, as_recorded, map_grid, on_map, save
 
@@ -33,6 +34,9 @@ FIELDS = {
     "rrs_490": ("Rrs 490 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 490), "sr⁻¹", False, 0, 0.015, "cividis"),
     "rrs_560": ("Rrs 560 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
     "rrs_665": ("Rrs 665 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 665), "sr⁻¹", False, 0, 0.01, "cividis"),
+    "rrs_560_polymer": ("Rrs 560 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
+    "rrs_560_acolite": ("Rrs 560 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
+    "chl_polymer": ("Chlorophyll-a (POLYMER)", "Water", "L2B", "BGC", "polymer", "chla", "mg m⁻³", True, 0.1, 30, "viridis"),
     "rhos_560_dps": ("Surface reflectance 560 nm, DPS", "Reflectance", "L2A", "RHOS", "dps", ("rhos", 560), "1", False, 0, 0.15, "cividis"),
     "rhos_560_machi": ("Surface reflectance 560 nm, MACHI", "Reflectance", "L2A", "RHOS", "machi", ("rhos", 560), "1", False, 0, 0.15, "cividis"),
     "aod_560": ("Aerosol optical depth, 560 nm", "Atmosphere and masks", "L2A", "RRS", "ocsmart", ("aod", 560), "1", False, 0, 0.5, "inferno"),
@@ -90,6 +94,7 @@ def values_of(ds, variable) -> np.ndarray | None:
 def make(folder: Path, target: Path, products) -> list[str]:
     """The fields that have a picture; products: (file, level, group, method, label)."""
     folder, done = Path(folder), []
+    products = preferred(products)
     l1c = next((f for f, level, _, _, label in products if level == "L1C" and not label), None)
     grid = map_grid(folder, folder / l1c) if l1c else None
     for file, level, group, method, label in products:
@@ -140,7 +145,9 @@ def update(catalog: Path, reports: Path, most: int = 0) -> tuple[int, int, int]:
         products = db.execute("SELECT file, level, grp, method, label, size, sha256 FROM products WHERE folder = ? AND file LIKE '%.nc' ORDER BY file", (folder,)).fetchall()
         mark = hashlib.sha256(json.dumps(products).encode()).hexdigest()[:16]
         old = known.get(capture)
-        if old and old["mark"] == mark and all((target / f"f_{k}.webp").is_file() for k in old["fields"]):
+        # fields added to FIELDS since (POLYMER, ACOLITE): tried once on captures that have their products
+        wanted = sorted(k for k, v in FIELDS.items() if any((p[1], p[2], p[3]) == (v[2], v[3], v[4]) for p in preferred([q[:5] for q in products])))
+        if old and old["mark"] == mark and set(wanted) <= set(old.get("tried", old["fields"])) and all((target / f"f_{k}.webp").is_file() for k in old["fields"]):
             out[capture], kept = old, kept + 1
             continue
         if (most and made >= most) or (Path(folder) / ".lock").exists():
@@ -148,7 +155,10 @@ def update(catalog: Path, reports: Path, most: int = 0) -> tuple[int, int, int]:
             if old:
                 out[capture] = old
             continue
-        out[capture] = {"mark": mark, "fields": make(folder, target, [p[:5] for p in products])}
+        made_keys = make(folder, target, [p[:5] for p in products])
+        found = variants([p[:5] for p in products])
+        labels = {k: found[(FIELDS[k][2], FIELDS[k][3], FIELDS[k][4])] for k in made_keys if k in FIELDS and (FIELDS[k][2], FIELDS[k][3], FIELDS[k][4]) in found}
+        out[capture] = {"mark": mark, "fields": made_keys, "tried": wanted, **({"variants": labels} if labels else {})}
         made += 1
         _write(path, {**{k: v for k, v in known.items() if k not in out}, **out})
     db.close()

@@ -597,3 +597,4 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 @media (max-width:900px) { .explorer[data-view=show] { padding-bottom:0; } .explorer[data-view=show] .center { height:calc(100dvh - 56px); } }
 @media (max-width:900px) { .capture-head { position:static; } .capture-head > .row, .capture-head > .row > .row { justify-content:flex-start; } .capture-head > .row > .row { flex-wrap:wrap; gap:.4rem; } .explorer[data-view=show] #full { display:none; } }
 .gcap.capoff { display:none; } .gcap.capshort #gsub, .gcap.capshort #gtags { display:none; }
+.badge.variant { background:#8a6d1a; text-transform:none; vertical-align:middle; font-size:.68rem; }

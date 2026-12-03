@@ -16,6 +16,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
+from portal.variants import preferred, variants
 from portal.reports import report_dir
 
 RGB_NM = (640.0, 560.0, 480.0)
@@ -124,6 +125,7 @@ def save(image: np.ndarray, path: Path) -> None:
 def make(folder: Path, target: Path, products) -> list[str]:
     """The product keys that have an image; products: (file, level, group, method, label)."""
     folder, done = Path(folder), []
+    products = preferred(products)
     l1c = next((f for f, level, _, _, label in products if level == "L1C" and not label), None)
     grid = map_grid(folder, folder / l1c) if l1c else None
     for file, level, group, method, _label in products:
@@ -167,7 +169,9 @@ def update(catalog: Path, reports: Path) -> tuple[int, int]:
             continue
         if (Path(folder) / ".lock").exists():
             continue
-        out[capture] = {"mark": mark, "products": make(folder, target, [p[:5] for p in products])}
+        made_keys = make(folder, target, [p[:5] for p in products])
+        labels = {f"l2a_{g.lower()}_{m}": lab for (lv, g, m), lab in variants([p[:5] for p in products]).items() if lv == "L2A" and g}
+        out[capture] = {"mark": mark, "products": made_keys, **({"variants": {k: v for k, v in labels.items() if k in made_keys}} if labels else {})}
         made += 1
         _write(path, out)
     db.close()

@@ -117,7 +117,7 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    table (site, time difference, method, release, window, quality), filters, and per matchup the spectra of HYPSO's methods,
    AERONET-OC (or another source) and PACE on one plot, the window on the RGB, and the scatter and statistics per band from
    hypso-calval-analysis. Reads hypso-calval's tables (see its TODO on where matchups are kept).
-39. **Downloads from a local disk, not the network mount** (for the public portal): either (a) staging: an order is copied by a
+39. **Downloads from a local disk, not the network mount** (PRIORITY, the user 2026-12-03: copy the ordered files from the mount to a local disk of the public web server, download from there, cleared after a time) (for the public portal): either (a) staging: an order is copied by a
    background job to a local disk of the public web server under an unguessable link (/dl/<token>/), the person is told when it
    is ready (inbox, e-mail), and orders are deleted after N days; limits per order and in all (100 captures ~30 GB); needed when
    the web server is another machine than the one with the mount; or (b) when the HTTPS proxy runs on aulus2: the portal checks
@@ -264,6 +264,22 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    (or at least two people). Explore, Filters, Ratings: a choice per aspect ("seen by users: glint" / "no glint"). Effort: a
    few hours (one column, chips in the rating panel, the tally, the filters); the list of aspects is the decision to make,
    and those that the automatic flags already measure (cloud %, corrupted lines) are better left to them.
+
+72. **Architecture** (the user, 2026-12-03): split the web server (static files, downloads) from a backend (API, accounts);
+   a way to start and control the pipeline from the portal, on the same machine or another; read the data files and the
+   databases from a network mount. To be designed together with 39 and 74.
+73. **A command to stop the server** (PRIORITY, the user, 2026-12-03; done 2026-12-03: `--stop` and `--status`, a PID file per port): `python -m portal.serve --stop` (or `portal stop`), which
+   finds the server by a PID file and ends it cleanly, instead of `fuser -k` on the port.
+74. **Scaling to thousands of captures** (the user, 2026-12-03): what grows with the captures and the analysis: `captures.json`
+   loaded whole by the browser (split or page it, or ask the API), the number of pictures per capture (perhaps limit which
+   products can be shown), the footprints drawn on the globe and map (a limit, or clustering and simplified outlines at low
+   zoom, vector tiles), and the databases (separate ones, or another engine, if they grow too large). Measure first with a
+   synthetic catalogue of 5000 captures.
+75. **Mobile view** (the user, 2026-12-03; first pass done 2026-12-03, checked at 390×844 with Playwright: the hamburger and Tools/Parts are separate drawers, Explore's captures and details a bottom sheet (peek, half, full; a capture chosen opens it half), the gallery fills the screen, the capture header scrolls away; more to do with use on a real phone): the capture details and the list as a drawer from the bottom, or a menu from the
+   right; the side bar button in Explore also opens the hamburger menu of the top bar and the reverse (each must open only
+   its own); and the usability on phones in general.
+76. **A view-only portal** (the user, 2026-12-03): a build of the portal without accounts, orders or requests: only browsing
+   and Explore (whether downloads stay is to be decided); a setting in the configuration, or a variant of the static demo.
 
 ## Public repository
 

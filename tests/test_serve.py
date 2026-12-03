@@ -118,3 +118,30 @@ def test_a_script_downloads_with_its_key(server, tmp_path):
     assert get(port, data, **{"X-Download-Key": key})[0] == 200
     assert get(port, "/catalog/captures.json", **{"X-Download-Key": key})[0] == 401
     s.shutdown()
+
+
+def test_stop_and_status(tmp_path):
+    import socket
+    import subprocess
+    import sys
+    import time as _time
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    (tmp_path / "catalog").mkdir()
+    common = ["--catalog", str(tmp_path / "catalog"), "--reports", str(tmp_path / "reports"), "--accounts", str(tmp_path / "p" / "a.sqlite"), "--port", str(port)]
+    run = lambda *more: subprocess.run([sys.executable, "-m", "portal.serve", *common, *more], capture_output=True, text=True, timeout=30)  # noqa: E731
+    assert run("--status").returncode == 1 and run("--stop").returncode == 1                  # nothing running
+    proc = subprocess.Popen([sys.executable, "-m", "portal.serve", *common], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        pid = tmp_path / "p" / f"serve-{port}.pid"
+        for _ in range(100):
+            if pid.exists():
+                break
+            _time.sleep(0.1)
+        assert run("--status").returncode == 0
+        done = run("--stop")
+        assert done.returncode == 0 and "stopped" in done.stdout
+        assert proc.wait(timeout=10) == 0 and not pid.exists()
+    finally:
+        proc.kill()

@@ -31,12 +31,14 @@ After an update of the site: reload the page with Ctrl+Shift+R; after an update 
 ### In the background (keeps running after the terminal closes)
 
     nohup setsid .venv/bin/python -m portal.serve > portal.log 2>&1 < /dev/null &   # start; the log in portal.log
-    ss -ltnp | grep 8123                                                          # is it running? (shows its pid)
-    fuser -k 8123/tcp                                                             # stop: whatever listens on port 8123
+    .venv/bin/python -m portal.serve --status                                     # is it running? (its pid)
+    .venv/bin/python -m portal.serve --stop                                       # stop it, and wait until it has ended
 
-Stop it by its port (use `-k 8124/tcp` and so on for another `--port`). Don't stop it with `pkill -f portal.serve`: that name also
-matches the other portal jobs (`portal.server_captures`, `portal.server_places`) and the shell that started them. To restart, stop
-it, then start it again.
+The server writes its process id to `serve-<port>.pid` next to the accounts database, and `--stop` ends the process named there
+(it finishes the requests it is answering first). Give `--stop` the same `--port` and `--accounts` as the server. To restart,
+stop it, then start it again. A server started by a version before `--stop` has no such file: stop that one with
+`fuser -k 8123/tcp`. Don't stop it with `pkill -f portal.serve`: that name also matches the other portal jobs
+(`portal.server_captures`, `portal.server_places`) and the shell that started them.
 
 ## What it shows, and what makes it
 

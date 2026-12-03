@@ -16,6 +16,7 @@ import json
 import mimetypes
 import os
 import re
+import signal
 import sqlite3
 import sys
 import threading
@@ -677,6 +678,39 @@ def restart_on_change() -> None:
             os.execv(sys.executable, [sys.executable, "-m", "portal.serve", *sys.argv[1:]])
 
 
+def pid_file(accounts: Path, port: int) -> Path:
+    """Where a running server writes its process id: next to the accounts database, one file per port."""
+    return accounts.expanduser().parent / f"serve-{port}.pid"
+
+
+def running(pid_path: Path) -> int | None:
+    """The process id of the server that wrote pid_path, if it still runs (and is a portal server, not a reused id)."""
+    try:
+        pid = int(pid_path.read_text().split()[0])
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except (OSError, ValueError, IndexError):
+        return None
+    return pid if b"portal.serve" in cmdline else None
+
+
+def stop(pid_path: Path, port: int, wait: float = 15) -> int:
+    pid = running(pid_path)
+    if pid is None:
+        pid_path.unlink(missing_ok=True)
+        print(f"no portal server found on port {port} (no {pid_path}, or its process has ended); one started by an older "
+              f"version has no such file: stop it with  fuser -k {port}/tcp", file=sys.stderr)
+        return 1
+    os.kill(pid, signal.SIGTERM)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if running(pid_path) != pid:
+            print(f"stopped the portal server on port {port} (pid {pid})")
+            return 0
+        time.sleep(0.2)
+    print(f"the server (pid {pid}) has not ended after {wait:.0f} s; end it with  kill -9 {pid}", file=sys.stderr)
+    return 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
@@ -688,7 +722,17 @@ def main(argv=None) -> int:
     parser.add_argument("--visitors", choices=("view", "download", "order"), default="order", help="what is possible without an account (requests never are)")
     parser.add_argument("--behind-https", action="store_true", help="a proxy in front of this serves https")
     parser.add_argument("--reload", action="store_true", help="start again when the server's code changes (development)")
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("--stop", action="store_true", help="stop the server running on --port (started with the same --accounts) and wait for it to end")
+    what.add_argument("--status", action="store_true", help="say whether a server runs on --port, and its process id")
     args = parser.parse_args(argv)
+    pid_path = pid_file(args.accounts, args.port)
+    if args.stop:
+        return stop(pid_path, args.port)
+    if args.status:
+        pid = running(pid_path)
+        print(f"running on port {args.port}, pid {pid}" if pid else f"not running on port {args.port} (as far as {pid_path} tells)")
+        return 0 if pid else 1
     if args.host not in ("127.0.0.1", "localhost", "::1") and not args.behind_https:
         parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
     server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors)
@@ -699,10 +743,19 @@ def main(argv=None) -> int:
     threading.Thread(target=server.RequestHandlerClass.jobs.schedule_forever, daemon=True).start()   # fetches set to run every so many hours
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    pid_path.write_text(f"{os.getpid()}\n")
+    # --stop sends SIGTERM: finish the requests being answered, then end (shutdown must come from another thread)
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        server.server_close()
+        if running(pid_path) == os.getpid():
+            pid_path.unlink(missing_ok=True)
+    print("stopped")
     return 0
 
 

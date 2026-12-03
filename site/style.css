@@ -577,3 +577,23 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 /* the slideshow: the credits (i) and the scale moved under the controls of the top right, in their flow, so they never overlap */
 .maplibregl-ctrl-top-right > .undertr { float:right; clear:both; position:static; margin:10px 10px 0 0; } .maplibregl-ctrl-top-right > .where-mouse.undertr { top:auto; right:auto; bottom:auto; left:auto; }
 .topbar > button, .topbar > .pair > button, .topbar .tools > button, .topbar .tools > .pair > button, .topbar .tools > details.cols > summary, .topbar .tools > .setmenu > summary, .topbar .tools > select { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; height:2.3rem; box-sizing:border-box; margin:0; padding-top:0; padding-bottom:0; line-height:1; vertical-align:middle; } .topbar .tools > details.cols > summary { padding-left:.7rem; padding-right:.7rem; border:1px solid var(--line); border-radius:6px; cursor:pointer; }
+.topbar .tools > details.cols { border:0; padding:0; background:none; box-shadow:none; }
+.drawerbtn, .grabber { display:none; }
+/* phones (TODO 75): the hamburger opens only the site's menu (body.menu), Tools and Parts only the page's side bar (body.drawer); the captures and details are a sheet at the bottom */
+@media (max-width:900px) {
+  .menu .side, .menu .filters { transform:translateX(calc(-100% - 1rem)); visibility:hidden; } .drawer .side, .drawer .filters { transform:none; visibility:visible; } .side, .filters { top:calc(56px + .4rem); }
+  .drawer #shade { display:block; position:fixed; inset:0; z-index:20; background:#0006; } .drawer { overflow:hidden; }
+  .drawerbtn { display:inline-flex; align-items:center; gap:.3rem; height:2.1rem; padding:0 .7rem; margin:0 0 .3rem; font-weight:600; }
+  .explorer { padding-bottom:3.6rem; } .explorer .center { height:calc(100dvh - 56px - 3.6rem); display:flex; flex-direction:column; } .explorer .center > .mapbox, .explorer[data-view=table] .mapbox, .explorer[data-view=show] .mapbox { flex:1; height:auto; min-height:0; }
+  .explorer .results, .explorer.no-results .results { display:flex; flex-direction:column; position:fixed; left:0; right:0; bottom:0; z-index:15; height:52dvh; padding:0 .7rem; background:var(--bg); border:1px solid var(--line); border-bottom:0; border-radius:14px 14px 0 0; box-shadow:0 -6px 24px #0005; overflow:hidden; transition:height .2s; }
+  .explorer .results.peek { height:3.6rem; } .explorer .results.full { height:calc(100dvh - 64px); } .explorer[data-view=show] .results { display:none; }
+  .explorer .results > #many, .explorer .results > #one { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding-bottom:1rem; } .explorer .results.peek > #many, .explorer .results.peek > #one { visibility:hidden; }
+  .grabber { display:flex; justify-content:center; align-items:center; flex:none; width:100%; height:1.1rem; padding:0; margin:0; border:0; background:none; } .grabber i { display:block; width:2.6rem; height:4px; border-radius:2px; background:var(--mute); opacity:.7; }
+  .explorer .results .modes { flex:none; position:static; margin:0 0 .4rem; } .explorer .results [data-hide=results] { display:none; } .results .modes { grid-template-columns:1fr 1fr; }
+  footer { padding-bottom:4rem; }
+}
+@media (prefers-reduced-motion: reduce) { .explorer .results { transition:none; } }
+.topbar .tools > details.cols > summary { background:var(--card); color:var(--ink); font-weight:400; } .topbar .tools > details.cols[open] > summary { border-color:var(--accent); }
+@media (max-width:900px) { .explorer[data-view=show] { padding-bottom:0; } .explorer[data-view=show] .center { height:calc(100dvh - 56px); } }
+@media (max-width:900px) { .capture-head { position:static; } .capture-head > .row, .capture-head > .row > .row { justify-content:flex-start; } .capture-head > .row > .row { flex-wrap:wrap; gap:.4rem; } .explorer[data-view=show] #full { display:none; } }
+.gcap.capoff { display:none; } .gcap.capshort #gsub, .gcap.capshort #gtags { display:none; }

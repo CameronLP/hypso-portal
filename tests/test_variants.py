@@ -1,4 +1,4 @@
-from portal.variants import preferred
+from portal.build.variants import preferred
 
 
 def test_plain_results_before_variants():
@@ -11,7 +11,7 @@ def test_plain_results_before_variants():
 
 
 def test_variants_are_recorded():
-    from portal.variants import variants
+    from portal.build.variants import variants
     p = [("a.L2A.RRS.ocsmart.nc", "L2A", "RRS", "ocsmart", None), ("a.L2A.RRS.ocsmart.unmasked.nc", "L2A", "RRS", "ocsmart", "unmasked"),
          ("a.L2A.RRS.polymer.unmasked.nc", "L2A", "RRS", "polymer", "unmasked")]
     assert variants(p) == {("L2A", "RRS", "polymer"): "unmasked"}

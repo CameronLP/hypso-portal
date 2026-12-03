@@ -1,6 +1,6 @@
 import json
 
-from portal.previews import preview
+from portal.common.previews import preview
 
 
 def test_preview_fetches_once_and_keeps(tmp_path):

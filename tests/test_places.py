@@ -1,7 +1,7 @@
 import json
 import sqlite3
 
-from portal import places
+from portal.build import places
 
 
 def test_names_are_locality_and_country():

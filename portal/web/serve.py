@@ -1,0 +1,780 @@
+"""Serve the website: ``python -m portal.serve --catalog ~/HYPSO/catalog``.
+
+Routes: ``/`` the site; ``/catalog/<file>.json`` the catalog's JSON; ``/files/<dataset>/<capture>/<file>`` a file that
+the catalog lists for that capture; ``/reports/<dataset>/<capture>/<file>`` its analysis (``page.json``
+and figures, made by ``python -m portal.reports``); ``/reports/available.json`` which
+captures have a report; ``/swaths/<dataset>/<capture>/<product>.webp`` their RGBs as recorded (``portal.swaths``). Nothing else on the disk can be reached: the file's place comes from the catalog,
+never from the address. Only this machine can connect unless ``--host`` says otherwise.
+
+Accounts (``portal.accounts``): ``/api/...``. Looking needs no account unless ``--require-login``. Another ``--host`` than this
+machine needs ``--behind-https``: passwords and sessions must not cross a network in the clear.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import re
+import signal
+import sqlite3
+import sys
+import threading
+import time
+from http.cookies import CookieError, SimpleCookie
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from portal.web.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, check_request, level
+from portal.web.own_places import OwnPlaces
+from portal.web.ratings import Ratings
+from portal.web.usage import KINDS, SETTINGS, OverAllocation, Usage
+from portal.common import config, security
+from portal.web import logs
+from portal.web.admin import Jobs, system
+from portal.common.previews import preview
+from portal.common.paths import MARKER, report_dir
+from portal.web.runs import Runs
+
+SITE = config.CODE / "site"
+CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
+REPORT_FILE = re.compile(r"[a-z_]+\.json")
+OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/
+mimetypes.add_type("image/webp", ".webp")
+
+
+_LOADED: dict = {}
+
+
+def load_json(path: Path):
+    """A JSON file, read again only when it changed."""
+    stamp = path.stat().st_mtime_ns
+    kept = _LOADED.get(path)
+    if not kept or kept[0] != stamp:
+        kept = _LOADED[path] = (stamp, json.loads(path.read_text()))
+    return kept[1]
+
+
+def catalog_datasets(catalog: Path) -> dict:
+    """{name: the visibility the catalog gives it} for the catalog's datasets."""
+    try:
+        return {d["name"]: d.get("visibility") or "" for d in load_json(Path(catalog) / "datasets.json")["datasets"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def footprints(catalog: Path) -> dict:
+    """{capture: footprint geometry} of the catalog."""
+    try:
+        return {(f.get("properties") or {}).get("name") or f.get("id"): f.get("geometry") for f in load_json(Path(catalog) / "footprints.json")["features"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def hidden_captures(catalog: Path, hidden: set) -> set:
+    """Captures that are only in hidden datasets."""
+    try:
+        captures = load_json(Path(catalog) / "captures.json")["captures"]
+    except (OSError, ValueError, KeyError):
+        return set()
+    return {c["name"] for c in captures if c.get("datasets") and all(d["dataset"] in hidden for d in c["datasets"])}
+
+
+def without_hidden(name: str, value, hidden: set, gone: set):
+    """A catalog or report JSON as someone sees it who may not see the hidden datasets: they and the captures only in
+    them left out, the hidden datasets taken off the other captures."""
+    if name == "datasets.json":
+        return {**value, "datasets": [d for d in value["datasets"] if d["name"] not in hidden]}
+    if name == "captures.json":
+        out = []
+        for c in value["captures"]:
+            if c["name"] in gone:
+                continue
+            kept = [d for d in c.get("datasets", []) if d["dataset"] not in hidden]
+            out.append({**c, "datasets": kept} if len(kept) != len(c.get("datasets", [])) else c)
+        return {**value, "captures": out}
+    if name == "footprints.json":
+        return {**value, "features": [f for f in value["features"]
+                                      if ((f.get("properties") or {}).get("name") or f.get("id")) not in gone]}
+    if name == "available.json":
+        return [x for x in value if x.split("/", 1)[0] not in hidden]
+    if isinstance(value, dict) and isinstance(value.get("captures"), dict):        # facts, places, renders, swaths, ...
+        return {**value, "captures": {k: v for k, v in value["captures"].items() if k not in gone}}
+    return value
+
+
+def find_file(catalog: Path, dataset: str, capture: str, name: str) -> Path | None:
+    """Where a listed file is; None when the catalog does not list it for this dataset's capture."""
+    with sqlite3.connect(f"file:{catalog / 'catalog.sqlite'}?mode=ro", uri=True) as db:
+        row = db.execute("SELECT p.folder FROM products p JOIN dataset_captures d ON d.folder = p.folder "
+                         "WHERE d.dataset = ? AND d.capture = ? AND p.file = ?", (dataset, capture, name)).fetchone()
+    db.close()
+    if row is None:
+        return None
+    path = Path(row[0]) / name
+    return path if path.is_file() else None
+
+
+def find_report(catalog: Path, reports: Path, dataset: str, capture: str, name: str) -> Path | None:
+    """A file of the analysis of a catalogued capture."""
+    db = sqlite3.connect(f"file:{catalog / 'catalog.sqlite'}?mode=ro", uri=True)
+    row = db.execute("SELECT folder FROM dataset_captures WHERE dataset = ? AND capture = ?", (dataset, capture)).fetchone()
+    db.close()
+    base = row and report_dir(reports, row[0], capture)
+    if not base:
+        return None
+    path = (base / name).resolve()
+    return path if path.is_relative_to(base.resolve()) and path.is_file() else None
+
+
+def available_reports(catalog: Path, reports: Path) -> list[str]:
+    """``dataset/capture`` of every catalogued capture that has a report."""
+    db = sqlite3.connect(f"file:{catalog / 'catalog.sqlite'}?mode=ro", uri=True)
+    rows = db.execute("SELECT dataset, capture, folder FROM dataset_captures ORDER BY dataset, capture").fetchall()
+    db.close()
+    made = {p.parent for p in reports.glob(f"*/*/{MARKER}")}
+    return [f"{d}/{c}" for d, c, folder in rows if report_dir(reports, folder, c) in made]
+
+
+def known_captures(reports: Path):
+    """known(satellite, name) from the list of portal.server_captures; None without a list (nothing is checked then)."""
+    try:
+        lists = {k: set(v) for k, v in json.loads((reports / "server_captures.json").read_text())["captures"].items()}
+    except (OSError, ValueError, KeyError):
+        return None
+    return lambda satellite, name: name in lists.get(satellite, ())
+
+
+class Handler(SimpleHTTPRequestHandler):
+    catalog: Path
+    reports: Path
+    accounts: Accounts
+    jobs: Jobs
+    runs: Runs
+    root: Path
+    require_login: bool = False
+    visitors: str = "order"
+    secure: bool = False
+    protocol_version = "HTTP/1.1"
+
+    def do_HEAD(self):
+        self.respond(body=False)
+
+    def do_GET(self):
+        self.respond(body=True)
+
+    def respond(self, body: bool):
+        parts = [unquote(p) for p in urlsplit(self.path).path.split("/") if p]
+        path = None
+        if parts == ["api", "health"]:                                   # for a proxy or a container: is it up, can it read
+            ok = {"catalog": (self.catalog / "captures.json").is_file(), "accounts": self.accounts.healthy()}
+            self.send_json({"ok": all(ok.values()), **ok}, body, 200 if all(ok.values()) else 503)
+            return
+        if parts == ["api", "me"]:
+            user = self.user()
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
+                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited()}, body)
+            return
+        if parts[:2] == ["api", "admin"]:
+            user = self.user()
+            if not user or user["role"] != "admin":
+                self.send_json({"error": "only admins"}, body, 403 if user else 401)
+            elif parts == ["api", "admin"]:
+                a = self.accounts
+                self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "permissions": PERMISSIONS, "presets": PRESETS, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
+                                "system": system(self.root, self.catalog, self.reports)}, body)
+            elif parts == ["api", "admin", "usage"]:
+                u = self.usage
+                self.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS}, body)
+            elif parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
+                self.send_json(self.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(self.root)[:20000], body)   # the newest; the rest stays in the files
+            elif parts[:3] == ["api", "admin", "log"] and len(parts) == 5 and (text := logs.read(self.root, parts[3], parts[4])) is not None:
+                self.send_json({"text": text}, body)
+            else:
+                self.send_json({"error": "no such page"}, body, 404)
+            return
+        if parts[:2] == ["api", "ratings"] and len(parts) in (2, 3):         # ratings of everyone (averages), one's own and one's favourites
+            user = self.user()
+            if self.require_login and not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            gone = self.gone_for(user)
+            if len(parts) == 3:
+                if parts[2] in gone or parts[2] not in self.capture_names():
+                    self.send_json({"error": "no such capture"}, body, 404)
+                else:
+                    self.send_json(self.ratings.of(parts[2], user), body)
+                return
+            mine = self.ratings.mine(user) if user else {}
+            self.send_json({"ratings": self.ratings.summary(gone), "mine": {k: v for k, v in mine.items() if k not in gone}}, body)
+            return
+        if parts == ["api", "places"]:
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+            else:
+                self.send_json({"places": self.places.list(user)}, body)
+            return
+        if parts == ["api", "usage"]:
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+            else:
+                u = self.usage
+                self.send_json({**u.allowance(user), "lines": u.lines(user["name"], limit=200), "kinds": KINDS}, body)
+            return
+        if parts == ["api", "sets"]:
+            user = self.user()
+            blocked = self.require_login and not user
+            self.send_json({"error": "sign in first"} if blocked else self.accounts.sets(user), body, 401 if blocked else 200)
+            return
+        if parts == ["api", "decide"]:
+            user = self.user()
+            allowed = bool(user and (user["approves"] or user["role"] == "admin"))
+            self.send_json(self.runs.with_progress(self.accounts.to_decide(user)) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
+            return
+        if parts in (["api", "orders"], ["api", "requests"], ["api", "inbox"], ["api", "profile"], ["api", "my_data"]):
+            user = self.user()
+            self.send_json((self.runs.with_progress if parts[1] == "requests" else list if parts[1] != "profile" and parts[1] != "my_data" else dict)(getattr(self.accounts, parts[1])(user)) if user else {"error": "sign in first"}, body, 200 if user else 401)
+            return
+        if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user() and not self.key_opens(parts):
+            self.send_json({"error": "sign in first"}, body, 401)
+            return
+        # datasets shown to admins only (until an admin shows them): for everyone else they and their captures are not there
+        hidden = self.accounts.hidden_datasets(self.user(), catalog_datasets(self.catalog)) if parts[:1] in (["catalog"], ["files"], ["reports"], ["swaths"]) else set()
+        if hidden:
+            gone = hidden_captures(self.catalog, hidden)
+            if (parts[:1] in (["files"], ["swaths"]) or (parts[:1] == ["reports"] and len(parts) >= 4)) and len(parts) >= 4 and (parts[1] in hidden or parts[2] in gone):
+                self.send_error(404)
+                return
+            if parts == ["reports", "available.json"]:
+                self.send_json(without_hidden("available.json", available_reports(self.catalog, self.reports), hidden, gone), body)
+                return
+            if (parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES) or (len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1])):
+                source = (self.catalog if parts[0] == "catalog" else self.reports) / parts[1]
+                if not source.is_file():
+                    self.send_error(404)
+                    return
+                self.send_json(without_hidden(parts[1], load_json(source), hidden, gone), body)
+                return
+        if parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES:
+            path = self.catalog / parts[1]
+        elif parts[:1] == ["files"] and len(parts) >= 4:
+            path = find_file(self.catalog, parts[1], parts[2], "/".join(parts[3:]))
+        elif parts[:2] == ["api", "preview"] and len(parts) == 5:                # a capture on the servers: for people who may request
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            path = preview(self.reports, parts[2], parts[3], parts[4], known_captures(self.reports))
+        elif parts == ["reports", "available.json"]:
+            self.send_json(available_reports(self.catalog, self.reports), body)
+            return
+        elif len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1]):
+            path = self.reports / parts[1]
+        elif parts[:1] == ["swaths"] and len(parts) == 4:
+            path = find_report(self.catalog, self.reports / "swaths", parts[1], parts[2], parts[3])
+        elif parts[:1] == ["reports"] and len(parts) >= 4:
+            path = find_report(self.catalog, self.reports, parts[1], parts[2], "/".join(parts[3:]))
+        elif not parts:
+            path = SITE / "index.html"
+        elif parts[0] not in ("catalog", "files", "reports", "swaths", "api") and ".." not in parts:
+            path = (SITE / Path(*parts)).resolve()
+            path = path if path.is_relative_to(SITE) else None
+        if path is None or not path.is_file():
+            self.send_error(404)
+            return
+        # view only: pictures and pages, no data files
+        if parts and ((parts[0] == "files" and not parts[3:4] == ["images"]) or (parts[0] in ("reports", "swaths") and path.suffix not in (".png", ".webp", ".jpg", ".svg", ".json", ".html"))) and self.may(self.user()) == "view" and not self.key_opens(parts):
+            self.send_json({"error": "your account can view but not download"}, body, 403)
+            return
+        size = path.stat().st_size
+        metered = parts[:1] == ["files"] and len(parts) >= 4 and parts[3:4] != ["images"]           # data files, not pictures
+        payer = (self.user() or self.accounts.key_owner(self.headers.get("X-Download-Key"), parts[2])) if metered else None
+        if metered and urlsplit(self.path).query == "check":      # the site asks first, when a download quota is set
+            try:
+                self.usage.check_download(payer, size)
+                self.send_json({"ok": True, "size": size}, body)
+            except AccountError as error:
+                self.send_json({"error": str(error)}, body, 402)
+            return
+        start, end, status = 0, size - 1, 200
+        match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if match and (match[1] or match[2]):                       # downloads can go on after an interruption
+            start = int(match[1]) if match[1] else max(0, size - int(match[2]))
+            end = min(int(match[2]), size - 1) if match[1] and match[2] else size - 1
+            status = 206
+            if start > end:
+                self.send_error(416)
+                return
+        if metered and body:
+            try:
+                self.usage.check_download(payer, end - start + 1)
+            except AccountError as error:
+                self.send_json({"error": str(error)}, body, 402)
+                return
+        self.send_response(status)
+        self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "max-age=3600" if "vendor" in parts or path.suffix in (".webp", ".png") else "no-cache")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if path.suffix == ".nc":
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+        self.end_headers()
+        if not body:
+            return
+        sent = 0
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0 and (block := f.read(min(left, 1 << 20))):
+                    self.wfile.write(block)
+                    left -= len(block)
+                    sent += len(block)
+        finally:
+            if metered and sent:                       # what went out, also when the download broke off
+                try:
+                    self.usage.charge_download(payer["name"] if payer else "(visitor)", "/".join(parts[1:]), parts[2], sent)
+                except sqlite3.Error as error:
+                    print(f"usage: {error}", file=sys.stderr)
+
+    # ---- accounts
+    def token(self) -> str | None:
+        try:
+            morsel = SimpleCookie(self.headers.get("Cookie", "")).get("session")
+        except CookieError:
+            return None
+        return morsel.value if morsel else None
+
+    def user(self):
+        return self.accounts.user(self.token())
+
+    def key_opens(self, parts) -> bool:
+        """A script's download key, in a header, for a file of one of its captures."""
+        return len(parts) >= 4 and parts[0] == "files" and self.accounts.key_opens(self.headers.get("X-Download-Key"), parts[2])
+
+    def may(self, user) -> str:
+        return level(user["permissions"]) if user else self.visitors
+
+    def cookie(self, token: str | None) -> str:
+        age = 30 * 86400 if token else 0
+        return f"session={token or ''}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict" + ("; Secure" if self.secure else "")
+
+    def do_POST(self):
+        """/api/<action> with a JSON body; only from this site's own pages."""
+        action = urlsplit(self.path).path.removeprefix("/api/")
+        origin, host = self.headers.get("Origin"), self.headers.get("Host")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 <= length <= 1 << 20:
+            self.close_connection = True
+            self.send_json({"error": "too large"}, True, 413)
+            return
+        raw = self.rfile.read(length)
+        if origin is None or urlsplit(origin).netloc != host or not self.headers.get("Content-Type", "").startswith("application/json"):
+            self.send_json({"error": "not from this site"}, True, 403)
+            return
+        try:
+            data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
+            self.send_json({"error": "not JSON"}, True, 400)
+            return
+        word = lambda k: data[k] if isinstance(data.get(k), str) else ""  # noqa: E731
+        user, a = self.user(), self.accounts
+        try:
+            if action == "login":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.login(word("name"), word("password"), self.address())))
+            elif action == "join":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.join(word("token"), word("password"))))
+            elif action == "logout":
+                if self.token():
+                    a.logout(self.token(), bool(data.get("everywhere")))
+                self.send_json({"ok": True}, True, cookie=self.cookie(None))
+            elif action == "ask_account":
+                a.ask_account(user, data, self.address())
+                self.send_json({"ok": True}, True)
+            elif action.startswith("admin/"):
+                if user is None or user["role"] != "admin":
+                    self.send_json({"error": "only admins"}, True, 403 if user else 401)
+                elif action == "admin/prune":                       # delete older entries now, once
+                    days = data.get("days")
+                    if not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 3650:
+                        raise AccountError("days from 1 to 3650")
+                    what = word("what")
+                    if what == "jobs":
+                        n = logs.purge(self.root, days)
+                    elif what in ("user", "admin"):
+                        n = a.prune(what, days)
+                    else:
+                        raise AccountError("no such log")
+                    a.note(user["name"], "prune log", f"{what} older than {days} days: {n}")
+                    self.send_json({"deleted": n}, True)
+                elif action in ("admin/usage_settings", "admin/usage_limits"):
+                    u, what = self.usage, action.removeprefix("admin/")
+                    if what == "usage_settings":
+                        detail = ", ".join(f"{k} {v}" for k, v in u.set_settings(data).items())
+                    else:
+                        u.set_limits(word("name"), data)
+                        detail = f"{word('name')}: {data.get('quota_process_units')} units, {data.get('quota_download_gb')} GB"
+                    a.note(user["name"], what.replace("_", " "), detail)
+                    self.send_json({"ok": True}, True)
+                elif action == "admin/run":
+                    reason = self.jobs.start(word("job"))
+                    if reason:
+                        raise AccountError(reason)
+                    a.note(user["name"], "run", word("job"))
+                    self.send_json({"ok": True}, True)
+                else:
+                    self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set"):
+                self.send_json({"error": "no such action"}, True, 404)
+            elif user is None:
+                self.send_json({"error": "sign in first"}, True, 401)
+            elif action == "password":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.change_password(user, word("old"), word("new"))))
+            elif action == "orders":
+                self.send_json({"id": a.save_order(user, data.get("name"), data.get("items"), data.get("kinds"))}, True)
+            elif action == "orders/place":
+                a.place_order(user, data.get("items"), data.get("kinds"))
+                self.send_json({"ok": True, "limits": a.order_limits(user), "key": a.download_key(user, data["items"])}, True)
+            elif action == "orders/key":                               # the script of one capture
+                if not isinstance(data.get("items"), list) or len(data["items"]) != 1 or not isinstance(data["items"][0], str):
+                    raise AccountError("one capture")
+                self.send_json({"key": a.download_key(user, data["items"])}, True)
+            elif action == "requests":
+                self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
+            elif action == "seen":
+                a.seen(user)
+                self.send_json({"ok": True}, True)
+            elif action == "sets/add":
+                self.send_json({"id": a.add_set(user, data)}, True)
+            elif action == "sets/delete":
+                a.delete_set(user, data.get("id"))
+                self.send_json({"ok": True}, True)
+            elif action in ("sets/change", "sets/items", "sets/share"):
+                {"sets/change": a.change_set, "sets/items": a.set_items, "sets/share": a.share_set}[action](user, data)
+                self.send_json({"ok": True}, True)
+            elif action in ("profile", "settings"):
+                (a.set_profile if action == "profile" else a.set_settings)(user, data)
+                self.send_json({"ok": True}, True)
+            elif action == "delete_me":
+                a.delete_me(user, word("password"))
+                self.send_json({"ok": True}, True, cookie=self.cookie(None))
+            elif action in ("inbox/read", "inbox/delete"):
+                (a.read_messages if action == "inbox/read" else a.delete_messages)(user, data["id"] if isinstance(data.get("id"), int) else None)
+                self.send_json({"ok": True}, True)
+            elif action == "decide":
+                a.decide(user, data.get("id"), data.get("approve"), data.get("note", ""))
+                told = None
+                if data.get("approve") and data.get("start") in ("now", "queue"):      # the approval stands also when the start fails
+                    try:
+                        self.start_request(user, data["id"], data["start"])
+                    except AccountError as error:
+                        told = f"Approved, but not started: {error}"
+                self.send_json({"ok": True, "told": told}, True)
+            elif action == "ratings/set":
+                self.ratings.rate(user, data.get("capture"), data.get("stars"), data.get("note", ""), self.capture_names() - self.gone_for(user))
+                self.send_json(self.ratings.of(data["capture"], user), True)
+            elif action == "favourites/set":
+                known = self.capture_names() - self.gone_for(user)
+                names = [c for c in data.get("captures", []) if c in known] if isinstance(data.get("captures"), list) else data.get("captures")
+                self.send_json({"ok": True, "id": self.accounts.favourites(user, names, data.get("on") is True)}, True)
+            elif action == "places/add":                              # one place, or several (an import: {"places": [...]})
+                many = data.get("places")
+                ids = self.places.add_many(user, many, self.seen_here(user)) if many is not None else self.places.add(user, data, self.seen_here(user))
+                self.send_json({"id": ids}, True)
+            elif action == "places/change":
+                self.places.change(user, data, self.seen_here(user))
+                self.send_json({"ok": True}, True)
+            elif action == "places/delete":
+                self.places.delete(user, data.get("id"))
+                self.send_json({"ok": True}, True)
+            elif action == "process":
+                self.send_json(self.process_directly(user, data), True)
+            elif action == "requests/start":
+                self.start_request(user, data.get("id"), word("mode"), data.get("over") is True)
+                self.send_json({"ok": True}, True)
+            elif action == "requests/cancel":
+                if not a.may_start(user, a.request(data.get("id"))):
+                    raise AccountError("you may not do this")
+                self.runs.cancel(data["id"])
+                a.note(user["name"], "cancel", str(data["id"]))
+                self.runs.follow()
+                self.send_json({"ok": True}, True)
+            elif action == "requests/edit":
+                a.edit_request(user, data.get("id"), data.get("data"), known_captures(self.reports))
+                self.send_json({"ok": True}, True)
+            elif action == "requests/withdraw":
+                a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
+                self.send_json({"ok": True}, True)
+            elif action == "requests/delete":
+                a.delete_request(user, data.get("id"))
+                self.send_json({"ok": True}, True)
+            else:
+                a.delete_order(user, data.get("id") if isinstance(data.get("id"), int) else -1)
+                self.send_json({"ok": True}, True)
+            self.record(action, user, data)
+        except AccountError as error:
+            if action == "login":
+                self.record("failed sign-in", next(({"name": u["name"]} for u in a.users() if u["name"] == word("name").strip().lower()), {"name": "(unknown name)"}), {})
+            self.send_json({"error": str(error), **({"over": True} if isinstance(error, OverAllocation) else {})}, True, 400)
+
+    def record(self, action: str, user, data: dict) -> None:
+        """What was done, for the log: names and numbers, never what was written."""
+        n = lambda k: len(data[k]) if isinstance(data.get(k), list) else 0  # noqa: E731
+        what = {"login": ("sign in", ""), "failed sign-in": ("failed sign-in", ""), "join": ("password set by invitation", ""), "logout": ("sign out", "everywhere" if data.get("everywhere") else ""),
+                "password": ("password changed", ""), "orders": ("order saved", f"{n('items')} captures"), "orders/place": ("order taken out", f"{n('items')} captures"), "orders/delete": ("order deleted", ""),
+                "requests": ("request made", str(data.get("kind"))), "requests/withdraw": ("request withdrawn", str(data.get("id"))), "requests/delete": ("request removed", str(data.get("id"))),
+                "process": ("processing started directly", f"{len(data['data']['captures']) if isinstance(data.get('data'), dict) and isinstance(data['data'].get('captures'), list) else 0} captures"), "ask_account": ("account or role requested", ""),
+                "sets/add": ("dataset made", f"{n('captures')} captures"), "sets/change": ("dataset changed", str(data.get("id"))), "sets/items": ("dataset changed", f"{data.get('id')}: {n('add')} added, {n('remove')} removed"),
+                "sets/share": ("dataset no longer shared" if data.get("off") else "dataset shared", f"{data.get('id')} with {data.get('user')}"), "sets/delete": ("dataset deleted", str(data.get("id"))),
+                "profile": ("profile changed", ""), "settings": ("settings changed", "")}.get(action)
+        if what:
+            name = data["name"].strip().lower()[:32] if action == "login" else user["name"] if user else "(visitor)"
+            try:
+                self.accounts.act(name, *what)
+            except sqlite3.Error as error:                             # the action itself is done
+                print(f"log: {error}", file=sys.stderr)
+
+    def start_request(self, user: dict, number, mode: str, over: bool = False) -> None:
+        """over: who approves starts it although it is over its person's allocation (they were asked); never one's own."""
+        if mode not in ("now", "queue"):
+            raise AccountError("start: now or queue")
+        request, before = self.accounts.claim_start(user, number, mode)
+        units, captures = self.runs.units(request)
+        asker, forced = self.accounts.person(request["user"]), False
+        try:
+            if asker is not None:
+                try:
+                    self.usage.check_process(asker, units)
+                except OverAllocation:
+                    if not over or asker["name"] == user["name"]:
+                        raise
+                    forced = True
+            self.runs.start(request, mode)
+        except Exception:
+            self.accounts.unclaim(number, before)
+            raise
+        self.usage.charge_process(request["user"], units, captures, f"request {request['id']}", user["name"])
+        self.accounts.note(user["name"], f"start {mode}" + (" over the allocation" if forced else ""), str(number))
+
+    def process_directly(self, user: dict, data: dict) -> dict:
+        """Permission process: the captures are processed at once, as a request done by their person. Over their allocation it
+        becomes an ordinary request for who approves (then a reason is needed)."""
+        mode, wanted = data.get("mode", "queue"), data.get("data")
+        if mode not in ("now", "queue"):
+            raise AccountError("start: now or queue")
+        if "process" not in user["permissions"]:
+            raise AccountError("your account cannot process directly: send a request")
+        if not isinstance(wanted, dict):
+            raise AccountError("not a request")
+        known = known_captures(self.reports)
+        clean = check_request("processing", {**wanted, "reason": "-"}, known)      # checked here for the units; the reason is optional
+        if not clean["mask"]:
+            raise AccountError("unmasked processing needs a profile of its own: send a request")
+        units, _ = self.runs.units({"data": clean})
+        try:
+            self.usage.check_process(user, units)
+        except OverAllocation as over:
+            if not str(wanted.get("reason") or "").strip():
+                raise AccountError(f"{over}. It can be sent as a request for an approver: please say what it is for") from None
+            return {"id": self.accounts.add_request(user, "processing", wanted, known, over=str(over)), "request": True, "why": str(over)}
+        number = self.accounts.add_direct(user, wanted, known)
+        try:
+            self.start_request(user, number, mode)
+        except AccountError as error:                     # kept as their own, approved: they can start it again from their requests
+            return {"id": number, "started": False, "why": str(error)}
+        return {"id": number, "started": mode}
+
+    def capture_names(self) -> set:
+        try:
+            return {c["name"] for c in load_json(Path(self.catalog) / "captures.json")["captures"]}
+        except (OSError, ValueError, KeyError):
+            return set()
+
+    def gone_for(self, user) -> set:
+        """The captures this person (or a visitor) may not see: only in hidden datasets."""
+        hidden = self.accounts.hidden_datasets(user, catalog_datasets(self.catalog))
+        return hidden_captures(self.catalog, hidden) if hidden else set()
+
+    def seen_here(self, user: dict) -> dict:
+        """{capture: footprint} of what this person sees in the catalog now."""
+        gone = hidden_captures(self.catalog, self.accounts.hidden_datasets(user, catalog_datasets(self.catalog)))
+        return {k: v for k, v in footprints(self.catalog).items() if k not in gone}
+
+    def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
+        data = json.dumps(value).encode()
+        self.send_response(status)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        if body:
+            self.wfile.write(data)
+
+    def address(self) -> str:
+        """The visitor's address, for the limits on sign-in and account requests. Behind the proxy (--behind-https) the
+        connection comes from the proxy: then the last entry of X-Forwarded-For, the one the proxy added (earlier entries
+        come from the visitor and prove nothing). Empty when unknown: then only the per-name limit applies."""
+        if not self.secure:
+            return self.client_address[0]
+        return self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()[:64]
+
+    def end_headers(self):
+        for key, value in security.HEADERS:                          # on every answer, errors too
+            self.send_header(key, value)
+        super().end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path | None = None,
+                accounts: Path | None = None, require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order") -> ThreadingHTTPServer:
+    catalog, reports = Path(catalog).expanduser(), Path(reports or config.reports()).expanduser()
+    accounts = Path(accounts or config.accounts()).expanduser()
+    root = reports.parent
+    tree = tree or config.tree()
+    jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
+    usage, places, ratings = Usage(people), OwnPlaces(people), Ratings(people)
+    jobs.setting = people.option                                       # how often and how fast the capture servers are asked
+    handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people, usage),
+                   "accounts": people, "usage": usage, "places": places, "ratings": ratings, "require_login": require_login, "secure": secure, "visitors": visitors})
+    return ThreadingHTTPServer((host, port), handler)
+
+
+def keep_clean(people: Accounts, root: Path, pause: float = 3600) -> None:
+    """Every hour: delete what is older than the admins have set."""
+    while True:
+        try:
+            people.purge()
+            logs.purge(root, people.option("log_job_days"))
+        except (OSError, sqlite3.Error) as error:
+            print(f"clean-up: {error}", file=sys.stderr)
+        time.sleep(pause)
+
+
+def watch_places(handler, pause: float = 300) -> None:
+    """When the catalog's footprints change: tell the people of watched places about new captures there."""
+    last = None
+    while True:
+        try:
+            stamp = (handler.catalog / "footprints.json").stat().st_mtime_ns
+            if stamp != last:
+                people = handler.accounts
+                hidden = lambda user: hidden_captures(handler.catalog, people.hidden_datasets(user, catalog_datasets(handler.catalog)))  # noqa: E731
+                handler.places.watch(footprints(handler.catalog), hidden)
+                last = stamp
+        except (OSError, sqlite3.Error) as error:
+            print(f"watching places: {error}", file=sys.stderr)
+        time.sleep(pause)
+
+
+def restart_on_change() -> None:
+    here = Path(__file__).resolve().parents[1]                         # all of portal/: web, common, build
+    stamp = lambda: {p: p.stat().st_mtime for p in here.rglob("*.py")}  # noqa: E731
+    first = stamp()
+    while True:
+        time.sleep(1)
+        try:
+            changed = stamp() != first
+        except OSError:
+            continue
+        if changed:
+            time.sleep(0.5)
+            os.execv(sys.executable, [sys.executable, "-m", "portal.serve", *sys.argv[1:]])
+
+
+def pid_file(accounts: Path, port: int) -> Path:
+    """Where a running server writes its process id: next to the accounts database, one file per port."""
+    return accounts.expanduser().parent / f"serve-{port}.pid"
+
+
+def running(pid_path: Path) -> int | None:
+    """The process id of the server that wrote pid_path, if it still runs (and is a portal server, not a reused id)."""
+    try:
+        pid = int(pid_path.read_text().split()[0])
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except (OSError, ValueError, IndexError):
+        return None
+    return pid if b"portal.serve" in cmdline else None
+
+
+def stop(pid_path: Path, port: int, wait: float = 15) -> int:
+    pid = running(pid_path)
+    if pid is None:
+        pid_path.unlink(missing_ok=True)
+        print(f"no portal server found on port {port} (no {pid_path}, or its process has ended); one started by an older "
+              f"version has no such file: stop it with  fuser -k {port}/tcp", file=sys.stderr)
+        return 1
+    os.kill(pid, signal.SIGTERM)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if running(pid_path) != pid:
+            print(f"stopped the portal server on port {port} (pid {pid})")
+            return 0
+        time.sleep(0.2)
+    print(f"the server (pid {pid}) has not ended after {wait:.0f} s; end it with  kill -9 {pid}", file=sys.stderr)
+    return 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
+    parser.add_argument("--host", default=os.environ.get("HYPSO_PORTAL_HOST") or "127.0.0.1", help="default: $HYPSO_PORTAL_HOST, else this machine only")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("HYPSO_PORTAL_PORT") or 8123), help="default: $HYPSO_PORTAL_PORT, else 8123")
+    parser.add_argument("--accounts", type=Path, default=config.accounts())
+    parser.add_argument("--require-login", action="store_true", help="nothing is shown without an account")
+    parser.add_argument("--visitors", choices=("view", "download", "order"), default="order", help="what is possible without an account (requests never are)")
+    parser.add_argument("--behind-https", action="store_true", help="a proxy in front of this serves https")
+    parser.add_argument("--reload", action="store_true", help="start again when the server's code changes (development)")
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("--stop", action="store_true", help="stop the server running on --port (started with the same --accounts) and wait for it to end")
+    what.add_argument("--status", action="store_true", help="say whether a server runs on --port, and its process id")
+    args = parser.parse_args(argv)
+    pid_path = pid_file(args.accounts, args.port)
+    if args.stop:
+        return stop(pid_path, args.port)
+    if args.status:
+        pid = running(pid_path)
+        print(f"running on port {args.port}, pid {pid}" if pid else f"not running on port {args.port} (as far as {pid_path} tells)")
+        return 0 if pid else 1
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not args.behind_https:
+        parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
+    server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors)
+    print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
+    threading.Thread(target=server.RequestHandlerClass.runs.follow_forever, daemon=True).start()
+    threading.Thread(target=keep_clean, args=(server.RequestHandlerClass.accounts, server.RequestHandlerClass.root), daemon=True).start()
+    threading.Thread(target=watch_places, args=(server.RequestHandlerClass,), daemon=True).start()
+    threading.Thread(target=server.RequestHandlerClass.jobs.schedule_forever, daemon=True).start()   # fetches set to run every so many hours
+    if args.reload:
+        threading.Thread(target=restart_on_change, daemon=True).start()
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    pid_path.write_text(f"{os.getpid()}\n")
+    # --stop sends SIGTERM: finish the requests being answered, then end (shutdown must come from another thread)
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        if running(pid_path) == os.getpid():
+            pid_path.unlink(missing_ok=True)
+    print("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,8 +1,8 @@
 import re
 from pathlib import Path
 
-from portal import config, security
-from portal.serve import Handler
+from portal.common import config, security
+from portal.web.serve import Handler
 from tests.test_serve import get, server  # noqa: F401  (the fixture)
 
 SITE = Path(__file__).resolve().parents[1] / "site"

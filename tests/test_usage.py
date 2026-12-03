@@ -4,9 +4,9 @@ import time
 
 import pytest
 
-from portal.accounts import AccountError, Accounts
-from portal.serve import make_server
-from portal.usage import GB, OverAllocation, Usage
+from portal.web.accounts import AccountError, Accounts
+from portal.web.serve import make_server
+from portal.web.usage import GB, OverAllocation, Usage
 from test_serve import get, server  # noqa: F401  (the server fixture: one capture with a 100-byte data file)
 
 

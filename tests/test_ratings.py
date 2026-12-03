@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from portal.accounts import AccountError, Accounts
-from portal.ratings import Ratings
+from portal.web.accounts import AccountError, Accounts
+from portal.web.ratings import Ratings
 from test_serve import get, server  # noqa: F401  (one capture, venice_1)
 from test_usage import Clock
 

@@ -26,7 +26,7 @@ By itself (Python 3.11 or newer):
 
     ssh -L 8123:localhost:8123 <machine>      # then open http://localhost:8123
 
-After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/*.py`: start the server again.
+After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/` (any `.py`): start the server again.
 
 ### In the background (keeps running after the terminal closes)
 
@@ -156,7 +156,10 @@ For other machines put https in front of the server and add `--host ADDRESS --be
 | | |
 |---|---|
 | `site/` | the website: `index.html`, `app.js`, `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
-| `portal/` | server, accounts, analysis pages, facts, places, sites |
+| `portal/web/` | the server and what it answers: accounts, usage, ratings, pins and regions, requests, admin jobs. Needs only `requirements-web.txt` (no numpy, matplotlib or netCDF4; `tests/test_layout.py` checks) |
+| `portal/build/` | the makers of what the site shows: analysis pages and their WebP figures, RGBs, pictures, facts, places, sites, provenance, server lists, the static copies |
+| `portal/common/` | shared by both: paths from the environment (`HYPSO_ROOT`, `HYPSO_PROD`), security headers, where an analysis is, the HYPSO servers |
+| `portal/*.py` | the command names (`python -m portal.serve`, `portal.reports`, ...): each one line pointing to its module above |
 | `src/` | the analysis and the older reports: `hypso2_analyze.py`, `analysis/`, `reports/` |
 | `tests/` | `python -m pytest tests` |
 

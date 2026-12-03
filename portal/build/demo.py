@@ -1,0 +1,179 @@
+"""A static copy of the portal, for any web server that only serves files: ``python -m portal.demo OUT [--analysis N] [--zip]``.
+
+``--view-only``: a copy only for looking at the library (no accounts, simulated or not; no basket, orders, requests, processing or
+downloads), for example for a university web space. ``--newest N``: only the N newest captures, for a smaller copy.
+
+Copied: the site, the catalog (processed captures only, without folders and checksums), the RGB pictures, the swath pictures, and
+the analysis (figures as WebP) of the N newest captures that have one. Not copied: products (NetCDF), CSV files, accounts, orders,
+requests, the list of captures on the servers. Accounts are simulated in the visitor's browser (``demo/demo.js``) with made-up people.
+"""
+import argparse
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+from portal.common.paths import MARKER, PAGE, report_dir      # MARKER: finished; it names the source files, so it is not copied
+from portal.common import config, security
+from portal.build.webp import figure_names, save_webp
+
+DEMO = config.CODE / "demo/demo.js"
+SITE = config.CODE / "site"
+PICTURES = ("thumb.webp", "map.webp", "rgb.webp")
+PRIVATE = re.compile(r"/home/|/var/tmp/|\b\d{1,3}(?:\.\d{1,3}){3}:\d+|[\w.+-]+@[\w-]+\.[a-z]{2,}", re.I)      # nothing like these may be in the copy
+README = """HYPSO Data Portal, demo
+=======================
+A static copy: open index.html through a web server (not by double-clicking the file). No PHP, database or other setup is needed.
+
+folk.ntnu.no
+1. Put the folder "{name}" into your webedit folder: webedit.ntnu.no/<username> (network directory), or with SFTP/SCP
+   /web/folk/<username> on one of NTNU's login servers.
+2. Open https://<username>.folk.ntnu.no/{name}/
+
+Everything in the folder can be seen by anyone who has the address. Search engines are asked to leave it out. To protect it with a
+password, see "Password protect parts of your website" in NTNU's wiki. To remove the demo, delete the folder.
+"""
+
+
+def write(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def copy_report(source: Path, target: Path) -> int:
+    """The analysis of one capture, its figures as WebP: copied when the page has them (portal.webp), else made (lossless)."""
+    page = json.loads((source / PAGE).read_text())
+    page["downloads"] = []
+    text = json.dumps(page, ensure_ascii=False, separators=(",", ":"))
+    done = 0
+    for name in sorted(set(figure_names(page))):
+        file = (source / name).resolve()
+        if not file.is_relative_to(source.resolve()) or not file.is_file():
+            continue
+        out = (target / name).with_suffix(".webp")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if file.suffix.lower() == ".png":                          # a page from before portal.webp: made here, the source untouched
+            save_webp(file, out)
+        else:
+            shutil.copyfile(file, out)
+        text = text.replace(json.dumps(name, ensure_ascii=False), json.dumps(name[:-len(Path(name).suffix)] + ".webp", ensure_ascii=False))
+        done += 1
+    target.mkdir(parents=True, exist_ok=True)
+    (target / PAGE).write_text(text, encoding="utf-8")
+    return done
+
+
+VIEW_README = """HYPSO Data Portal, view-only copy
+================================
+A static copy for looking at the data library: Explore, Browse, Datasets, the pictures and analysis pages. No accounts, orders,
+requests or downloads. Open index.html through a web server (not by double-clicking the file); no PHP, database or other setup.
+"""
+
+
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0) -> dict:
+    shutil.copytree(SITE, out)
+    index = (out / "index.html").read_text()
+    script = '<script src="app.js" type="module"></script>'
+    if script not in index:
+        raise SystemExit("index.html has changed: where is app.js loaded?")
+    first = "" if view_only else '<script src="demo.js"></script>\n'
+    head = ('<meta name="robots" content="noindex, nofollow">\n'                     # web space sends no headers: the policy as a tag
+            f'<meta http-equiv="Content-Security-Policy" content="{security.policy(meta=True)}">\n'
+            + ('<meta name="hypso-view" content="1">\n' if view_only else ""))
+    (out / "index.html").write_text(index.replace("<title>", head + "<title>", 1).replace(script, first + script))
+    if not view_only:
+        shutil.copyfile(DEMO, out / "demo.js")
+    data = json.loads((catalog / "captures.json").read_text())
+    captures = [c for c in data["captures"] if c["processed"]]
+    if newest:
+        captures = sorted(captures, key=lambda c: c["time"], reverse=True)[:newest]
+    names = {c["name"] for c in captures}
+    made, counts = [], {"captures": len(captures), "pictures": 0, "swaths": 0, "analysis": 0, "figures": 0}
+    for c in sorted(captures, key=lambda c: c["time"], reverse=True):
+        for d in c["datasets"]:
+            folder, short = Path(d["folder"]), f"{d['dataset']}/{c['name']}"
+            for p in PICTURES:
+                if (folder / "images" / p).is_file():
+                    (out / "files" / short / "images").mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(folder / "images" / p, out / "files" / short / "images" / p)
+                    counts["pictures"] += 1
+            swaths = report_dir(reports / "swaths", folder, c["name"])
+            if swaths and swaths.is_dir():
+                for p in swaths.glob("*.webp"):
+                    (out / "swaths" / short).mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(p, out / "swaths" / short / p.name)
+                    counts["swaths"] += 1
+            report = report_dir(reports, folder, c["name"])
+            if report and (report / MARKER).is_file() and (report / PAGE).is_file() and (counts["analysis"] < analysis):
+                counts["figures"] += copy_report(report, out / "reports" / short)
+                counts["analysis"] += 1
+                made.append(short)
+                print(f"{short}: analysis", flush=True)
+    folders = {}
+    for c in captures:                                                 # the folders only tell the copies apart
+        for x in [*c["datasets"], *c["products"]]:
+            x["folder"] = folders.setdefault(x["folder"], f"f{len(folders)}")
+            x.pop("sha256", None)
+    write(out / "catalog/captures.json", {**data, "captures": captures})
+    sets = json.loads((catalog / "datasets.json").read_text())
+    number = {d["name"]: sum(any(m["dataset"] == d["name"] for m in c["datasets"]) for c in captures) for d in sets["datasets"]}
+    write(out / "catalog/datasets.json", {**sets, "datasets": [{**d, "captures": number[d["name"]]} for d in sets["datasets"] if number[d["name"]]]})
+    outlines = json.loads((catalog / "footprints.json").read_text())
+    outlines["features"] = [f for f in outlines["features"] if (f.get("properties") or {}).get("name", f.get("id")) in names]
+    write(out / "catalog/footprints.json", outlines)
+    write(out / "reports/available.json", made)
+    for name in ("places", "sites", "facts", "swaths", "renders", "provenance"):
+        if not (reports / f"{name}.json").is_file():
+            continue
+        value = json.loads((reports / f"{name}.json").read_text())
+        if isinstance(value.get("captures"), dict):
+            value["captures"] = {k: v for k, v in value["captures"].items() if k in names}
+        write(out / f"reports/{name}.json", value)
+    servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has
+    for c in captures:
+        servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])
+    if not view_only:
+        write(out / "reports/server_captures.json", {"captures": servers})
+    (out / "README.txt").write_text((VIEW_README + "\n" + README.split("\n", 3)[3] if view_only else README).format(name=out.name))
+    for p in out.rglob("*"):
+        p.chmod(0o755 if p.is_dir() else 0o644)
+    out.chmod(0o755)
+    return counts
+
+
+def leaks(out: Path) -> list[str]:
+    """Paths, addresses and e-mail addresses in the data of the copy (not in the site, which is public)."""
+    found = []
+    for p in [*out.glob("catalog/*"), *out.glob("reports/**/*.json")]:
+        hits = {m[0] for m in PRIVATE.finditer(p.read_text(encoding="utf-8"))}
+        if hits:
+            found.append(f"{p.relative_to(out)}: {', '.join(sorted(hits)[:3])}")
+    return found
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("out", type=Path, help="a new folder; its name is part of the address")
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
+    parser.add_argument("--analysis", type=int, default=10, metavar="N", help="with the figures of the N newest captures that have them (default 10)")
+    parser.add_argument("--zip", action="store_true", help="also OUT.zip")
+    parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")
+    parser.add_argument("--newest", type=int, default=0, metavar="N", help="only the N newest processed captures (default: all)")
+    args = parser.parse_args()
+    out = args.out.expanduser().resolve()
+    if out.exists():
+        sys.exit(f"{out} exists: remove it or give another name")
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest)
+    found = leaks(out)
+    if found:
+        sys.exit("private information in the copy, do not publish it:\n" + "\n".join(found))
+    size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+    print(", ".join(f"{v} {k}" for k, v in counts.items()) + f"; {size / 1e6:.0f} MB in {out}")
+    if args.zip:
+        print(shutil.make_archive(str(out), "zip", out.parent, out.name))
+
+
+if __name__ == "__main__":
+    main()

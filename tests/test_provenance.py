@@ -3,7 +3,7 @@ import sqlite3
 
 import netCDF4
 
-from portal import provenance
+from portal.build import provenance
 
 
 def test_provenance(tmp_path):

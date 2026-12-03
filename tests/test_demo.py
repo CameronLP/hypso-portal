@@ -1,6 +1,6 @@
 import json
 
-from portal.demo import build, leaks
+from portal.build.demo import build, leaks
 
 
 def test_the_demo_has_no_products_and_no_paths(tmp_path):
@@ -39,5 +39,5 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
 
 
 def test_the_real_portal_does_not_load_it():
-    from portal.demo import SITE
+    from portal.build.demo import SITE
     assert "demo.js" not in (SITE / "index.html").read_text() and not (SITE / "demo.js").exists()

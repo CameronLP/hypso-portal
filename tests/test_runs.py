@@ -5,10 +5,10 @@ import time
 
 import pytest
 
-from portal import runs as module
-from portal.accounts import AccountError, Accounts
-from portal.runs import Runs
-from portal.usage import Usage
+from portal.web import runs as module
+from portal.web.accounts import AccountError, Accounts
+from portal.web.runs import Runs
+from portal.web.usage import Usage
 
 ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2", "oslo_2025-03-05T10-38-05Z HYPSO-1"], "methods": ["dps"], "reason": "x"}
 
@@ -156,7 +156,7 @@ def test_counted_at_start_given_back_when_not_processed(made):
 def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
     import threading
 
-    from portal.serve import make_server
+    from portal.web.serve import make_server
     from test_accounts import call
     runs, accounts, who, root = made
     (runs.tree / "profiles/standard.yaml").write_text("methods: [dps, machi, ocsmart]\n")

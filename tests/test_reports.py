@@ -1,6 +1,6 @@
 import sys
 
-from portal import reports
+from portal.build import reports
 
 
 def command(code):
@@ -28,7 +28,7 @@ def test_web_figures(tmp_path):
     import json
     import numpy as np
     from PIL import Image
-    from portal.webp import web_figures
+    from portal.build.webp import web_figures
     (tmp_path / "toa").mkdir()
     pixels = (np.random.default_rng(1).random((40, 60, 3)) * 255).astype("uint8")
     Image.fromarray(pixels).save(tmp_path / "toa/rgb.png")

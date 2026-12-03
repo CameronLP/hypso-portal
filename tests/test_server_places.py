@@ -1,6 +1,6 @@
 import json
 
-from portal import server_places
+from portal.build import server_places
 
 
 def test_fetch_asks_only_new_and_writes_places(tmp_path):
@@ -20,7 +20,7 @@ def test_fetch_asks_only_new_and_writes_places(tmp_path):
 
 
 def test_jobs_due_only_when_set(tmp_path):
-    from portal.admin import Jobs
+    from portal.web.admin import Jobs
     j = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs")
     assert j.due() == []                                          # by hand at first
     j.setting = lambda k: {"fetch_every_2": 24, "fetch_rate_2": 12}.get(k, 0)
@@ -31,7 +31,7 @@ def test_jobs_due_only_when_set(tmp_path):
 
 
 def test_prune_audit(tmp_path):
-    from portal.accounts import Accounts
+    from portal.web.accounts import Accounts
     t = [1_000_000.0]
     a = Accounts(tmp_path / "a.sqlite", clock=lambda: t[0])
     a.note("x", "old", "")
@@ -41,7 +41,7 @@ def test_prune_audit(tmp_path):
 
 
 def test_datasets_shown_to_admins_first(tmp_path):
-    from portal.accounts import Accounts
+    from portal.web.accounts import Accounts
     a = Accounts(tmp_path / "a.sqlite")
     a.invite("boss", "admin")
     first = a.datasets_shown({"aeronet_oc": "internal", "snr": "admins"})
@@ -55,7 +55,7 @@ def test_datasets_shown_to_admins_first(tmp_path):
 
 
 def test_without_hidden():
-    from portal.serve import without_hidden
+    from portal.web.serve import without_hidden
     caps = {"captures": [{"name": "a", "datasets": [{"dataset": "x"}]}, {"name": "b", "datasets": [{"dataset": "x"}, {"dataset": "h"}]},
                          {"name": "c", "datasets": [{"dataset": "h"}]}]}
     out = without_hidden("captures.json", caps, {"h"}, {"c"})

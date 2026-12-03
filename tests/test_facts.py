@@ -1,7 +1,7 @@
 import netCDF4
 import numpy as np
 
-from portal.facts import composition, facts_of
+from portal.build.facts import composition, facts_of
 
 
 def test_every_pixel_is_counted_once():

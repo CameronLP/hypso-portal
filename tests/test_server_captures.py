@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 
-from portal.server_captures import update
+from portal.build.server_captures import update
 
 
 def test_a_server_that_fails_keeps_its_list(tmp_path):

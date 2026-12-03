@@ -4,8 +4,8 @@ import threading
 
 import pytest
 
-from portal.accounts import AccountError, Accounts
-from portal.serve import main, make_server
+from portal.web.accounts import AccountError, Accounts
+from portal.web.serve import main, make_server
 
 
 class Clock:
@@ -217,7 +217,7 @@ def test_admin_api_is_for_admins(server):
 def test_jobs(tmp_path, monkeypatch):
     import sys
     import time
-    from portal.admin import Jobs
+    from portal.web.admin import Jobs
     jobs = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs", python=sys.executable)
     ok = [sys.executable, "-c", "print('fine')"]
     monkeypatch.setattr(jobs, "commands", lambda: {n: ok if n != "facts" else [sys.executable, "-c", "raise SystemExit(3)"] for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")})
@@ -467,7 +467,7 @@ def test_old_roles_and_flags_become_permissions(tmp_path):
 
 
 def test_permissions(accounts):
-    from portal.accounts import level, preset_of
+    from portal.web.accounts import level, preset_of
     sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"))}
     boss = accounts.user(sessions["boss"])
     ann = lambda: accounts.user(sessions["ann"])  # noqa: E731
@@ -496,7 +496,7 @@ def test_permissions(accounts):
 
 
 def test_permissions_on_the_command_line(accounts, capsys):
-    from portal.accounts import main
+    from portal.web.accounts import main
     accounts.invite("ann", "viewer")
     main(["--accounts", str(accounts.path), "permissions", "ann", "+download", "+publish"])
     assert capsys.readouterr().out.strip() == "ann: downloader: view download publish"

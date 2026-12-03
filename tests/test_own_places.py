@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from portal.accounts import AccountError, Accounts
-from portal.own_places import OwnPlaces, covers
+from portal.web.accounts import AccountError, Accounts
+from portal.web.own_places import OwnPlaces, covers
 from test_serve import get, server  # noqa: F401
 from test_usage import Clock
 

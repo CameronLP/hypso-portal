@@ -1,4 +1,4 @@
-from portal.sites import inside, places_of, read_sites, sites_of
+from portal.build.sites import inside, places_of, read_sites, sites_of
 
 BOX = [[10, 40], [12, 40], [12, 42], [10, 42], [10, 40]]
 

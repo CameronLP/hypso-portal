@@ -1,7 +1,7 @@
 import netCDF4
 import numpy as np
 
-from portal.swaths import as_recorded, make, map_index, on_map, stretch
+from portal.build.swaths import as_recorded, make, map_index, on_map, stretch
 
 
 def test_orientation_and_mask():

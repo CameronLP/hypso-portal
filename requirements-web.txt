@@ -1,0 +1,2 @@
+# the web server only (portal/web, portal/common): python -m portal.serve; the makers (portal/build) need requirements.txt
+PyYAML

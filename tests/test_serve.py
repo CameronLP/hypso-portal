@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from portal.serve import make_server
+from portal.web.serve import make_server
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def test_reports(server):
 
 
 def test_what_roles_may(server, tmp_path):
-    from portal.accounts import Accounts
+    from portal.web.accounts import Accounts
     people = Accounts(tmp_path / "accounts.sqlite")
     cookie = {r: "session=" + people.join(people.invite(r[:4] + "x", r), "a long password") for r in ("viewer", "downloader", "member")}
     data, picture = "/files/d/venice_1/a.L1C.nc", "/files/d/venice_1/images/thumb.webp"
@@ -107,7 +107,7 @@ def test_what_roles_may(server, tmp_path):
 
 
 def test_a_script_downloads_with_its_key(server, tmp_path):
-    from portal.accounts import Accounts
+    from portal.web.accounts import Accounts
     people = Accounts(tmp_path / "accounts.sqlite")
     ann = people.user(people.join(people.invite("ann"), "a long password"))
     key = people.download_key(ann, ["venice_1"])

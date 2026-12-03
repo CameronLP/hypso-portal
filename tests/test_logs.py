@@ -3,8 +3,8 @@ import os
 
 import pytest
 
-from portal import logs
-from portal.accounts import AccountError, Accounts
+from portal.web import logs
+from portal.web.accounts import AccountError, Accounts
 
 
 def test_steps_jobs_and_deletion(tmp_path):

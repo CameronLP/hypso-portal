@@ -4,7 +4,7 @@ import sqlite3
 import netCDF4
 import numpy as np
 
-from portal import renders
+from portal.build import renders
 
 
 def test_scales():

@@ -49,7 +49,11 @@ class Worker:
         self.jobs._save()
 
     def rescan(self, name: str) -> None:
-        threading.Thread(target=self.jobs.run, args=(name,), daemon=True, name=f"rescan {name}").start()
+        job = self.jobs.claim(name)                               # here, in order; the work in a thread of its own
+        if job is None:
+            print(f"{time.strftime('%F %T')} rescan {name}: unknown or running already, not started again", flush=True)
+            return
+        threading.Thread(target=self.jobs.finish, args=(name, job), daemon=True, name=f"rescan {name}").start()
 
     def take_outbox(self) -> int:
         """Do the jobs the server left, oldest first; each one is deleted when taken, done or not."""

@@ -31,7 +31,8 @@ def write_json(path: Path, value) -> None:
 
 
 def put(root: Path, kind: str, **fields) -> Path:
-    path = folder(root) / f"{time.strftime('%Y%m%dT%H%M%S')}_{os.getpid()}_{secrets.token_hex(3)}_{kind}.json"
+    # the name sorts as the jobs were asked for (nanoseconds first), so the worker takes them in that order
+    path = folder(root) / f"{time.time_ns():020d}_{os.getpid()}_{secrets.token_hex(3)}_{kind}.json"
     write_json(path, {"kind": kind, **fields, "asked": time.time()})
     return path
 

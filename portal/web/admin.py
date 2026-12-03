@@ -96,18 +96,28 @@ class Jobs:
             outbox.put(self.root, "rescan", name=name)
         return None
 
-    def run(self, name: str) -> None:
-        """(the worker) Do the job now, in this thread; its state goes to jobs.json."""
+    def claim(self, name: str) -> dict | None:
+        """(the worker) Mark the job running, at once, before its thread starts (two jobs taken one after the other must
+        not race); None when it is unknown or running already."""
         with self.lock:
-            if name not in TITLES and name != "all" or self.busy(name, self.jobs):
-                return
+            if (name not in TITLES and name != "all") or self.busy(name, self.jobs):
+                return None
             job = self.jobs[name] = {"state": "running", "started": time.time(), "ended": None, "now": "", "text": ""}
             self._save()
+            return job
+
+    def finish(self, name: str, job: dict) -> None:
+        """(the worker) Do a claimed job, in this thread; its state goes to jobs.json."""
         try:
             self._run(name, job)
         finally:
             with self.lock:
                 self._save()
+
+    def run(self, name: str) -> None:
+        """(the worker) Claim and do the job in this thread."""
+        if (job := self.claim(name)) is not None:
+            self.finish(name, job)
 
     def _save(self) -> None:
         outbox.write_json(self.root / "portal" / "jobs.json", self.jobs)

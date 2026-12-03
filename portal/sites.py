@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 import yaml
+from portal import config
 
 FILE = "sites.json"
 
@@ -75,8 +76,8 @@ def sites_of(captures, footprints: dict, sites) -> dict[str, list[int]]:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("sites", nargs="+")
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
     args = parser.parse_args(argv)
     catalog, reports = args.catalog.expanduser(), args.reports.expanduser()
     sites = read_sites(args.sites)

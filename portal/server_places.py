@@ -14,6 +14,7 @@ from pathlib import Path
 
 from portal.previews import preview
 from portal.server_captures import SERVERS
+from portal import config
 
 FILE = "server_places.json"
 
@@ -68,7 +69,7 @@ def fetch(reports: Path, satellite: str, per_minute: int, most: int | None = Non
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--satellite", choices=sorted(SERVERS), required=True)
     parser.add_argument("--per-minute", type=int, default=30, help="requests to the server a minute at most")
     parser.add_argument("--most", type=int, default=None, help="captures at most in this run")

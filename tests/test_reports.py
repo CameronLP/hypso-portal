@@ -22,3 +22,20 @@ def test_report_replaces_only_when_it_worked(tmp_path):
 def test_only_library_folders_have_reports(tmp_path):
     assert reports.report_dir(tmp_path, "/d/library/standard/captures/venice_1", "venice_1") == tmp_path / "standard" / "venice_1"
     assert reports.report_dir(tmp_path, "/d/other/venice_1", "venice_1") is None
+
+
+def test_web_figures(tmp_path):
+    import json
+    import numpy as np
+    from PIL import Image
+    from portal.webp import web_figures
+    (tmp_path / "toa").mkdir()
+    pixels = (np.random.default_rng(1).random((40, 60, 3)) * 255).astype("uint8")
+    Image.fromarray(pixels).save(tmp_path / "toa/rgb.png")
+    page = {"sections": [{"figures": [{"src": "toa/rgb.png", "title": "t"}, {"chart": {"src": "not a figure"}}, {"src": "../outside.png"}]}]}
+    (tmp_path / "page.json").write_text(json.dumps(page))
+    assert web_figures(tmp_path) == 1
+    new = json.loads((tmp_path / "page.json").read_text())
+    assert new["sections"][0]["figures"][0]["src"] == "toa/rgb.webp" and (tmp_path / "toa/rgb.png").is_file()
+    assert (np.asarray(Image.open(tmp_path / "toa/rgb.webp").convert("RGB")) == pixels).all()      # lossless
+    assert web_figures(tmp_path) == 0                                                                # nothing left to do

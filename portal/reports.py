@@ -16,8 +16,10 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from portal import config
+from portal.webp import web_figures
 
-ANALYZE = Path(__file__).resolve().parents[1] / "src" / "hypso2_analyze.py"
+ANALYZE = config.CODE / "src" / "hypso2_analyze.py"
 MARKER, PAGE = "report.json", "page.json"
 VERSION = 2                     # raise it when the analysis changes: all pages are then made again
 
@@ -63,6 +65,7 @@ def make_report(folder: Path, target: Path, fingerprint: str, command=None, time
     if not done or not (new / PAGE).is_file():
         shutil.rmtree(new, ignore_errors=True)
         return False
+    web_figures(new)                                               # lossless WebP for the website; the PNGs stay
     (new / MARKER).write_text(json.dumps({"capture": target.name, "folder": str(folder), "products": fingerprint,
                                           "made": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}, indent=1))
     old = target.with_name(f".{target.name}.old")
@@ -83,8 +86,8 @@ def up_to_date(target: Path, fingerprint: str) -> bool:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--dataset")
     parser.add_argument("--capture", nargs="*")
     parser.add_argument("--limit", type=int, default=0, help="at most so many reports (default: no limit)")

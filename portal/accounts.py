@@ -19,6 +19,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from portal import config
 
 ROLES = ("viewer", "downloader", "member", "admin")
 
@@ -522,6 +523,15 @@ class Accounts:
             self._set_password(db, row["user"], password)
             db.execute("DELETE FROM invites WHERE user = ?", (row["user"],))
             return self._session(db, row["user"])
+
+    def healthy(self) -> bool:
+        """The database answers."""
+        try:
+            with self._db() as db:
+                db.execute("SELECT 1").fetchone()
+            return True
+        except sqlite3.Error:
+            return False
 
     def login(self, name: str, password: str, address: str = "") -> str:
         """The session's token. After 5 failures of a name or an address: 15 minutes of pause."""
@@ -1080,7 +1090,7 @@ class _Closing(sqlite3.Connection):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--accounts", default="~/HYPSO/portal/accounts.sqlite")
+    parser.add_argument("--accounts", default=str(config.accounts()))
     parser.add_argument("--site", default="http://localhost:8123", help="address of the portal, for the links")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("invite", help="new account: prints the one-time link")

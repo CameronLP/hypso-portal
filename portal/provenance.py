@@ -18,6 +18,7 @@ import sqlite3
 from pathlib import Path
 
 import netCDF4
+from portal import config
 
 FILE, VERSION = "provenance.json", 2
 FIELDS = {"calibration": "Calibration release", "radiometric": "Radiometric file", "spectral": "Spectral file", "smile": "Smile file", "destriping": "Destriping file",
@@ -163,8 +164,8 @@ def update(catalog: Path, reports: Path, releases=None) -> tuple[int, int]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--releases", type=Path, help="the names of the AC checkouts (YAML); else $HYPSO_AC_RELEASES, else ac_releases.yaml next to the reports")
     args = parser.parse_args(argv)
     made, kept = update(args.catalog.expanduser(), args.reports.expanduser(), args.releases)

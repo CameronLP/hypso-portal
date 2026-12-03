@@ -15,9 +15,11 @@ import sys
 from pathlib import Path
 
 from portal.reports import MARKER, report_dir      # MARKER: finished; it names the source files, so it is not copied
+from portal import config, security
+from portal.webp import figure_names, save_webp
 
-DEMO = Path(__file__).resolve().parents[1] / "demo/demo.js"
-SITE = Path(__file__).resolve().parents[1] / "site"
+DEMO = config.CODE / "demo/demo.js"
+SITE = config.CODE / "site"
 PAGE = "page.json"
 PICTURES = ("thumb.webp", "map.webp", "rgb.webp")
 PRIVATE = re.compile(r"/home/|/var/tmp/|\b\d{1,3}(?:\.\d{1,3}){3}:\d+|[\w.+-]+@[\w-]+\.[a-z]{2,}", re.I)      # nothing like these may be in the copy
@@ -40,21 +42,8 @@ def write(path: Path, value) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def figure_names(value):
-    """The pictures a page.json shows."""
-    if isinstance(value, dict):
-        if isinstance(value.get("src"), str):
-            yield value["src"]
-        for v in value.values():
-            yield from figure_names(v)
-    elif isinstance(value, list):
-        for v in value:
-            yield from figure_names(v)
-
-
 def copy_report(source: Path, target: Path) -> int:
-    """The analysis of one capture, its figures as WebP."""
-    from PIL import Image
+    """The analysis of one capture, its figures as WebP: copied when the page has them (portal.webp), else made (lossless)."""
     page = json.loads((source / PAGE).read_text())
     page["downloads"] = []
     text = json.dumps(page, ensure_ascii=False, separators=(",", ":"))
@@ -65,8 +54,10 @@ def copy_report(source: Path, target: Path) -> int:
             continue
         out = (target / name).with_suffix(".webp")
         out.parent.mkdir(parents=True, exist_ok=True)
-        with Image.open(file) as image:
-            image.convert("RGBA" if image.mode in ("RGBA", "LA", "P") else "RGB").save(out, quality=78, method=2)
+        if file.suffix.lower() == ".png":                          # a page from before portal.webp: made here, the source untouched
+            save_webp(file, out)
+        else:
+            shutil.copyfile(file, out)
         text = text.replace(json.dumps(name, ensure_ascii=False), json.dumps(name[:-len(Path(name).suffix)] + ".webp", ensure_ascii=False))
         done += 1
     target.mkdir(parents=True, exist_ok=True)
@@ -87,8 +78,11 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     script = '<script src="app.js" type="module"></script>'
     if script not in index:
         raise SystemExit("index.html has changed: where is app.js loaded?")
-    first = '<script>window.hypsoView = true;</script>\n' if view_only else '<script src="demo.js"></script>\n'
-    (out / "index.html").write_text(index.replace("<title>", '<meta name="robots" content="noindex, nofollow">\n<title>', 1).replace(script, first + script))
+    first = "" if view_only else '<script src="demo.js"></script>\n'
+    head = ('<meta name="robots" content="noindex, nofollow">\n'                     # web space sends no headers: the policy as a tag
+            f'<meta http-equiv="Content-Security-Policy" content="{security.policy(meta=True)}">\n'
+            + ('<meta name="hypso-view" content="1">\n' if view_only else ""))
+    (out / "index.html").write_text(index.replace("<title>", head + "<title>", 1).replace(script, first + script))
     if not view_only:
         shutil.copyfile(DEMO, out / "demo.js")
     data = json.loads((catalog / "captures.json").read_text())
@@ -162,8 +156,8 @@ def leaks(out: Path) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out", type=Path, help="a new folder; its name is part of the address")
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--analysis", type=int, default=10, metavar="N", help="with the figures of the N newest captures that have them (default 10)")
     parser.add_argument("--zip", action="store_true", help="also OUT.zip")
     parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")

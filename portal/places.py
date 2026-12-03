@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from portal import config
 
 URL = "https://nominatim.openstreetmap.org/reverse"
 FILE = "places.json"
@@ -124,8 +125,8 @@ def update(catalog: Path, reports: Path, finder=find) -> tuple[int, int]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
     args = parser.parse_args(argv)
     asked, failed = update(args.catalog.expanduser(), args.reports.expanduser())
     print(f"{asked} places asked, {failed} failed")

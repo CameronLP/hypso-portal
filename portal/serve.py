@@ -30,16 +30,16 @@ from portal.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, check_
 from portal.own_places import OwnPlaces
 from portal.ratings import Ratings
 from portal.usage import KINDS, SETTINGS, OverAllocation, Usage
-from portal import logs
+from portal import config, logs, security
 from portal.admin import Jobs, system
 from portal.previews import preview
 from portal.reports import MARKER, report_dir
 from portal.runs import Runs
 
-SITE = Path(__file__).resolve().parents[1] / "site"
+SITE = config.CODE / "site"
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
-OPEN = ("index.html", "app.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/
+OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/
 mimetypes.add_type("image/webp", ".webp")
 
 
@@ -166,6 +166,10 @@ class Handler(SimpleHTTPRequestHandler):
     def respond(self, body: bool):
         parts = [unquote(p) for p in urlsplit(self.path).path.split("/") if p]
         path = None
+        if parts == ["api", "health"]:                                   # for a proxy or a container: is it up, can it read
+            ok = {"catalog": (self.catalog / "captures.json").is_file(), "accounts": self.accounts.healthy()}
+            self.send_json({"ok": all(ok.values()), **ok}, body, 200 if all(ok.values()) else 503)
+            return
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
@@ -313,7 +317,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "max-age=3600" if "vendor" in parts or path.suffix in (".webp", ".png") else "no-cache")
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -387,7 +390,7 @@ class Handler(SimpleHTTPRequestHandler):
         user, a = self.user(), self.accounts
         try:
             if action == "login":
-                self.send_json({"ok": True}, True, cookie=self.cookie(a.login(word("name"), word("password"), self.client_address[0] if not self.secure else "")))
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.login(word("name"), word("password"), self.address())))
             elif action == "join":
                 self.send_json({"ok": True}, True, cookie=self.cookie(a.join(word("token"), word("password"))))
             elif action == "logout":
@@ -395,7 +398,7 @@ class Handler(SimpleHTTPRequestHandler):
                     a.logout(self.token(), bool(data.get("everywhere")))
                 self.send_json({"ok": True}, True, cookie=self.cookie(None))
             elif action == "ask_account":
-                a.ask_account(user, data, self.client_address[0] if not self.secure else "")
+                a.ask_account(user, data, self.address())
                 self.send_json({"ok": True}, True)
             elif action.startswith("admin/"):
                 if user is None or user["role"] != "admin":
@@ -611,7 +614,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(status)
         if cookie:
             self.send_header("Set-Cookie", cookie)
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -619,15 +621,29 @@ class Handler(SimpleHTTPRequestHandler):
         if body:
             self.wfile.write(data)
 
+    def address(self) -> str:
+        """The visitor's address, for the limits on sign-in and account requests. Behind the proxy (--behind-https) the
+        connection comes from the proxy: then the last entry of X-Forwarded-For, the one the proxy added (earlier entries
+        come from the visitor and prove nothing). Empty when unknown: then only the per-name limit applies."""
+        if not self.secure:
+            return self.client_address[0]
+        return self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()[:64]
+
+    def end_headers(self):
+        for key, value in security.HEADERS:                          # on every answer, errors too
+            self.send_header(key, value)
+        super().end_headers()
+
     def log_message(self, *args):
         pass
 
 
-def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path = Path("~/HYPSO/reports"),
-                accounts: Path = Path("~/HYPSO/portal/accounts.sqlite"), require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order") -> ThreadingHTTPServer:
-    catalog, reports = Path(catalog).expanduser(), Path(reports).expanduser()
+def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path | None = None,
+                accounts: Path | None = None, require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order") -> ThreadingHTTPServer:
+    catalog, reports = Path(catalog).expanduser(), Path(reports or config.reports()).expanduser()
+    accounts = Path(accounts or config.accounts()).expanduser()
     root = reports.parent
-    tree = tree or Path(__file__).resolve().parents[2]
+    tree = tree or config.tree()
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
     usage, places, ratings = Usage(people), OwnPlaces(people), Ratings(people)
     jobs.setting = people.option                                       # how often and how fast the capture servers are asked
@@ -713,11 +729,11 @@ def stop(pid_path: Path, port: int, wait: float = 15) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
-    parser.add_argument("--host", default="127.0.0.1", help="default: this machine only")
-    parser.add_argument("--port", type=int, default=8123)
-    parser.add_argument("--accounts", type=Path, default=Path("~/HYPSO/portal/accounts.sqlite"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
+    parser.add_argument("--host", default=os.environ.get("HYPSO_PORTAL_HOST") or "127.0.0.1", help="default: $HYPSO_PORTAL_HOST, else this machine only")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("HYPSO_PORTAL_PORT") or 8123), help="default: $HYPSO_PORTAL_PORT, else 8123")
+    parser.add_argument("--accounts", type=Path, default=config.accounts())
     parser.add_argument("--require-login", action="store_true", help="nothing is shown without an account")
     parser.add_argument("--visitors", choices=("view", "download", "order"), default="order", help="what is possible without an account (requests never are)")
     parser.add_argument("--behind-https", action="store_true", help="a proxy in front of this serves https")

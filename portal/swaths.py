@@ -18,6 +18,7 @@ import numpy as np
 
 from portal.variants import preferred, variants
 from portal.reports import report_dir
+from portal import config
 
 RGB_NM = (640.0, 560.0, 480.0)
 PREFIX = {"RRS": "Rrs", "RHOS": "rhos"}
@@ -188,8 +189,8 @@ def _write(path: Path, captures: dict) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
     args = parser.parse_args(argv)
     made, kept = update(args.catalog.expanduser(), args.reports.expanduser())
     print(f"swath RGBs of {made} captures made, {kept} there")

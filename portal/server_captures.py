@@ -10,6 +10,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from portal import config
 
 FILE = "server_captures.json"
 SERVERS = {"HYPSO-1": "http://129.241.2.147:8008", "HYPSO-2": "http://129.241.2.147:8009"}
@@ -42,7 +43,7 @@ def update(reports: Path, servers: dict, crawl) -> list[str]:
 def main(argv=None) -> int:
     from hypso_workflow.captures import crawl
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--server", action="append", default=[], metavar="SATELLITE=URL")
     args = parser.parse_args(argv)
     servers = {**SERVERS, **dict(s.split("=", 1) for s in args.server)}

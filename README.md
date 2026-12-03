@@ -46,6 +46,7 @@ stop it, then start it again. A server started by a version before `--stop` has 
 |---|---|
 | `catalog/` (captures, datasets, outlines) | `hypso-workflow-catalog index <index.yaml>` (hypso-workflow) |
 | `reports/<profile>/<capture>/` analysis pages | `python -m portal.reports [--dataset D] [--capture C ...] [--limit N]`, 2 to 6 minutes per capture, about 3 GB of memory |
+| `reports/<profile>/<capture>/*.webp` the figures for the website (lossless, beside the PNGs, which stay for papers) | `portal.reports` makes them; for older pages once `python -m portal.webp [--workers N]` |
 | `reports/facts.json` quick facts | `python -m portal.facts`, seconds per capture |
 | `reports/places.json` place names | `python -m portal.places`, from Nominatim, one request per second and each place once |
 | `reports/sites.json` matchup sites, tags | `python -m portal.sites <hypso-calval>/configs/sites.yaml` |

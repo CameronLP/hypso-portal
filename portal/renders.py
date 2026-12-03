@@ -20,6 +20,7 @@ import numpy as np
 from portal.variants import preferred, variants
 from portal.reports import report_dir
 from portal.swaths import FOLDER, _wavelengths, as_recorded, map_grid, on_map, save
+from portal import config
 
 FILE, VERSION = "renders.json", 1
 # key: title, heading, level, group, method, variable or (prefix, nm), units, logarithmic, lowest, highest, colour map
@@ -175,8 +176,8 @@ def _write(path: Path, captures: dict) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--catalog", type=Path, default=Path("~/HYPSO/catalog"))
-    parser.add_argument("--reports", type=Path, default=Path("~/HYPSO/reports"))
+    parser.add_argument("--catalog", type=Path, default=config.catalog())
+    parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--most", type=int, default=0, help="at most so many captures this time (0: all)")
     args = parser.parse_args(argv)
     made, kept, left = update(args.catalog.expanduser(), args.reports.expanduser(), args.most)

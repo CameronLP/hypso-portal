@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from portal import config
 from pathlib import Path
 
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
@@ -86,7 +87,7 @@ class Jobs:
                     job["now"] = step
                     out.write(f"== {step}\n")
                     out.flush()
-                    done = subprocess.run(self.commands()[step], cwd=Path(__file__).resolve().parents[1], stdout=out, stderr=subprocess.STDOUT, env=env, timeout=6 * 3600)
+                    done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=6 * 3600)
                     if done.returncode:
                         failed.append(step)
         except (OSError, subprocess.TimeoutExpired) as error:

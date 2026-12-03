@@ -1810,7 +1810,7 @@ function lineChart(el, { x, y, lines: given }) {      // lines with axes, and th
 
 // ---------------------------------------------------------------- accounts
 const demo = window.hypsoDemo;               // a static copy with simulated accounts (demo/demo.js); never in the real portal
-const viewOnly = !!window.hypsoView;         // a static copy only for looking (python -m portal.demo --view-only): no accounts, basket, requests or downloads
+const viewOnly = !!document.querySelector('meta[name="hypso-view"]');         // a static copy only for looking (python -m portal.demo --view-only): no accounts, basket, requests or downloads
 const VIEW_ONLY = "This copy of the HYPSO Data Portal is for viewing only.";
 function viewApi(action, data) {             // what the copy answers in place of the server: a visitor who may look
   const a = action.split("?")[0];

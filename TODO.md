@@ -295,9 +295,12 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    names per checkout in a YAML file, `--releases`, hypso-prod `AC/releases.yaml`; DPS and MACHI take the package version);
    a tag on each file of the capture page and the filter Processing and calibration, AC release. Still open: the tag written
    into the products by hypso-package, and a column in the table.
-81. **Table: Place beside Granule** (the user, 2026-12-03; done 2026-12-03): Place stayed hidden under the frozen Granule column
-   when the table was scrolled sideways, and long names were cut. Now Granule and Place both stay at the left while they are next
-   to each other (their places measured, as the widths follow the names), Place at full width, the tick column no longer covered.
+81. **Table: no frozen columns, widths by dragging** (the user, 2026-12-03; done 2026-12-03): columns slid under the frozen
+   Granule (and, briefly, Granule and Place). Now nothing stays put when the table is scrolled sideways: all columns move
+   together. Each column's width is set by dragging the right edge of its head (kept in the browser; double-click: fit again),
+   and a cell cut short shows its whole text when pointed at. The same for the other tables (one helper, colResize: a dataset's
+   captures, metadata, variables, quality, admin logs and usage, requests, favourites), widths kept per kind of table.
+   Explore's explode view also got a "Back" button (and Backspace) to go up one level of the place/year stacks.
 82. **Capture page map: back to the capture** (the user, 2026-12-03; done 2026-12-03): a button at the top left of the overview
    map (the small maps hide their top right) flies back to the capture; it is filled while the capture is out of sight.
 83. **Re-architecture** (the user, 2026-12-03; plan in hypso-prod `PLAN.md` item 14, diagrams in hypso-architecture page 6).

@@ -1034,7 +1034,7 @@ function explodeView(map, { choose, hover, toggled = () => {}, hoverMany = () =>
     const W = layer.clientWidth, H = layer.clientHeight, n = list.length, p = map.project(lngLat); if (!now.at || now.at.n !== n || now.at.W !== W || now.at.H !== H) now.at = sides(W, H, n, lngLat); const { at, w, h } = now.at, total = inside().length;
     layer.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${at.map(([x, y, left], k) => { const q = centre(list[k]); return `<g data-k="${k}" class="${pointedAt && holds(list[k], pointedAt) ? "at" : ""}"><line x1="${q.x}" y1="${q.y}" x2="${left ? x + w / 2 : x - w / 2}" y2="${y}"/><circle cx="${q.x}" cy="${q.y}" r="${list[k].single ? 3.5 : 5}"/></g>`; }).join("")}</svg>
       ${list.map((it, k) => `<button type="button" class="burst ${it.single ? "" : "stack"} ${at[k][2] ? "atleft" : "atright"} ${it.caps.some(c => big.has(c.name)) ? "big" : ""} ${on && holds(it, on) ? "on" : ""}" style="left:${at[k][0] - w / 2}px;top:${at[k][1] - h / 2}px;width:${w}px;height:${h}px;--dx:${p.x - at[k][0]}px;--dy:${p.y - at[k][1]}px;animation-delay:${k * 12}ms" data-k="${k}" title="${esc(it.single ? title(it.c) : `${it.label}: ${it.caps.length} captures, click to open`)}"><span class="pic">${thumb(it.c)}${it.single ? "" : `<b class="num">${it.caps.length}</b>`}</span><span class="d">${esc(it.label)}</span></button>`).join("")}
-      <div class="count">${path.length ? `<button type="button" data-up="0" title="All captures here">All ${now.captures.length}</button>${path.map((g, k) => ` › <button type="button" data-up="${k + 1}" ${k === path.length - 1 ? "disabled" : ""}>${esc(g.label)}</button>`).join("")} <span class="mute">${total}</span>` : `${total} captures here`} <button type="button" data-close aria-label="Dismiss" title="Dismiss (Escape)">× Dismiss</button></div>`;
+      <div class="count">${path.length ? `<button type="button" class="back" data-up="${path.length - 1}" title="Back up one level (Backspace)">‹ Back</button> <button type="button" data-up="0" title="All captures here">All ${now.captures.length}</button>${path.map((g, k) => ` › <button type="button" data-up="${k + 1}" ${k === path.length - 1 ? "disabled" : ""}>${esc(g.label)}</button>`).join("")} <span class="mute">${total}</span>` : `${total} captures here`} <button type="button" data-close aria-label="Dismiss" title="Dismiss (Escape)">× Dismiss</button></div>`;
     layer.querySelectorAll(".burst").forEach((e, k) => {
       const it = list[k], into = () => { hoverMany(null); path.push({ label: it.label, test: it.test }); fill(); draw(true); point(null); };
       e.onclick = () => { if (!it.single) return into(); if (locked) mark(it.c.name); else close(); choose(it.c); };
@@ -1044,7 +1044,7 @@ function explodeView(map, { choose, hover, toggled = () => {}, hoverMany = () =>
     layer.querySelector("[data-close]").onclick = close;
   }
   map.on("move", loosely); map.on("resize", loosely);
-  window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); });
+  window.addEventListener("keydown", function key(e) { if (!document.body.contains(layer)) return window.removeEventListener("keydown", key); if (e.key === "Escape") close(); else if (e.key === "Backspace" && path.length && !layer.hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); path.pop(); fill(); draw(true); } });
   return { open, close, refresh, enlarge, mark, point, closed: () => layer.hidden, locked: () => locked };
 }
 // every capture whose outline holds the point, newest first
@@ -1547,9 +1547,10 @@ async function setPage(id) {
     const el = $("#setbody"), on = columnsInOrder().filter(k => cols.has(k[0])), list = [...sorted(known, sort.key, sort.down), ...strangers], old = $(".sheet", el), was = old && [old.scrollTop, old.scrollLeft];
     page.querySelectorAll("[data-setas]").forEach(b => { b.classList.toggle("on", b.dataset.setas === as); b.setAttribute("aria-pressed", String(b.dataset.setas === as)); }); $("#setcols").hidden = as !== "table"; $("#setcsv").hidden = !known.length;
     if (!caps.length) el.innerHTML = "<p class='mute'>Empty. Add captures from a capture's page, the explorer or the order.</p>";
-    else if (as === "table") el.innerHTML = `<div class="sheet ordersheet setsheet" tabindex="0" aria-label="Captures"><table><thead><tr>${on.map(k => `<th aria-sort="${k[0] === sort.key ? (sort.down ? "descending" : "ascending") : "none"}"><button type="button" data-ssort="${k[0]}">${esc(k[1])}<i>${k[0] === sort.key ? (sort.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}${x.edit ? "<th></th>" : ""}</tr></thead><tbody>${list.map(c => `<tr>${c.unknown ? `<td>${esc(c.name)}</td><td colspan="${on.length - 1}" class="mute">not in the catalog</td>` : on.map(k => { const v = k[2](c), t = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}">${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}${x.edit ? `<td>${out(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+    else if (as === "table") el.innerHTML = `<div class="sheet ordersheet setsheet" tabindex="0" aria-label="Captures"><table><thead><tr>${on.map(k => `<th aria-sort="${k[0] === sort.key ? (sort.down ? "descending" : "ascending") : "none"}"><button type="button" data-ssort="${k[0]}">${esc(k[1])}<i>${k[0] === sort.key ? (sort.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}${x.edit ? "<th></th>" : ""}</tr></thead><tbody>${list.map(c => `<tr>${c.unknown ? `<td>${esc(c.name)}</td><td colspan="${on.length - 1}" class="mute">not in the catalog</td>` : on.map(k => { const v = k[2](c), t = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}"${t !== "" && typeof v !== "number" ? ` title="${esc(t)}"` : ""}>${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}${x.edit ? `<td>${out(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
     else el.innerHTML = `<div class="thumbs">${list.map(c => `<div class="setitem">${c.unknown ? `<div class="thumb"><div class="pic">not in the catalog</div><span>${esc(c.name)}</span></div>` : tileLink(c)}${out(c)}</div>`).join("")}</div>`;
     el.querySelectorAll("[data-out]").forEach(b => b.onclick = () => act("items", { id: x.id, remove: [b.dataset.out] }));
+    colResize($(".setsheet table", el), "set");
     el.querySelectorAll("[data-ssort]").forEach(b => b.onclick = () => { const k = b.dataset.ssort; if (k === sort.key) sort.down = !sort.down; else { const v = known.map(COLUMNS.find(y => y[0] === k)[2]).find(y => !blank(y)); sort = { key: k, down: typeof v === "number" || k === "time" || k === "local" }; } body(); $(`[data-ssort="${k}"]`).focus({ preventScroll: true }); });
     if (was && $(".sheet", el)) [$(".sheet", el).scrollTop, $(".sheet", el).scrollLeft] = was;
   }
@@ -1655,6 +1656,7 @@ function dataSheet(el, head, rows, { name = "table", group = -1, wrap = [], open
   const draw = () => {
     const list = found(); shownRows = list; if (tools) $("[data-n]", el).textContent = list.length === rows.length ? `${rows.length} rows` : `${list.length} of ${rows.length} rows`;
     $("table", el).innerHTML = `<thead><tr>${head.map((h, k) => `<th aria-sort="${k === key ? (down ? "descending" : "ascending") : "none"}"><button type="button" data-k="${k}">${esc(h)}<i>${k === key ? (down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${list.slice(0, room).map((r, i) => `<tr ${open && open(r, true) ? `class="canopen" data-i="${i}" tabindex="0"` : ""}>${r.slice(0, head.length).map((v, k) => { const t = cellText(v); return `<td class="${numeric[k] ? "n" : ""} ${wrap.includes(k) || t.length > 40 ? "long" : ""}">${/^https?:\/\/\S+$/.test(t) ? `<a href="${esc(t)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}</tr>`).join("") || `<tr><td colspan="${head.length}" class="mute">None.</td></tr>`}</tbody>${list.length > room ? `<tfoot><tr><td colspan="${head.length}"><button type="button" data-more>Show ${Math.min(1000, list.length - room)} more of ${list.length - room}</button></td></tr></tfoot>` : ""}`;
+    colResize($("table", el), "sheet:" + head.join("|"));
   };
   $("table", el).onkeydown = e => { if (e.key === "Enter" && e.target.matches(".canopen")) e.target.click(); };
   $("table", el).onclick = e => { if (e.target.closest("[data-more]")) { room += 1000; return draw(); } const t = e.target.closest(".canopen"); if (t && !e.target.closest("a")) return open(shownRows[+t.dataset.i], false); const b = e.target.closest("[data-k]"); if (!b) return; const k = +b.dataset.k; if (k === key) { if (down) { key = -1; down = false; } else down = true; } else { key = k; down = false; } draw(); $(`[data-k="${k}"]`, el).focus({ preventScroll: true }); };
@@ -1922,13 +1924,31 @@ const csvName = list => `hypso_captures_${orderId(list.map(c => c.name))}.csv`;
 function saveCsv(list) { if (state.may === "view") return; saveText(csvName(list), "\ufeff" + toCsv(list)); }
 const MODES = [["map", "Map"], ["table", "Table"], ["show", "Gallery"]];
 // the table of the explorer
-// the columns that stay at the left when the table is scrolled sideways: the first one, and Place too when it is next to
-// Granule; their places are measured, because the widths follow the names
-function freeze(tab, cols) {
-  const ths = tab.querySelectorAll("thead th"); if (ths.length < 3) return;
-  const keys = cols.slice(0, 2).map(k => k[0]), two = keys.includes("name") && keys.includes("place");
-  tab.style.setProperty("--f1", ths[0].offsetWidth + "px");
-  tab.classList.toggle("frz2", two); if (two) tab.style.setProperty("--f2", ths[0].offsetWidth + ths[1].offsetWidth + "px");
+// column widths of any table, set by dragging the right edge of a column's head; kept in the browser per kind of table and column name
+// (a table's kind: what it is, e.g. "explore", or its columns); double-click on the edge: back to fitting its contents
+const COLW_MIN = 40;
+function colResize(tab, kind) {
+  if (!tab || !tab.tHead || !tab.tHead.rows.length) return;
+  const id = "w" + [...kind].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36), ths = [...tab.tHead.rows[tab.tHead.rows.length - 1].cells];
+  const name = th => (th.dataset.key || (th.querySelector("button")?.firstChild?.textContent ?? th.textContent)).trim(), store = w => { try { localStorage.setItem("hypso.colWidths", JSON.stringify(w)); } catch { /* */ } };
+  tab.dataset.colw = id;
+  const apply = () => {
+    const w = read("colWidths", {}); let css = document.getElementById("colw-" + id); if (!css) { css = document.createElement("style"); css.id = "colw-" + id; document.head.appendChild(css); }
+    css.textContent = ths.map((th, i) => { const px = w[kind + "|" + name(th)]; return px ? `table[data-colw="${id}"] > * > tr > :nth-child(${i + 1}) { width:${px}px; min-width:${px}px; max-width:${px}px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }` : ""; }).join("\n");
+  };
+  ths.forEach(th => {
+    if (th.classList.contains("pickcol") || !name(th) || th.querySelector(".colgrip")) return;
+    const key = kind + "|" + name(th), g = document.createElement("span"); g.className = "colgrip"; g.title = "Drag to make the column wider or narrower; double-click: fit"; th.appendChild(g);
+    g.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation(); const drag = th.draggable; th.draggable = false; g.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = th.getBoundingClientRect().width, w = read("colWidths", {});
+      g.onpointermove = m => { w[key] = Math.max(COLW_MIN, Math.round(w0 + m.clientX - x0)); store(w); apply(); };
+      g.onpointerup = () => { g.onpointermove = g.onpointerup = null; th.draggable = drag; };
+    };
+    g.onclick = e => e.stopPropagation();
+    g.ondblclick = e => { e.stopPropagation(); const w = read("colWidths", {}); delete w[key]; store(w); apply(); };
+  });
+  apply();
 }
 function tableView({ el, sort, list, chosen, choose, changed, point = () => {} }) {
   const saved = read("columns", null), on = new Set(Array.isArray(saved) ? saved : COLUMNS.filter(k => k[4]).map(k => k[0])); on.add("name");
@@ -1941,13 +1961,13 @@ function tableView({ el, sort, list, chosen, choose, changed, point = () => {} }
     const cols = columnsInOrder().filter(k => on.has(k[0])); found = sorted(list(), t.key, t.down);
     const was = [el.scrollTop, el.scrollLeft]; const here = new Set(found.map(c => c.name)); for (const n of [...picked]) if (!here.has(n)) picked.delete(n);   // what is filtered out is not ticked any more
     tab.innerHTML = `<thead><tr><th class="pickcol"><input type="checkbox" id="pickall" aria-label="Tick all" title="Tick all ${found.length}"></th>${cols.map(k => `<th draggable="true" data-key="${k[0]}" title="Drag to move the column" aria-sort="${k[0] === t.key ? (t.down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k[0]}">${esc(k[1])}<i>${k[0] === t.key ? (t.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead>
-      <tbody>${found.slice(0, t.room).map(c => `<tr data-row="${esc(c.name)}" class="${basket.items.has(c.name) ? "ordered" : ""}"><td class="pickcol"><input type="checkbox" data-pick="${esc(c.name)}" aria-label="Tick ${esc(c.name)}" ${picked.has(c.name) ? "checked" : ""}></td>${cols.map(k => { const v = k[2](c), x = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}">${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(x)}</a>${basket.items.has(c.name) ? ` <span class="tag">in order</span>` : ""}` : esc(x)}</td>`; }).join("")}</tr>`).join("")}</tbody>${found.length > t.room ? `<tfoot><tr><td colspan="${cols.length + 1}"><button type="button" id="more">Show ${Math.min(500, found.length - t.room)} more of ${found.length - t.room}</button></td></tr></tfoot>` : ""}`;
+      <tbody>${found.slice(0, t.room).map(c => `<tr data-row="${esc(c.name)}" class="${basket.items.has(c.name) ? "ordered" : ""}"><td class="pickcol"><input type="checkbox" data-pick="${esc(c.name)}" aria-label="Tick ${esc(c.name)}" ${picked.has(c.name) ? "checked" : ""}></td>${cols.map(k => { const v = k[2](c), x = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}"${x !== "" && typeof v !== "number" ? ` title="${esc(x)}"` : ""}>${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(x)}</a>${basket.items.has(c.name) ? ` <span class="tag">in order</span>` : ""}` : esc(x)}</td>`; }).join("")}</tr>`).join("")}</tbody>${found.length > t.room ? `<tfoot><tr><td colspan="${cols.length + 1}"><button type="button" id="more">Show ${Math.min(500, found.length - t.room)} more of ${found.length - t.room}</button></td></tr></tfoot>` : ""}`;
     [el.scrollTop, el.scrollLeft] = was; t.mark(); tools();
     let dragged = null; tab.querySelectorAll("th[data-key]").forEach(th => {     // moving a column: drag its head onto another
       th.ondragstart = e => { dragged = th.dataset.key; e.dataTransfer.effectAllowed = "move"; th.classList.add("dragging"); }; th.ondragend = () => th.classList.remove("dragging");
       th.ondragover = e => { if (dragged && dragged !== th.dataset.key) { e.preventDefault(); th.classList.add("dropon"); } }; th.ondragleave = () => th.classList.remove("dropon");
       th.ondrop = e => { e.preventDefault(); th.classList.remove("dropon"); if (!dragged || dragged === th.dataset.key) return; const o = columnsInOrder().map(k => k[0]); o.splice(o.indexOf(dragged), 1); o.splice(o.indexOf(th.dataset.key), 0, dragged); try { localStorage.setItem("hypso.colOrder", JSON.stringify(o)); } catch { /* */ } dragged = null; t.draw(); };
-    }); freeze(tab, cols); const more = $("#more", tab); if (more) more.onclick = () => { t.room += 500; t.draw(); };
+    }); colResize(tab, "explore"); const more = $("#more", tab); if (more) more.onclick = () => { t.room += 500; t.draw(); };
   };
   function tools() {                          // act on what is ticked; the CSV on all when nothing is
     const p = t.picked(), all = $("#pickall", tab); $("#tcount").textContent = p.length ? `${p.length} of ${found.length} ticked` : `${found.length} capture${found.length === 1 ? "" : "s"}`;
@@ -2363,7 +2383,7 @@ function requestTable(el, list, { title = "Requests", key, actions = () => "", w
   function draw() {
     const rows = found(), vis = shown(), n = $("[data-count]", el); if (n) n.textContent = rows.length === list.length ? "" : `${rows.length} of ${list.length}`;
     tab.innerHTML = `<thead><tr>${vis.map(([k, t]) => `<th aria-sort="${k === set.sort ? (set.down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k}">${t}<i>${k === set.sort ? (set.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr class="reqrow" data-r="${r.id}" tabindex="0" aria-expanded="${open.has(r.id)}">${vis.map(([k, , get], i) => { const v = get(r); return `<td class="${typeof v === "number" && k !== "id" ? "n" : ""}" title="${esc(k === "reason" || k === "note" || k === "what" ? v : "")}">${i === 0 ? (open.has(r.id) ? "▾ " : "▸ ") : ""}${cell(r, k, v)}</td>`; }).join("")}</tr>${open.has(r.id) ? `<tr class="reqopen"><td colspan="${vis.length}"><div class="reqdetail">${detail(r)}${actions(r)}</div></td></tr>` : ""}`).join("") || `<tr><td colspan="${vis.length}" class="mute">None.</td></tr>`}</tbody>`;
-    tab.querySelectorAll(".reqopen").forEach(t => wire(t, list.find(r => r.id === +t.previousElementSibling.dataset.r)));
+    tab.querySelectorAll(".reqopen").forEach(t => wire(t, list.find(r => r.id === +t.previousElementSibling.dataset.r))); colResize(tab, "req:" + key);
   }
   const toggle = t => { const id = +t.dataset.r; open.has(id) ? open.delete(id) : open.add(id); draw(); $(`[data-r="${id}"]`, el).focus({ preventScroll: true }); };
   tab.onclick = e => { const s = e.target.closest("[data-sort]"), t = e.target.closest(".reqrow"); if (s) { const k = s.dataset.sort; set.down = k === set.sort ? !set.down : k === "created" || k === "id"; set.sort = k; keep(); draw(); } else if (t) toggle(t); };
@@ -2873,6 +2893,7 @@ function homeTable(el, cols, rows) {          // cols: [title, value, shown, lin
   const draw = () => {
     const cmp = new Intl.Collator("en", { numeric: true }).compare, list = key == null ? rows : [...rows].sort((a, b) => { const x = cols[key][1](a), y = cols[key][1](b); return blank(x) || blank(y) ? blank(x) - blank(y) : (typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y))) * (down ? -1 : 1); });
     el.innerHTML = `<div class="sheet ordersheet setsheet" tabindex="0"><table><thead><tr>${cols.map((c, k) => `<th aria-sort="${k === key ? (down ? "descending" : "ascending") : "none"}"><button type="button" data-k="${k}">${esc(c[0])}<i>${k === key ? (down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${list.map(r => `<tr>${cols.map(c => { const v = c[1](r), t = blank(v) ? "" : c[2] ? c[2](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}" title="${esc(t)}">${c[3] ? `<a href="${c[3](r)}">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
+    colResize($("table", el), "home:" + cols.map(c => c[0]).join("|"));
     el.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = +b.dataset.k; if (k === key) down = !down; else { key = k; down = rows.some(r => typeof cols[k][1](r) === "number"); } draw(); $(`[data-k="${k}"]`, el).focus({ preventScroll: true }); });
   };
   draw();

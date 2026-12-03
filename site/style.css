@@ -136,9 +136,11 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 .centrectl svg { width:18px; height:18px; fill:none; stroke:#333; stroke-width:1.8; } [data-theme="dark"] .centrectl svg { stroke:#ddd; } .centrectl.lost button { background:var(--accent); } .centrectl.lost svg { stroke:#fff; }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 @media (max-width:900px) { .sheet { max-height:75dvh; } .sheet td:nth-child(2) { position:static; } .cols > div { grid-template-columns:max-content; }  .listing .bar { padding:.4rem .6rem; } }
-@media (min-width:901px) { .sheet thead th:nth-child(2) { left:var(--f1, 31px); z-index:5; }
-  .sheet table.frz2 td:nth-child(3) { position:sticky; left:var(--f2); z-index:1; max-width:none; } .sheet table.frz2 thead th:nth-child(3) { left:var(--f2); z-index:5; }
-  .sheet table.frz2 td:nth-child(3), .sheet table.frz2 thead th:nth-child(3) { box-shadow:4px 0 6px -4px #0003; } }
+@media (min-width:901px) { .sheet thead th:nth-child(2) { left:var(--f1, 31px); z-index:5; } }
+/* the captures' table: no column stays put when scrolled sideways (they all move together); widths by dragging a head's edge */
+.sheet.tableview td:nth-child(2), .sheet.tableview td.pickcol { position:static; } .sheet.tableview thead th:nth-child(2), .sheet.tableview thead th.pickcol { left:auto; }
+.sheet.tableview thead th { position:sticky; } :where([data-colw] th) { position:relative; } [data-colw] thead button { overflow:hidden; text-overflow:ellipsis; }
+.colgrip { position:absolute; top:0; right:-4px; width:9px; height:100%; cursor:col-resize; z-index:6; touch-action:none; } .colgrip:hover, .colgrip:active { background:color-mix(in srgb, var(--accent) 45%, transparent); }
 
 .entries { grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); margin-bottom:1rem; } .entries.second { margin-bottom:1.6rem; } .entry:hover { text-decoration:none; filter:brightness(1.07); } .entry.quiet { background:var(--card); color:var(--ink); border:1px solid var(--line); padding:1rem 1.4rem; } .entry.quiet b { font-size:1.05rem; color:var(--accent); }
 .fold { padding:.2rem 1rem; margin:.7rem 0; } .fold summary { padding:.5rem 0; } .fold summary h2 { display:inline; margin:0 .6rem 0 .2rem; font-size:1.2rem; } .fold .cards, .fold .thumbs { margin:.4rem 0 1rem; } .fold .card, .fold .thumb { background:var(--bg); }
@@ -605,3 +607,4 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 .tag.release { background:#e8f1f8; color:#174a6b; border-color:#b7d3e8; } [data-theme=dark] .tag.release { background:#16334a; color:#cfe6f7; border-color:#2a5675; }
 .view-only #basket-button, .view-only #inbox, .view-only #who { display:none !important; }
 .view-only .ratemenu { display:none !important; }
+.explode .count .back { font-weight:600; border-right:1px solid var(--line); border-radius:0; margin-right:.2rem; }

@@ -22,7 +22,9 @@ def test_fetch_asks_only_new_and_writes_places(tmp_path):
 def test_jobs_due_only_when_set(tmp_path):
     from portal.web.admin import Jobs
     j = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs")
-    assert j.due() == []                                          # by hand at first
+    assert j.due() == ["layout"]                                  # the daily check of the folders: never done yet
+    (tmp_path / "layout.json").write_text("{}")
+    assert j.due() == []                                          # fetches: by hand at first
     j.setting = lambda k: {"fetch_every_2": 24, "fetch_rate_2": 12}.get(k, 0)
     assert j.due() == ["places_2"]
     assert j.commands()["places_2"][-4:] == ["--satellite", "HYPSO-2", "--per-minute", "12"]

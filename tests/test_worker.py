@@ -76,3 +76,27 @@ def test_accounts_shared_with_the_server(root, tmp_path):
     people = Accounts(tmp_path / "a.sqlite")
     worker = Worker(root / "catalog", root / "reports", tmp_path / "a.sqlite", tree=tmp_path)
     assert worker.people.path == people.path
+
+
+def test_layout_jobs(root, tmp_path, monkeypatch):
+    import portal.web.admin as admin
+    monkeypatch.setattr(admin, "reports_running", lambda: False)        # (refresh.sh may make pages on this machine)
+    jobs = Jobs(tmp_path, root / "catalog", root / "reports", root / "logs/portal", root=root)
+    cmd = jobs.commands()
+    assert cmd["layout"][0].endswith("hypso-workflow-layout") and cmd["layout"][-2:] == ["--report", str(root / "reports/layout.json")]
+    assert cmd["layout_repair"] == [*cmd["layout"], "--repair"]
+    (root / "queue").mkdir()
+    (root / "queue/20261204T120000_1_frohavet.job").write_text("frohavet\n0\n")
+    assert "queue" in jobs.start("layout_repair")                       # never while the queue has jobs
+    (root / "queue/20261204T120000_1_frohavet.job").unlink()
+    assert jobs.not_idle() is None
+    ran = []
+    NOT_IN_ORDER = [sys.executable, "-c", "raise SystemExit(1)"]
+    monkeypatch.setattr(jobs, "commands", lambda: {"layout_repair": NOT_IN_ORDER, "reindex": OK, "layout": NOT_IN_ORDER})
+    jobs.run("layout")
+    assert jobs.jobs["layout"]["state"] == "done"                       # exit 1 is a finding, not a failure
+    jobs.run("layout_repair")
+    assert jobs.jobs["layout_repair"]["state"] == "done" and "== reindex" in jobs.jobs["layout_repair"]["text"]
+    (root / "reports/layout.json").write_text(json.dumps({"in_order": True, "roots": {}, "checked": "2026-12-04T12:00:00Z"}))
+    from portal.web.admin import system
+    assert system(root, root / "catalog", root / "reports")["layout"]["in_order"] is True

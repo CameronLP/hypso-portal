@@ -373,6 +373,45 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 - [x] 106. Explode view: the number of pictures before grouping scales with the map (8 to 60, about 30 on a desktop, 12 on a phone); "N with <product>" and the outlines follow the bin shown; an Others button hides or shows the other outlines while it is open. Its bar's toggles look as the top bar's, in both themes.
 - [x] 107. Isolate (top bar, I): only the selected capture on the map (no other outlines, dots, pictures or explode view); off when deselected. Top bar: Isolate and Deselect after the view's tools.
 - [x] 108. A dataset shown to admins only hides only itself (the list of datasets, its name on capture pages), like a private playlist; its captures, pictures, reports and files are there for everyone. Footer: "LLM Disclaimer".
+- [x] 109. Stars behind the globe move wrongly in some gallery views (satellite view with its own camera every frame, orbit around a
+  capture, turned or tilted views): make the star field follow the camera the same way in every view. Done (rewritten 2026-12-04): a real star sphere,
+  directions fixed to the Earth, drawn on a canvas through the map camera (centre, bearing, pitch, field of view), so it turns, tilts and moves exactly
+  as the view does, with no jump at the bearing flip. Flying forward, the stars ahead rise, as an orbital sunrise does. In satellite view the map's
+  own W A S D / + - keys no longer pause the gallery or pan the map (satellite view uses them for its own view).
+- [x] 110. Gallery, Satellite view (map, 3D globe): flies at a set height (zoom from it) over each capture along its own track, gliding on
+  between them, or on an own circular orbit (height, inclination, ascending node, start). Off nadir ahead or to the side; speeds up to
+  1000 times; ◀◀ ▶▶ slower and faster; the view turned and tilted by dragging (or A D W S, C back) while it flies. Own orbit: one capture
+  at a time, only one scanned whole (along the track within 15°, at most 30° off nadir, nearer than half the way to the next orbit's
+  track): its picture revealed behind the swath line (or faded in whole), the swath line sweeping, then faded out. Ground without
+  captures: fly on, speed up, or a short fade to black to the next. HYPSO-1/-2 drawn in CSS 3D (HYPSO-2 with its panels) above the point
+  below it, the imager end turned smoothly toward the swath with a fan to its ends. Orbit facts and a note that it is an animation for
+  illustration only, not an accurate simulation. The local radio follows the captures and the ground.
+  Later (2026-12-04): starts at 10 times the real speed; the scan line runs a little faster than the satellite, which swings from
+  looking about 6° back at the start of a capture to about 6° ahead at its end; "Slow down before" from 10 km.
+- [x] 111. Night side and the sun: two options in every map's Show menu (off by default): the night side, darker through twilight (the
+  sun 0° to 12° below the horizon), at the time now; the sun in space behind the globe. Satellite view has its own two choices (shown by
+  default) at the satellite's time. Own orbit: over local noon by default (sun-synchronous, the day side going south at noon, the clock
+  starting now) or at a fixed node; scans only captures in daylight (the sun at least 5° up); between scans, in sunlight, the satellite
+  turns its cells to the sun (straight down in the Earth's shadow). The info box gives the time (UTC and local) and the sun's height.
+  City lights on the night side: NASA Black Marble (VIIRS 2016) from GIBS, shown once the sun is about 3° down.
+- [ ] 112. Satellite view, more realistic: real orbits from TLEs (HYPSO-1 and HYPSO-2; CelesTrak now, Space-Track for the past, so
+  stored with the portal's data rather than fetched live) propagated with SGP4 (satellite.js), so tracks, times and noon crossings are
+  the satellites' own.
+- [x] 113. Satellite view, HYPSO's own pointing: a slew manoeuvre, as in HYPSO's concept of operations. It begins slightly before the
+  start of the capture looking a little ahead (6°, SLEW in app.js), pitches back as it flies over, and ends slightly after its end looking
+  a little back; the scan line goes over the capture slower than the satellite. The model's long axis points at the scan line as seen,
+  the view fan out of its imager end with its corners on the line's ends. Left: HYPSO's real slew range (6° is a guess).
+- [ ] 114. Satellite view, the swath and length of each capture from its own geometry (start and end times of the scan, the real
+  footprint) rather than the long axis of its outline.
+- [ ] 115. Satellite view, real attitude: if the captures' metadata has quaternions or the attitude log, the model shows the real
+  pointing during each capture.
+- [ ] 116. Satellite view, looks: the sun's glint on the ocean; the air only on the lit limb; the satellite darker in the Earth's shadow.
+- [x] 117. Satellite view, "When they were taken" (History): the captures in time order, each at its real time (night, sun, lights of
+  that moment), on an orbit fitted through it (its middle, time and direction; sun-synchronous at HYPSO's height), a short fade between
+  them with the time jumped. Later, with TLEs (112): the real orbit, and flying on between captures of the same day.
+  Done 2026-12-04 (fitted version; the TLE part stays with 112). Also: the view of the imager is a fan fixed to the satellite, out
+  of the lens along its slit (wing to wing), as wide as the capture seen straight down; the swath line is where it meets the ground,
+  and while imaging the satellite yaws so its slit lies along the capture's scan line. It turns in about 2 s of its own time.
 
 ## Public repository
 
@@ -400,3 +439,7 @@ pictures on pointing, tables on the home and dataset pages, roles viewer and dow
 
 Known gaps: order limits of visitors without an account are only in their browser; the limits do not stop downloads file by file;
 with downloads by script switched off, the links of single files still work with any program where visitors may download.
+- [x] 118. Satellite view as a view of its own (Map, Table, Gallery, Satellite; #/satellite, mode=sat for datasets) on the gallery's
+  stage: its own settings (the Camera tab becomes Satellite, the gallery-only rows hidden), its own player (− ◀◀ ❚❚ ▶▶ +), starting on
+  "When they were taken". The gallery lost its Satellite look (a saved one falls back to North up). The radio moved from the gallery's
+  settings to a Radio tab of the left side bar, shown only in the gallery and the satellite view.

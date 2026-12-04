@@ -171,7 +171,7 @@ const orderSort = { key: "time", down: true };
 const basketable = c => c.processed ? state.may === "order" : !!(mayRequest() || mayProcess());
 let allowNow = null;                             // the person's allocation (Account, Usage), for the estimates
 function basketPage() {
-  document.title = "Basket and requests - HYPSO Data Portal";
+  document.title = `Basket and requests - ${SITE}`;
   const fold = (key, title, id, count) => `<details class="card pickfold" data-fold="${key}" ${read("fold." + key, true) ? "open" : ""}><summary class="boxhead"><h2>${title}</h2><span class="mute" id="${count}"></span></summary><div id="${id}"></div></details>`;
   const frame = withBasket => { page.innerHTML = `<div class="home account wideinfo orderpage"><div class="row"><h1>Basket and requests</h1><span class="grow"></span><a class="button" href="#/captures">Choose in Explore</a>${mayRequest() || mayProcess() ? `<a class="button" href="#/request/processing">${mayProcess() ? "Process captures" : "Request processing"}</a>` : ""}${mayRequest() ? `<a class="button" href="#/request/target">Request a target</a>` : ""}</div>
     <p class="mute">${withBasket ? `Captures in the basket that are processed are downloaded: an order, files by a script or a list of links. The others are processed: ${mayProcess() ? "directly, within your allocation; over it, a request that a person approves" : "a request that a person approves"}. ` : ""}Your requests (processing and targets) and their answers are below.</p>
@@ -320,13 +320,14 @@ function setBase(map, key) {
   if (!BASES[key]) key = "plain";
   if (map.getLayer("base")) map.removeLayer("base"); if (map.getSource("base")) map.removeSource("base");
   map.baseKey = key; const b = BASES[key];
-  if (b.tiles) { map.addSource("base", { type: "raster", tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.by }); map.addLayer({ id: "base", type: "raster", source: "base" }, "fp-fill"); darkBase(map); }
+  if (b.tiles) { map.addSource("base", { type: "raster", tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.by }); map.addLayer({ id: "base", type: "raster", source: "base" }, map.getLayer("night") ? "night" : "fp-fill"); darkBase(map); }
   showColours(map);   // below everything else
+  if (map.nightCanvas && nightOn(map)) showNight(map);   // the city lights: with Blue Marble only
 }
 const baseStart = () => BASES[read("base", "plain")] ? read("base", "plain") : "plain";
 const baseControl = () => `<select id="base" aria-label="Base map">${Object.entries(BASES).map(([k, b]) => `<option value="${k}" ${k === baseStart() ? "selected" : ""}>${b.title}</option>`).join("")}</select>`;
 function wireBase(map) { setBase(map, baseStart()); $("#base").onchange = e => { setBase(map, e.target.value); try { localStorage.setItem("hypso.base", JSON.stringify(e.target.value)); } catch { /* */ } }; }
-function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {}) {
+function makeMap(el, { globe = read("globe", true), colour = "satellite", day = false } = {}) {   // day: never the night side or the sun (the home page, a capture's own map)
   const map = new maplibregl.Map({
     container: el, attributionControl: { compact: true }, maxZoom: 14, center: [10, 35], zoom: 1.4, canvasContextAttributes: { preserveDrawingBuffer: true },
     style: { version: 8, projection: { type: globe ? "globe" : "mercator" }, sources: {
@@ -361,7 +362,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
   map.on("mouseenter", "sites", e => tip.setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${esc(e.features[0].properties.network)}</b><br>${esc(e.features[0].properties.name)}`).addTo(map));
   map.on("mouseleave", "sites", () => tip.remove());
   map.isGlobe = globe; maps.push(map); ready(map).then(() => maps.includes(map) && addExtras(map));
-  return map;
+  map.dayOnly = day; return map;
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
 // the Show menu keeps its choices for maps, and apart for the gallery (which starts with those of the maps)
@@ -371,7 +372,7 @@ const EXTRAS = { key: "extras", hidden: "outlinesHidden" };
 let touchedAt = 0; addEventListener("pointerdown", e => { if (e.pointerType && e.pointerType !== "mouse") touchedAt = Date.now(); }, true); addEventListener("touchstart", () => { touchedAt = Date.now(); }, { capture: true, passive: true });
 const noHover = matchMedia("(hover: none)"), byTouch = () => noHover.matches || Date.now() - touchedAt < 1000;   /* phones and tablets: never */
 const kept = () => { const x = read(EXTRAS.key, null) ?? read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; if (x.rgbFocus) { x.focus ??= "pictures"; delete x.rgbFocus; } return x; };   // the old usual colour
-const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, heat: false, heatOpacity: 1, marksAway: true, outlineOpacity: 1, rgbMost: 40, focus: "off", noOverlap: false, gridText: true, space: true, coords: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5, ...kept() });
+const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, heat: false, heatOpacity: 1, marksAway: true, outlineOpacity: 1, rgbMost: 40, focus: "off", noOverlap: false, gridText: true, space: true, night: false, sun: false, coords: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5, ...kept() });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
 const GRID_SIZES = GRID_STEPS.map(g => g[1]), DENSITIES = [["sparse", "Sparse"], ["normal", "Normal"], ["dense", "Dense"], ["very", "Very dense"], ...GRID_SIZES.map(v => [String(v), `every ${v}°`])];
@@ -400,7 +401,7 @@ function addExtras(map) {
   layer("name-place", "p", 3.5, 24, [["<=", ["get", "rank"], ["step", zoom, 1, 4.5, 2, 5.2, 3, 6, 4, 7, 10]]], { "text-size": 12, "text-anchor": "left", "text-offset": [0.5, 0] });
   map.addLayer({ id: "place-dot", type: "circle", source: "names", minzoom: 3.5, filter: ["all", ["==", ["get", "kind"], "p"], ["<=", ["get", "rank"], ["step", zoom, 1, 4.5, 2, 5.2, 3, 6, 4, 7, 10]]], paint: { "circle-radius": 2.2, "circle-color": "#1b2a36", "circle-stroke-color": "#fff", "circle-stroke-width": 1 } }, "name-sea");
   map.on("moveend", () => extras().grid && map.getSource("grid").setData(gridLines(map)));
-  showExtras(map); showColours(map); showSpace(map); showMe(map);
+  showExtras(map); showColours(map); showSpace(map); showMe(map); showNight(map);
 }
 async function showExtras(map) {
   map.showScale?.(); const x = extras(); if (!map.getSource("grid")) return;
@@ -434,8 +435,8 @@ function wireWide(holder, map, refit) {
 }
 const FOLD = `<button type="button" id="viewfold" aria-expanded="true"></button>`;
 // the side bars' tabs: a symbol and a word; where the side bar is narrow only the symbol (the word stays as its title)
-const TAB_ICONS = { filters: '<path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/>', view: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', sites: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
-  many: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>', one: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/>' };
+const TAB_ICONS = { gset: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>', filters: '<path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/>', view: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', sites: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  many: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>', radio: '<rect x="3" y="9" width="18" height="11" rx="2"/><circle cx="8" cy="14.5" r="2.5"/><path d="M14 13h4M14 16h4M6 9l11-5"/>', one: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/>' };
 const tabButton = (id, key, word) => `<button type="button" role="tab" id="${id}" title="${word}" aria-label="${word}"><svg class="icon tabicon" viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[key]}</svg><span class="tl">${word}</span><span class="tn"></span></button>`;
 // full screen: corners out to go in, corners in to come back
 const FS_IN = `<svg class="icon fsicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>`, FS_OUT = `<svg class="icon fsicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>`;
@@ -445,12 +446,76 @@ function wireFold(bar) {
   b.onclick = () => set(!bar.classList.contains("folded")); set(read("viewFold", false));
 }
 function wireGlobe(button, map) { let on = read("globe", true); const label = () => { button.textContent = on ? "Flat map" : "3D globe"; button.title = on ? "Show as a flat map" : "Show as a globe"; }; label(); button.onclick = () => { on = !on; setGlobe(map(), on); label(); }; }
-// space behind the globe: stars drawn here (always the same ones), and a thin atmosphere
-let stars = "";
-function starSky() {
-  if (stars) return stars; const c = document.createElement("canvas"), n = 900, x = c.getContext("2d"); c.width = c.height = n; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  x.fillStyle = "#04070f"; x.fillRect(0, 0, n, n); for (let i = 0; i < 520; i++) { const b = rnd(), r = b > 0.97 ? 1.5 : b > 0.8 ? 1 : 0.6; x.globalAlpha = 0.25 + 0.75 * rnd(); x.fillStyle = ["#ffffff", "#cfe0ff", "#fff1d6"][Math.floor(rnd() * 3)]; x.beginPath(); x.arc(rnd() * n, rnd() * n, r, 0, 7); x.fill(); }
-  return stars = `url(${c.toDataURL("image/png")})`;
+// space behind the globe: a sky of stars, fixed around the planet (always the same ones), drawn each time through the map's camera, and
+// a thin atmosphere. Each star is a direction (x toward 0°N 0°E, y toward 0°N 90°E, z toward the north pole)
+let STARS = null;
+function starList() {
+  if (STARS) return STARS; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; STARS = [];
+  for (let i = 0; i < 2600; i++) {
+    const z = 2 * rnd() - 1, t = 2 * Math.PI * rnd(), q = Math.sqrt(1 - z * z), b = rnd();
+    STARS.push({ v: [q * Math.cos(t), q * Math.sin(t), z], r: b > 0.985 ? 1.6 : b > 0.85 ? 1.05 : 0.65, a: 0.25 + 0.75 * rnd() * (b > 0.85 ? 1 : 0.8), c: ["#ffffff", "#cfe0ff", "#fff1d6"][Math.floor(rnd() * 3)] });
+  }
+  return STARS;
+}
+// the sun: the point where it stands overhead at a time (ms), by a short formula (good to about a tenth of a degree), and its height over a place
+function sunAt(ms) {
+  const r = Math.PI / 180, n = (ms - 946728000000) / 864e5, L = 280.46 + 0.9856474 * n, g = (357.528 + 0.9856003 * n) * r, lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, eps = (23.439 - 4e-7 * n) * r;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)) / r, dec = Math.asin(Math.sin(eps) * Math.sin(lam)) / r, gmst = 280.46061837 + 360.98564736629 * n;
+  return { lat: dec, lon: (((ra - gmst) % 360) + 540) % 360 - 180 };
+}
+const sunHeight = (sun, lat, lon) => { const r = Math.PI / 180; return Math.asin(Math.sin(lat * r) * Math.sin(sun.lat * r) + Math.cos(lat * r) * Math.cos(sun.lat * r) * Math.cos((lon - sun.lon) * r)) / r; };
+// night: the side of the planet away from the sun, darker through twilight (the sun 0° to 12° below the horizon), drawn into a small canvas
+// over the whole world (in Mercator rows), at the time the map shows: now, or the satellite's time in the gallery's satellite view (map.nightAt)
+const nightOn = map => !map.dayOnly && !!(map.nightForce ?? extras().night), sunOn = map => !map.dayOnly && !!(map.sunForce ?? extras().sun);   /* the gallery's satellite view has its own choices */
+const NIGHT_EDGE = 85.0511, NIGHT_PX = 2048;
+// city lights at night: NASA's Black Marble (VIIRS, 2016) from GIBS, 64 tiles of the whole world, the lights alone kept (their glow as
+// transparency, the dark land around them left out); loaded once, when the night side is first shown over Blue Marble (the only base map they go with)
+let LIGHTS = null;
+function nightLights() {
+  if (LIGHTS) return LIGHTS.p; const cv = Object.assign(document.createElement("canvas"), { width: NIGHT_PX, height: NIGHT_PX }), g = cv.getContext("2d", { willReadFrequently: true }), z = 3, n = 2 ** z, px = NIGHT_PX / n;
+  const one = (x, y) => new Promise(ok => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => { g.drawImage(i, x * px, y * px, px, px); ok(); }; i.onerror = () => ok(); i.src = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${z}/${y}/${x}.png`; });
+  const all = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) all.push(one(x, y));
+  LIGHTS = { cv: null, p: Promise.all(all).then(() => {
+    const img = g.getImageData(0, 0, NIGHT_PX, NIGHT_PX), d = img.data;
+    for (let o = 0; o < d.length; o += 4) { const m = Math.max(d[o], d[o + 1], d[o + 2]), a = Math.max(0, Math.min(1, (m - 38) / 130)); d[o] = 255; d[o + 1] = 222; d[o + 2] = 165; d[o + 3] = Math.round(255 * a ** 0.8); }
+    g.putImageData(img, 0, 0); LIGHTS.cv = cv;
+  }) };
+  return LIGHTS.p;
+}
+function showNight(map) {
+  if (!map.getLayer("fp-fill")) return; const on = nightOn(map);
+  clearInterval(map.nightTimer); map.nightTimer = nightOn(map) || sunOn(map) ? setInterval(() => drawNight(map), 30000) : null;   // on with the time
+  if (!on) { if (map.getLayer("night")) map.setLayoutProperty("night", "visibility", "none"); starsFor(map); return; }
+  map.nightCanvas ||= Object.assign(document.createElement("canvas"), { width: NIGHT_PX, height: NIGHT_PX }); map.nightKey = null;
+  if (map.baseKey === "blue") nightLights().then(() => maps.includes(map) && drawNight(map, true));   // the city lights (Black Marble): only over Blue Marble
+  if (!map.getSource("night")) {
+    map.addSource("night", { type: "canvas", canvas: map.nightCanvas, coordinates: [[-180, NIGHT_EDGE], [180, NIGHT_EDGE], [180, -NIGHT_EDGE], [-180, -NIGHT_EDGE]], animate: false });
+    map.addLayer({ id: "night", type: "raster", source: "night", paint: { "raster-fade-duration": 0, "raster-resampling": "linear" } }, "fp-fill");
+  }
+  map.setLayoutProperty("night", "visibility", "visible"); drawNight(map, true);
+}
+function drawNight(map, now) {
+  if (!nightOn(map) || !map.nightCanvas) return starsFor(map); const ms = (map.nightAt || Date.now)(), key = Math.round(ms / 60000), t = performance.now();
+  if (!now && (key === map.nightKey || t - (map.nightDrawn || 0) < 400)) return; map.nightKey = key; map.nightDrawn = t;
+  // worked out on a small grid (darkness, and where the lights show: the sun more than about 3° down), then laid smoothly over the whole canvas
+  map.nightDark ||= Object.assign(document.createElement("canvas"), { width: 360, height: 200 }); map.nightMask ||= Object.assign(document.createElement("canvas"), { width: 360, height: 200 });
+  map.nightTmp ||= Object.assign(document.createElement("canvas"), { width: NIGHT_PX, height: NIGHT_PX });
+  const cv = map.nightDark, W = cv.width, H = cv.height, g = cv.getContext("2d"), img = g.createImageData(W, H), d = img.data, mk = new ImageData(W, H), md = mk.data, sun = sunAt(ms), r = Math.PI / 180;
+  const sd = Math.sin(sun.lat * r), cd = Math.cos(sun.lat * r), ym = Math.log(Math.tan(Math.PI / 4 + NIGHT_EDGE * r / 2)), cosl = [];
+  for (let i = 0; i < W; i++) cosl.push(Math.cos((-180 + (i + 0.5) / W * 360 - sun.lon) * r));
+  for (let j = 0; j < H; j++) {
+    const lat = 2 * Math.atan(Math.exp(ym - (j + 0.5) / H * 2 * ym)) - Math.PI / 2, a = Math.sin(lat) * sd, b = Math.cos(lat) * cd;
+    for (let i = 0; i < W; i++) {
+      const h = Math.asin(Math.max(-1, Math.min(1, a + b * cosl[i]))) / r, k = h >= 0.5 ? 0 : h <= -12 ? 1 : (0.5 - h) / 12.5, o = 4 * (j * W + i);
+      d[o] = 3; d[o + 1] = 8; d[o + 2] = 26; d[o + 3] = Math.round(255 * 0.8 * k * k * (3 - 2 * k));
+      md[o + 3] = Math.round(255 * Math.max(0, Math.min(1, (-1 - h) / 5)));
+    }
+  }
+  g.putImageData(img, 0, 0); map.nightMask.getContext("2d").putImageData(mk, 0, 0);
+  const out = map.nightCanvas.getContext("2d"), N = NIGHT_PX; out.clearRect(0, 0, N, N); out.imageSmoothingEnabled = true; out.drawImage(cv, 0, 0, N, N);
+  if (LIGHTS?.cv && map.baseKey === "blue") { const tg = map.nightTmp.getContext("2d"); tg.globalCompositeOperation = "copy"; tg.drawImage(LIGHTS.cv, 0, 0); tg.globalCompositeOperation = "destination-in"; tg.drawImage(map.nightMask, 0, 0, N, N); tg.globalCompositeOperation = "source-over"; out.drawImage(map.nightTmp, 0, 0); }
+  const src = map.getSource("night"); if (src?.play) { src.play(); map.triggerRepaint(); requestAnimationFrame(() => requestAnimationFrame(() => src.pause())); }
+  starsFor(map);
 }
 // one's own position: off at first; the browser asks, and it stays in the browser
 function showMe(map, ask) {
@@ -459,22 +524,47 @@ function showMe(map, ask) {
 }
 function showSpace(map) {
   const on = !!map.isGlobe && extras().space, el = map.getContainer(); el.classList.toggle("space", on);
-  let sky = el.querySelector(":scope > .starsky"); if (on && !sky) { sky = document.createElement("div"); sky.className = "starsky"; sky.setAttribute("aria-hidden", "true"); el.prepend(sky); }
-  if (sky) { sky.hidden = !on; if (on) sky.style.backgroundImage = starSky(); }
+  let sky = el.querySelector(":scope > .starsky"); if (on && !sky) { sky = document.createElement("canvas"); sky.className = "starsky"; sky.setAttribute("aria-hidden", "true"); el.prepend(sky); }
+  if (sky) sky.hidden = !on;
   map.spaceOn = on; map.skyKey = null; airFor(map); starsFor(map);
   if (!map.airWired) { map.airWired = true; let f = 0; map.on("move", () => { if (map.spaceOn && !f) f = requestAnimationFrame(() => { f = 0; airFor(map); starsFor(map); }); }); }
 }
-// the stars move with the view: they turn with its bearing (as when the gallery orbits), drift as the globe turns under the view, and sink as the view tilts toward the horizon
 function starsFor(map) {
   const sky = map.spaceOn && map.getContainer().querySelector(":scope > .starsky"); if (!sky) return;
-  const c = map.getCenter(), wrap = v => ((v % 900) + 900) % 900 - 450, dx = wrap(c.lng * 2.5), dy = wrap(-c.lat * 2.5 - map.getPitch() * 6);
-  sky.style.transform = `rotate(${map.getBearing()}deg) translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+  const box = map.getContainer(), W = box.clientWidth, H = box.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (sky.width !== Math.round(W * dpr) || sky.height !== Math.round(H * dpr)) { sky.width = Math.round(W * dpr); sky.height = Math.round(H * dpr); }
+  const g = sky.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#04070f"; g.fillRect(0, 0, W, H);
+  // the camera, as the map has it: it looks at the centre, tilted from straight down by the pitch, toward the bearing; the screen's up
+  // and right follow. In the planet's frame: up, east and north at the centre
+  const r = Math.PI / 180, c = map.getCenter(), la = c.lat * r, lo = c.lng * r, b = map.getBearing() * r, pt = map.getPitch() * r;
+  const up = [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)], east = [-Math.sin(lo), Math.cos(lo), 0], north = [-Math.sin(la) * Math.cos(lo), -Math.sin(la) * Math.sin(lo), Math.cos(la)];
+  const mix = (a, ka, bb, kb) => [a[0] * ka + bb[0] * kb, a[1] * ka + bb[1] * kb, a[2] * ka + bb[2] * kb];
+  const ahead = mix(north, Math.cos(b), east, Math.sin(b)), right = mix(east, Math.cos(b), north, -Math.sin(b));
+  const fwd = mix(up, -Math.cos(pt), ahead, Math.sin(pt)), top = mix(up, Math.sin(pt), ahead, Math.cos(pt));
+  const pad = map.getPadding(), cx = (W + (pad.left || 0) - (pad.right || 0)) / 2, cy = (H + (pad.top || 0) - (pad.bottom || 0)) / 2;
+  const F = (H / 2) / Math.tan((map.getVerticalFieldOfView?.() ?? 36.87) * r / 2), dot = (a, v) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
+  for (const st of starList()) {
+    const d = dot(fwd, st.v); if (d <= 0.05) continue;
+    const x = cx + dot(right, st.v) / d * F, y = cy - dot(top, st.v) / d * F; if (x < -2 || y < -2 || x > W + 2 || y > H + 2) continue;
+    g.globalAlpha = st.a; g.fillStyle = st.c; g.fillRect(x - st.r / 2, y - st.r / 2, st.r, st.r);
+  }
+  g.globalAlpha = 1;
+  if (sunOn(map)) {                            // the sun, where it is in the sky (hidden behind the planet when it is behind it)
+    const s = sunAt((map.nightAt || Date.now)()), v = [Math.cos(s.lat * r) * Math.cos(s.lon * r), Math.cos(s.lat * r) * Math.sin(s.lon * r), Math.sin(s.lat * r)], d = dot(fwd, v);
+    if (d > 0.05) {
+      const x = cx + dot(right, v) / d * F, y = cy - dot(top, v) / d * F, R = Math.max(10, 0.0093 * F) * 5;
+      if (x > -R && y > -R && x < W + R && y < H + R) {
+        const glow = g.createRadialGradient(x, y, 0, x, y, R); glow.addColorStop(0, "rgba(255,255,245,1)"); glow.addColorStop(0.12, "rgba(255,247,210,0.95)"); glow.addColorStop(0.3, "rgba(255,214,120,0.35)"); glow.addColorStop(1, "rgba(255,190,90,0)");
+        g.fillStyle = glow; g.fillRect(x - R, y - R, 2 * R, 2 * R);
+      }
+    }
+  }
 }
 // the air over the globe: thin from far out; looking sideways (pitched) toward the limb, more haze there and a sky above it
 function airFor(map) {
   const z = map.getZoom(), p = map.getPitch(), far = (z <= 4 ? 0.7 - 0.05 * z : Math.max(0, 0.5 - (z - 4) * 0.25)) * Math.min(1.4, (extras().air ?? 0.5) / 0.5), side = Math.min(1, Math.max(0, (p - 15) / 45)) * (extras().air ?? 0.5);   // air: the strength chosen in View (1 was the first, too strong)
-  const atm = Math.round(Math.min(1, Math.max(far, 0.85 * side)) * 20) / 20, key = map.spaceOn ? `${atm}|${Math.round(side * 10)}` : "off"; if (key === map.skyKey) return; map.skyKey = key;
-  try { map.setSky(map.spaceOn ? { "sky-color": "#04070f", "horizon-color": "#a9d1ff", "fog-color": "#bcd9ff", "sky-horizon-blend": Math.min(1, 0.5 + 0.4 * side), "horizon-fog-blend": Math.min(1, 0.3 + 0.6 * side), "fog-ground-blend": Math.max(0, 1 - 0.6 * side), "atmosphere-blend": atm } : { "atmosphere-blend": 0 }); } catch { /* */ }
+  const atm = Math.round(Math.min(1, Math.max(far, 0.85 * side)) * 0.6 * 20) / 20, key = map.spaceOn ? `${atm}|${Math.round(side * 10)}` : "off"; if (key === map.skyKey) return; map.skyKey = key;
+  try { map.setSky(map.spaceOn ? { "sky-color": "#04070f", "horizon-color": "#7da3cf", "fog-color": "#8fb2da", "sky-horizon-blend": Math.min(1, 0.5 + 0.4 * side), "horizon-fog-blend": Math.min(1, 0.3 + 0.6 * side), "fog-ground-blend": Math.max(0, 1 - 0.6 * side), "atmosphere-blend": atm } : { "atmosphere-blend": 0 }); } catch { /* */ }
 }
 function setColour(map, key) { if (key) map.colourBy = key; showColours(map); }
 function showColours(map) {                   // outlines by satellite, date ... or in a colour of one's own; the chosen capture's outline
@@ -510,7 +600,7 @@ const colourBox = (key, what) => `<input type="color" data-colour="${key}" aria-
 const MARK_PARTS = [["dots", "Dots"], ["counts", "Numbers"], ["heat", "Heatmap"]];   // how the captures show when zoomed out: any combination
 const SHADE = `<label class="check"><input type="checkbox" data-show="shade"> shaded area ${colourBox("shadeColour", "Colour of the shaded area")}</label><label class="check strength">strength <input type="range" data-strength min="0.2" max="4" step="0.1" aria-label="Strength of the shading"></label>`;
 const OWN = { pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, shadeColour: null, chosenColour: "#ffb300" };   // the usual colours
-const showParts = (more = "", outlines = true) => { const sites = more.includes(SITES_TOO), rest = more.replace(SITES_TOO, ""); return { reset: `<button type="button" class="small" data-showreset title="The usual choices of this menu">Reset to the usual</button>`, captures: `<label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="tip"> name and picture when pointing</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label><label class="check strength">opacity <input type="range" data-lineop min="0.05" max="1" step="0.05" aria-label="Opacity of the outlines"></label>${more.includes("<!--shade-->") ? SHADE : ""}` : ""}${rest}`, map: `<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label>${sites ? SITES_TOO : ""}<label class="check"><input type="checkbox" data-show="space"> space behind the globe</label><label class="vrow airrow"><span>Air at the limb</span><input type="range" data-air min="0" max="1.5" step="0.05" aria-label="Strength of the air toward the limb" title="How much haze and glow toward the horizon when the view is tilted (0: none)"></label>`, tools: `<label class="check"><input type="checkbox" data-show="scale"> distance scale</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label><button type="button" class="small keys" data-keys>Keyboard: W A S D … (?)</button>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}` }; };
+const showParts = (more = "", outlines = true) => { const sites = more.includes(SITES_TOO), rest = more.replace(SITES_TOO, ""); return { reset: `<button type="button" class="small" data-showreset title="The usual choices of this menu">Reset to the usual</button>`, captures: `<label class="check"><input type="checkbox" data-show="chosen"> selected outline ${colourBox("chosenColour", "Colour of the selected outline")}</label><label class="check"><input type="checkbox" data-show="tip"> name and picture when pointing</label><label class="check"><input type="checkbox" data-show="pointed"> outline when pointing ${colourBox("pointedColour", "Colour of the outline when pointing")}</label>${outlines ? `<label class="check"><input type="checkbox" data-show="outlines"> other captures' outlines ${colourBox("outlineColour", "Colour of the outlines")}</label><label class="check strength">opacity <input type="range" data-lineop min="0.05" max="1" step="0.05" aria-label="Opacity of the outlines"></label>${more.includes("<!--shade-->") ? SHADE : ""}` : ""}${rest}`, map: `<label class="check"><input type="checkbox" data-show="grid"> latitude and longitude</label><select data-density aria-label="Distance of the latitude and longitude lines">${DENSITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><label class="check sub"><input type="checkbox" data-show="gridText"> numbers on the lines</label><label class="check"><input type="checkbox" data-show="labels"> names of places</label>${sites ? SITES_TOO : ""}<label class="check"><input type="checkbox" data-show="space"> space behind the globe</label><label class="check"><input type="checkbox" data-show="night"> night side<span class="mute small"> (city lights with Blue Marble)</span></label><label class="check"><input type="checkbox" data-show="sun"> the sun (in space behind the globe)</label><label class="vrow airrow"><span>Air at the limb</span><input type="range" data-air min="0" max="1.5" step="0.05" aria-label="Strength of the air toward the limb" title="How much haze and glow toward the horizon when the view is tilted (0: none)"></label>`, tools: `<label class="check"><input type="checkbox" data-show="scale"> distance scale</label><label class="check"><input type="checkbox" data-show="coords"> coordinates under the mouse</label><button type="button" class="small keys" data-keys>Keyboard: W A S D … (?)</button>${navigator.geolocation && window.isSecureContext ? `<label class="check" title="The browser asks you; your position stays in your browser"><input type="checkbox" data-show="me"> my location</label>` : ""}` }; };
 const fillColours = d => d.querySelectorAll("[data-colour]").forEach(i => { const v = extras()[i.dataset.colour]; i.value = v || "#6d4bd1"; $(`[data-colourreset=${i.dataset.colour}]`, d).hidden = v === OWN[i.dataset.colour]; });
 // coordinates to go to, the poles, and places of one's own (points, rectangles, polygons): on all maps; kept in the account
 // when signed in (and watched there), else in this browser
@@ -728,7 +818,7 @@ document.addEventListener("click", e => { for (const d of document.querySelector
 document.addEventListener("toggle", e => { const d = e.target; if (d.matches?.("details.barmenu, .lbar details.gotomenu") && d.open) d.closest(".lbar").querySelectorAll("details.barmenu[open], details.gotomenu[open]").forEach(x => { if (x !== d) x.open = false; }); }, true);
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
-  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save(EXTRAS.hidden, !i.checked); outlines && outlines(); } else { save(EXTRAS.key, { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(showColours); maps.forEach(showSpace); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts" || k === "heat" || k === "marksAway") dotsOn && dotsOn(); if (k === "noOverlap") maps.forEach(m => m.rgb && m.rgb.refocus()); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
+  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save(EXTRAS.hidden, !i.checked); outlines && outlines(); } else { save(EXTRAS.key, { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(showColours); maps.forEach(showSpace); maps.forEach(showNight); maps.forEach(starsFor); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts" || k === "heat" || k === "marksAway") dotsOn && dotsOn(); if (k === "noOverlap") maps.forEach(m => m.rgb && m.rgb.refocus()); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
   const put = (k, v) => { save(EXTRAS.key, { ...extras(), [k]: v }); fillColours(d); k === "dotColour" ? dotsOn && dotsOn() : maps.forEach(showColours); };
   d.querySelectorAll("[data-colour]").forEach(i => i.oninput = () => put(i.dataset.colour, i.value)); d.querySelectorAll("[data-colourreset]").forEach(b => b.onclick = e => { e.preventDefault(); put(b.dataset.colourreset, OWN[b.dataset.colourreset]); }); fillColours(d);
   const air = $("[data-air]", d); if (air) { air.value = extras().air; air.oninput = () => { save(EXTRAS.key, { ...extras(), air: +air.value }); maps.forEach(m => { m.skyKey = null; airFor(m); }); }; }
@@ -789,8 +879,9 @@ function showLegend(el, key) {                 // the colour scale of a product;
 }
 function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], group: [], list: [], trail: [], fade: 0 }, have = new Set(), leaving = new Map();   // fade: ms (the slideshow), pictures fade in and out
-  const drop = n => { const id = "rgb " + n; if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
+  const drop = n => { if (!map.style) return; const id = "rgb " + n; if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
   const usable = c => c && c.map_corners && c.hasImages && (!o.has || o.has(c));
+  o.urlOf = c => new URL(o.picture ? o.picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href;
   // how far from the middle of the view (0 there, 1 in the corners); and how much of a picture is left there
   o.radial = c => { const box = map.getContainer(), W = box.clientWidth / 2 || 1, H = box.clientHeight / 2 || 1, p = map.project([c.lon, c.lat]); return Math.hypot((p.x - W) / W, (p.y - H) / H) / Math.SQRT2; };
   // fewer and fainter toward the sides (View, Pictures: of the pictures, the outlines or both): which are kept is chosen when the
@@ -817,6 +908,15 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   };
   map.rgb = o;
   function wanted() {
+    if (o.sat) {                              // satellite view: the nearest to the centre first, at most satMost, without overlap if asked
+      const ctr = map.getCenter(), kept = o.chosen && usable(o.chosen) ? [o.chosen] : [];
+      for (const c of o.list.filter(c => c !== o.chosen && usable(c) && o.inView(c) && o.sat(c) > 0.02).map(c => [c, ctr.distanceTo(new maplibregl.LngLat(c.lon, c.lat))]).sort((a, b) => a[1] - b[1]).map(x => x[0])) {
+        if (kept.length >= (o.satMost || 10)) break;
+        if (o.satGap && kept.some(y => !fpClear(c, y) || !fpClear(y, c))) continue;
+        kept.push(c);
+      }
+      return kept;
+    }
     if (o.mode === "outline") return o.hoverRgb && usable(o.peek) ? [o.peek] : [];
     if (o.alone && o.chosen) return [o.chosen, ...o.group].filter(usable);   /* Isolate: the selected capture only */      // RGB under the mouse: that one, also with outlines only
     const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), ...o.group, o.chosen, ...o.trail])].filter(usable);
@@ -846,7 +946,7 @@ function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       have.delete(n); if (!o.fade) { drop(n); continue; }
       const id = "rgb " + n; map.setPaintProperty(id, "raster-opacity-transition", { duration: o.fade, delay: 0 }); map.setPaintProperty(id, "raster-opacity", 0); leaving.set(n, setTimeout(() => { leaving.delete(n); drop(n); }, o.fade + 50));
     }
-    const front = c => c === o.peek || o.peeks.includes(c), some = o.peek || o.peeks.length, seen = c => front(c) ? 1 : (some && want.length > 1 ? o.opacity * 0.5 : o.opacity) * focusK(c);   // the one pointed at stands out
+    const front = c => c === o.peek || o.peeks.includes(c), some = o.peek || o.peeks.length, seen = c => o.sat ? o.opacity * o.sat(c) : front(c) ? 1 : (some && want.length > 1 ? o.opacity * 0.5 : o.opacity) * focusK(c);   // the one pointed at stands out
     for (const c of want) {
       const id = "rgb " + c.name;
       if (leaving.has(c.name)) { clearTimeout(leaving.get(c.name)); leaving.delete(c.name); have.add(c.name); map.setPaintProperty(id, "raster-opacity", seen(c)); continue; }   // wanted again while fading out
@@ -1127,6 +1227,7 @@ const latlon = c => c.lat == null || c.lon == null ? "" : `${degrees(c.lat, "N",
 const uniq = (list, get) => [...new Set(list.flatMap(get))].filter(Boolean).sort();
 const options = (values, now, names = {}) => `<option value="">any</option>` + values.map(v => `<option value="${esc(v)}" ${v === now ? "selected" : ""}>${esc(names[v] || v)}</option>`).join("");
 
+const isShow = v => v === "show" || v === "sat";   // the gallery and the satellite view share the stage (and the look of the page)
 async function explorer(f, fixed, start = "map") {
   { const at = location.hash; await loadMine(); if (location.hash !== at) return; }
   const find = f.at, showing = f.show; delete f.at; delete f.show; if (f.corrupt == null) f.corrupt = CORRUPT; if (!MODES.some(m => m[0] === start)) start = "map"; const sort = { key: f.sort, dir: f.dir };
@@ -1134,7 +1235,7 @@ async function explorer(f, fixed, start = "map") {
   const D = fixed && state.datasets.find(d => d.name === fixed);
   const all = state.captures, years = all.map(c => c.ms).filter(Number.isFinite), lo = Math.min(...years), hi = Math.max(...years);
   page.innerHTML = `<div class="explorer">
-    <aside class="filters" aria-label="Filters and view"><div class="modes" role="tablist" aria-label="Left side bar">${tabButton("left-filters", "filters", "Filters")}${tabButton("left-view", "view", "View")}${tabButton("left-places", "sites", "Places")}<button type="button" class="x" data-hide="filters" title="Collapse" aria-label="Collapse this side bar">«</button></div>
+    <aside class="filters" aria-label="Filters and view"><div class="modes" role="tablist" aria-label="Left side bar">${tabButton("left-filters", "filters", "Filters")}${tabButton("left-view", "view", "View")}${tabButton("left-places", "sites", "Places")}${tabButton("left-gset", "gset", "Settings")}${tabButton("left-radio", "radio", "Radio")}<button type="button" class="x" data-hide="filters" title="Collapse" aria-label="Collapse this side bar">«</button></div>
     <form class="filterform" id="filterform" aria-label="Filters"><div class="row"><b>${D ? esc(D.title) : "All captures"}</b><span class="row"><button type="button" id="fitall" title="Show all captures that were found on the map">Fit</button><button type="button" id="clear">Clear</button></span></div>
       ${D ? `<p class="mute">${esc(D.description)} Processing profile: ${esc(D.profile || "none")}. <a href="#/captures">All captures</a></p>` : ""}
       <details class="regions fsec" data-fold="flt-find" data-active="${f.q || f.dataset || f.sat ? 1 : ""}"><summary>Search</summary>
@@ -1174,12 +1275,12 @@ async function explorer(f, fixed, start = "map") {
       ${(x => `<div class="showmenu viewshow"><details class="vsec sec vfront" data-fold="view-main" open><summary>On the map</summary><label class="vrow" title="What opens on the map where several captures overlap; the side bar always lists them all"><span>Where captures overlap</span><select id="ring"><option value="explode">explode view</option><option value="gallery">gallery strip</option><option value="list">only the side bar</option><option value="hover">RGB under the mouse</option></select></label><label class="check sub"><input type="checkbox" data-show="openOnly"> then only their outlines (else all)</label><label class="vrow" title="The colour of the outlines and dots of the captures"><span>Coloured by</span><select id="colour"><option value="satellite">satellite</option><option value="date">date</option><option value="cloud">cloud</option><option value="matchups">matchups</option></select></label></details><details class="vsec sec" data-fold="view-map" open><summary>Map</summary><label class="vrow"><span>Base map</span>${baseControl()}</label><div class="vrow"><span>Shape</span><button type="button" id="globe"></button></div>${x.map}</details>
       <details class="vsec sec vpics" data-fold="view-pictures" open><summary>Pictures</summary><label class="vrow"><span>What they show</span><select id="product" aria-label="What the pictures show"></select></label><label class="vrow"><span>Without it</span><select id="lacking" aria-label="Captures without a picture of it" title="Captures that have no picture of the chosen product: greyed out, hidden (also from the map and the counts), or with their true colour picture as usual"><option value="dim">Greyed out</option><option value="hide">Hidden</option><option value="show">As usual</option></select></label><p class="mute small" id="lacknote"></p><label class="vrow"><span>Captures as</span>${rgbSelect(["outline", "one", "all"])}</label><label class="vrow"><span>Opacity</span>${RGB_OPACITY}</label><label class="vrow" title="Pictures (with Pictures: all in view) and outlines thin out and fade toward the sides of the view, and come and go as the map moves"><span>Toward the sides</span><select data-focus aria-label="Toward the sides"><option value="off">all alike</option><option value="pictures">fewer and fainter pictures</option><option value="outlines">fewer and fainter outlines</option><option value="both">fewer and fainter, both</option></select></label><label class="check sub" title="Of the captures kept, none whose footprint overlaps one nearer the middle"><input type="checkbox" data-show="noOverlap"> none on top of each other</label><label class="vrow sub" title="With fewer and fainter toward the sides: how many pictures or outlines at most, nearest the middle first"><span>At once</span><select data-rgbmost aria-label="How many at once">${[5, 10, 20, 40, 80, 150].map(n => `<option value="${n}">${n}</option>`).join("")}</select></label></details>
       <details class="vsec sec" data-fold="view-captures" open><summary>Captures</summary>${x.captures}</details>
-      <details class="vsec sec" data-fold="view-tools" open><summary>Tools</summary>${x.tools}${x.reset}</details></div>`)(showParts(`<!--shade--><div class="vrow marks" role="group" aria-label="Captures when zoomed out" title="How the captures show when zoomed out, in any combination: dots, their number where several lie together, and a heatmap of where there are many (warm colours), which fades out when zoomed in close"><span>Zoomed out</span><span class="markchecks">${MARK_PARTS.map(([k, t]) => `<label class="check"><input type="checkbox" data-zmark="${k}"> ${t}</label>`).join("")}</span></div><label class="check strength sub heatop">heatmap opacity <input type="range" data-heatop min="0.1" max="1" step="0.05" aria-label="Opacity of the heatmap"></label><label class="check sub">dot colour ${colourBox("dotColour", "Colour of the dots")}</label><label class="check sub" title="The heatmap, dots and numbers go while a capture is selected, and come back when it is deselected"><input type="checkbox" data-show="marksAway"> hide them while a capture is selected</label>`))}</div><div class="sidepane placespane" id="placespane" role="tabpanel" hidden><details class="vsec sec" data-fold="places-goto" open><summary>Go to</summary><div class="gotobox">${GOTO_FORM}</div></details><details class="vsec sec" data-fold="places-pins" open><summary>Pins</summary>${PINS}</details><details class="vsec sec" data-fold="places-rois" open><summary>Regions of interest</summary>${ROIS}</details>${state.sites.length ? `<details class="vsec sec" data-fold="places-sites" open><summary>Cal/val sites</summary><div class="sitebox"></div></details>` : ""}</div></aside>
+      <details class="vsec sec" data-fold="view-tools" open><summary>Tools</summary>${x.tools}${x.reset}</details></div>`)(showParts(`<!--shade--><div class="vrow marks" role="group" aria-label="Captures when zoomed out" title="How the captures show when zoomed out, in any combination: dots, their number where several lie together, and a heatmap of where there are many (warm colours), which fades out when zoomed in close"><span>Zoomed out</span><span class="markchecks">${MARK_PARTS.map(([k, t]) => `<label class="check"><input type="checkbox" data-zmark="${k}"> ${t}</label>`).join("")}</span></div><label class="check strength sub heatop">heatmap opacity <input type="range" data-heatop min="0.1" max="1" step="0.05" aria-label="Opacity of the heatmap"></label><label class="check sub">dot colour ${colourBox("dotColour", "Colour of the dots")}</label><label class="check sub" title="The heatmap, dots and numbers go while a capture is selected, and come back when it is deselected"><input type="checkbox" data-show="marksAway"> hide them while a capture is selected</label>`))}</div><div class="sidepane radiopane gsetpane" id="gsetpane" role="tabpanel" hidden><div class="showmenu">${[["show", "Show"], ["camera", "Camera"], ["screen", "Screen"]].map(([k, w]) => `<details class="vsec sec" data-fold="gset-${k}" open><summary>${w}</summary><div class="gsethere" data-tab="${k}"></div></details>`).join("")}</div></div><div class="sidepane radiopane" id="radiopane" role="tabpanel" hidden><div class="showmenu"><details class="vsec sec" data-fold="radio-main" open><summary>Radio</summary><div class="radiohere"></div><p class="mute small">Local radio while the gallery or the satellite view plays: stations of Radio Browser near what is shown.</p></details></div></div><div class="sidepane placespane" id="placespane" role="tabpanel" hidden><details class="vsec sec" data-fold="places-goto" open><summary>Go to</summary><div class="gotobox">${GOTO_FORM}</div></details><details class="vsec sec" data-fold="places-pins" open><summary>Pins</summary>${PINS}</details><details class="vsec sec" data-fold="places-rois" open><summary>Regions of interest</summary>${ROIS}</details>${state.sites.length ? `<details class="vsec sec" data-fold="places-sites" open><summary>Cal/val sites</summary><div class="sitebox"></div></details>` : ""}</div></aside>
     <div class="center"><div class="topbar"><button type="button" class="sidebtn" id="hide-filters" aria-label="Tools" title="Show or hide the left side bar: filters, view and places">${tbl(TB.tools, "Tools")}</button><span class="pair views" role="group" aria-label="View">${MODES.map(m => `<button type="button" data-view="${m[0]}" aria-label="${m[1]}" title="${m[1]}">${tbl(TB[m[0]], m[1])}</button>`).join("")}</span><span class="tools tprod" data-for="map show" hidden><label class="tprodl" title="What the pictures show (also under Tools, Pictures)">${TB.layers}<select id="tproduct" aria-label="What the pictures show"></select></label></span><button type="button" class="sidebtn timetoggle" id="timetoggle" aria-pressed="true" aria-label="Timeline" title="Show or hide the timeline">${TB.time}<span class="tl">Timeline</span><i class="tdot" hidden></i></button><button type="button" id="isolate" hidden aria-pressed="false" aria-label="Isolate the selected capture" title="Only the selected capture on the map: no other outlines, dots, pictures or explode view (I)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="tl"> Isolate</span></button><button type="button" id="deselect" hidden aria-label="Deselect" title="Deselect the capture (Esc)">×<span class="tl"> Deselect</span></button>
-      <span class="tools" data-for="table" hidden><b id="tcount"></b><details class="cols"><summary aria-label="Columns" title="Columns">${tbl(TB.cols, "Columns")}</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}<p class="mute small">Drag the heads of the columns to change their order.</p><button type="button" class="small" data-colreset>Reset columns</button></div></details><button type="button" class="csvbtn" id="tcsv" aria-label="CSV" title="Download the table as CSV">${tbl(TB.csv, "CSV")}</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}</span>
-      <span class="tools" data-for="show" hidden><span class="pair player"><button type="button" id="gprev" title="Before (←)" aria-label="Before">|◀</button><button type="button" id="gplay"></button><button type="button" id="gnext" title="Next (→)" aria-label="Next">▶|</button></span><button type="button" id="present" class="iconbtn" title="Present: full screen, playing, the controls only when the mouse moves (Esc ends)" aria-label="Present: full screen and playing">${FS_IN}<span aria-hidden="true">▶</span></button><details class="cols gsettings"><summary title="Settings of the gallery" aria-label="Settings of the gallery">⚙<span class="tl"> Settings</span></summary><div class="gsecs"><div class="gtabs" role="tablist" aria-label="Settings of the gallery"><button type="button" role="tab" class="gtab" data-tab="show">Show</button><button type="button" role="tab" class="gtab" data-tab="camera">Camera</button><button type="button" role="tab" class="gtab" data-tab="screen">Screen</button><button type="button" role="tab" class="gtab" data-tab="radio">Radio</button></div><section class="gsec" data-tab="show" role="tabpanel" aria-label="Show"><label class="vrow"><span>Order</span><select id="gorder" aria-label="Order"></select></label><label class="vrow"><span>Picture</span><select id="gview" aria-label="Picture"></select></label><label class="vrow"><span>At once</span><select id="gmany" aria-label="How many at once" title="How many captures at once, near each other"></select></label><label class="vrow"><span>Time per picture</span><select id="gspeed" aria-label="Time per picture"></select></label><label class="vrow" id="gcustomrow" hidden><span>Seconds</span><input type="number" id="gcustom" min="1" max="3600" step="1" aria-label="Seconds per picture" title="Time per picture, in seconds (1 to 3600)"></label></section><section class="gsec" data-tab="camera" role="tabpanel" aria-label="Camera"><label class="vrow"><span>Movement</span><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select></label><label class="vrow"><span>Zoom</span><select id="gzoom" aria-label="How far out" title="How far out the view is: fit the capture, or farther out to see its surroundings"></select></label><label class="vrow"><span>Angle</span><select id="gangle" aria-label="Angle of view" title="Look at each capture straight down, or from the side (off nadir)"></select></label><label class="vrow"><span>Looking</span><select id="glook" aria-label="Direction of view" title="Which way the view faces; the sun's direction is worked out from the capture's time and place; Orbit turns around the capture while it is shown"></select></label><details class="gmore"><summary>More camera movement</summary><label class="vrow"><span>Angle movement</span><select id="gtilt" aria-label="Angle movement" title="Keep the angle; let it swing gently up and down around it; or make one slow sweep over the stay at each capture"></select></label><label class="vrow"><span>Swing speed</span><select id="gswing" aria-label="Swing speed" title="How fast the angle swings up and down"></select></label><label class="vrow"><span>Orbit speed</span><select id="gorbit" aria-label="Orbit speed" title="How fast the view turns around the capture"></select></label><label class="vrow"><span>Orbit direction</span><select id="godir" aria-label="Orbit direction"></select></label><label class="vrow"><span>Height between</span><select id="ghop" aria-label="Height between captures" title="How far the view rises on the way from one capture to the next"></select></label></details></section><section class="gsec" data-tab="screen" role="tabpanel" aria-label="On screen"><label class="vrow"><span>Caption</span><select id="gcapset" aria-label="Caption" title="The name, time and tags of the capture at the bottom"></select></label><label class="vrow"><span>Labels</span><select id="glabels" aria-label="Labels" title="With several at once: the labels and their lines to the captures fade in on arrival, or are there all along the flight"></select></label><label class="vrow"><span>Outlines</span><select id="glines" aria-label="Outlines" title="The outlines of the captures in the gallery on the map"></select></label><label class="vrow"><span>Earlier ones</span><select id="gkeep" aria-label="Earlier captures" title="Keep the pictures of earlier captures on the map until they are out of view"></select></label><label class="vrow"><span>Fade</span><select id="gfade" aria-label="Fade" title="Let each picture fade in, and the one before fade out"></select></label></section><section class="gsec" data-tab="radio" role="tabpanel" aria-label="Radio"><label class="vrow"><span>Radio</span><select id="gradioset" aria-label="Radio" title="Radio while the gallery plays, from Radio Browser (radio-browser.info): your browser then connects to Radio Browser and to the station"><option value="off">Off</option><option value="local">Local to the capture</option><option value="one">One station</option></select></label><label class="vrow" id="gstationrow" hidden><span>Station</span><input type="search" id="gstationq" placeholder="Search by name" aria-label="Search for a station by name"></label><label class="vrow" id="gstationpick" hidden><span></span><select id="gstation" aria-label="Station"></select></label><label class="vrow" id="gvolrow" hidden><span>Volume</span><input type="range" id="gvol" min="0" max="1" step="0.05" aria-label="Volume of the radio"></label><label class="vrow" id="grfaderow" hidden><span>Fade between</span><select id="grfade" aria-label="Fade between stations" title="When the station changes, the old one fades out while the new one fades in"><option value="0">Off</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option></select></label><label class="vrow" id="gnowrow" hidden><span>Now playing</span><span class="check" title="In Present (full screen), what plays is shown in the bottom right corner; otherwise the chip in the bar shows it"><input type="checkbox" id="gnowp"> when presenting</span></label><label class="vrow" id="gpinrow" hidden><span>Station</span><span class="check"><input type="checkbox" id="gpin"> on the map</span></label><div class="vrow ghistrow" id="ghistrow" hidden><span>Played <button type="button" class="small" id="ghistclear" title="Clear the history of stations in this browser">Clear</button></span><ol id="ghist" class="ghist" aria-label="Radio stations played, newest first"></ol></div></section></div></details><span class="mute" id="gcount"></span><span class="gradio" id="gradio" hidden><a class="rname" target="_blank" rel="noopener noreferrer"></a><button type="button" class="rpause small"></button></span></span>
+      <span class="tools" data-for="table" hidden><details class="cols"><summary aria-label="Columns" title="Columns">${tbl(TB.cols, "Columns")}</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-col="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}<p class="mute small">Drag the heads of the columns to change their order.</p><button type="button" class="small" data-colreset>Reset columns</button></div></details><button type="button" class="csvbtn" id="tcsv" aria-label="CSV" title="Download the table as CSV">${tbl(TB.csv, "CSV")}</button><button type="button" class="addbtn" id="tadd"></button>${datasetMenu([], "To dataset")}<span class="mute" id="tcount"></span></span>
+      <span class="tools" data-for="show" hidden><span class="pair player"><button type="button" id="gprev" title="Before (←)" aria-label="Before">|◀</button><button type="button" id="grw" title="Rewind: fly backwards" aria-label="Rewind" aria-pressed="false" hidden>◀◀</button><button type="button" id="gplay"></button><button type="button" id="gff" title="Forward" aria-label="Forward" aria-pressed="true" hidden>▶▶</button><button type="button" id="gnext" title="Next (→)" aria-label="Next">▶|</button></span><button type="button" id="present" class="iconbtn" title="Present: full screen, playing, the controls only when the mouse moves (Esc ends)" aria-label="Present: full screen and playing">${FS_IN}<span aria-hidden="true">▶</span></button><button type="button" class="gsetbtn" id="gsetbtn" title="Settings of the gallery (in the left side bar)" aria-label="Settings of the gallery">⚙<span class="tl"> Settings</span></button><div class="gsecs" hidden><section class="gsec" data-tab="show" role="tabpanel" aria-label="Show"><label class="vrow"><span>Order</span><select id="gorder" aria-label="Order"></select></label><label class="vrow"><span>Picture</span><select id="gview" aria-label="Picture"></select></label><label class="vrow"><span>At once</span><select id="gmany" aria-label="How many at once" title="How many captures at once, near each other"></select></label><label class="vrow"><span>Time per picture</span><select id="gspeed" aria-label="Time per picture"></select></label><label class="vrow" id="gcustomrow" hidden><span>Seconds</span><input type="number" id="gcustom" min="1" max="3600" step="1" aria-label="Seconds per picture" title="Time per picture, in seconds (1 to 3600)"></label></section><section class="gsec" data-tab="camera" role="tabpanel" aria-label="Camera"><label class="vrow"><span>Movement</span><select id="gmove" aria-label="Speed of the movement" title="Speed of the movement between captures"></select></label><label class="vrow"><span>Zoom</span><select id="gzoom" aria-label="How far out" title="How far out the view is: fit the capture, or farther out to see its surroundings"></select></label><label class="vrow"><span>Angle</span><select id="gangle" aria-label="Angle of view" title="Look at each capture straight down, or from the side (off nadir)"></select></label><label class="vrow"><span>Looking</span><select id="glook" aria-label="Direction of view" title="Which way the view faces; the sun's direction is worked out from the capture's time and place; Orbit turns around the capture while it is shown; Satellite view flies over the captures as a satellite does and lights up the ones under you"></select></label><label class="vrow satrow" hidden><span>Track</span><select id="gstrack" aria-label="Track of the satellite" title="Along each capture's own track, one after another; or an orbit of your own, without end, lighting up the captures it passes over"></select></label><label class="vrow satrow" hidden><span>Height (km)</span><input type="number" id="gsalt" min="200" max="2000" step="10" aria-label="Height of the orbit in km" title="Height of the satellite: HYPSO flies at about 500 to 540 km; it sets the zoom and the ground speed"></label><label class="vrow satorb" hidden><span>Inclination (°)</span><input type="number" id="gsinc" min="0" max="180" step="0.1" aria-label="Inclination (°)" title="Inclination of the orbit: 97.5° is sun-synchronous at this height (HYPSO); 51.6° the ISS"></label><label class="vrow satorb" hidden><span>Crossing</span><select id="gssun" aria-label="When the orbit crosses" title="Over local noon: a sun-synchronous orbit whose day side passes over every place near noon, the clock starting now (HYPSO images by day); or a fixed node, set below"><option value="noon">Over local noon (sun-synchronous)</option><option value="fixed">At a fixed node</option></select></label><label class="vrow satorb" hidden><span>Ascending node (°E)</span><input type="number" id="gsnode" min="-180" max="180" step="1" aria-label="Ascending node (°E)" title="Longitude where the orbit crosses the equator going north, at the start"></label><label class="vrow satorb" hidden><span>Start (° along the orbit)</span><input type="number" id="gsu" min="0" max="360" step="1" aria-label="Start (° along the orbit)" title="Where on the orbit the flight starts. Over local noon: degrees after its farthest north (on the day side, going south); at a fixed node: degrees after the ascending node (90: farthest north)"></label><label class="vrow satrow" hidden><span>Speed</span><select id="gsatv" aria-label="Speed of the satellite" title="How fast the ground goes by: the real ground speed at this height (about 7 km/s at 540 km), or faster"></select></label><label class="vrow satrow" hidden><span>Pictures at once</span><select id="gsatmost" aria-label="Pictures at once" title="How many pictures are shown at a time, the nearest to the centre first"></select></label><label class="vrow satrow" hidden><span>Overlap</span><select id="gsatgap" aria-label="Overlapping pictures" title="Leave out pictures that overlap a nearer one, or show them on top of each other"></select></label><label class="vrow satrow" hidden><span>Swath line</span><select id="gssweep" aria-label="Swath line" title="A line across the capture shown, under the satellite, sweeping over it as it passes (as the imager scans)"><option value="1">Sweeping across the capture</option><option value="0">None</option></select></label><p class="satrow mute small" hidden>Satellite view is an animation for illustration only: the orbit, the pointing, the scanning and the model are simplified and not an accurate simulation of HYPSO-1 or HYPSO-2.</p><label class="vrow satrow" hidden><span>Satellite size</span><select id="gssize" aria-label="Size of the satellite" title="Not to scale (it would be far below a pixel): the size of the symbol; it gets smaller as you zoom out"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></label><label class="vrow satrow" hidden><span>Night side</span><select id="gsnight" aria-label="Night side" title="The side of the planet away from the sun, darker, at the satellite's time"><option value="1">Shown</option><option value="0">Not shown</option></select></label><label class="vrow satrow" hidden><span>Sun</span><select id="gssunsky" aria-label="The sun" title="The sun in space behind the globe, where it is at the satellite's time"><option value="1">Shown</option><option value="0">Not shown</option></select></label><label class="vrow satrow" hidden><span>Picture in a scan</span><select id="gsreveal" aria-label="The picture during a scan" title="Revealed line by line as the swath sweeps over the capture (a faint ghost of the rest), or the whole picture faded in"><option value="1">Revealed by the scan</option><option value="0">Whole, faded in</option></select></label><label class="vrow satrow" hidden><span>Satellite</span><select id="gscraft" aria-label="Satellite model" title="The satellite drawn above the point below it, turned toward the swath it takes; its imager is at the small end facing down"><option value="auto">The one that took the capture</option><option value="h2">HYPSO-2 (fold-out panels)</option><option value="h1">HYPSO-1</option><option value="0">Hidden</option></select></label><label class="vrow satrow" hidden><span>Fade in (ahead)</span><select id="gsfin" aria-label="Fade in of pictures ahead" title="How pictures ahead appear: sharp (late and quick) to very soft (early and slow)"></select></label><label class="vrow satrow" hidden><span>Fade out (behind)</span><select id="gsfout" aria-label="Fade out of pictures behind" title="How pictures behind go: sharp (late and quick) to very soft (early and slow)"></select></label><label class="vrow satorb" hidden><span>Slow down before</span><select id="gsslow" aria-label="Slow down before a capture" title="With speeding up or fading to black: how far before the next capture it is back at the chosen speed"><option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option><option value="100">100 km</option><option value="150">150 km</option><option value="400">400 km</option><option value="800">800 km</option><option value="1500">1500 km</option><option value="3000">3000 km</option></select></label><label class="vrow satorb" hidden><span>Speed up after</span><select id="gsafter" aria-label="Speed up after a capture" title="With speeding up or fading to black: how long it stays at the chosen speed after a scan"><option value="0">At once</option><option value="3">3 s</option><option value="8">8 s</option><option value="15">15 s</option><option value="30">30 s</option></select></label><label class="vrow satorb" hidden><span>Without captures</span><select id="gsskip" aria-label="Over ground without captures" title="Over open ocean and other ground without captures: fly on, speed up to the next ones, or fade to black meanwhile"></select></label><label class="vrow satrow" hidden><span>Off nadir</span><select id="gsatdir" aria-label="Which way the camera leans" title="With an angle off nadir (Angle), lean ahead along the track or to the side"></select></label><details class="gmore"><summary>More camera movement</summary><label class="vrow"><span>Angle movement</span><select id="gtilt" aria-label="Angle movement" title="Keep the angle; let it swing gently up and down around it; or make one slow sweep over the stay at each capture"></select></label><label class="vrow"><span>Swing speed</span><select id="gswing" aria-label="Swing speed" title="How fast the angle swings up and down"></select></label><label class="vrow"><span>Orbit speed</span><select id="gorbit" aria-label="Orbit speed" title="How fast the view turns around the capture"></select></label><label class="vrow"><span>Orbit direction</span><select id="godir" aria-label="Orbit direction"></select></label><label class="vrow"><span>Height between</span><select id="ghop" aria-label="Height between captures" title="How far the view rises on the way from one capture to the next"></select></label></details></section><section class="gsec" data-tab="screen" role="tabpanel" aria-label="On screen"><label class="vrow"><span>Caption</span><select id="gcapset" aria-label="Caption" title="The name, time and tags of the capture at the bottom"></select></label><label class="vrow"><span>Labels</span><select id="glabels" aria-label="Labels" title="With several at once: the labels and their lines to the captures fade in on arrival, or are there all along the flight"></select></label><label class="vrow"><span>Outlines</span><select id="glines" aria-label="Outlines" title="The outlines of the captures in the gallery on the map"></select></label><label class="vrow"><span>Earlier ones</span><select id="gkeep" aria-label="Earlier captures" title="Keep the pictures of earlier captures on the map until they are out of view"></select></label><label class="vrow"><span>Fade</span><select id="gfade" aria-label="Fade" title="Let each picture fade in, and the one before fade out"></select></label></section><section class="gsec" data-tab="radio" role="tabpanel" aria-label="Radio"><label class="vrow"><span>Radio</span><select id="gradioset" aria-label="Radio" title="Radio while the gallery plays, from Radio Browser (radio-browser.info): your browser then connects to Radio Browser and to the station"><option value="off">Off</option><option value="local" title="Near each capture; in satellite view, near the ground below the satellite">Local</option><option value="one">One station</option></select></label><label class="vrow" id="gstationrow" hidden><span>Station</span><input type="search" id="gstationq" placeholder="Search by name" aria-label="Search for a station by name"></label><label class="vrow" id="gstationpick" hidden><span></span><select id="gstation" aria-label="Station"></select></label><label class="vrow" id="grrangerow" hidden><span>Range</span><select id="grrange" aria-label="Range of the local radio" title="How far a station may be from the capture (in satellite view, from the ground below the satellite) to be heard"><option value="50">50 km</option><option value="100">100 km</option><option value="200">200 km</option><option value="300">300 km</option><option value="500">500 km</option><option value="1000">1000 km</option><option value="2000">2000 km</option></select></label><label class="vrow" id="gsrchgrow" hidden><span>Change station</span><select id="gsrchg" aria-label="How often the station changes" title="Satellite view: the station is one near the ground under the satellite (within the range); how long one plays before another near is chosen"><option value="20">Every 20 s</option><option value="60">Every minute</option><option value="180">Every 3 minutes</option><option value="0">Only when out of range</option><option value="custom">Custom</option></select></label><label class="vrow" id="gsrchgcrow" hidden><span>Seconds</span><input type="number" id="gsrchgc" min="5" max="3600" step="1" aria-label="Seconds before the station changes" title="How long a station plays before another near is chosen, in seconds (5 to 3600)"></label><label class="vrow" id="gsrsearow" hidden><span>No station in range</span><select id="gsrsea" aria-label="When no station is in range" title="With no station within the range (the open sea, empty land): fade the radio out; keep the last station until a new one is in range; play the nearest farther away (up to 1500 km); or, in satellite view, a station from the next place along the orbit with one in range (up to 6000 km on), until one is in range here"><option value="fade">Fade out</option><option value="keep">Keep the last station until a new one is in range</option><option value="far">The nearest farther away (up to 1500 km)</option><option value="ahead">The next one ahead along the orbit (in the gallery: the nearest farther away)</option></select></label><label class="vrow" id="gvolrow" hidden><span>Volume</span><input type="range" id="gvol" min="0" max="1" step="0.05" aria-label="Volume of the radio"></label><label class="vrow" id="grfaderow" hidden><span>Fade between</span><select id="grfade" aria-label="Fade between stations" title="When the station changes, the old one fades out while the new one fades in"><option value="0">Off</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option></select></label><label class="vrow" id="gnowrow" hidden><span>Now playing</span><span class="check" title="What plays, in the bottom right corner: in satellite view, in full screen and in Present (the blue bar above the map shows it otherwise)"><input type="checkbox" id="gnowp"> on screen</span></label><label class="vrow" id="gpinrow" hidden><span>Station</span><span class="check"><input type="checkbox" id="gpin"> on the map</span></label><div class="vrow ghistrow" id="ghistrow" hidden><span>Played <button type="button" class="small" id="ghistclear" title="Clear the history of stations in this browser">Clear</button></span><ol id="ghist" class="ghist" aria-label="Radio stations played, newest first"></ol></div></section></div><span class="mute" id="gcount"></span><span class="gradio" id="gradio" role="region" aria-label="Radio" hidden><span class="rnote" aria-hidden="true">♪</span><a class="rname" target="_blank" rel="noopener noreferrer"></a><button type="button" class="rpause"></button><button type="button" class="roff" title="Radio off" aria-label="Radio off">✕<span class="xl"> Radio off</span></button></span></span>
       <span class="grow"></span><button type="button" id="full" class="iconbtn" title="Full screen" aria-label="Full screen">${FS_IN}</button><button type="button" class="sidebtn" id="hide-results" aria-label="Captures" title="Show or hide the captures and details">${tbl(TB.list, "Captures")}</button></div>
-    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="maplegend" hidden></div><div class="slide" hidden><div class="slabels"></div><div class="sgrid" hidden></div><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="gnow" id="gnow" hidden></div><div class="gbar"><i></i></div><div class="fsbar" role="group" aria-label="Gallery"><button type="button" data-fs="gprev" aria-label="Before">|◀</button><button type="button" data-fs="gplay" aria-label="Play or pause"></button><button type="button" data-fs="gnext" aria-label="Next">▶|</button><span class="fscount"></span><button type="button" data-fs="exit" class="iconbtn" title="Leave full screen (Esc)" aria-label="Leave full screen">${FS_OUT}</button></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div>
+    <div class="mapbox"><div class="map"></div><div class="sheet tableview" tabindex="0" aria-label="Captures" hidden><table></table></div><div class="maplegend" hidden></div><div class="slide" hidden><div class="slabels"></div><div class="sgrid" hidden></div><img id="gpic" alt="" hidden><p id="gnone" hidden>No pictures for this search.</p><div class="gcap"><b id="gtitle"></b><span id="gsub"></span><span id="gtags"></span></div><div class="satblack" aria-hidden="true"></div><svg class="satbeam" aria-hidden="true" hidden><polygon points=""/><line/><line/></svg><div class="satwrap" aria-hidden="true" hidden><div class="craft"><i class="f top"><b></b><b></b></i><i class="f bottom"><b></b></i><i class="f fore"></i><i class="f aft"></i><i class="f right"></i><i class="f left"></i><i class="wing r"><i class="cells"></i><i class="back"></i></i><i class="wing l"><i class="cells"></i><i class="back"></i></i><i class="ant a1"></i><i class="ant a2"></i><i class="ant a3"></i><i class="ant a4"></i><i class="fov" hidden></i></div></div><div class="gside"><div class="gsat" id="gsatinfo" hidden></div><div class="gnow" id="gnow" hidden></div></div><div class="gbar"><i></i></div><div class="fsbar" role="group" aria-label="Gallery"><button type="button" data-fs="gprev" aria-label="Before">|◀</button><button type="button" data-fs="grw" aria-label="Rewind" hidden>◀◀</button><button type="button" data-fs="gplay" aria-label="Play or pause"></button><button type="button" data-fs="gff" aria-label="Forward" hidden>▶▶</button><button type="button" data-fs="gnext" aria-label="Next">▶|</button><span class="fscount"></span><button type="button" data-fs="exit" class="iconbtn" title="Leave full screen (Esc)" aria-label="Leave full screen">${FS_OUT}</button></div></div><div class="grip left" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the filters" title="Drag to resize, double click to reset"></div><div class="grip right" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the captures" title="Drag to resize, double click to reset"></div>
       <div class="time"><span class="pair player"><button type="button" id="tprev" title="Capture before (in time)" aria-label="Capture before">|◀</button><button type="button" id="tback" title="Play backwards, capture by capture" aria-label="Play backwards">◀</button><button type="button" id="play" aria-label="Play" title="Play: from the cursor capture by capture; without a cursor the chosen period moves">▶</button><button type="button" id="tnext" title="Capture after (in time)" aria-label="Capture after">▶|</button><button type="button" id="tstop" title="Stop, and remove the time marker" aria-label="Stop and remove the time marker">■</button></span><select id="tspeed" aria-label="Speed of playing"><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="10">10×</option></select><div id="timeline"></div><span class="pair tzoom"><button type="button" id="tout" title="Zoom out (also with the wheel over the timeline)" aria-label="Zoom out of the timeline">−</button><button type="button" id="tin" title="Zoom in (also with the wheel over the timeline, or two fingers)" aria-label="Zoom into the timeline">+</button><button type="button" id="tfit" title="Zoom to the chosen period" aria-label="Zoom to the chosen period">⇤⇥</button></span><button type="button" id="alltime" title="All dates, and no zoom">All</button></div></div></div>
     <section class="results peek" aria-label="Results"><button type="button" class="grabber" aria-label="Show more or less of the captures and details" title="More or less (on a phone)"><i></i></button><div class="modes" role="tablist" aria-label="Side bar"><button type="button" class="x" data-hide="results" title="Collapse" aria-label="Collapse this side bar">»</button>${tabButton("mode-many", "many", "Captures")}${tabButton("mode-one", "one", "Details")}</div>
       <div id="many"><div id="spot" hidden><div class="row nowrap"><b id="spotname"></b><span class="pair tzoom"><button type="button" id="stout" title="Zoom out" aria-label="Zoom out of the timeline">−</button><button type="button" id="stin" title="Zoom in" aria-label="Zoom into the timeline">+</button><button type="button" id="stfit" title="Zoom to the chosen period" aria-label="Zoom to the chosen period">⇤⇥</button></span><button type="button" class="x" id="spotclose" aria-label="Back to all captures" title="Back to all captures (Esc)">×</button></div><div id="spotline"></div></div><div class="row"><b id="count"></b><span class="row manytools"><span class="pair" role="group" aria-label="Show as"><button type="button" data-as="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-as="lines" title="List" aria-label="List">☰</button></span>${zoomButton()}<details class="cols moremenu"><summary title="More" aria-label="More">⋯</summary><div><button type="button" id="badges" title="Labels of sites and matchups on the captures">Labels on the tiles</button><button type="button" id="csv" title="What was found, as a CSV file">CSV of these captures</button></div></details><button type="button" id="add"></button>${datasetMenu([], "To dataset")}</span></div><div class="row nowrap tickbar" id="tickbar" hidden><b id="tickn"></b><span class="mute small">Add to basket and To dataset take these.</span><button type="button" id="tickall" class="small">Tick all</button><button type="button" id="ticknone" class="small">Untick</button></div><div class="thumbs" id="list"></div></div>
@@ -1203,7 +1304,7 @@ async function explorer(f, fixed, start = "map") {
   const overlay = rgbOverlay(map, fixed, rgbStart()); wireRgb(overlay);
   const useProduct = k => { try { localStorage.setItem("hypso.product", JSON.stringify(k)); } catch { /* */ } overlay.reset(); overlay.picture = k === "l1c" ? null : c => pictureUrl(c, k, fixed); overlay.has = k === "l1c" ? null : c => hasPicture(c, k); showLegend($(".mapbox .maplegend"), k); overlay.draw(); if (lackMode() === "hide") { pick(); draw(); } else { lackOutlines(); if (listed) drawList(); } strip.redraw(); ringed.redraw(); };
   const lackOutlines = () => { map.lackNames = lackMode() === "dim" && productNow() !== "l1c" ? shown.filter(lacks).map(c => c.name) : []; if (map.getLayer("fp-line")) setOutlines(map, map.outlineOpts || {}); };
-  $("#product").onchange = e => { useProduct(e.target.value); if (view === "show") slides.use(e.target.value); e.target.blur(); syncProduct(); };
+  $("#product").onchange = e => { useProduct(e.target.value); if (isShow(view)) slides.use(e.target.value); e.target.blur(); syncProduct(); };
   // the same choice in the top bar: a copy of the one under Tools, Pictures, kept in step both ways
   const syncProduct = () => { const a = $("#product"), b = $("#tproduct"); if (!a || !b) return; if (b.innerHTML !== a.innerHTML) b.innerHTML = a.innerHTML; b.value = a.value; b.closest("label").classList.toggle("set", a.value !== "l1c"); b.closest("label").title = `What the pictures show: ${a.selectedOptions[0]?.textContent || ""} (also under Tools, Pictures)`; };
   new MutationObserver(syncProduct).observe($("#product"), { childList: true, subtree: true, attributes: true }); syncProduct();
@@ -1220,8 +1321,8 @@ async function explorer(f, fixed, start = "map") {
   let othersOff = null;                        // the explode bar's Others button: hides (true) or shows (false) the other outlines while open; null: as in Show
   const onlyOpen = () => othersOff ?? extras().openOnly;
   let alone = false;                           /* Isolate (top bar, I): only the selected capture on the map; off when nothing is selected */
-  const outlines = () => { if (alone && chosen && view !== "show") return setOutlines(map, { hide: true }); const opened = onlyOpen() && somethingOpen && (levelNames || openNames) || null;    // then only theirs; else all as usual
-    view === "show" ? setOutlines(map, { hide: (read("gallery", {}).lines || "all") !== "all", line: 0.35 }) : setOutlines(map, { hide: outlinesHidden(), only: opened ? opened : spot ? spot.all.map(c => c.name) : null, rest: opened ? 0 : 1 }); };
+  const outlines = () => { if (alone && chosen && !isShow(view)) return setOutlines(map, { hide: true }); const opened = onlyOpen() && somethingOpen && (levelNames || openNames) || null;    // then only theirs; else all as usual
+    isShow(view) ? setOutlines(map, { hide: (read("gallery", {}).lines || "all") !== "all", line: 0.35 }) : setOutlines(map, { hide: outlinesHidden(), only: opened ? opened : spot ? spot.all.map(c => c.name) : null, rest: opened ? 0 : 1 }); };
   const spotLine = timeline($("#spotline"), { onChange: (from, to) => { if (spot) { spot.from = from; spot.to = to; spotPick(); drawList(); step(); } }, onPoint: r => pointed(r, spot ? spot.shown : []), onPick: r => picked(r, spot ? spot.shown : []) });
   function spotPick() { spot.shown = spot.all.filter(c => (!spot.only || spot.only.has(c.name)) && (spot.from == null || c.ms >= spot.from) && (spot.to == null || c.ms <= spot.to)); }
   function spotFill() { spot.all = spot.get().sort((a, b) => b.ms - a.ms); if (!spot.all.length) return closeSpot(false); spotLine.data(spot.all.map(c => c.ms).filter(Number.isFinite)); spotPick(); outlines(); }
@@ -1247,7 +1348,7 @@ async function explorer(f, fixed, start = "map") {
   // dots and numbers of captures: shown or not, and the dots' colour
   let exploded = false;                        // the explode view is open: no dots, numbers or heatmap under it
   function dots() {
-    const x = extras(), on = view !== "show" && !(x.marksAway && chosen) && !(alone && chosen) && !exploded, c = x.dotColour, light = [1, 3, 5].reduce((n, k, i) => n + parseInt(c.slice(k, k + 2), 16) * [0.299, 0.587, 0.114][i], 0) > 150, ink = !x.dots || light ? "#15222e" : "#ffffff";
+    const x = extras(), on = !isShow(view) && !(x.marksAway && chosen) && !(alone && chosen) && !exploded, c = x.dotColour, light = [1, 3, 5].reduce((n, k, i) => n + parseInt(c.slice(k, k + 2), 16) * [0.299, 0.587, 0.114][i], 0) > 150, ink = !x.dots || light ? "#15222e" : "#ffffff";
     for (const [l, v] of [["cluster", x.dots], ["point", x.dots], ["cluster-count", x.counts], ["heat", x.heat]]) map.setLayoutProperty(l, "visibility", on && v ? "visible" : "none");
     map.setPaintProperty("cluster", "circle-color", c); map.setPaintProperty("cluster-count", "text-color", ink); map.setPaintProperty("cluster-count", "text-halo-color", "#fff"); map.setPaintProperty("cluster-count", "text-halo-width", x.dots ? 0 : 2);
     box.style.setProperty("--dot", c); box.style.setProperty("--dot-ink", ink); box.classList.toggle("no-dots", !x.dots); badges();
@@ -1285,7 +1386,7 @@ async function explorer(f, fixed, start = "map") {
   const pick = () => { spanned = found.filter(c => (span.from == null || c.ms >= span.from) && (span.to == null || c.ms <= span.to)); shown = lackMode() === "hide" ? spanned.filter(c => !lacks(c)) : spanned; lackNote(); lackOutlines(); };
   const lackNote = () => { const n = $("#lacknote"); if (!n) return; const off = spanned.length - shown.length; n.innerHTML = off ? `${off} hidden: without ${esc(productName(productNow()))}. <button type="button">Show them</button>` : ""; if (off) $("button", n).onclick = () => { $("#lacking").value = "dim"; $("#lacking").dispatchEvent(new Event("change")); }; };
   function draw() {
-    showOn(map, shown); overlay.set({ list: shown }); if (spot) spotFill(); badges(); burst.refresh(); drawList(); step(); if (view === "table") table.draw(); if (view === "show") slides.refresh();
+    showOn(map, shown); overlay.set({ list: shown }); if (spot) spotFill(); badges(); burst.refresh(); drawList(); step(); if (view === "table") table.draw(); if (isShow(view)) slides.refresh();
   }
   function drawList() {
     const here = tiles(); line.part(spot ? here.map(c => c.ms).filter(Number.isFinite) : null); if (spot) $("#spotname").textContent = spot.label(spot.all.length);
@@ -1293,14 +1394,14 @@ async function explorer(f, fixed, start = "map") {
     $("#csv").onclick = () => saveCsv(here);
     const labels = on => { document.body.classList.toggle("no-badges", !on); $("#badges").classList.toggle("on", on); $("#badges").setAttribute("aria-pressed", on); }; labels(read("badges", true)); $("#badges").onclick = () => { const on = document.body.classList.contains("no-badges"); try { localStorage.setItem("hypso.badges", JSON.stringify(on)); } catch { /* */ } labels(on); };
     const listedNow = new Set(here.map(c => c.name)); for (const n of [...ticked]) if (!listedNow.has(n)) ticked.delete(n);   // what is filtered out is not ticked any more
-    if (view !== "show") $("#product").innerHTML = productOptions(productNow(), spanned.filter(c => c.processed)); $("#mode-many .tl").textContent = `Captures (${here.length})`; $("#mode-many .tn").textContent = here.length; $("#mode-many").title = `Captures (${here.length})`;
+    if (!isShow(view)) $("#product").innerHTML = productOptions(productNow(), spanned.filter(c => c.processed)); $("#mode-many .tl").textContent = `Captures (${here.length})`; $("#mode-many .tn").textContent = here.length; $("#mode-many").title = `Captures (${here.length})`;
     const now = here.length + " " + here[0]?.name + " " + !!spot, to = now === listed ? Math.max(TILES, room) : TILES; listed = now; room = 0; $("#list").innerHTML = here.length ? "" : `<p class="mute">No captures.</p>`; if (here.length) grow(to); ticks();
   }
   // the address says what is searched for and how it is shown, so that it can be shared
   let view = null;
   function address() {
     const q = new URLSearchParams(FILTERS.filter(k => f[k] && !(fixed && k === "dataset") && !(k === "corrupt" && f[k] === CORRUPT)).map(k => [k, f[k]])); if (fixed && view !== "map") q.set("mode", view); if (view === "table") { q.set("sort", table.key); q.set("dir", table.down ? "down" : "up"); }
-    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : { map: "captures", table: "list", show: "gallery" }[view]}${String(q) ? "?" + q : ""}`); state.lastExplore = location.hash;
+    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : { map: "captures", table: "list", show: "gallery", sat: "satellite" }[view]}${String(q) ? "?" + q : ""}`); state.lastExplore = location.hash;
   }
   const show = () => { pick(); draw(); };
   let fitted = null;
@@ -1342,7 +1443,7 @@ async function explorer(f, fixed, start = "map") {
     $("#detail").innerHTML = c ? panel(c, fixed) : ""; $("#nothing").hidden = !!c; step();
     const acts = c && $("#detail .actions");             // the buttons two by two: open, find on the map, add to dataset, add to order
     if (acts) { if (c.lon != null) { acts.firstElementChild.insertAdjacentHTML("afterend", `<button type="button" class="locatebtn" id="locate" title="Zoom the map to this capture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg> Locate</button>`); $("#locate").onclick = () => locate(c); } const m = acts.nextElementSibling; if (m?.matches(".setmenu")) acts.insertBefore(m, $("[data-order]", acts)); }
-    if (c) { wirePanel($("#detail"), c, () => update(), () => view === "show" ? detail(null) : choose(null)); wireSetMenu($("#detail"), [c.name]); }
+    if (c) { wirePanel($("#detail"), c, () => update(), () => isShow(view) ? detail(null) : choose(null)); wireSetMenu($("#detail"), [c.name]); }
   }
   // to the capture on the map, with its outline lit for a moment: to see where it is
   let litTimer = 0;
@@ -1352,7 +1453,7 @@ async function explorer(f, fixed, start = "map") {
     clearTimeout(litTimer); overlay.set({ peek: c }); hover(c.name, true); litTimer = setTimeout(() => { overlay.set({ peek: null }); hover(c.name, false); }, 2600);
   }
   function choose(c, fly) {
-    if (view === "show") return c && slides.jump(c);
+    if (isShow(view)) return c && slides.jump(c);
     chosen = c; if (!c && alone) isolate(false); overlay.set({ chosen: c, peek: null }); deselectShow(); if (extras().marksAway || alone) dots(); if (alone) outlines();
     map.getContainer().classList.toggle("haschosen", !!c); detail(c); burst.mark(c?.name); if (view === "table") { table.mark(); if (!c) hideSide("results", true); }
     if (c) { explodeHid = false; hideSide("results", false); mode("one"); $("#one").scrollTop = 0; if (innerWidth <= 900 && $(".results").classList.contains("peek")) sheetTo("half"); if (fly) { const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8 }); } } else mode("many");
@@ -1368,7 +1469,7 @@ async function explorer(f, fixed, start = "map") {
   /* a phone: the drawer covers the bottom of the map; the map's padding says how much, so that choosing, locating and fitting
      frame captures in the part above it. What the map shows now does not move when the drawer does. */
   function sheetPad() {
-    const r = $(".results"); if (!r) return; const bottom = innerWidth <= 900 && view !== "show" ? Math.max(0, sheetHeight(r) - PEEK) : 0, now = map.getPadding();
+    const r = $(".results"); if (!r) return; const bottom = innerWidth <= 900 && !isShow(view) ? Math.max(0, sheetHeight(r) - PEEK) : 0, now = map.getPadding();
     if (Math.abs((now.bottom || 0) - bottom) < 2) return; const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
     const at = map.unproject([W / 2, Math.max(0, (H - bottom) / 2)]); map.setPadding({ top: 0, left: 0, right: 0, bottom }); if (Number.isFinite(at.lng) && Number.isFinite(at.lat)) map.jumpTo({ center: at });
   }
@@ -1389,7 +1490,7 @@ async function explorer(f, fixed, start = "map") {
   for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => { if (side === "results") explodeHid = false; side === "filters" && innerWidth <= 900 ? setDrawer(!document.body.classList.contains("drawer")) : side === "results" && innerWidth <= 900 ? sheetTo("half") : hideSide(side, !hidden[side]); }; $(`[data-hide=${side}]`).onclick = () => { if (side === "results") explodeHid = false; if (innerWidth <= 900) return side === "filters" ? setDrawer(false) : sheetTo("peek"); hideSide(side, true); }; }   // a side bar opened or closed by hand stays so when the explode view closes
   // Deselect in the top bar: whenever something is chosen or opened on the map (a capture, a place's captures, the explode view
   // or its strip); it closes all of them at once
-  function deselectShow() { const dz = $("#deselect"); if (!dz) return; const what = [chosen && "the capture", spot && "the captures here", (() => { try { return !burst.closed(); } catch { return false; } })() && "the explode view"].filter(Boolean); const hide = !what.length || view === "show", title = what.length ? `Close ${what.join(", ")} (Esc)` : ""; if (dz.hidden !== hide) dz.hidden = hide; if (dz.title !== title) dz.title = title; const iz = $("#isolate"), ih = !chosen || view !== "map"; if (iz && iz.hidden !== ih) iz.hidden = ih; }   // only on a change: the observer below watches this button too
+  function deselectShow() { const dz = $("#deselect"); if (!dz) return; const what = [chosen && "the capture", spot && "the captures here", (() => { try { return !burst.closed(); } catch { return false; } })() && "the explode view"].filter(Boolean); const hide = !what.length || isShow(view), title = what.length ? `Close ${what.join(", ")} (Esc)` : ""; if (dz.hidden !== hide) dz.hidden = hide; if (dz.title !== title) dz.title = title; const iz = $("#isolate"), ih = !chosen || view !== "map"; if (iz && iz.hidden !== ih) iz.hidden = ih; }   // only on a change: the observer below watches this button too
   function isolate(on) {
     alone = on; overlay.set({ alone: on }); map.getContainer().classList.toggle("alone", on); outlines(); dots(); deselectShow();
     const b = $("#isolate"); if (b) { b.setAttribute("aria-pressed", String(on)); b.title = on ? "Show the other captures again (I)" : "Only the selected capture on the map: no other outlines, dots, pictures or explode view (I)"; }
@@ -1430,7 +1531,7 @@ async function explorer(f, fixed, start = "map") {
   fsbar.onclick = e => { const b = e.target.closest("[data-fs]"); if (!b) return; if (b.dataset.fs === "exit") document.exitFullscreen(); else $("#" + b.dataset.fs).click(); setTimeout(fsSync, 50); awake(); };
   stage.addEventListener("mousemove", awake); stage.addEventListener("touchstart", awake, { passive: true }); document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement === stage) awake(); else { stage.classList.remove("idle", "presenting"); clearTimeout(idle); } });
   $("#present").onclick = () => stage.requestFullscreen().then(() => { stage.classList.add("presenting"); if ($("#gplay").textContent !== "❚❚") $("#gplay").click(); awake(); }).catch(() => {});
-  const full = $("#full"); full.hidden = !box.requestFullscreen; full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : (view === "show" ? $(".mapbox") : box).requestFullscreen().catch(() => {});
+  const full = $("#full"); full.hidden = !box.requestFullscreen; full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : (isShow(view) ? $(".mapbox") : box).requestFullscreen().catch(() => {});
   box.onfullscreenchange = () => { fsButton(full, !!document.fullscreenElement); map.resize(); };
   const ring = $("#ring"); ring.value = severalNow(); ring.onchange = () => { try { localStorage.setItem("hypso.ring", JSON.stringify(ring.value)); } catch { /* */ } burst.close(); setUnder(null); overlay.hoverRgb = ring.value === "hover"; overlay.draw(); };
   const af = $("#autofit"); af.checked = read("autofit", false); af.onchange = e => { e.stopPropagation(); try { localStorage.setItem("hypso.autofit", JSON.stringify(af.checked)); } catch { /* */ } if (af.checked) fitShown(true); };
@@ -1443,7 +1544,7 @@ async function explorer(f, fixed, start = "map") {
   for (const d of document.querySelectorAll(".gsettings, .moremenu")) document.addEventListener("click", function out(e) { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; });
   $(".moremenu #csv").addEventListener("click", () => { $(".moremenu").open = false; });
   // the left side bar: Filters, or View (the view options, which were over the map); kept in this browser
-  const PANES = { filters: "#filterform", view: "#viewpane", places: "#placespane" };
+  const PANES = { filters: "#filterform", view: "#viewpane", places: "#placespane", gset: "#gsetpane", radio: "#radiopane" };
   const leftTab = (k, keep = true) => { for (const t in PANES) { $("#left-" + t).setAttribute("aria-selected", t === k); $(PANES[t]).hidden = t !== k; } if (keep) try { localStorage.setItem("hypso.leftTab", JSON.stringify(k)); } catch { /* */ } };
   for (const t in PANES) $("#left-" + t).onclick = () => leftTab(t); leftTab(read("leftTab", "filters") in PANES ? read("leftTab", "filters") : "filters", false);
 
@@ -1543,18 +1644,23 @@ async function explorer(f, fixed, start = "map") {
   // map, table and gallery of the same captures
   const table = tableView({ el: $(".tableview"), sort, list: () => shown, chosen: () => chosen, choose: c => choose(c, false), changed: () => address(), point: (n, on) => hover(n, on, "table") });
   const slides = slideView({ map, overlay, dataset: fixed, stage: $(".mapbox"), list: () => shown, product: k => { $("#product").value = k; useProduct(k); syncProduct(); }, onSlide: c => { chosen = c; detail(c); document.querySelectorAll(".thumb").forEach(b => b.classList.toggle("on", b.dataset.n === c.name)); } });
+  { const sec = $(".gsec[data-tab=radio]"), here = $(".radiohere"); if (sec && here) { here.append(...sec.children); sec.remove(); } }
+  for (const here of document.querySelectorAll(".gsethere")) { const sec = $(`.gsecs .gsec[data-tab=${here.dataset.tab}]`); if (sec) { sec.removeAttribute("role"); here.append(sec); } }   // the settings of the gallery and the satellite view: a tab of the left side bar
+  $(".gsecs")?.remove();
+  $("#gsetbtn").onclick = () => { if (box.classList.contains("no-filters")) $("#hide-filters")?.click(); leftTab("gset"); $("#gsetpane")?.scrollIntoView({ block: "nearest" }); };   // the radio: its own tab in the left side bar
   function setView(v) {
-    if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (before === "show") slides.leave(); stop();
-    view = v; box.dataset.view = v; Object.assign(EXTRAS, v === "show" ? { key: "extrasShow", hidden: "outlinesHiddenShow" } : { key: "extras", hidden: "outlinesHidden" });
-    wireShow($("#viewpane"), outlines, null, dots); ready(map).then(() => { if (!maps.includes(map)) return; showExtras(map); showColours(map); showSpace(map); showMe(map, extras().me); dots(); outlines(); });
+    if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (isShow(before)) slides.leave(); stop();
+    view = v; box.dataset.view = isShow(v) ? "show" : v; box.toggleAttribute("data-sat", v === "sat"); Object.assign(EXTRAS, isShow(v) ? { key: "extrasShow", hidden: "outlinesHiddenShow" } : { key: "extras", hidden: "outlinesHidden" });
+    wireShow($("#viewpane"), outlines, null, dots); ready(map).then(() => { if (!maps.includes(map)) return; showExtras(map); showColours(map); showSpace(map); showNight(map); showMe(map, extras().me); dots(); outlines(); });
     document.querySelectorAll("[data-view].on, .views button").forEach(b => { if (b.parentElement.classList.contains("views")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", String(b.dataset.view === v)); } });
-    document.querySelectorAll(".tools").forEach(t => { t.hidden = !t.dataset.for.split(" ").includes(v); }); $(".tableview").hidden = v !== "table"; $(".slide").hidden = v !== "show";
+    document.querySelectorAll(".tools").forEach(t => { t.hidden = !t.dataset.for.split(" ").includes(isShow(v) ? "show" : v); });
+    for (const t of ["radio", "gset"]) { $("#left-" + t).hidden = !isShow(v); if (!isShow(v) && $("#left-" + t).getAttribute("aria-selected") === "true") leftTab("view", false); } $(".tableview").hidden = v !== "table"; $(".slide").hidden = !isShow(v);
     const kept = { filters: false, results: false, ...read("sides", {}) };   // the gallery gets the whole width, the table the right side bar too
-    hideSide("filters", v === "show" || kept.filters); hideSide("results", v === "show" || (v === "table" && !chosen) || (v === "map" && kept.results));
-    map.setLayoutProperty("fp-fill", "visibility", v === "show" ? "none" : "visible"); dots();
+    hideSide("filters", isShow(v) ? (isShow(before) ? hidden.filters : true) : kept.filters);   // between the gallery and the satellite view the left side bar stays as it is (its settings) hideSide("results", isShow(v) || (v === "table" && !chosen) || (v === "map" && kept.results));
+    map.setLayoutProperty("fp-fill", "visibility", isShow(v) ? "none" : "visible"); dots();
     showTime(v === "map" && read("timeline", true) !== false, false);
-    outlines(); if (before) { address(); draw(); } if (v === "show" && before) slides.enter(chosen);
-    if (v !== "show" && chosen) { overlay.set({ chosen }); if (before === "show") { detail(chosen); const b = bounds([chosen]); if (v === "map" && !b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8, animate: false }); } if (v === "table") table.mark(true); }
+    outlines(); if (before) { address(); draw(); } if (isShow(v) && before) slides.enter(chosen, v === "sat");
+    if (!isShow(v) && chosen) { overlay.set({ chosen }); if (isShow(before)) { detail(chosen); const b = bounds([chosen]); if (v === "map" && !b.isEmpty()) map.fitBounds(b, { padding: 70, maxZoom: 8, animate: false }); } if (v === "table") table.mark(true); }
   }
   document.querySelectorAll(".views [data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
   useProduct(productNow()); setView(start); update(true);
@@ -1562,7 +1668,7 @@ async function explorer(f, fixed, start = "map") {
   state.usePlace = id => { f.mine = String(id); update(); toPlace(id); };
   $("#minepick").onchange = e => { const v = e.target.value; if (v) state.usePlace(v); else { delete f.mine; update(); } }; mine.after = () => { if (f.mine && !mineOf(f.mine)) { delete f.mine; update(); } else fillMinePick(); }; if (f.mine) toPlace(f.mine);
   if (showing && mineOf(showing)) { $("#left-places").click(); if ($(".explorer")?.classList.contains("no-filters")) $("#hide-filters")?.click(); const go = () => { const l = [...document.querySelectorAll("#placespane .minelist")].find(b => b.open && b.redraw); if (!l) return setTimeout(go, 100); document.querySelectorAll("#placespane .minelist").forEach(b => b.open(showing)); toPlace(showing); }; go(); }
-  if (find && state.byName.has(find)) { const c = state.byName.get(find); if (!shown.includes(c)) { $("#corrupt").value = "100"; update(); } if (shown.includes(c)) choose(c, true); } if (view === "show") slides.enter(null);
+  if (find && state.byName.has(find)) { const c = state.byName.get(find); if (!shown.includes(c)) { $("#corrupt").value = "100"; update(); } if (shown.includes(c)) choose(c, true); } if (isShow(view)) slides.enter(null, view === "sat");
 }
 
 
@@ -1607,7 +1713,7 @@ async function setPage(id) {
       ${x.favourites ? `<p class="mute small">Favourites cannot be deleted: it holds the captures with a heart. Take the hearts off to empty it.</p>` : `<p><button id="del">Delete this dataset</button></p>`}</details>` : ""}
     <details class="fold"><summary><h2>Cite</h2></summary>${setCite(x, known)}</details>
     <div class="row sethead"><h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><span class="row"><details class="cols" id="setcols" hidden><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-setcol="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" id="setcsv">CSV</button><span class="pair" role="group" aria-label="Show as"><button type="button" data-setas="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-setas="table" title="Table" aria-label="Table">☰</button></span>${zoomButton()}</span></div><div id="setbody"></div></div>`;
-  document.title = `${x.name} - HYPSO Data Portal`;
+  document.title = `${x.name} - ${SITE}`;
   wireCopy(page);
   const bad = $(".problem"), act = async (a, d, after) => { try { const r = await api("sets/" + a, d); await loadSets(); (after || (() => setPage(id)))(r); } catch (e) { bad.textContent = e.message; } };
   $("#toorder").onclick = e => { const n = known.filter(basketable).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in the basket`; };
@@ -1850,7 +1956,7 @@ async function overview(el, c, dataset, made, from, base) {
     ${quickFacts(c)}
     ${made || !c.processed ? "" : "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>"}${previews(c, dataset, made, from, base)}`;
   if (c.lon == null) { $(".latest").hidden = true; return; }
-  const map = makeMap($(".map")); await ready(map); if (!document.body.contains(map.getContainer())) return;
+  const map = makeMap($(".map"), { day: true }); await ready(map); if (!document.body.contains(map.getContainer())) return;
   const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); const use = k => { shown.reset(); shown.picture = k === "l1c" ? null : x => pictureUrl(x, k, dataset); showLegend($(".maplegend"), k); shown.draw(); };
   const first = hasPicture(c, productNow()) ? productNow() : "l1c"; $("#product").innerHTML = productOptions(first, [c]).replace(/ \(\d+\)<\/option>/g, "</option>"); $("#product").onchange = e => { try { localStorage.setItem("hypso.product", JSON.stringify(e.target.value)); } catch { /* */ } use(e.target.value); }; use(first); shown.set({ chosen: c }); const b = bounds([c]); if (!b.isEmpty()) map.fitBounds(b, { padding: 50, maxZoom: 9, animate: false });
   wireGlobe($("#lglobe"), () => map); wireWide($(".capture"), () => map, () => { if (!b.isEmpty()) map.fitBounds(b, { padding: 40, maxZoom: 9, animate: false }); });
@@ -1914,8 +2020,8 @@ function lineChart(el, { x, y, lines: given }) {      // lines with axes, and th
 
 // ---------------------------------------------------------------- accounts
 const demo = window.hypsoDemo;               // a static copy with simulated accounts (demo/demo.js); never in the real portal
-const viewOnly = !!document.querySelector('meta[name="hypso-view"]');         // a static copy only for looking (python -m portal.demo --view-only): no accounts, basket, requests or downloads
-const VIEW_ONLY = "This copy of the HYPSO Data Portal is for viewing only.";
+const viewOnly = !!document.querySelector('meta[name="hypso-view"]'), SITE = viewOnly ? "HYPSO Viewer" : "HYPSO Data Portal";   /* the view-only copy is called HYPSO Viewer */         // a static copy only for looking (python -m portal.demo --view-only): no accounts, basket, requests or downloads
+const VIEW_ONLY = "HYPSO Viewer is for viewing only: a copy of the HYPSO Data Portal without accounts, orders or downloads.";
 function viewApi(action, data) {             // what the copy answers in place of the server: a visitor who may look
   const a = action.split("?")[0];
   if (data) throw Error(VIEW_ONLY);
@@ -1942,7 +2048,7 @@ async function inboxPage() {
   const can = "Notification" in window, on = can && read("notices", false) && Notification.permission === "granted", unread = list.filter(m => !m.read).length;
   page.innerHTML = `<div class="home info"><h1>Inbox</h1><div class="row"><span class="mute">${unread} unread of ${list.length}</span><span class="row"><button id="allread" ${unread ? "" : "disabled"}>Mark all read</button><button id="clean" ${list.some(m => m.read) ? "" : "disabled"}>Delete read</button>${can ? `<label class="check small"><input type="checkbox" id="notices" ${on ? "checked" : ""}> Notify me in this browser, while the portal is open</label>` : ""}</span></div><p class="problem" role="alert"></p>
     ${list.length ? `<ul class="mails">${list.map(m => `<li class="${m.read ? "" : "unread"}"><a href="${esc(m.link || "#/inbox")}" data-open="${m.id}"><span>${esc(m.text)}</span><small class="mute">${esc(new Date(m.time * 1000).toISOString().slice(0, 16).replace("T", " "))} UTC, ${esc(ago(m.time))}</small></a>${m.read ? "" : `<button type="button" class="small" data-read="${m.id}">Mark read</button>`}<button type="button" class="x" data-del="${m.id}" aria-label="Delete">×</button></li>`).join("")}</ul>` : "<p class='mute'>Nothing yet. News about your requests, and new requests if you decide on them, come here.</p>"}</div>`;
-  document.title = "Inbox - HYPSO Data Portal";
+  document.title = `Inbox - ${SITE}`;
   const act = async (a, d) => { try { await api("inbox/" + a, d); await whoAmI(); inboxPage(); } catch (e) { $(".problem").textContent = e.message; } };
   $("#allread").onclick = () => act("read", {}); $("#clean").onclick = () => act("delete", {});
   page.querySelectorAll("[data-read]").forEach(b => b.onclick = () => act("read", { id: +b.dataset.read })); page.querySelectorAll("[data-del]").forEach(b => b.onclick = () => act("delete", { id: +b.dataset.del }));
@@ -1952,7 +2058,7 @@ async function inboxPage() {
 async function whoAmI() {
   const before = state.user?.name;
   const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.scripts = me ? !!me.scripts : true; state.metered = !!me?.metered; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
-  document.body.classList.toggle("is-admin", state.user?.role === "admin"); document.body.classList.toggle("view-only", viewOnly); const a = $("#account"); a.hidden = !me || viewOnly; a.textContent = state.user ? state.user.name : "Sign in"; userMenu();
+  document.body.classList.toggle("is-admin", state.user?.role === "admin"); document.body.classList.toggle("view-only", viewOnly); if (viewOnly) { const b = $(".brand"); if (b) b.textContent = SITE; } const a = $("#account"); a.hidden = !me || viewOnly; a.textContent = state.user ? state.user.name : "Sign in"; userMenu();
   const box = $("#inbox"), n = state.user?.inbox || 0; box.hidden = !state.user; box.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>${n ? `<span class="badge bell">${n}</span>` : ""}`; box.setAttribute("aria-label", `Inbox, ${n} unread`); box.title = box.getAttribute("aria-label");
   if (n > lastUnread && lastUnread >= 0) tellBrowser(n); lastUnread = state.user ? n : -1;
   if (before !== state.user?.name || !state.setsLoaded) { state.setsLoaded = true; await loadSets(); }
@@ -1973,7 +2079,7 @@ const ASK = { viewer: "Viewer: look only", downloader: "Downloader: look and dow
 function askPage() {
   const u = state.user, steps = Object.keys(ASK), next = u ? steps[steps.indexOf(u.role) + 1] : steps[0], head = u ? "Request more rights" : "Request an account";   // one step at a time
   const roles = u && !steps.includes(u.role) ? [] : next ? [next] : [];
-  document.title = `${head} - HYPSO Data Portal`;
+  document.title = `${head} - ${SITE}`;
   if (!state.asking || !roles.length) { page.innerHTML = `<div class="home account"><h1>${head}</h1><p>${roles.length ? `This cannot be requested here. Please see <a href="#/contact">Contact</a>.` : "Your account may do everything that can be requested here."}</p></div>`; return; }
   page.innerHTML = `<div class="home account"><h1>${head}</h1><p class="mute">${u ? `You are ${esc(u.role)}. The answer comes to your <a href="#/inbox">Inbox</a>.` : "An admin reads this and writes to you with a link to choose your password. The portal itself sends no e-mail."}</p><form id="ask">
     <p><b>${esc(ASK[next])}</b>${steps.indexOf(next) < steps.length - 1 ? `<br><span class="mute small">${u ? "The" : "Every account starts like this; the"} next step, ${esc(steps[steps.indexOf(next) + 1])}, can be requested after that.</span>` : ""}</p>
@@ -2015,11 +2121,17 @@ const csvName = list => `hypso_captures_${orderId(list.map(c => c.name))}.csv`;
 function saveCsv(list) { if (state.may === "view") return; saveText(csvName(list), "\ufeff" + toCsv(list)); }
 // the buttons of the explorer's top bar: an icon, and a label that goes when the bar is too narrow for all of them (fitTopbar)
 const ICO = d => `<svg class="ico" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-const TB = { layers: ICO('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'), tools: ICO('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'), map: ICO('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>'), table: ICO('<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 15h18M9 5v14"/>'),
+const TB = { sat: ICO('<path d="M9.5 9.5l5 5"/><rect x="10" y="4" width="5" height="9" rx="1" transform="rotate(45 12.5 8.5)"/><path d="M4 14l3 3M2.5 17.5l4 4M14 20a6 6 0 0 0 6-6"/>'), layers: ICO('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'), tools: ICO('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'), map: ICO('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>'), table: ICO('<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 15h18M9 5v14"/>'),
   show: ICO('<rect x="3" y="5" width="18" height="14" rx="1"/><circle cx="15.5" cy="9.5" r="1.5"/><path d="m3 17 5-5 4 4 2-2 7 6"/>'), time: ICO('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'), list: ICO('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
   cols: ICO('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16M15 4v16"/>'), csv: ICO('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>') };
 const tbl = (icon, label) => `${icon}<span class="tl">${label}</span>`;
-const MODES = [["map", "Map"], ["table", "Table"], ["show", "Gallery"]];
+const MODES = [["map", "Map"], ["table", "Table"], ["show", "Gallery"], ["sat", "Satellite"]];
+// the station's name in the radio bar: scrolling slowly back and forth when longer than its room
+function radioScroll(el) {
+  const a = el && $(".rname", el), t = a && $(".rtext", a); if (!t) return;
+  if (!el.watched) { el.watched = true; new ResizeObserver(() => requestAnimationFrame(() => radioScroll(el))).observe(el); }
+  const over = t.scrollWidth - a.clientWidth; a.classList.toggle("scroll", over > 4); a.style.setProperty("--over", `${Math.max(0, over)}px`); a.style.setProperty("--dur", `${(4 + over / 22).toFixed(1)}s`);
+}
 // icons only when the labels would not fit on one line: checked when the bar changes size or what it shows
 function fitTopbar(bar) {
   if (!bar) return;
@@ -2291,6 +2403,10 @@ const requestText = r => r.kind === "target" ? `${r.data.name} (${r.data.lat}, $
 // SPEEDS: seconds per picture; "custom": a number typed in; 0: stays until Next (→) is pressed
 const SPEEDS = [[3, "3 s"], [5, "5 s"], [8, "8 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"], ["custom", "Custom…"], [0, "Until Next ▶|"]], VIEWS = [["globe", "On the map"], ["map", "Picture, north up"], ["swath", "Picture, as recorded"]], ORDERS = [["new", "Newest first"], ["old", "Oldest first"], ["place", "By place"], ["near", "Nearest next"], ["random", "Random"]], MANY = [["1", "One at a time"], ["2", "2 at once"], ["3", "3 at once"], ["4", "4 at once"], ["place", "All of a place"]], GROUP_KM = 1500, GROUP_MAX = 8, KEEPS = [["0", "Only the current"], ["1", "Keep earlier ones in view"]], LABELS = [["land", "Labels and lines on arrival"], ["follow", "Labels and lines all along"]], GLINES = [["all", "All outlines"], ["current", "Only the current capture"], ["none", "No outlines"]], MOVES = [["0", "Jump"], ["0.5", "Fast move"], ["1", "Normal move"], ["2", "Slow move"], ["4", "Very slow move"]],
   ANGLES = [["0", "Straight down"], ["30", "30° off nadir"], ["45", "45° off nadir"], ["60", "60° off nadir"]], LOOKS = [["north", "North up"], ["sun", "Sun behind you"], ["tosun", "Toward the sun"], ["orbit", "Orbit around it"]],
+  SATV = [["0.5", "Half the real speed"], ["1", "Real speed"], ["3", "3 times faster"], ["10", "10 times faster"], ["30", "30 times faster"], ["100", "100 times faster"], ["300", "300 times faster"], ["1000", "1000 times faster"]], SATMOST = [["1", "1 (only the one below)"], ["3", "3"], ["6", "6"], ["10", "10"], ["20", "20"], ["40", "40"]],
+  SATGAP = [["1", "Not overlapping (the nearer one)"], ["0", "Overlapping too"]], SATSKIP = [["fly", "Fly on at the same speed"], ["fast", "Speed up (to the next captures)"], ["black", "Fade to black and speed up"]],
+  SATFADES = [["sharp", "Sharp"], ["normal", "Normal"], ["soft", "Soft"], ["vsoft", "Very soft"]], SATDIR = [["ahead", "Ahead (along the track)"], ["side", "To the side (across the track)"]],
+  STRACKS = [["glide", "Over each capture, gliding on between them"], ["captures", "Over each capture (its own track), moving to the next"], ["orbit", "Own orbit (elements below)"], ["history", "When they were taken (each at its own time, in time order)"]],
   ORBITS = [["0", "No orbit (keep the heading)"], ["5", "Slow orbit"], ["12", "Orbit"], ["24", "Fast orbit"]], CAPS = [["full", "Name, time and details"], ["short", "Name and time"], ["off", "No caption"]], ODIRS = [["cw", "Clockwise"], ["ccw", "Anticlockwise"], ["alt", "Alternate at each capture"]], TILTS = [["fixed", "Fixed angle"], ["swing", "Angle swings gently"], ["sweep", "One sweep at each capture"]], SWINGS = [["24", "Slow swing"], ["14", "Swing"], ["7", "Fast swing"]], FADES = [["0", "No fade"], ["600", "Quick fade"], ["1500", "Slow fade"]], HOPS = [["0", "Stay low"], ["1", "A little up"], ["2", "Up"], ["fit", "High: both in view"]], ZOOMS = [["0", "Fit the capture"], ["1", "A little farther"], ["2", "Farther"], ["3.5", "The region"], ["5.5", "Far out"]];
 function sunAzimuth(ms, lat, lon) {          // degrees from north, east positive; good to about a degree (TODO 60)
   const r = Math.PI / 180, d = ms / 86400000 + 2440587.5 - 2451545, g = (357.529 + 0.98560028 * d) * r, q = 280.459 + 0.98564736 * d;
@@ -2300,12 +2416,12 @@ function sunAzimuth(ms, lat, lon) {          // degrees from north, east positiv
   return (Math.atan2(-Math.sin(H), Math.cos(phi) * Math.tan(dec) - Math.sin(phi) * Math.cos(H)) / r + 360) % 360;
 }
 // radio while the gallery plays, off unless chosen: stations of Radio Browser (radio-browser.info, open data, no account).
-// "local": the most listened station near each capture, changed only when the gallery is more than RADIO_KM from it;
+// "local": the most listened station near each capture, changed only when the gallery is more than the Range (RADIO_KM by default) from it;
 // "one": a station searched for by name. Only https streams that a browser can play by itself (no HLS). Starting sound
 // may need a click in the page (browsers block it otherwise): the chip then says so.
 const RADIO_STAY = 3, RADIO_KM = 300, RADIO_FAR_KM = 1500;
 const radio = (() => {
-  let base = null, audio = null, now = null, seq = 0, set = { radio: "off", rvol: 0.6, rfade: "3", nowPlaying: true, station: null }, blocked = false, paused = false, fading = [], pre = null;   // pre: the next station, already playing silently, so that it is heard during the move
+  let base = null, audio = null, now = null, seq = 0, set = { radio: "off", rvol: 0.6, rfade: "3", nowPlaying: true, station: null }, blocked = false, paused = false, fading = [], pre = null, live = false, why = "";   /* live: the gallery or satellite view is open (the bar shows); why: "none" when no station is in range */   // pre: the next station, already playing silently, so that it is heard during the move
   const server = async () => base || (base = "https://de1.api.radio-browser.info");   // its server list (all.api…) does not answer browsers (no CORS)
   const get = async q => { const r = await fetch(`${await server()}/json/${q}`); if (!r.ok) throw new Error("Radio Browser: " + r.status); return r.json(); };
   const playable = x => typeof x.url_resolved === "string" && x.url_resolved.startsWith("https://") && !x.hls && x.lastcheckok !== 0;
@@ -2346,8 +2462,10 @@ const radio = (() => {
   function show() {
     const st = set.radio !== "off" && !blocked ? now : null; if (st !== told) { told = st; api.onstation?.(st); }
     const el = $("#gradio"), line = $("#gnow"), on = set.radio !== "off" && !!now, home = now ? web(now.homepage) : "";
-    if (el) { el.hidden = !on; if (on) { const a = $(".rname", el); a.textContent = blocked ? "Radio: click ▶ to start" : `♪ ${label(now)}`; if (home && !blocked) a.href = home; else a.removeAttribute("href"); a.title = blocked ? "The browser waits for a click before it plays sound" : home ? `${label(now)}: the station's page (Radio Browser)` : `${label(now)} (Radio Browser)`;
-      const b = $(".rpause", el); b.textContent = paused || blocked ? "▶" : "❚❚"; b.setAttribute("aria-label", paused || blocked ? "Play the radio" : "Pause the radio"); b.title = b.getAttribute("aria-label"); } }
+    if (el) { el.hidden = !live || set.radio === "off"; if (!el.hidden) { const a = $(".rname", el), tx = document.createElement("span"); tx.className = "rtext";   /* the bar: there while the radio is on, a station playing or not */
+      tx.textContent = !now ? (why === "none" ? "No station in range" : "Radio: looking for a station…") : blocked ? "Radio: click ▶ to start" : label(now); a.replaceChildren(tx); requestAnimationFrame(() => radioScroll(el)); el.classList.toggle("quiet", !now);
+      if (now && home && !blocked) a.href = home; else a.removeAttribute("href"); a.title = !now ? (why === "none" ? `No station of Radio Browser within ${range()} km (the open sea, or empty land); see Range and No station in range in the Radio tab` : "Radio Browser is asked for a station near here") : blocked ? "The browser waits for a click before it plays sound" : home ? `${label(now)}: the station's page (Radio Browser)` : `${label(now)} (Radio Browser)`;
+      const b = $(".rpause", el); b.disabled = !now; b.innerHTML = paused || blocked ? '▶<span class="xl"> Play</span>' : '❚❚<span class="xl"> Pause</span>'; b.setAttribute("aria-label", paused || blocked ? "Play the radio" : "Pause the radio"); b.title = b.getAttribute("aria-label"); } }
     if (line) { line.hidden = !on || !set.nowPlaying || blocked; if (!line.hidden) { line.textContent = "♪ Now playing: "; if (home) { const a = document.createElement("a"); a.href = home; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label(now); line.append(a); } else line.append(label(now)); if (paused) line.append(" (paused)"); } }
   }
   const quiet = a => { a.pause(); a.removeAttribute("src"); a.load(); };
@@ -2361,15 +2479,15 @@ const radio = (() => {
     const start = performance.now(), end = Math.max(t0 + secs * 1000, start + 600), f = { old: null, timer: 0 }; fading.push(f);
     f.timer = setInterval(() => { const p = Math.min(1, (performance.now() - start) / (end - start)); if (audio === a) a.volume = vol() * p; if (p >= 1) { clearInterval(f.timer); fading = fading.filter(x => x !== f); } }, 50);
   }
-  function play(x, secs = +set.rfade || 0) {
+  function play(x, secs = +set.rfade || 0, rise = false) {
     if (audio && now?.stationuuid === x.stationuuid && audio.src === x.url_resolved) { audio.volume = vol(); paused = false; audio.play().then(() => { blocked = false; show(); }, e => { blocked = e?.name === "NotAllowedError"; show(); }); return show(); }
     const ready = pre && pre.uuid === x.stationuuid && pre.a && !pre.a.paused ? pre.a : null; if (pre && !ready) drop(); else if (ready) { clearTimeout(pre.timer); pre = null; }
-    const old = audio && !audio.paused ? audio : null, t0 = performance.now(), a = ready || new Audio(); if (!ready) { a.preload = "none"; a.src = x.url_resolved; } a.volume = old && secs ? 0 : vol();
+    const old = audio && !audio.paused ? audio : null, t0 = performance.now(), a = ready || new Audio(); if (!ready) { a.preload = "none"; a.src = x.url_resolved; } a.volume = (old || rise) && secs ? 0 : vol();
     if (old) { if (secs) fadeOut(old, t0, secs); else quiet(old); } else if (audio) quiet(audio);
-    audio = a; now = x; paused = false; stays = 0; fetch(`${base}/json/url/${encodeURIComponent(x.stationuuid)}`).catch(() => {});   // the click count Radio Browser asks clients for
+    audio = a; now = x; why = ""; paused = false; stays = 0; fetch(`${base}/json/url/${encodeURIComponent(x.stationuuid)}`).catch(() => {});   // the click count Radio Browser asks clients for
     a.onerror = () => { if (audio !== a) return; skip.add(x.stationuuid); if (set.radio === "local") now = null; show(); };
-    if (ready) { logged(x); if (old && secs) fadeIn(a, t0, secs); else a.volume = vol(); return show(); }
-    a.play().then(() => { blocked = false; logged(x); if (old && secs) fadeIn(a, t0, secs); else a.volume = vol(); show(); }, e => { blocked = e?.name === "NotAllowedError"; show(); });
+    if (ready) { logged(x); if ((old || rise) && secs) fadeIn(a, t0, secs); else a.volume = vol(); return show(); }
+    a.play().then(() => { blocked = false; logged(x); if ((old || rise) && secs) fadeIn(a, t0, secs); else a.volume = vol(); show(); }, e => { blocked = e?.name === "NotAllowedError"; show(); });
     show();
   }
   const skip = new Set();                      // stations that would not play, not tried again
@@ -2377,21 +2495,24 @@ const radio = (() => {
   // variety: a station stays for at most RADIO_STAY captures in a row; the next one is drawn from all the stations near, weighted gently by how much
   // they are listened to, and not one of the last few played (a third of the number near, at most 12)
   let stays = 0;
-  const keeps = c => now && stays < RADIO_STAY - 1 && now.geo_lat != null && !skip.has(now.stationuuid) && km(c.lat, c.lon, now.geo_lat, now.geo_long) <= RADIO_KM;
+  const range = () => Math.max(25, Math.min(3000, +set.rrange || RADIO_KM));   // km: the setting Range
+  const keeps = c => now && stays < RADIO_STAY - 1 && now.geo_lat != null && !skip.has(now.stationuuid) && km(c.lat, c.lon, now.geo_lat, now.geo_long) <= range();
   const lists = new Map();                     // capture name -> the stations near it (a promise)
   const nearby = c => {
-    if (!lists.has(c.name)) { const p = (async () => { let l = await near(c.lat, c.lon, RADIO_KM); if (l.length < 3) l = l.concat(await near(c.lat, c.lon, RADIO_FAR_KM)); return l; })();
-      lists.set(c.name, p); p.catch(() => lists.delete(c.name)); if (lists.size > 60) lists.delete(lists.keys().next().value); }
-    return lists.get(c.name);
+    const r = range(), far = set.srsea === "far" || set.srsea === "ahead", key = `${c.name}@${r}${far ? "+far" : ""}`;   // farther away (up to RADIO_FAR_KM) only when chosen for no station in range
+    if (!lists.has(key)) { const p = (async () => { let l = await near(c.lat, c.lon, r); if (far && l.length < 3 && r < RADIO_FAR_KM) l = l.concat(await near(c.lat, c.lon, RADIO_FAR_KM)); return l; })();
+      lists.set(key, p); p.catch(() => lists.delete(key)); if (lists.size > 60) lists.delete(lists.keys().next().value); }
+    return lists.get(key);
   };
   const pick = l => {
     l = l.filter(x => !skip.has(x.stationuuid)); const lately = new Set(history().slice(0, Math.min(12, Math.floor(l.length / 3))).map(e => e.uuid)); const fresh = l.filter(x => !lately.has(x.stationuuid) && x.stationuuid !== now?.stationuuid), from = fresh.length ? fresh : l.filter(x => x.stationuuid !== now?.stationuuid).length ? l.filter(x => x.stationuuid !== now?.stationuuid) : l;
     if (!from.length) return null; const w = from.map(x => Math.sqrt((+x.clickcount || 0) + 4)); let r = Math.random() * w.reduce((a, b) => a + b, 0);
     for (const [k, x] of from.entries()) if ((r -= w[k]) <= 0) return x; return from.at(-1);
   };
+  const aheadKey = c => `${c.name}@${range()}${set.srsea === "far" || set.srsea === "ahead" ? "+far" : ""}`;
   const lookup = c => {                        // the pick for c, the same until it is used (so the station made ready before the move is the one that plays)
-    if (!ahead.has(c.name)) { const p = nearby(c).then(pick); ahead.set(c.name, p); p.catch(() => ahead.delete(c.name)); if (ahead.size > 40) ahead.delete(ahead.keys().next().value); }
-    return ahead.get(c.name);
+    const k = aheadKey(c); if (!ahead.has(k)) { const p = nearby(c).then(pick); ahead.set(k, p); p.catch(() => ahead.delete(k)); if (ahead.size > 40) ahead.delete(ahead.keys().next().value); }
+    return ahead.get(k);
   };
   function prepare(c, inSecs = 0) {           // inSecs: in how long the move to c starts (0: not known, e.g. until Next)
     drop(); if (set.radio !== "local" || c?.lat == null || c?.lon == null || keeps(c) || !+set.rfade || blocked) return;
@@ -2405,16 +2526,52 @@ const radio = (() => {
     if (keeps(c)) { stays++; return prepare(next, inSecs); }
     const n = ++seq, t0 = performance.now();
     try {
-      const x = await lookup(c); ahead.delete(c.name); if (n !== seq || set.radio !== "local" || !x || skip.has(x.stationuuid)) return;
+      const x = await lookup(c); ahead.delete(aheadKey(c)); if (n !== seq || set.radio !== "local") return;
+      if (!x) { if (now && set.srsea !== "keep") silence(Math.max(2, +set.rfade || 0)); else if (!now && why !== "none") { why = "none"; show(); } return prepare(next, inSecs); }   // none in range: fade out, or keep the last one
+      if (skip.has(x.stationuuid)) return;
       const left = move - (performance.now() - t0) / 1000, secs = !(+set.rfade) ? 0 : move ? Math.max(1, left) : +set.rfade; play(x, secs); prepare(next, inSecs);
     } catch { /* no radio then */ }
   }
-  function stop() { seq++; drop(); for (const f of fading) { clearInterval(f.timer); if (f.old) quiet(f.old); } fading = []; if (audio) quiet(audio); now = null; blocked = false; show(); drawHistory(); }
+  // satellite view: the stations near the point under the satellite (within the range), one staying for `every` seconds (0: until it is out of
+  // range); with none in range (the open sea, empty land) the last one fades away, or with sea "keep" plays on until one is in range again
+  const cells = new Map(); let since = 0, checked = 0, busy = false;
+  const cellOf = (lat, lon) => { const r = range(), la = Math.round(lat / 2) * 2, lo = Math.round(lon / 2) * 2, k = `${la},${lo}@${r}`;   // 2° cells, each asked once
+    if (!cells.has(k)) { const p = near(la, lo, r + 170); cells.set(k, p); p.catch(() => cells.delete(k)); if (cells.size > 300) cells.delete(cells.keys().next().value); }
+    return cells.get(k); };
+  function silence(secs) { seq++; drop(); if (audio) { if (!audio.paused && secs) fadeOut(audio, performance.now(), secs); else quiet(audio); } audio = null; now = null; why = "none"; blocked = false; show(); }
+  const farCells = new Map();
+  const farOf = (lat, lon) => { const la = Math.round(lat / 10) * 10, lo = Math.round(lon / 10) * 10, k = `${la},${lo}`;   // 10° cells, for the nearest farther away
+    if (!farCells.has(k)) { const p = near(la, lo, RADIO_FAR_KM + 800); farCells.set(k, p); p.catch(() => farCells.delete(k)); if (farCells.size > 100) farCells.delete(farCells.keys().next().value); }
+    return farCells.get(k); };
+  let heldAhead = 0, triedAhead = 0;         // sea "ahead": a station from farther along the orbit, held (heldAhead: up to this far from it, km) until one is in range here or it is passed
+  async function ground(lat, lon, every = 0, sea = "fade", ahead = null) {   // ahead: km -> [lon, lat] that far on along the track
+    const t = performance.now(); if (set.radio !== "local" || busy || t - checked < 1000 || !Number.isFinite(lat) || !Number.isFinite(lon)) return; checked = t; busy = true;
+    try {
+      let reach = range(), l = (await cellOf(lat, lon)).filter(x => x.geo_lat != null && km(lat, lon, x.geo_lat, x.geo_long) <= reach);
+      if (!l.length && sea === "far" && reach < RADIO_FAR_KM) { reach = RADIO_FAR_KM; l = (await farOf(lat, lon)).filter(x => x.geo_lat != null && km(lat, lon, x.geo_lat, x.geo_long) <= reach); }
+      if (set.radio !== "local") return;
+      const fade = Math.max(2, +set.rfade || 0);
+      if (!l.length && sea === "ahead" && ahead) {
+        if (now && heldAhead && now.geo_lat != null && km(lat, lon, now.geo_lat, now.geo_long) <= heldAhead) return; if (performance.now() - triedAhead < 5000) return; triedAhead = performance.now();
+        for (let d = 300; d <= 6000; d += 300) {                // the first place on along the orbit with a station in range
+          const q = ahead(d); if (!q) break; const r = range(), l2 = (await cellOf(q[1], q[0])).filter(x => x.geo_lat != null && km(q[1], q[0], x.geo_lat, x.geo_long) <= r); if (set.radio !== "local") return;
+          if (l2.length) { const x = pick(l2); if (x && x.stationuuid !== now?.stationuuid) { since = performance.now(); seq++; play(x, fade, !now); } const y = x || now; heldAhead = y?.geo_lat != null ? km(lat, lon, y.geo_lat, y.geo_long) + r : 0; return; }
+        }
+      }
+      if (l.length) heldAhead = 0;
+      if (!l.length) { if (now && sea !== "keep") silence(fade); else if (!now && why !== "none") { why = "none"; show(); } return; }
+      const inRange = now && now.geo_lat != null && !skip.has(now.stationuuid) && km(lat, lon, now.geo_lat, now.geo_long) <= reach;
+      if (now && !blocked && (every ? performance.now() - since < every * 1000 : inRange)) return;
+      const x = pick(l); since = performance.now(); if (!x || x.stationuuid === now?.stationuuid) return;
+      seq++; play(x, fade, !now);
+    } catch { /* no radio then */ } finally { busy = false; }
+  }
+  function stop() { seq++; drop(); for (const f of fading) { clearInterval(f.timer); if (f.old) quiet(f.old); } fading = []; if (audio) quiet(audio); now = null; why = ""; live = false; blocked = false; show(); drawHistory(); }
   const api = {
     onstation: null,             // the gallery puts the station on the map
     session: "off",              // the radio chosen since the page was opened
-    use(s2) { set = s2; drawHistory(); if (set.radio === "off") return stop(); if (audio) audio.volume = vol(); if (set.radio === "one" && set.station) get(`stations/byuuid/${encodeURIComponent(set.station)}`).then(l => { if (set.radio === "one" && l[0] && playable(l[0])) play(l[0]); }).catch(() => {}); else if (set.radio === "local") { now = null; } show(); },
-    at, prepare, stop, show, drawHistory, label, search: q => get(`stations/search?name=${encodeURIComponent(q)}&is_https=true&hidebroken=true&order=clickcount&reverse=true&limit=20`).then(l => l.filter(playable)),
+    use(s2) { set = s2; drawHistory(); if (set.radio === "off") return stop(); live = true; if (audio) audio.volume = vol(); if (set.radio === "one" && set.station) get(`stations/byuuid/${encodeURIComponent(set.station)}`).then(l => { if (set.radio === "one" && l[0] && playable(l[0])) play(l[0]); }).catch(() => {}); else if (set.radio === "local") { now = null; } show(); },
+    at, prepare, ground, stop, show, drawHistory, label, search: q => get(`stations/search?name=${encodeURIComponent(q)}&is_https=true&hidebroken=true&order=clickcount&reverse=true&limit=20`).then(l => l.filter(playable)),
     toggle() { if (!audio || !now) return; if (blocked || audio.paused) play(now); else { audio.pause(); paused = true; show(); } },
     volume(v) { set.rvol = v; if (audio && !fading.length) audio.volume = v; },
     clear() { try { localStorage.removeItem("hypso.radioLog"); } catch { /* */ } drawHistory(); },
@@ -2422,11 +2579,14 @@ const radio = (() => {
   };
   return api;
 })();
+let satFlying = () => false;                /* true while a gallery flies in satellite view, which has its own keys */
 let gallery = null;                         // the running show, stopped on leaving
 // the gallery of the explorer, on its map or as pictures
 function slideView({ map, overlay, dataset, stage, list: captures, onSlide, product }) {
-  const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", keep: "0", labels: "follow", product: "l1c", angle: "0", look: "north", orbit: "12", zoom: "0", odir: "cw", tilt: "fixed", fade: "0", hop: "2", cap: "full", swing: "14", lines: "all", radio: "off", rvol: 0.6, rfade: "3", nowPlaying: true, radioPin: false, station: null, stationName: "", ...read("gallery", {}) }; set.radio = radio.session; /* the radio is off on each visit until it is chosen in the settings (a click, so the browser lets it play); kept while the page is open */ if (set.v !== 2) { set.labels = "land"; set.v = 2; } if (!GLINES.some(a => a[0] === set.lines)) set.lines = "all"; if (!CAPS.some(a => a[0] === set.cap)) set.cap = "full"; if (!HOPS.some(a => a[0] === set.hop)) set.hop = "2"; if (!FADES.some(a => a[0] === set.fade)) set.fade = "0"; if (!ODIRS.some(a => a[0] === set.odir)) set.odir = "cw"; if (!TILTS.some(a => a[0] === set.tilt)) set.tilt = "fixed"; if (!SWINGS.some(a => a[0] === set.swing)) set.swing = "14"; if (!ORBITS.some(a => a[0] === set.orbit)) set.orbit = "12"; if (!ZOOMS.some(a => a[0] === set.zoom)) set.zoom = "0"; if (!ANGLES.some(a => a[0] === set.angle)) set.angle = "0"; if (!LOOKS.some(a => a[0] === set.look)) set.look = "north"; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!(Number.isFinite(set.speed) && set.speed >= 0 && set.speed <= 3600)) set.speed = 5;   // any whole number of seconds (Custom), 0: until Next
+  const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", keep: "0", labels: "follow", product: "l1c", angle: "0", look: "north", orbit: "12", zoom: "0", odir: "cw", tilt: "fixed", fade: "0", hop: "2", cap: "full", swing: "14", lines: "all", strack: "history", salt: "540", sinc: "97.5", snode: "23", su: "60", ssun: "noon", snight: "1", ssunsky: "1", satv: "10", srchg: "60", srsea: "fade", rrange: "300", satdir: "ahead", satmost: "10", satgap: "1", ssweep: "1", scraft: "auto", ssize: "m", sreveal: "1", sslow: "800", safter: "3", sskip: "fast", sfin: "normal", sfout: "normal", radio: "off", rvol: 0.6, rfade: "3", nowPlaying: true, radioPin: false, station: null, stationName: "", ...read("gallery", {}) }; set.radio = radio.session; /* the radio is off on each visit until it is chosen in the settings (a click, so the browser lets it play); kept while the page is open */ if (set.v !== 2) { set.labels = "land"; set.v = 2; } if (!GLINES.some(a => a[0] === set.lines)) set.lines = "all"; if (!CAPS.some(a => a[0] === set.cap)) set.cap = "full"; if (!HOPS.some(a => a[0] === set.hop)) set.hop = "2"; if (!FADES.some(a => a[0] === set.fade)) set.fade = "0"; if (!ODIRS.some(a => a[0] === set.odir)) set.odir = "cw"; if (!TILTS.some(a => a[0] === set.tilt)) set.tilt = "fixed"; if (!SWINGS.some(a => a[0] === set.swing)) set.swing = "14"; if (!ORBITS.some(a => a[0] === set.orbit)) set.orbit = "12"; if (!ZOOMS.some(a => a[0] === set.zoom)) set.zoom = "0"; if (!ANGLES.some(a => a[0] === set.angle)) set.angle = "0"; if (!LOOKS.some(a => a[0] === set.look)) set.look = "north"; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!(Number.isFinite(set.speed) && set.speed >= 0 && set.speed <= 3600)) set.speed = 5;   // any whole number of seconds (Custom), 0: until Next
   const opts = (l, now) => l.map(([k, t]) => `<option value="${k}" ${k === now ? "selected" : ""}>${t}</option>`).join(""), has = hasPicture, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (set.look === "sat") set.look = "north";   // the satellite view was a look of the gallery; now a view of its own
+  let satMode = false;                         // the satellite view (the same stage, another view)
   const keepSet = () => { try { localStorage.setItem("hypso.gallery", JSON.stringify(set)); } catch { /* */ } };
   const src = c => pictureUrl(c, set.product, dataset, set.view !== "swath");
   let on = false, every = [], all = [], list = [], groups = [], at = 0, timer = null, playing = !calm, shown = 0, before = null, moving = false, orbited = false, moved = [];
@@ -2434,7 +2594,7 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   // the camera, when it moves by itself (orbit, or the angle swinging): one loop for the turning, the swinging and the flights between
   // captures, so that the turning never stops or jumps; the flight eases only the place and the zoom, out and in on long ones
   const drv = { on: false, last: 0, bearing: 0, flight: null, hold: null, swing0: 0, sign: 1, stay0: 0, dir: 0 };   // dir: the sweep at this capture, +1 up, -1 down
-  const driven = () => onMap() && !calm && (set.look === "orbit" || set.tilt !== "fixed");
+  const driven = () => onMap() && !calm && !satMode && (set.look === "orbit" || set.tilt !== "fixed");
   const rate = () => set.look === "orbit" && playing ? +set.orbit * drv.sign : 0;   // drv.sign: +1 clockwise, -1 anticlockwise, in between while it turns round
   const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2, turn = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
   function camFrame(now) {
@@ -2505,7 +2665,426 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   }
   function caption(c) { $("#gtitle").innerHTML = `<a href="#/captures/${encodeURIComponent(c.name)}">${heading(c)}</a>`; $("#gsub").textContent = [c.name, c.satellite, latlon(c), state.facts[c.name] ? `water ${percent(factOf(c, "clear_water"))}` : ""].filter(Boolean).join(" | "); $("#gtags").innerHTML = tags(c) + variantBadge(c, set.product) + favButton(c); $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; onSlide(c); }
   const still = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; };
+  /* Satellite view: the camera at the satellite's height (the zoom that height gives, farther when off nadir), looking
+     down or leaning ahead or to the side. Two tracks:
+     - over each capture: along the capture's own track (the long axis of its outline, southward as HYPSO's daytime
+       passes), from before it to after it, at the real ground speed or a multiple; then on to the next capture;
+     - own orbit: a circular orbit from elements set here (height, inclination, longitude of the ascending node, start),
+       the Earth turning under it, without end.
+     The capture under the centre of the view is lit and captioned as it goes by, and the local radio follows it. */
+  const MU = 398600.4418, RE = 6371, OMEGA_E = 7.2921159e-5, D2R = Math.PI / 180, SLEW = 6;   // SLEW: degrees ahead at the start of a scan, back at its end
+  const slewKm = () => satKm() * Math.tan(SLEW * D2R);
+  // the satellite's clock: own orbit from when it started (now), a pass at the capture's own time (over its middle)
+  let satEpoch = Date.now();
+  const satTime = me => me?.hist ? me.T + me.sim * 1000 : me?.orbit ? satEpoch + me.sim * 1000 : me?.lit?.time && me.p ? Date.parse(me.lit.time) + (trackOf(me.lit)?.alongOf(me.p) || 0) / groundSpeed() * 1000 : Date.now();
+  // night side and sun as chosen for the satellite view, at its time; back to the map's own choices when it ends
+  function satSky(on) {
+    if (on) { map.nightForce = set.snight !== "0"; map.sunForce = set.ssunsky !== "0"; map.nightAt = () => satTime(sat); }
+    else { map.nightForce = map.sunForce = undefined; map.nightAt = null; }
+    showNight(map);
+  }
+  // the sun seen from the satellite, in the ground frame (x east, y south, z up) at the point below it; null in the Earth's shadow
+  function satSun(me) {
+    const sun = sunAt(satTime(me)), a = sun.lat * D2R, b = sun.lon * D2R, v = [Math.cos(a) * Math.cos(b), Math.cos(a) * Math.sin(b), Math.sin(a)], la = me.p[1] * D2R, lo = me.p[0] * D2R;
+    const E = -Math.sin(lo) * v[0] + Math.cos(lo) * v[1], N = -Math.sin(la) * Math.cos(lo) * v[0] - Math.sin(la) * Math.sin(lo) * v[1] + Math.cos(la) * v[2], U = Math.cos(la) * Math.cos(lo) * v[0] + Math.cos(la) * Math.sin(lo) * v[1] + Math.sin(la) * v[2];
+    return U < 0 && Math.sqrt(1 - U * U) < RE / (RE + satKm()) ? null : [E, -N, U];
+  }
+  const dayAt = (c, ms) => sunHeight(sunAt(ms), c.lat, c.lon) > 5;   // HYPSO images by day: the sun at least 5° up
+  let sat = null;
+  const satKm = () => Math.max(200, Math.min(2000, +set.salt || 540));
+  const groundSpeed = () => { const r = RE + satKm(); return Math.sqrt(MU / r) * RE / r; };   // km/s on the ground (about 7.06 at 540 km)
+  const tracks = new Map();
+  function trackOf(c) { if (!tracks.has(c.name)) tracks.set(c.name, trackOf0(c)); return tracks.get(c.name); }
+  function trackOf0(c) {
+    const g = state.footprints.get(c.name); if (!g) return null; const ring = (g.type === "MultiPolygon" ? g.coordinates[0] : g.coordinates)[0];
+    const lat0 = c.lat ?? ring.reduce((a, p) => a + p[1], 0) / ring.length, lon0 = c.lon ?? ring.reduce((a, p) => a + p[0], 0) / ring.length, kx = 111.32 * Math.cos(lat0 * D2R), ky = 110.57;
+    const pts = ring.map(([x, y]) => [turn(lon0, x) * kx, (y - lat0) * ky]), n = pts.length, mx = pts.reduce((a, p) => a + p[0], 0) / n, my = pts.reduce((a, p) => a + p[1], 0) / n;
+    let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of pts) { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); }
+    const a = 0.5 * Math.atan2(2 * sxy, sxx - syy); let ex = Math.cos(a), ey = Math.sin(a); if (ey > 0) { ex = -ex; ey = -ey; }   /* the long axis, pointing south */
+    const along = pts.map(([x, y]) => (x - mx) * ex + (y - my) * ey), half = (Math.max(...along) - Math.min(...along)) / 2 + 250;
+    const across = pts.map(([x, y]) => -(x - mx) * ey + (y - my) * ex), a0 = Math.min(...along), a1 = Math.max(...along), c0 = Math.min(...across), c1 = Math.max(...across);
+    const at = k => [lon0 + (mx + ex * k) / kx, lat0 + (my + ey * k) / ky], xy = (a, q) => [lon0 + (mx + ex * a - ey * q) / kx, lat0 + (my + ey * a + ex * q) / ky];
+    // the line across it at the point's place along it (under the point, or beside it when taken off nadir), and how far to the side the point is
+    const aim = ([lon, lat]) => { const x = turn(lon0, lon) * kx - mx, y = (lat - lat0) * ky - my, a = x * ex + y * ey, q = -x * ey + y * ex; return a < a0 || a > a1 ? null : { line: [xy(a, c0), xy(a, c1)], mid: xy(a, (c0 + c1) / 2), side: q < c0 ? c0 - q : q > c1 ? q - c1 : 0 }; };
+    const sweep = p => aim(p)?.line || null;
+    // the scan, from the satellite at a (along the track, going the way dir), as HYPSO takes it: a slew manoeuvre. It begins slightly before
+    // the satellite reaches the start of the capture, looking a little ahead (SLEW°), pitches back as it flies over, and ends slightly after
+    // the end, looking a little back; so the scan line goes over the capture somewhat slower than the satellite moves. k: 0 to 1 while scanning
+    const scanAt = (a, dir) => { const L = a1 - a0, A = slewKm(), u = dir > 0 ? a - a0 : a1 - a, k = (u + A) / (L + 2 * A); return { k, u, s: (dir > 0 ? a0 : a1) + (dir > 0 ? 1 : -1) * L * Math.max(0, Math.min(1, k)) }; };
+    const alongOf = ([lon, lat]) => (turn(lon0, lon) * kx - mx) * ex + ((lat - lat0) * ky - my) * ey, sideOf = ([lon, lat]) => { const q = -(turn(lon0, lon) * kx - mx) * ey + ((lat - lat0) * ky - my) * ex; return q < c0 ? c0 - q : q > c1 ? q - c1 : 0; };
+    return { from: at(-half), to: at(half), km: 2 * half, heading: (Math.atan2(ex, ey) / D2R + 360) % 360, sweep, aim, a0, a1, c0, c1, xy, alongOf, sideOf, lineAt: a => [xy(a, c0), xy(a, c1)], midAt: a => xy(a, (c0 + c1) / 2), scanAt };
+  }
+  // turning the view while flying: drag with the right mouse button (or Ctrl), two fingers, or A D (turn), W S (tilt), C (back)
+  const look = { b: 0, p: 0, z: 0, baseB: 0, baseP: 0, baseZ: 0, maxP: null };   // the view as the user set it: turned, tilted, zoomed (from the satellite)
+  let satDir = 1;                              // 1: forward; -1: rewinding (backwards along the orbit or the pass)
+  const satJump = cam => { look.baseB = cam.bearing; look.baseP = cam.pitch; look.baseZ = cam.zoom; map.jumpTo({ ...cam, bearing: cam.bearing + look.b, pitch: Math.max(0, Math.min(85, cam.pitch + look.p)), zoom: Math.max(0, Math.min(18, cam.zoom + look.z)) }); };
+  // satellite view: one finger or the left button turns and tilts the view, the wheel, two fingers and + − zoom from the satellite
+  // (done here: the map's own animated zoom and panning would fight the camera that is set every frame)
+  const zoomBy = dz => { look.z = Math.max(-8, Math.min(3, look.z + dz)); };
+  if (!map.satDrag) {
+    map.satDrag = true; let d = null; const pts = new Map(), span = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    const box = map.getCanvasContainer();
+    box.addEventListener("pointerdown", e => { if (!sat || e.button !== 0 || e.ctrlKey || e.metaKey) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); d = pts.size === 1 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; if (pts.size === 2) pts.span = span(); });
+    window.addEventListener("pointermove", e => {
+      if (!sat || !pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) { const now = span(); if (pts.span > 20 && now > 20) zoomBy(Math.log2(now / pts.span)); pts.span = now; return; }   // two fingers apart: in
+      if (!d || e.pointerId !== d.id) return; look.b -= (e.clientX - d.x) * 0.3; look.p = Math.max(-85, Math.min(85, look.p + (d.y - e.clientY) * 0.25)); d.x = e.clientX; d.y = e.clientY;
+    });
+    for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, e => { pts.delete(e.pointerId); if (d?.id === e.pointerId || pts.size !== 1) d = null; });
+    box.addEventListener("wheel", e => { if (!sat) return; e.preventDefault(); e.stopPropagation(); zoomBy(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.002)); }, { passive: false, capture: true });
+    map.getContainer().addEventListener("click", e => { const z = sat && e.target.closest(".maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out"); if (!z) return; e.preventDefault(); e.stopPropagation(); zoomBy(z.matches(".maplibregl-ctrl-zoom-in") ? 0.5 : -0.5); }, true);
+  }
+  if (!map.satTurn) { map.satTurn = true; const turned = e => { if (!e.originalEvent || !sat) return; look.b = map.getBearing() - look.baseB; look.p = map.getPitch() - look.baseP; }; map.on("rotate", turned); map.on("pitch", turned);
+  }
+  function satCamera(center, heading) {
+    const off = +set.angle, H = map.getContainer().clientHeight || 600;
+    const zoom = Math.log2(78271.52 * Math.cos(center[1] * D2R) * (H / 2) / (satKm() / Math.cos(off * D2R) * 1000 * Math.tan(D2R * 36.87 / 2)));
+    return { center, zoom: Math.max(1, Math.min(14, zoom)), bearing: ((heading + (set.satdir === "side" ? 90 : 0)) % 360 + 360) % 360, pitch: Math.min(60, off) };
+  }
+  // pictures in satellite view: full near the centre, fading out toward the edge of the view (ahead: in, behind: out)
+  const SATBAND = { sharp: [1.1, 1.35, 250], normal: [0.8, 1.7, 500], soft: [0.45, 2.1, 900], vsoft: [0.15, 2.6, 1500] };   // full within, gone beyond (half-widths), transition ms
+  const black = $(".satblack", stage) || document.createElement("div");
+  const satHalf = () => satKm() * Math.tan(D2R * 36.87 / 2) / Math.cos((+set.angle || 0) * D2R);   // half the height of the view on the ground, km
+  const satFade = (on, orbit) => {
+    if (!on) { black.classList.remove("on"); satModel(null); revealOff(); satSky(false); look.b = look.p = look.z = 0; if (look.maxP != null) { map.setMaxPitch(look.maxP); look.maxP = null; if (look.pan) { if (look.pan[0]) map.dragPan.enable(); if (look.pan[1]) map.scrollZoom.enable(); if (look.pan[2]) map.touchZoomRotate.enable(); } } if (map.getSource("satsweep")) map.getSource("satsweep").setData({ type: "FeatureCollection", features: [] }); if (overlay.sat) { overlay.sat = null; overlay.fade = calm ? 0 : +set.fade; overlay.set({}); } return; }
+    if (look.maxP == null) { look.maxP = map.getMaxPitch(); map.setMaxPitch(85); look.pan = [map.dragPan.isEnabled(), map.scrollZoom.isEnabled(), map.touchZoomRotate.isEnabled()]; map.dragPan.disable(); map.scrollZoom.disable(); map.touchZoomRotate.disable(); }   // turned up to the horizon; dragging turns the view instead of moving the map
+    satSky(true); const fin = SATBAND[set.sfin] || SATBAND.normal, fout = SATBAND[set.sfout] || SATBAND.normal;
+    overlay.fade = orbit ? SCAN_FADE : Math.max(fin[2], fout[2]); overlay.satMost = +set.satmost || 10; overlay.satGap = set.satgap !== "0";
+    overlay.sat = c => {                       // full within the first distance (in half-widths of the view), nothing beyond the second; ahead and behind apart
+      if (c === overlay.chosen && reveal.on) return 0.12;   // revealed by the scan: a ghost of the rest
+      if (sat?.orbit) return c === overlay.chosen ? 1 : 0;   // own orbit: the capture scanned, alone
+      if (c.lat == null) return 0; const ctr = map.getCenter(), w = satHalf(), d = apart(c, { lat: ctr.lat, lon: ctr.lng });
+      const hd = (sat?.hd ?? map.getBearing()) * D2R, dx = turn(ctr.lng, c.lon) * 111.32 * Math.cos(ctr.lat * D2R), dy = (c.lat - ctr.lat) * 110.57, [a, b] = dx * Math.sin(hd) + dy * Math.cos(hd) >= 0 ? fin : fout;
+      const k = Math.max(0, Math.min(1, (b * w - d) / ((b - a) * w))); return c === overlay.chosen && sat?.swept ? Math.max(k, 0.95) : k;
+    };
+  };
+  // the swath line: across the capture shown, under the satellite, while over it (as the push broom sweeps)
+  function satSweep(me) {
+    drawNight(map);
+    const t = me?.lit ? trackOf(me.lit) : null; let aim = me?.orbit ? me.aimNow : null;
+    if (me && !me.orbit) {                     // a pass: looking back to the start of the capture once it is passed, then the scan over it
+      me.scanS = null; const S = t && me.p && t.sideOf(me.p) < scanReach(me.p[1]) ? t.scanAt(t.alongOf(me.p), (me.dirA || 1) * satDir) : null;
+      if (S && S.k >= -0.12 && S.k <= 1) aim = { line: S.k >= 0 ? t.lineAt(S.s) : null, mid: t.midAt(S.s) };
+      if (S && S.k >= 0) me.scanS = S.s;   /* kept whole once scanned */
+    }
+    satReveal(me);
+    const drawn = satModel(me, aim) === "drawn", line = set.ssweep !== "0" && aim?.line && !drawn ? aim.line : null;   // on the map only when the model does not draw it
+    if (me) me.swept = set.ssweep !== "0" && !!aim?.line;
+    if (!map.getSource("satsweep")) { if (!line) return; map.addSource("satsweep", { type: "geojson", data: { type: "FeatureCollection", features: [] } }); map.addLayer({ id: "satsweep-glow", type: "line", source: "satsweep", paint: { "line-color": "#7fe7ff", "line-width": 10, "line-opacity": 0.35, "line-blur": 6 } }); map.addLayer({ id: "satsweep", type: "line", source: "satsweep", paint: { "line-color": "#e8fbff", "line-width": 2.5 } }); }
+    if (me) me.swept = set.ssweep !== "0" && !!aim?.line;   // sweeping: the picture stays bright
+    if (!line && !me?.mapLine) return; if (me) me.mapLine = !!line;
+    map.getSource("satsweep").setData({ type: "FeatureCollection", features: line ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }] : [] });
+  }
+  // the satellite (HYPSO-2, a 6U cubesat with two solar wings), drawn in 3D over the point below it, turned toward the swath it takes
+  const craft = $(".satwrap", stage), beam = $(".satbeam", stage), fov = $(".satwrap .fov", stage);
+  const SAT_LIFT = 110;                        // px
+  function satModel(me, aim) {
+    if (!craft) return; const show = me && me.p && set.scraft !== "0" && sat === me;
+    if (show) { const one = set.scraft === "h1" || (set.scraft === "auto" && /1$/.test(me.lit?.satellite || "")); craft.classList.toggle("h1", one); }
+    if (!show) { craft.hidden = true; beam.setAttribute("hidden", ""); return; }
+    const box = map.getContainer(), W = box.clientWidth, H = box.clientHeight, dark = me.dark;
+    // not to scale (34 cm would be far below a pixel): a symbol of the chosen size, smaller as one zooms out (to a small icon), drawn
+    // SAT_LIFT above the point below it, or at its true height (540 km on this screen) once that is less
+    const mult = { s: 0.5, m: 0.75, l: 1.15 }[set.ssize] || 0.75, zk = mult * Math.max(0.03, Math.min(2.5, 2 ** look.z));   /* far out: down to a speck */
+    const trueLift = satKm() * (H / (2 * satHalf())) * 2 ** look.z, lift = Math.min(SAT_LIFT * Math.min(1, zk / 0.75), trueLift);
+    const below = dark ? { x: W / 2, y: H / 2 + lift } : map.project(me.p), pt = { x: below.x, y: below.y - lift };   // drawn above the point below it, so that its view to the swath is seen
+    if (!(pt.x > -60 && pt.x < W + 60 && pt.y > -60 && pt.y < H + 60)) { craft.hidden = true; beam.setAttribute("hidden", ""); return; }
+    const hd = me.hd ?? 0, h = satKm();
+    let roll = 0, pitch = 0;
+    if (aim) {                                 // how far off nadir it looks: across the track (roll) and along it (pitch)
+      const dx = turn(me.p[0], aim.mid[0]) * 111.32 * Math.cos(me.p[1] * D2R), dy = (aim.mid[1] - me.p[1]) * 110.57, r = hd * D2R;
+      const along = dx * Math.sin(r) + dy * Math.cos(r), cross = dx * Math.cos(r) - dy * Math.sin(r); roll = Math.atan2(cross, h) / D2R; pitch = Math.atan2(along, h) / D2R;
+    }
+    me.aimOff = aim ? Math.round(Math.hypot(roll, pitch)) : null;
+    // the imager (the end without antennas) points at what it takes: the middle of the swath line, else straight down. Worked out on the
+    // ground (x east, y south, z up, km), turned toward it gently, never jumping; then seen through the view as it is turned and tilted
+    let ge = 0, gn = 0; if (aim && !dark) { ge = turn(me.p[0], aim.mid[0]) * 111.32 * Math.cos(me.p[1] * D2R); gn = (aim.mid[1] - me.p[1]) * 110.57; }
+    // as seen: the model is drawn lift px over the point below it (not at its 540 km), so it is turned toward where the swath looks to be
+    // from there, as high as lift is on the ground's scale; it then turns with the scan as one sees it (the info gives the true angle)
+    const seen = (() => {                      // the point of the model's ground frame, at the depth of lift, seen where the target is on the screen
+      if (dark || !aim) return null; const Pv = Math.min(80, map.getPitch() + 35), V = new DOMMatrix(`translate(${pt.x}px, ${pt.y}px) perspective(700px) scale3d(${zk}, ${zk}, ${zk}) rotateX(${Pv}deg) rotateZ(${-map.getBearing()}deg)`).scale3d(1.3);
+      const q = map.project(aim.mid), z = -Math.max(20, lift / (1.3 * zk)), cx = V.m31 * z + V.m41, cy = V.m32 * z + V.m42, cw = V.m34 * z + V.m44;
+      const a = V.m11 - q.x * V.m14, b = V.m21 - q.x * V.m24, c = q.x * cw - cx, d = V.m12 - q.y * V.m14, e = V.m22 - q.y * V.m24, f = q.y * cw - cy, det = a * e - b * d;
+      return Math.abs(det) < 1e-9 ? null : [(c * e - b * f) / det, (a * f - c * d) / det, z];
+    })();
+    const kmpx = (() => { if (dark) return 1; const a = map.project(me.p), b = map.project([me.p[0] + 50 / (111.32 * Math.cos(me.p[1] * D2R)), me.p[1]]), d = Math.hypot(b.x - a.x, b.y - a.y); return d > 0.5 ? 50 / d : 1; })();
+    let want = seen || [ge, -gn, -Math.max(1, lift * kmpx)], sun = null;
+    if (!aim && !dark && (sun = satSun(me))) {   // not imaging, in sunlight: the cells (aft) face the sun, the imager as near straight down as that allows
+      const d = [sun[0] * sun[2], sun[1] * sun[2], -1 + sun[2] * sun[2]], dl = Math.hypot(...d); if (dl > 0.2) want = d.map(v => v * h / dl); else sun = null;
+    }
+    const wl = Math.hypot(...want);
+    const now = performance.now(), dt = Math.min(0.2, (now - (me.turnT || now)) / 1000); me.turnT = now;
+    if (!me.dir) me.dir = want.map(v => v / wl);
+    const tau = Math.max(0.02, 2 / ((+set.satv || 1) * (me.orbit ? me.boost || 1 : 1)));   // it turns in about 2 s of its own time
+    if (me.dir) { const k = Math.min(1, dt / tau); me.dir = me.dir.map((v, i) => v + (want[i] / wl - v) * k); const l = Math.hypot(...me.dir); me.dir = me.dir.map(v => v / l); }
+    const [nx, ny, nz] = me.dir, th = Math.acos(Math.max(-1, Math.min(1, -nz))) / D2R, ph = Math.atan2(-nx, ny) / D2R;   // (0,0,-1) turned to n: rotateZ(ph) rotateX(th)
+    let spinTo = hd;                           // turned about its long axis: its fore side ahead, or its cells to the sun
+    if (sun) { const cp = Math.cos(ph * D2R), sp = Math.sin(ph * D2R), ct = Math.cos(th * D2R), st = Math.sin(th * D2R), x = cp * sun[0] + sp * sun[1], y = -sp * sun[0] + cp * sun[1], qy = ct * y + st * sun[2]; spinTo = Math.atan2(-x, qy) / D2R + ph; }
+    else if (aim?.line && !dark) {             // imaging: turned (yawed) so that its slit, across it from wing to wing, lies along the swath line
+      const [L0, L1] = aim.line, w = [turn(L0[0], L1[0]) * 111.32 * Math.cos(me.p[1] * D2R), -(L1[1] - L0[1]) * 110.57, 0], wd = w[0] * nx + w[1] * ny, x0 = [w[0] - wd * nx, w[1] - wd * ny, -wd * nz];
+      const cp = Math.cos(ph * D2R), sp = Math.sin(ph * D2R), ct = Math.cos(th * D2R), st = Math.sin(th * D2R), qx = cp * x0[0] + sp * x0[1], qy = ct * (-sp * x0[0] + cp * x0[1]) + st * x0[2];
+      const yaw = Math.atan2(qy, qx) / D2R + ph, off = ((((yaw - hd) % 360) + 540) % 360) - 180; spinTo = Math.abs(off) > 90 ? yaw + 180 : yaw;   // of the two ways, the one nearer ahead
+    }
+    me.spinHd = me.spinHd == null ? spinTo : me.spinHd + ((((spinTo - me.spinHd) % 360) + 540) % 360 - 180) * Math.min(1, dt / tau);
+    const rigid = aim?.line && !dark ? aim.line : null;   // the swath line on the ground, where its view meets it
+    const B = map.getBearing(), P = Math.min(80, (dark ? 0 : map.getPitch()) + 35);   // the view: turned by the bearing, tilted (35° more, so that more than its top end shows)
+    craft.hidden = false; craft.style.transform = `translate(${pt.x}px, ${pt.y}px) perspective(700px) scale3d(${zk}, ${zk}, ${zk}) rotateX(${P}deg) rotateZ(${-B}deg) rotateZ(${ph}deg) rotateX(${th}deg) rotateZ(${me.spinHd - ph}deg)`;
+    const cb = Math.cos(-B * D2R), sb = Math.sin(-B * D2R), x1 = nx * cb - ny * sb, y1 = nx * sb + ny * cb, y2 = y1 * Math.cos(P * D2R) - nz * Math.sin(P * D2R);
+    const lens = { x: pt.x + 35 * zk * x1, y: pt.y + 35 * zk * y2 };   // the imager's end (27 px from the middle, scaled 1.3), as seen
+    // the view, part of the model: a flat fan out of the imager end along its slit, turning with it, reaching about as far as the ground
+    if (fov) {
+      fov.hidden = !rigid;
+      if (rigid) {                             // in its slit plane, fixed to it: from the imager to the two ends of the swath line, each found where it
+        // is seen in that plane (the plane x, z of the model, through its 3D transform: a screen point back to the plane is a 2 by 2 solve)
+        const M = new DOMMatrix(craft.style.transform).scale3d(1.3), back = q => {
+          const a = M.m11 - q.x * M.m14, b = M.m31 - q.x * M.m34, c = q.x * M.m44 - M.m41, d = M.m12 - q.y * M.m14, e = M.m32 - q.y * M.m34, f = q.y * M.m44 - M.m42, det = a * e - b * d;
+          return Math.abs(det) < 1e-9 ? null : [(c * e - b * f) / det, (a * f - c * d) / det];
+        };
+        const ends = rigid.map(q => back(map.project(q))), ok = ends.every(v => v && -27 - v[1] > 4 && -27 - v[1] < 5000 && Math.abs(v[0]) < 5000);
+        if (!ok) fov.hidden = true;
+        else {                                 // the element: rotated into the plane, its top middle at the imager; the triangle cut out of it
+          const half = Math.max(...ends.map(v => Math.abs(v[0]))) + 2, deep = Math.max(...ends.map(v => -27 - v[1])), pt2 = v => `${(v[0] + half).toFixed(1)}px ${(-27 - v[1]).toFixed(1)}px`;
+          fov.style.setProperty("--fw", `${(2 * half).toFixed(1)}px`); fov.style.setProperty("--fl", `${deep.toFixed(1)}px`);
+          fov.style.clipPath = `polygon(${half.toFixed(1)}px 0, ${pt2(ends[0])}, ${pt2(ends[1])})`;
+        }
+      }
+    }
+    // the swath line, drawn here on the screen with the model and its view in the same frame (a line on the map comes a frame or more late)
+    const sw = rigid && set.ssweep !== "0" ? rigid.map(q => map.project(q)) : null;
+    beam.toggleAttribute("hidden", !sw);
+    if (sw) { const [fan, e1, e2] = beam.children; fan.setAttribute("points", ""); e2.setAttribute("x1", "0"); e2.setAttribute("y1", "0"); e2.setAttribute("x2", "0"); e2.setAttribute("y2", "0"); e1.classList.add("swath"); e1.setAttribute("x1", sw[0].x.toFixed(1)); e1.setAttribute("y1", sw[0].y.toFixed(1)); e1.setAttribute("x2", sw[1].x.toFixed(1)); e1.setAttribute("y2", sw[1].y.toFixed(1)); }
+    return sw ? "drawn" : null;
+  }
+  // the picture revealed by the scan: drawn into a canvas up to the swath line, from the end the scan began at
+  const reveal = { on: false, c: null, img: null, canvas: document.createElement("canvas"), off: null };
+  function revealOff() {
+    if (!reveal.on) return; reveal.on = false; if (!map.getLayer("satreveal")) return;
+    map.setPaintProperty("satreveal", "raster-opacity", 0); clearTimeout(reveal.off);
+    reveal.off = setTimeout(() => { if (!reveal.on) { reveal.canvas.getContext("2d").clearRect(0, 0, reveal.canvas.width, reveal.canvas.height); map.getSource("satreveal")?.pause?.(); reveal.c = null; } }, SCAN_FADE + 100);
+  }
+  function satReveal(me) {
+    const c = me?.lit, t = c ? trackOf(c) : null;
+    if (set.sreveal === "0" || !t || !c.map_corners || !me.p || (me.orbit && !me.scan)) return revealOff();
+    const sg = me.dirA || 1, entry = me.orbit ? me.scan.entry : sg > 0 ? t.a0 : t.a1, a = me.orbit ? me.scan.s : me.scanS;   // up to the scan line; a pass goes along the capture's axis, from its a0 end
+    if (reveal.c !== c) {
+      reveal.c = c; reveal.img = new Image(); reveal.img.crossOrigin = "anonymous"; reveal.img.src = overlay.urlOf(c);
+      const cv = reveal.canvas; cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+      if (!map.getSource("satreveal")) { cv.width = cv.height = 2; map.addSource("satreveal", { type: "canvas", canvas: cv, coordinates: c.map_corners, animate: true }); map.addLayer({ id: "satreveal", type: "raster", source: "satreveal", paint: { "raster-fade-duration": 0, "raster-opacity": 0, "raster-opacity-transition": { duration: SCAN_FADE, delay: 0 } } }, map.getLayer("satsweep-glow") ? "satsweep-glow" : undefined); }
+      else map.getSource("satreveal").setCoordinates(c.map_corners);
+    }
+    const img = reveal.img; if (!img.complete || !img.naturalWidth) return;
+    const cv = reveal.canvas, w = img.naturalWidth, h = img.naturalHeight; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    if (!reveal.on) { reveal.on = true; clearTimeout(reveal.off); map.getSource("satreveal").play?.(); map.setPaintProperty("satreveal", "raster-opacity", 1); overlay.set({}); }
+    // the part already scanned: behind the swath line (perpendicular to the capture's track), as a shape on the ground, put into the
+    // picture's pixels as the map lays it: straight in Mercator, in two triangles between its corners (top left, top right, bottom right, bottom left)
+    const merc = ([lon, lat]) => [turn(c.map_corners[0][0], lon) * D2R, Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * D2R / 2))];
+    const [TL, TR, BR, BL] = c.map_corners.map(merc), solve = (o, e1, e2, q) => { const a1 = e1[0] - o[0], b1 = e1[1] - o[1], a2 = e2[0] - o[0], b2 = e2[1] - o[1], d = a1 * b2 - a2 * b1, x = q[0] - o[0], y = q[1] - o[1]; return [(x * b2 - y * a2) / d, (a1 * y - b1 * x) / d]; };
+    const pix = g => { const q = merc(g); let [u, v] = solve(TL, TR, BL, q); if (u + v > 1) { const [s1, r1] = solve(BR, BL, TR, q); u = 1 - s1; v = 1 - r1; } return [u * w, v * h]; };
+    const exit = me.orbit ? me.scan.exit : sg > 0 ? t.a1 : t.a0, back = entry - Math.sign(exit - entry) * 400, wide = 400, done = a != null && Math.sign(exit - entry) * (a - entry) > 0;
+    const g = cv.getContext("2d"); g.clearRect(0, 0, w, h);
+    if (done) {
+      const corners = [[a, t.c0 - wide], [a, t.c1 + wide], [back, t.c1 + wide], [back, t.c0 - wide]], edge = [];   // each side in small steps: straight on the ground, bent where the triangles meet
+      for (let i = 0; i < 4; i++) { const [p, q] = [corners[i], corners[(i + 1) % 4]]; for (let k = 0; k < 24; k++) edge.push(t.xy(p[0] + (q[0] - p[0]) * k / 24, p[1] + (q[1] - p[1]) * k / 24)); }
+      g.save(); g.beginPath(); edge.map(pix).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+      g.closePath(); g.clip(); g.drawImage(img, 0, 0); g.restore();
+    }
+  }
+  function satLine(coords) {
+    if (!map.getSource("sattrack")) { map.addSource("sattrack", { type: "geojson", data: { type: "FeatureCollection", features: [] } }); map.addLayer({ id: "sattrack", type: "line", source: "sattrack", paint: { "line-color": "#ffffff", "line-width": 1.5, "line-opacity": 0.7, "line-dasharray": [2, 3] } }); }
+    map.getSource("sattrack").setData({ type: "FeatureCollection", features: coords ? [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: coords } }] : [] });
+  }
+  const satLL = ([lon, lat]) => `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"} ${Math.abs(((lon + 540) % 360) - 180).toFixed(1)}°${((lon + 540) % 360) - 180 >= 0 ? "E" : "W"}`;
+  // the satellite now: where it is, how high and fast, which way; in the corner of Now playing
+  function satInfo(me) {
+    const box = $("#gsatinfo"); if (!box) return; if (!me) { box.hidden = true; return; }
+    const r = RE + satKm(), period = 2 * Math.PI * Math.sqrt(r ** 3 / MU) / 60, hd = ((me.hd % 360) + 360) % 360, off = +set.angle || 0;
+    const north = me.orbit ? me.up : hd < 90 || hd > 270, secs = Math.trunc(me.orbit || me.hist ? me.sim : me.run * +set.satv / 1000), ss = Math.abs(secs), tt = `T${secs < 0 ? "−" : "+"}${ss >= 3600 ? `${Math.floor(ss / 3600)} h ` : ""}${Math.floor(ss / 60) % 60} min${me.boost > 1.5 ? ` ${String(ss % 60).padStart(2, "0")} s` : ""}`;
+    const rows = [`${me.orbit ? "Own orbit" : me.hist ? `${me.lit?.satellite || "HYPSO"} taking this capture (orbit fitted to it)` : "Pass of this capture"} · ${north ? "ascending" : "descending"}`,
+      `${satKm()} km · ${groundSpeed().toFixed(2)} km/s${me.boost > 1.5 ? ` (×${Math.round(+set.satv * me.boost)}, skipping ${satDir < 0 ? "back" : "ahead"})` : +set.satv !== 1 || satDir < 0 ? ` (×${satDir < 0 ? "−" : ""}${set.satv})` : ""}${satDir < 0 ? " · rewinding" : ""} · heading ${Math.round(hd)}°`,
+      me.orbit || me.hist ? `Inclination ${(me.hist ? ssoInc() : +set.sinc).toFixed(1)}° · period ${period.toFixed(1)} min · ${tt}` : `Period ${period.toFixed(1)} min · ${tt}`,
+      `Below: ${satLL(me.p)}${off ? ` · ${off}° off nadir${set.satdir === "side" ? " to the side" : " ahead"}` : " · nadir"}`];
+    { const ms = satTime(me), sn = sunAt(ms), up = sunHeight(sn, me.p[1], me.p[0]), lt = (((12 + (((me.p[0] - sn.lon) % 360) + 540) % 360 / 15 - 12) % 24) + 24) % 24;
+      rows.push(`${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC · local ${String(Math.floor(lt)).padStart(2, "0")}:${String(Math.floor(lt % 1 * 60)).padStart(2, "0")} · sun ${Math.round(up)}° ${up >= 0 ? "up" : "down"}${me.p && !satSun(me) ? " · in the Earth's shadow" : ""}`); }
+    if (me.aimOff != null && me.lit) rows.push(`Imaging ${me.lit.name.split("_")[0]}: ${me.aimOff}° off nadir${me.scan ? me.scan.k < 0 ? " · coming up" : ` · ${Math.round(me.scan.k * 100)}% scanned` : ""}`);
+    if (Math.abs(look.b) > 0.5 || Math.abs(look.p) > 0.5 || Math.abs(look.z) > 0.05) rows.push([Math.abs(look.b) > 0.5 || Math.abs(look.p) > 0.5 ? `View turned ${Math.round(((look.b % 360) + 540) % 360 - 180)}°, tilted ${look.p >= 0 ? "+" : ""}${Math.round(look.p)}°` : "", Math.abs(look.z) > 0.05 ? `zoomed ${look.z < 0 ? "out" : "in"} ${(2 ** Math.abs(look.z)).toFixed(1)}×` : ""].filter(Boolean).join(", ") + " (C: back)");
+    const note = document.createElement("div"); note.className = "gsatnote"; note.textContent = "An animation for illustration only, not an accurate simulation of the satellite or its orbit";
+    box.replaceChildren(...rows.map(t => { const d = document.createElement("div"); d.textContent = t; return d; }), note); box.hidden = false;
+  }
+  // own orbit: one capture at a time, and only one the satellite scans completely. Taken up just before the satellite reaches it
+  // (its picture fades in), the swath sweeps over all of it, then it fades out; only then the next one, which must still be ahead
+  const SCAN_FADE = 1200, alongTrack = (a, b) => { const d = (((a - b) % 180) + 180) % 180; return Math.min(d, 180 - d) < 15; };
+  // how far to the side a capture may be: 30° off nadir, and less than half the way to the track of the next orbit (that one is for it)
+  const scanReach = lat => Math.min(satKm() * Math.tan(30 * D2R), 0.5 * 2 * Math.PI * Math.sqrt((RE + satKm()) ** 3 / MU) * OMEGA_E * RE * Math.cos(lat * D2R));
+  function satScan(me, now, p2, speed) {
+    const reach = scanReach(me.p[1]); let sc = me.scan;
+    if (sc) {
+      const t = trackOf(sc.c), S = t.scanAt(t.alongOf(me.p), sc.exit > sc.entry ? 1 : -1), k = S.k;
+      if (k >= 1 || (k < 0 && k < (sc.k ?? k) - 0.02) || t.sideOf(me.p) > reach * 1.1) {   /* done, moving away from it, or out of reach */ me.scan = sc = null; me.nextAt = now + SCAN_FADE; me.holdUntil = now + (+set.safter || 0) * 1000; me.lit = null; me.aimNow = null; overlay.set({ chosen: null, group: [], trail: [] }); }
+      else { sc.k = k; sc.s = k >= 0 ? S.s : null; me.aimNow = { line: k >= 0 ? t.lineAt(S.s) : null, mid: t.midAt(S.s) }; }
+    }
+    if (sc || now < (me.nextAt || 0)) return;
+    const lead = Math.max(120, speed * (SCAN_FADE + 400) / 1000) + slewKm(); let best = null;   // km before it: room for the fading in and the look ahead   // km before it: room for the fading in
+    for (const c of all) {
+      if (c.lat == null || Math.abs(c.lat - me.p[1]) > 8 || !dayAt(c, satEpoch + me.sim * 1000)) continue; const t = trackOf(c); if (!t) continue;
+      const a = t.alongOf(me.p), da = t.alongOf(p2) - a; if (Math.abs(da) < 1e-6) continue;
+      const entry = da > 0 ? t.a0 : t.a1, exit = da > 0 ? t.a1 : t.a0, before = (entry - a) * Math.sign(da), side = t.sideOf(me.p);
+      if (before < 0 || before > lead || side > reach || !alongTrack(t.heading, me.hd)) continue;
+      const secs = 2 * (exit - a) / da, end = orbitAt(me.sim + secs * satDir); if (!(secs > 0) || t.sideOf(end) > reach) continue;   // in reach to its end too
+      if (!best || side < best.side - 20 || (Math.abs(side - best.side) <= 20 && before < best.before)) best = { c, entry, exit, side, before };
+    }
+    if (!best) return;
+    me.scan = { c: best.c, entry: best.entry, exit: best.exit, k: -1 }; me.lit = best.c;
+    overlay.set({ chosen: best.c, group: [], trail: [] }); caption(best.c);
+  }
+  // the point d km on along the track, the way it flies (for the radio ahead): the own orbit exactly, the others along a great circle
+  function satAhead(me, d) {
+    if (me.orbit) return orbitAt(me.sim + d / groundSpeed() * satDir);
+    if (!me.p || me.hd == null) return null;
+    const b = (me.hd + (satDir < 0 ? 180 : 0)) * D2R, dr = d / RE, la = me.p[1] * D2R, lo = me.p[0] * D2R;
+    const la2 = Math.asin(Math.sin(la) * Math.cos(dr) + Math.cos(la) * Math.sin(dr) * Math.cos(b)), lo2 = lo + Math.atan2(Math.sin(b) * Math.sin(dr) * Math.cos(la), Math.cos(dr) - Math.sin(la) * Math.sin(la2));
+    return [(lo2 / D2R + 540) % 360 - 180, la2 / D2R];
+  }
+  // what is under the centre: lit, captioned, and the radio near it
+  function satLook(me, now, keep) {
+    if (now - (me.seen || 0) < 200) return; me.seen = now; satInfo(me);
+    const ctr = map.getCenter(), under = me.p || [ctr.lng, ctr.lat]; radio.ground(under[1], under[0], +set.srchg || 0, set.srsea, d => satAhead(me, d));   // the radio of the ground under the satellite
+    overlay.set({});                           // the pictures fade with the distance from the centre
+    if (me.hist) return;                       // when they were taken: the capture being taken stays lit and captioned
+    if (me.orbit) {
+      if (me.scan) return;
+      $("#gtitle").textContent = `Over ${satLL([ctr.lng, ctr.lat])}`;
+      $("#gsub").textContent = "No capture being taken"; $("#gtags").innerHTML = "";
+      return;
+    }
+    const hits = capturesAt(all, ctr), hit = keep && hits.includes(keep) ? keep : hits.includes(me.lit) ? me.lit : hits[0];
+    if (hit && hit !== me.lit) { me.lit = hit; me.radioAt = [ctr.lng, ctr.lat]; me.radioT = now; overlay.set({ chosen: hit, group: [], trail: [] }); caption(hit); }
+  }
+  function satPass(g, n) {
+    const c = g[0], t = trackOf(c); if (!t) return groups.length > 1 && advance(1);
+    stopDriving(); map.stop(); still(); $("#gpic").hidden = true; stage.classList.remove("picture"); grid.hidden = true; labelled = []; drawLabels();
+    satFade(true); const me = sat = { n, lit: c, run: 0, last: 0, sv0: +set.satv || 1 }, v = groundSpeed() * +set.satv, dur = t.km / v * 1000;
+    const pos = k => [t.from[0] + turn(t.from[0], t.to[0]) * k, t.from[1] + (t.to[1] - t.from[1]) * k];
+    overlay.set({ chosen: c, group: [], trail: [] }); caption(c); satLine([[t.from, t.to]]);
+    const startK = satDir < 0 ? 1 : 0, start = satCamera(pos(startK), t.heading), here = map.getCenter(), far = apart({ lat: here.lat, lon: here.lng }, { lat: start.center[1], lon: start.center[0] });
+    const glide = set.strack === "glide" && far > 5 && Math.abs(map.getZoom() - satCamera([here.lng, here.lat], 0).zoom) < 0.3,   /* already at the satellite's height */ took = !glide && far > 30 ? 2600 * +set.move : 0;
+    // gliding: from here to the start of the track, at the same height; at the ground speed when near, faster when far (at most ~6 s per move setting)
+    const from = [here.lng, here.lat], trip = glide ? Math.min(far / v * 1000, Math.max(1500, 6000 * +set.move)) : 0, hd0 = map.getBearing() - (set.satdir === "side" ? 90 : 0);
+    const toward = (() => { const a = from, b = start.center, y = Math.sin((b[0] - a[0]) * D2R) * Math.cos(b[1] * D2R), x = Math.cos(a[1] * D2R) * Math.sin(b[1] * D2R) - Math.sin(a[1] * D2R) * Math.cos(b[1] * D2R) * Math.cos((b[0] - a[0]) * D2R); return Math.atan2(y, x) / D2R; })();
+    const ease = x => x * x * (3 - 2 * x), turnTo = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
+    me.hd = hd0; me.tr = 0; me.k = startK;
+    const frame = now => {
+      if (sat !== me || !live(n)) return; const dt = playing ? (now - me.last) * (+set.satv || 1) / me.sv0 : 0; me.last = now; me.run = me.tr + me.k * dur;
+      if (me.tr < trip) {                      // on the way: turn toward the capture, fly, turn onto its track near the end
+        me.tr += dt; const k = Math.min(1, me.tr / trip), kk = ease(k); me.p = [from[0] + turn(from[0], start.center[0]) * kk, from[1] + (start.center[1] - from[1]) * kk];
+        const want = k < 0.8 ? toward : turnTo(toward, t.heading, (k - 0.8) / 0.2); me.hd = turnTo(me.hd, want, Math.min(1, dt / 400));
+        satJump(satCamera(me.p, me.hd)); satSweep(me); bar.style.width = "0"; satLook(me, now, null); requestAnimationFrame(frame); return;
+      }
+      me.k = Math.max(0, Math.min(1, me.k + satDir * dt / dur)); const k = me.k;
+      me.p = pos(k); me.hd = turnTo(me.hd, t.heading, Math.min(1, dt / 300)); satJump(satCamera(me.p, me.hd)); satSweep(me); bar.style.width = `${(k * 100).toFixed(2)}%`; satLook(me, now, c);
+      if (satDir > 0 ? k >= 1 : k <= 0) { sat = null; if (playing && groups.length > 1) advance(satDir); return; }
+      requestAnimationFrame(frame);
+    };
+    const begin = () => { if (sat !== me || !live(n)) return; moving = false; me.last = performance.now(); bar.style.transition = "none"; bar.style.width = "0"; requestAnimationFrame(frame); };
+    if (took) { moving = true; map.flyTo({ ...start, duration: took, curve: 1.5, minZoom: peak([here.lng, here.lat], start.center, map.getZoom(), start.zoom), essential: true }); let once = false; const end = () => { if (!once) { once = true; begin(); } }; map.once("moveend", end); setTimeout(end, took + 600); }
+    else { if (!glide) map.jumpTo(start); begin(); }
+  }
+  // "When they were taken": each capture at its own time, on an orbit fitted through it: circular, at the height set, sun-synchronous
+  // (the inclination for that height), through its middle at its time, going the way its outline lies (south or north). Then on to the
+  // next capture in time, after a short fade to black, the clock jumped on
+  const SSO_RATE = 2 * Math.PI / (365.2422 * 86400);
+  const ssoInc = () => { const a = RE + satKm(), n = Math.sqrt(MU / a ** 3); return Math.acos(Math.max(-1, -SSO_RATE / (1.5 * n * 1.08263e-3 * (6378.137 / a) ** 2))) / D2R; };
+  const courseOf = (a, b) => { const y = Math.sin((b[0] - a[0]) * D2R) * Math.cos(b[1] * D2R), x = Math.cos(a[1] * D2R) * Math.sin(b[1] * D2R) - Math.sin(a[1] * D2R) * Math.cos(b[1] * D2R) * Math.cos((b[0] - a[0]) * D2R); return (Math.atan2(y, x) / D2R + 360) % 360; };
+  function fitOrbit(c, north) {                // position at s seconds from the capture's time
+    const i = ssoInc() * D2R, n = Math.sqrt(MU / (RE + satKm()) ** 3), q = Math.max(-1, Math.min(1, Math.sin(c.lat * D2R) / Math.sin(i))), u0 = north ? Math.asin(q) : Math.PI - Math.asin(q);
+    const node0 = c.lon * D2R - Math.atan2(Math.sin(u0) * Math.cos(i), Math.cos(u0));
+    return s => { const u = u0 + n * s, node = node0 - (OMEGA_E - SSO_RATE) * s, x = Math.cos(u), y = Math.sin(u) * Math.cos(i), z = Math.sin(u) * Math.sin(i); return [((Math.atan2(y, x) + node) / D2R + 540) % 360 - 180, Math.asin(z) / D2R]; };
+  }
+  function historyStep(d) {                    // the next capture in time (or the one before), round again at the ends
+    const T = Date.parse(groups[at]?.[0]?.time) || 0, when = g => Date.parse(g[0].time) || 0; let best = -1;
+    groups.forEach((g, i) => { const x = when(g); if ((d > 0 ? x > T : x < T) && (best < 0 || (d > 0 ? x < when(groups[best]) : x > when(groups[best])))) best = i; });
+    if (best < 0) groups.forEach((g, i) => { if (best < 0 || (d > 0 ? when(g) < when(groups[best]) : when(g) > when(groups[best]))) best = i; });
+    if (best >= 0) { at = best; show(); }
+  }
+  function satHistory(g, n) {
+    const c = g[0], t = trackOf(c); if (!t || !c.time || c.lat == null) return groups.length > 1 && historyStep(satDir);
+    stopDriving(); map.stop(); still(); $("#gpic").hidden = true; stage.classList.remove("picture"); grid.hidden = true; labelled = []; drawLabels();
+    satFade(true); const axis = t.heading % 180, fits = [false, true].map(north => fitOrbit(c, north));
+    const miss = f => { const d = Math.abs(courseOf(f(0), f(2)) % 180 - axis); return Math.min(d, 180 - d); }, fit = miss(fits[1]) < miss(fits[0]) ? fits[1] : fits[0];
+    const vg = groundSpeed(), S = (t.km / 2) / vg, dirA = Math.sign(t.alongOf(fit(5)) - t.alongOf(fit(0))) || 1;
+    const me = sat = { n, lit: c, hist: true, T: Date.parse(c.time), sim: satDir < 0 ? S : -S, last: 0, dirA, dark: true };
+    const place = () => { me.p = fit(me.sim); me.hd = courseOf(me.p, fit(me.sim + 2)); };
+    overlay.set({ chosen: c, group: [], trail: [] }); caption(c); satLine([[-1.5, -1, -0.5, 0, 0.5, 1, 1.5].map(k => fit(k * S))]);
+    place(); black.classList.add("on"); map.jumpTo(satCamera(me.p, me.hd)); setTimeout(() => { if (sat === me) { me.dark = false; black.classList.remove("on"); } }, 450);
+    const frame = now => {
+      if (sat !== me || !live(n)) return; const dt = playing ? (now - me.last) / 1000 * (+set.satv || 1) : 0; me.last = now;
+      if (!me.dark) me.sim += dt * satDir; place(); satJump(satCamera(me.p, me.hd)); satSweep(me); satLook(me, now, c);
+      bar.style.width = `${((me.sim + S) / (2 * S) * 100).toFixed(2)}%`;
+      if (satDir > 0 ? me.sim >= S : me.sim <= -S) { me.dark = true; black.classList.add("on"); setTimeout(() => { if (sat === me) { sat = null; if (playing && groups.length > 1) historyStep(satDir); } }, 350); return; }
+      requestAnimationFrame(frame);
+    };
+    moving = false; me.last = performance.now(); bar.style.transition = "none"; bar.style.width = "0"; requestAnimationFrame(frame);
+  }
+  function orbitAt(tSec) {                     // circular orbit; the longitude of the ascending node is where it crosses the equator northward at the start
+    const noon = set.ssun !== "fixed", r = RE + satKm(), nrate = Math.sqrt(MU / r ** 3), u = ((+set.su || 0) + (noon ? 90 : 0)) * D2R + nrate * tSec, i = (+set.sinc || 0) * D2R;
+    const node = noon ? (sunAt(satEpoch + tSec * 1000).lon + 180) * D2R : (+set.snode || 0) * D2R - OMEGA_E * tSec;   // over local noon: the node stays at midnight, the day side going south at noon
+    const x = Math.cos(u), y = Math.sin(u) * Math.cos(i), z = Math.sin(u) * Math.sin(i);
+    return [((Math.atan2(y, x) + node) / D2R + 540) % 360 - 180, Math.asin(z) / D2R];
+  }
+  function satOrbit() {
+    if (sat?.orbit && sat.on) return;          // flying already: Next and Before do not stop it
+    stopDriving(); map.stop(); still(); $("#gpic").hidden = true; stage.classList.remove("picture"); grid.hidden = true; labelled = []; drawLabels();
+    satEpoch = Date.now(); satFade(true, true); const me = sat = { orbit: true, on: true, lit: null, sim: 0, last: 0, boost: 1, boostTo: 1 }, f = () => +set.satv || 1;
+    // captures near the ground track ahead: as far as the satellite flies in about a second at the speed now, at least 800 km
+    const near = all.filter(c => c.lat != null && trackOf(c));
+    const startsAt = (t, D) => {               // a capture that would be scanned whole starts just ahead of the point at time t (going the way D): its start, in reach, along the track
+      const p = orbitAt(t), q = orbitAt(t + 5 * D), hd = heading(p, q), at = { lat: p[1], lon: p[0] }, reach = scanReach(p[1]);
+      for (const c of near) {
+        if (Math.abs(c.lat - p[1]) > 9 || !dayAt(c, satEpoch + t * 1000)) continue; const tr = trackOf(c); if (apart(c, at) > reach + tr.km / 2 || tr.sideOf(p) > reach || !alongTrack(tr.heading, hd)) continue;
+        const a = tr.alongOf(p), da = tr.alongOf(q) - a, before = ((da > 0 ? tr.a0 : tr.a1) - a) * Math.sign(da); if (!(before >= 0 && before < 160 + slewKm())) continue;
+        const secs = 5 * ((da > 0 ? tr.a1 : tr.a0) - a) / da; if (secs > 0 && tr.sideOf(orbitAt(t + secs * D)) <= reach) return true;   /* in reach to its end too, as satScan asks */
+      }
+      return false;
+    };
+    const nearAhead = (t0, factor) => {
+      const vg = groundSpeed(), span = Math.min(45000, (+set.sslow || 800) + vg * factor * 0.6), step = 100 / vg;   // slowing down takes about 0.25 s at the speed now
+      for (let i = 0; i * step <= span / vg; i++) if (startsAt(t0 + satDir * i * step, satDir)) return true;
+      return false;
+    };
+    const nextScan = t0 => { const vg = groundSpeed(), step = 100 / vg, back = Math.max(10, +set.sslow || 800); for (let i = 0; i * step < 86400; i++) { const t = t0 + satDir * i * step; if (startsAt(t, satDir)) return i * step * vg > back ? t - satDir * back / vg : t0; } return null; };   // lit again this far before it   // within a day, the way it flies
+    const heading = (a, b) => { const y = Math.sin((b[0] - a[0]) * D2R) * Math.cos(b[1] * D2R), x = Math.cos(a[1] * D2R) * Math.sin(b[1] * D2R) - Math.sin(a[1] * D2R) * Math.cos(b[1] * D2R) * Math.cos((b[0] - a[0]) * D2R); return Math.atan2(y, x) / D2R; };
+    const ground = t0 => { const lines = [], period = 2 * Math.PI * Math.sqrt((RE + satKm()) ** 3 / MU); let line = [], prev = null; for (let s = t0 - period / 2; s <= t0 + period; s += 30) { const p = orbitAt(s); if (prev && Math.abs(p[0] - prev[0]) > 180) { lines.push(line); line = []; } line.push(p); prev = p; } lines.push(line); return lines; };
+    const cam = t => { const p = orbitAt(t), h = heading(p, orbitAt(t + 5)); return { ...satCamera(p, h), heading: h }; };
+    satLine(ground(0)); let drawnAt = 0;
+    const frame = now => {
+      if (sat !== me || !on || !satMode || set.strack !== "orbit") { me.on = false; black.classList.remove("on"); return; }
+      const dt = playing ? (now - me.last) / 1000 : 0; me.last = now;
+      // fade to black: a short cut. Dark (0.35 s), the orbit moved on to just before the next capture it scans whole, a moment for the map, light again
+      if (set.sskip === "black") {
+        if (!me.scan && !me.jump && playing && now - (me.skipT || 0) > 250) { me.skipT = now; if (now >= (me.holdUntil || 0) && !nearAhead(me.sim, 0)) me.jump = { t0: now }; }
+        if (me.jump && !me.jump.done && now - me.jump.t0 > 380) { const t = nextScan(me.sim); if (t != null) me.sim = t; me.jump.done = now; satInfo(me); }
+        if (me.jump?.done && now - me.jump.done > 450) { me.jump = null; me.skipT = now + 1500; }
+      }
+      if (set.sskip !== "black" && now - (me.skipT || 0) > 100) { me.skipT = now; const want = me.scan || set.sskip === "fly" || now < (me.holdUntil || 0) || nearAhead(me.sim, f() * me.boost) ? 1 : Math.max(1, (set.sskip === "black" ? 6000 : 400) / f()); me.boostTo = want; }
+      me.boost += (me.boostTo - me.boost) * Math.min(1, dt / (me.boostTo > me.boost ? (set.sskip === "black" ? 0.3 : 0.8) : 0.25));   // speeding up gently, slowing down quickly
+      if (me.boostTo === 1 && me.boost < 1.05) me.boost = 1;
+      me.sim += dt * f() * me.boost * satDir;
+      if (set.sskip === "black") me.boost = me.boostTo = 1;
+      const dark = !!me.jump && !(me.jump.done && now - me.jump.done > 300); if (dark !== me.dark) { me.dark = dark; black.classList.toggle("on", dark); me.darkT = now; }
+      const { heading: hd, ...c } = cam(me.sim), p2 = orbitAt(me.sim + 2 * satDir); me.p = c.center; me.hd = hd; me.up = orbitAt(me.sim + 2)[1] > c.center[1];
+      satScan(me, now, p2, groundSpeed() * f() * me.boost); if (me.scan) me.boostTo = 1;   // slowing down for a scan
+      if (!(dark && now - me.darkT > 350 && !me.jump?.done)) satJump(c); satSweep(me);   // in the dark: the map is not moved (no tiles loaded on the way)
+      if (me.boost > 1.5) { satInfo(me); if (dark) { me.seen = now; } else satLook(me, now); } else satLook(me, now);
+      if (Math.abs(me.sim - drawnAt) > 600) { drawnAt = me.sim; satLine(ground(me.sim)); }   // the ground track ahead and behind, every 10 minutes of flight
+      requestAnimationFrame(frame);
+    };
+    const { heading: _h, ...start } = cam(0), here = map.getCenter(), took = calm ? 0 : 2600 * +set.move;
+    const begin = () => { if (sat !== me) return; moving = false; me.last = performance.now(); requestAnimationFrame(frame); };
+    if (took) { moving = true; map.flyTo({ ...start, duration: took, curve: 1.5, minZoom: peak([here.lng, here.lat], start.center, map.getZoom(), start.zoom), essential: true }); let once = false; const end = () => { if (!once) { once = true; begin(); } }; map.once("moveend", end); setTimeout(end, took + 600); }
+    else { map.jumpTo(start); begin(); }
+  }
   function fly(g, n) {                        // flies from capture to capture, and lays its RGB in its place
+    if (satMode && !calm) return set.strack === "orbit" ? satOrbit() : set.strack === "history" ? satHistory(g, n) : satPass(g, n);
+    sat = null; satInfo(null); satFade(false); if (map.getSource("sattrack")) satLine(null);
     const c = g[0]; $("#gpic").hidden = true; stage.classList.remove("picture"); map.resize();
     const b = bounds(g); if (b.isEmpty()) return groups.length > 1 && go(1);
     const same = g.length > 1 && g.every(x => apart(x, c) < 60); labelled = same ? [] : g; grid.hidden = !same;   // on top of each other: side by side instead
@@ -2539,15 +3118,27 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   radio.onstation = pinStation;
   const radioAt = (c, move) => { const flight = onMap() && !calm ? 2.6 * +set.move : 0; radio.at(c, move, groups[(at + 1) % groups.length]?.[0], +set.speed > 0 ? move + +set.speed + flight : 0); };
   function show() {
-    const g = groups[at], n = ++shown; if (!g) return; const c = g[0]; radioAt(c, onMap() && !calm ? 2.6 * +set.move : 0); for (const x of groups[(at + 1) % groups.length]) new Image().src = src(x);
+    const g = groups[at], n = ++shown; if (!g) return; const c = g[0]; if (!(onMap() && satMode)) radioAt(c, onMap() && !calm ? 2.6 * +set.move : 0); for (const x of groups[(at + 1) % groups.length]) new Image().src = src(x);
     if (onMap()) return fly(g, n);
     grid.hidden = true; labelled = []; drawLabels();
     still(); const img = new Image(); stage.classList.add("picture");
     img.onload = () => { if (!live(n)) return; const p = $("#gpic"); p.hidden = false; p.src = img.src; p.alt = `RGB of ${c.name}`; p.classList.remove("in"); void p.offsetWidth; p.classList.add("in"); caption(c); run(); };
     img.onerror = () => { if (live(n) && groups.length > 1) go(1); }; img.src = src(c);
   }
-  function go(d) { if (!groups.length) return; const was = at; at = (at + d + groups.length) % groups.length; if (d > 0 && at < was && set.order === "random") { const last = groups[was][0]; list = shuffled(all); groups = group(); at = groups[0].includes(last) && groups.length > 1 ? 1 : 0; } show(); }
-  function run() { still(); if (!playing || !on || groups.length < 2 || !(+set.speed > 0)) return;   // 0: until Next
+  satFlying = () => on && onMap() && satMode && !calm;
+  function go(d) { if (onMap() && satMode && !calm) return satSpeed(d); advance(d); }   // satellite view: Before and Next are slower and faster
+  function satWay(d) {                       // ◀◀ and ▶▶: which way it flies
+    satDir = d; for (const [id, on] of [["grw", d < 0], ["gff", d > 0]]) $("#" + id).setAttribute("aria-pressed", String(on));
+    if (sat) { if (!playing) play(true); satInfo(sat); }
+  }
+  $("#grw").onclick = () => satWay(-1); $("#gff").onclick = () => satWay(1);
+  function satReal() { set.satv = "10"; satDir = 1; $("#gsatv").value = "10"; for (const [id, v] of [["grw", "false"], ["gff", "true"]]) $("#" + id)?.setAttribute("aria-pressed", v); }   // satellite view starts at 10 times the real speed, forward
+  function satSpeed(d) {
+    const i = SATV.findIndex(([k]) => k === set.satv), j = Math.max(0, Math.min(SATV.length - 1, (i < 0 ? 1 : i) + d)); if (j === i) return;
+    set.satv = SATV[j][0]; keepSet(); $("#gsatv").value = set.satv; if (sat) satInfo(sat);
+  }
+  function advance(d) { if (!groups.length) return; const was = at; at = (at + d + groups.length) % groups.length; if (d > 0 && at < was && set.order === "random") { const last = groups[was][0]; list = shuffled(all); groups = group(); at = groups[0].includes(last) && groups.length > 1 ? 1 : 0; } show(); }
+  function run() { if (sat) return; still(); if (!playing || !on || groups.length < 2 || !(+set.speed > 0)) return;   // 0: until Next
     void bar.offsetWidth; bar.style.transition = `width ${set.speed}s linear`; bar.style.width = "100%"; timer = setTimeout(() => on && document.body.contains(stage) && go(1), set.speed * 1000); }
   function play(v) { playing = v; if (v && driven() && on) drive(); const b = $("#gplay"); b.textContent = v ? "❚❚" : "▶"; b.title = v ? "Pause (space)" : "Play (space)"; b.setAttribute("aria-label", v ? "Pause" : "Play"); if (!(v && moving)) run(); }
   const again = () => { const now = current(); overlay.reset(); gather(); arrange(all.includes(now) ? now : null); show(); };
@@ -2558,42 +3149,63 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   $("#gmany").innerHTML = opts(MANY, set.many); $("#gmany").onchange = e => { set.many = e.target.value; keepSet(); e.target.blur(); arrange(); show(); };
   $("#gangle").innerHTML = opts(ANGLES, set.angle); $("#glook").innerHTML = opts(LOOKS, set.look); $("#gorbit").innerHTML = opts(ORBITS, set.orbit); $("#gzoom").innerHTML = opts(ZOOMS, set.zoom); $("#godir").innerHTML = opts(ODIRS, set.odir); $("#gfade").innerHTML = opts(FADES, set.fade); const capShow = () => { const g = $(".gcap"); if (g) { g.classList.toggle("capshort", set.cap === "short"); g.classList.toggle("capoff", set.cap === "off"); } }; $("#gcapset").innerHTML = opts(CAPS, set.cap); capShow(); $("#gcapset").onchange = e => { set.cap = e.target.value; keepSet(); e.target.blur(); capShow(); }; $("#ghop").innerHTML = opts(HOPS, set.hop); $("#ghop").onchange = e => { set.hop = e.target.value; keepSet(); e.target.blur(); }; $("#gfade").onchange = e => { set.fade = e.target.value; keepSet(); e.target.blur(); overlay.fade = calm ? 0 : +set.fade; }; $("#gtilt").innerHTML = opts(TILTS, set.tilt);
   $("#godir").onchange = e => { set.odir = e.target.value; keepSet(); e.target.blur(); }; $("#gswing").innerHTML = opts(SWINGS, set.swing); $("#gswing").onchange = e => { set.swing = e.target.value; keepSet(); e.target.blur(); }; $("#gtilt").onchange = e => { setTimeout(orbitRow); set.tilt = e.target.value; keepSet(); e.target.blur(); if (driven() && playing) { if (!drv.hold) { const c0 = map.getCenter(); drv.hold = { center: [c0.lng, c0.lat], zoom: map.getZoom() }; drv.bearing = map.getBearing(); } drive(); } else stopDriving(); };
-  const orbitRow = () => { $("#gorbit").closest("label").hidden = $("#godir").closest("label").hidden = !onMap() || set.look !== "orbit"; if (set.orbit === "0") $("#godir").closest("label").hidden = true; $("#gswing").closest("label").hidden = !onMap() || set.tilt !== "swing"; $("#gtilt").closest("label").hidden = $("#ghop").closest("label").hidden = $("#gfade").closest("label").hidden = !onMap(); };
+  const orbitRow = () => {
+    const sv = onMap() && satMode;   // satellite view: − slower, ◀◀ rewind, ▶▶ forward, + faster
+    { const x = $("#gsrchgrow"), y = $("#gsrchgcrow"); if (x) x.hidden = set.radio !== "local" || !satMode; if (y) y.hidden = !x || x.hidden || $("#gsrchg").value !== "custom"; }   // changing the station on a clock: satellite view only
+    for (const id of ["grw", "gff"]) { const f = stage.closest(".explorer, body").querySelector(`[data-fs=${id}]`); $("#" + id).hidden = !sv; if (f) f.hidden = !sv; }
+    for (const [id, a, b, sa, sb] of [["gprev", "Slower", "Before", "−", "|◀"], ["gnext", "Faster", "Next", "+", "▶|"]]) {
+      const t = sv ? a : b, x = $("#" + id), k = id === "gprev" ? "←" : "→", f = stage.closest(".explorer, body").querySelector(`[data-fs=${id}]`);
+      for (const e of [x, f]) if (e) { e.textContent = sv ? sa : sb; e.setAttribute("aria-label", t); } if (x) x.title = `${t} (${k})`;
+    } stage.closest(".explorer, body").querySelectorAll(".satrow").forEach(r => { r.hidden = !onMap() || !satMode; }); stage.closest(".explorer, body").querySelectorAll(".satorb").forEach(r => { r.hidden = !onMap() || !satMode || set.strack !== "orbit"; }); $("#gorbit").closest("label").hidden = $("#godir").closest("label").hidden = !onMap() || set.look !== "orbit"; if (set.orbit === "0") $("#godir").closest("label").hidden = true; $("#gswing").closest("label").hidden = !onMap() || set.tilt !== "swing"; $("#gtilt").closest("label").hidden = $("#ghop").closest("label").hidden = $("#gfade").closest("label").hidden = !onMap();
+    if (satMode) {                             // the satellite view: only its own settings (and the pictures, captions and outlines)
+      for (const id of ["gorder", "gmany", "gspeed", "gmove", "gzoom", "glook", "gorbit", "godir", "gswing", "gtilt", "ghop", "gcustomrow"]) { const r = $("#" + id)?.closest("label, .vrow") || $("#" + id); if (r) r.hidden = true; }
+    } else for (const id of ["gorder", "gmany", "gspeed", "gmove", "gzoom", "glook"]) { const r = $("#" + id)?.closest("label"); if (r) r.hidden = false; }
+    const more = stage.closest(".explorer, body").querySelector(".gmore"); if (more) more.hidden = satMode;
+    const cam = stage.closest(".explorer, body").querySelector('[data-fold="gset-camera"] > summary'); if (cam) cam.textContent = satMode ? "Satellite" : "Camera"; gtab(); };
   $("#gorbit").onchange = e => { setTimeout(orbitRow); set.orbit = e.target.value; keepSet(); e.target.blur(); }; $("#gzoom").onchange = e => { set.zoom = e.target.value; keepSet(); e.target.blur(); if (onMap()) show(); };
-  $("#gangle").onchange = e => { set.angle = e.target.value; keepSet(); e.target.blur(); if (onMap()) show(); }; $("#glook").onchange = e => { set.look = e.target.value; orbited = false; keepSet(); e.target.blur(); orbitRow(); if (onMap()) show(); };
-  // the settings in tabs: one is shown; a tab without any setting for this view is hidden
-  const gtab = name => { const has = t => !!$(`.gsec[data-tab=${t}]`).querySelector(".vrow:not([hidden])"); if (!has(name)) name = "show"; for (const b of document.querySelectorAll(".gtab")) { b.hidden = !has(b.dataset.tab); b.setAttribute("aria-selected", b.dataset.tab === name); b.tabIndex = b.dataset.tab === name ? 0 : -1; } for (const x of document.querySelectorAll(".gsec[data-tab]")) x.hidden = x.dataset.tab !== name; try { localStorage.setItem("hypso.gtab", JSON.stringify(name)); } catch { /* */ } };
-  $(".gtabs").onclick = e => { const b = e.target.closest(".gtab"); if (b) gtab(b.dataset.tab); };
-  $(".gtabs").onkeydown = e => { if (!/^Arrow(Left|Right)$/.test(e.key)) return; const l = [...document.querySelectorAll(".gtab:not([hidden])")], k = l.indexOf(document.activeElement); if (k < 0) return; const b = l[(k + (e.key === "ArrowRight" ? 1 : l.length - 1)) % l.length]; gtab(b.dataset.tab); b.focus(); e.preventDefault(); };
-  $(".gsettings").addEventListener("toggle", e => { if (e.target.open) gtab(read("gtab", "show")); });
+  $("#gangle").onchange = e => { set.angle = e.target.value; keepSet(); e.target.blur(); if (onMap()) show(); }; $("#gsatv").innerHTML = opts(SATV, set.satv); $("#gsatdir").innerHTML = opts(SATDIR, set.satdir); $("#gstrack").innerHTML = opts(STRACKS, set.strack);
+  const satAgain = () => { keepSet(); orbitRow(); sat = null; if (onMap() && satMode) show(); };
+  $("#gsatmost").innerHTML = opts(SATMOST, set.satmost); $("#gsatgap").innerHTML = opts(SATGAP, set.satgap); $("#gsfin").innerHTML = opts(SATFADES, set.sfin); $("#gsfout").innerHTML = opts(SATFADES, set.sfout); $("#gsskip").innerHTML = opts(SATSKIP, set.sskip); $("#gssweep").value = set.ssweep; $("#gscraft").value = set.scraft; $("#gssize").value = set.ssize; $("#gsreveal").value = set.sreveal; $("#gsnight").value = set.snight; $("#gssunsky").value = set.ssunsky; $("#gssun").value = set.ssun; $("#gsnode").disabled = set.ssun !== "fixed"; $("#gsslow").value = set.sslow; $("#gsafter").value = set.safter;
+  for (const [id, k] of [["gsatmost", "satmost"], ["gsatgap", "satgap"], ["gsfin", "sfin"], ["gssweep", "ssweep"], ["gscraft", "scraft"], ["gssize", "ssize"], ["gsreveal", "sreveal"], ["gsslow", "sslow"], ["gsafter", "safter"], ["gsfout", "sfout"], ["gsskip", "sskip"]]) $("#" + id).onchange = e => { set[k] = e.target.value; keepSet(); e.target.blur(); if (overlay.sat) { satFade(true, !!sat?.orbit); overlay.set({}); } };
+  $("#gsatv").onchange = e => { set.satv = e.target.value; keepSet(); e.target.blur(); }; $("#gsatdir").onchange = e => { set.satdir = e.target.value; e.target.blur(); satAgain(); }; $("#gstrack").onchange = e => { set.strack = e.target.value; e.target.blur(); satAgain(); };
+  $("#gssun").onchange = e => { set.ssun = e.target.value; $("#gsnode").disabled = set.ssun !== "fixed"; keepSet(); e.target.blur(); satAgain(); };
+  for (const [id, k] of [["gsnight", "snight"], ["gssunsky", "ssunsky"]]) $("#" + id).onchange = e => { set[k] = e.target.value; keepSet(); e.target.blur(); if (overlay.sat) satSky(true); };
+  for (const [id, k] of [["gsalt", "salt"], ["gsinc", "sinc"], ["gsnode", "snode"], ["gsu", "su"]]) { const i = $("#" + id); i.value = set[k]; i.onchange = () => { const v = +i.value; if (!Number.isFinite(v) || v < +i.min || v > +i.max) { i.value = set[k]; return; } set[k] = String(v); satAgain(); }; }
+  $("#glook").onchange = e => { set.look = e.target.value; satReal(); orbited = false; keepSet(); e.target.blur(); orbitRow(); if (onMap()) show(); };
+  // the settings in the left side bar: a section without any setting for this view is hidden
+  function gtab() { for (const x of document.querySelectorAll(".gsethere")) { const d = x.closest("details"); if (d) d.hidden = !x.querySelector(".vrow:not([hidden])"); } }
   const moves = () => { for (const id of ["#gmove", "#gmany", "#gkeep", "#glabels", "#glines"]) $(id).closest("label").hidden = !onMap(); $("#gangle").closest("label").hidden = $("#glook").closest("label").hidden = $("#gzoom").closest("label").hidden = !onMap(); orbitRow(); if (!onMap()) { groups = list.map(c => [c]); } }; moves(); $("#gmove").onchange = e => { set.move = e.target.value; keepSet(); e.target.blur(); };
   $("#gprev").onclick = () => go(-1); $("#gnext").onclick = () => go(1); $("#gplay").onclick = () => play(!playing);
   $("#gorder").onchange = e => { set.order = e.target.value; keepSet(); e.target.blur(); arrange(); show(); }; $("#gview").onchange = e => { const now = current(); set.view = e.target.value; keepSet(); e.target.blur(); overlay.reset(); moves(); pinStation(radioNow); gtab(read("gtab", "show")); arrange(now); show(); }; $("#gspeed").onchange = e => { const v = e.target.value, custom = v === "custom"; $("#gcustomrow").hidden = !custom; set.speed = custom ? Math.max(1, Math.min(3600, +$("#gcustom").value || 30)) : +v; keepSet(); e.target.blur(); run(); if (custom) $("#gcustom").focus(); };
   { const rs = $("#gradioset"), q = $("#gstationq"), pick = $("#gstation"), vol = $("#gvol"); let wait = 0;
-    const rows = () => { $("#gstationrow").hidden = set.radio !== "one"; $("#gstationpick").hidden = set.radio !== "one" || !pick.options.length; for (const r of ["#gvolrow", "#grfaderow", "#gnowrow", "#gpinrow", "#ghistrow"]) $(r).hidden = set.radio === "off"; $("#grfaderow").hidden ||= set.radio !== "local"; };
+    const rows = () => { $("#gstationrow").hidden = set.radio !== "one"; $("#gstationpick").hidden = set.radio !== "one" || !pick.options.length; for (const r of ["#gvolrow", "#grfaderow", "#gnowrow", "#gpinrow", "#ghistrow"]) $(r).hidden = set.radio === "off"; $("#grfaderow").hidden ||= set.radio !== "local"; $("#grrangerow").hidden = set.radio !== "local"; $("#gsrchgrow").hidden = set.radio !== "local" || !satMode; $("#gsrchgcrow").hidden = $("#gsrchgrow").hidden || $("#gsrchg").value !== "custom"; $("#gsrsearow").hidden = set.radio !== "local"; };
     rs.value = set.radio; vol.value = set.rvol; $("#grfade").value = String(set.rfade); $("#gnowp").checked = set.nowPlaying !== false; $("#gpin").checked = !!set.radioPin; $("#gpin").onchange = e => { set.radioPin = e.target.checked; keepSet(); pinStation(radioNow); };
-    $("#grfade").onchange = e => { set.rfade = e.target.value; keepSet(); }; $("#gnowp").onchange = e => { set.nowPlaying = e.target.checked; keepSet(); radio.show(); }; $("#ghistclear").onclick = () => { if (confirm("Clear the history of radio stations in this browser?")) radio.clear(); };
+    $("#grrange").value = set.rrange; $("#grrange").onchange = e => { set.rrange = e.target.value; keepSet(); };   /* the next change of station uses it */ $("#gsrsea").value = set.srsea;
+    const chg = $("#gsrchg"), chgc = $("#gsrchgc"), chgRow = () => { const preset = [...chg.options].some(o => o.value === String(set.srchg)); chg.value = preset ? String(set.srchg) : "custom"; $("#gsrchgcrow").hidden = $("#gsrchgrow").hidden || preset; chgc.value = preset ? (+set.srchg || 60) : set.srchg; };
+    chgRow(); chg.onchange = () => { if (chg.value === "custom") { $("#gsrchgcrow").hidden = false; chgc.value = +set.srchg || 60; chgc.focus(); return; } set.srchg = chg.value; keepSet(); chgRow(); };   /* Custom: any whole number of seconds */
+    chgc.onchange = () => { const v = Math.round(+chgc.value); if (!(v >= 5 && v <= 3600)) { chgc.value = +set.srchg || 60; return; } set.srchg = String(v); keepSet(); chgRow(); }; $("#gsrsea").onchange = e => { set.srsea = e.target.value; keepSet(); }; $("#grfade").onchange = e => { set.rfade = e.target.value; keepSet(); }; $("#gnowp").onchange = e => { set.nowPlaying = e.target.checked; keepSet(); radio.show(); }; $("#ghistclear").onclick = () => { if (confirm("Clear the history of radio stations in this browser?")) radio.clear(); };
     $("#ghist").onclick = e => { const b = e.target.closest("[data-replay]"); if (!b) return; set.radio = radio.session = rs.value = "one"; set.station = b.dataset.replay; set.stationName = b.dataset.name; pick.innerHTML = `<option value="${esc(set.station)}">${esc(set.stationName)}</option>`; keepSet(); rows(); radio.use(set); }; radio.drawHistory(); if (set.station) pick.innerHTML = `<option value="${esc(set.station)}">${esc(set.stationName || "chosen station")}</option>`; rows();
-    rs.onchange = () => { set.radio = radio.session = rs.value; keepSet(); rows(); radio.use(set); if (on && set.radio === "local" && current()) radioAt(current(), 0); };
+    rs.onchange = () => { set.radio = radio.session = rs.value; keepSet(); rows(); radio.use(set); if (on && set.radio === "local" && current() && !satMode) radioAt(current(), 0); };
     q.oninput = () => { clearTimeout(wait); const t = q.value.trim(); if (t.length < 2) return; wait = setTimeout(() => radio.search(t).then(l => { pick.innerHTML = `<option value="">${l.length ? `${l.length} found: choose one` : "none found"}</option>` + l.map(x => `<option value="${esc(x.stationuuid)}">${esc(radio.label(x))}</option>`).join(""); rows(); }).catch(() => { pick.innerHTML = `<option value="">Radio Browser did not answer</option>`; rows(); }), 400); };
     pick.onchange = () => { if (!pick.value) return; set.station = pick.value; set.stationName = pick.selectedOptions[0].textContent; keepSet(); radio.use(set); };
     vol.oninput = () => { set.rvol = +vol.value; radio.volume(set.rvol); keepSet(); };
-    $("#gradio .rpause").onclick = () => radio.toggle(); $("#gradio .rname").onclick = e => { if (!e.currentTarget.getAttribute("href")) { e.preventDefault(); radio.toggle(); } }; }
+    stage.prepend($("#gradio")); $("#gradio .roff").onclick = () => { rs.value = "off"; rs.onchange(); }; $("#gradio .rpause").onclick = () => radio.toggle();   /* the radio bar: across the top of the map or picture */ $("#gradio .rname").onclick = e => { if (!e.currentTarget.getAttribute("href")) { e.preventDefault(); radio.toggle(); } }; }
   $("#gcustom").onchange = e => { set.speed = Math.max(1, Math.min(3600, Math.round(+e.target.value) || 30)); e.target.value = set.speed; keepSet(); if (SPEEDS.some(([k]) => k === set.speed)) { $("#gspeed").value = String(set.speed); $("#gcustomrow").hidden = true; } run(); };
   // looking around (drag, wheel, touch, turning or tilting by hand) takes the camera until the next move; the show goes on
-  const grab = () => { if (!on) return; const f = drv.flight; stopDriving(); if (f) f.done(); };
+  const grab = () => { if (!on || sat) return;   /* satellite view: wheel, drag and touch adjust the view, it flies on */ const f = drv.flight; stopDriving(); if (f) f.done(); };
   for (const e of ["wheel", "dragstart", "touchstart"]) map.on(e, grab);
   for (const e of ["rotatestart", "pitchstart"]) map.on(e, ev => { if (ev.originalEvent) grab(); });
-  const keys = e => { if (!on || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket")?.open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f" && !e.ctrlKey && !e.metaKey) $("#full").click(); };
+  const keys = e => { if (!on || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $("#basket")?.open) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); play(!playing); } else if (e.key === "f" && !e.ctrlKey && !e.metaKey) $("#full").click();
+    else if (sat && !e.ctrlKey && !e.metaKey && "adwsc-=+".includes(e.key.toLowerCase()) && e.key.length === 1) { const k = e.key.toLowerCase(); if (k === "-") zoomBy(-0.5); else if (k === "=" || k === "+") zoomBy(0.5); else if (k === "c") look.b = look.p = look.z = 0; else if (k === "a") look.b -= 15; else if (k === "d") look.b += 15; else if (k === "w") look.p = Math.min(85, look.p + 10); else look.p = Math.max(-85, look.p - 10); } };
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (on && !moving) run(); };
   let x0 = null; const slide = $(".slide", stage); slide.onpointerdown = e => { x0 = e.clientX; }; slide.onpointerup = e => { if (!onMap() && x0 != null && Math.abs(e.clientX - x0) > 60) go(e.clientX < x0 ? 1 : -1); x0 = null; };
   function leave() {
-    if (!on) return; on = false; shown++; still(); radio.stop(); pinStation(null); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); gallery = null; stage.classList.remove("picture"); labelled = []; labels.innerHTML = ""; grid.hidden = true;
+    if (!on) return; on = false; shown++; sat = null; satInfo(null); satFade(false); if (map.getSource("sattrack")) satLine(null); still(); radio.stop(); pinStation(null); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); gallery = null; stage.classList.remove("picture"); labelled = []; labels.innerHTML = ""; grid.hidden = true;
     overlay.fade = 0; overlay.noLines = false; showColours(map); for (const [x, parent, next] of moved) { x.classList.remove("undertr"); parent.insertBefore(x, next); } moved = []; map.stop(); stopDriving(); drv.hold = null; orbited = false; if (map.getPitch() || map.getBearing()) map.easeTo({ pitch: 0, bearing: 0, duration: 500 }); map.keyboard.enable(); overlay.reset(); overlay.trail = []; labels.classList.remove("away"); overlay.set(before); product(productNow()); $("#opacity").disabled = overlay.mode === "outline";
   }
   return {
     use(k) { if (!on) return; set.product = k; overlay.picture = src; overlay.has = null; again(); },
-    enter(first) { on = true; radio.use(set); { const box = map.getContainer(), tr = $(".maplibregl-ctrl-top-right", box); moved = [$(".maplibregl-ctrl-attrib", box), $(".where-mouse", box)].filter(Boolean).map(x => [x, x.parentNode, x.nextSibling]); if (tr) moved.forEach(([x]) => { x.classList.add("undertr"); tr.appendChild(x); }); } set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null, fade: calm ? 0 : +set.fade }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { pause() { if (playing) play(false); }, stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); applyLines(); play(playing); show(); },
+    enter(first, sv) { satMode = !!sv; orbitRow(); on = true; satReal(); radio.use(set); { const box = map.getContainer(), tr = $(".maplibregl-ctrl-top-right", box); moved = [$(".maplibregl-ctrl-attrib", box), $(".where-mouse", box)].filter(Boolean).map(x => [x, x.parentNode, x.nextSibling]); if (tr) moved.forEach(([x]) => { x.classList.add("undertr"); tr.appendChild(x); }); } set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null, fade: calm ? 0 : +set.fade }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { pause() { if (playing) play(false); }, stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); applyLines(); play(playing); show(); },
     leave, refresh() { if (!on) return; const now = groups[at], key = now?.map(c => c.name).join(); gather(); arrange(); if (groups[at]?.map(c => c.name).join() !== key) show(); else if (now) $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; },
     jump(c) { const i = groups.findIndex(g => g.includes(c)); if (i >= 0) { at = i; show(); } },
   };
@@ -2741,7 +3353,7 @@ async function adminPage(tab = "overview", sub) {
   const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["datasets", "Datasets"], ["jobs", "Rescan"], ["system", "State"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
   const d = await api("admin"); if (location.hash !== at) return;
   page.innerHTML = `<div class="home info wideinfo manage"><nav class="tabs" aria-label="Management">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>Management</h1><p class="problem" role="alert"></p><div id="adm"></div></div>`;
-  document.title = "Management - HYPSO Data Portal";
+  document.title = `Management - ${SITE}`;
   const el = $("#adm"), bad = $(".problem"), act = async (action, data, after) => { bad.textContent = ""; try { const r = await api("admin/" + action, data); after ? after(r) : adminPage(tab); } catch (e) { bad.textContent = e.message; } };
   const link = token => `${location.href.split("#")[0]}#/join/${token}`;
   const showLink = (who, token) => { const box = $("#link"); box.innerHTML = `<p>Give this link to <b>${esc(who)}</b>. It works once, for 7 days. Anyone who has it can set the password.</p><div class="row nowrap"><pre>${esc(link(token))}</pre><button type="button" data-copy-link>Copy</button></div>`; $("[data-copy-link]").onclick = async e => { try { await navigator.clipboard.writeText(link(token)); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select it"; } }; box.hidden = false; };
@@ -2859,7 +3471,8 @@ function browsePage(path, word = "") {
     body = `<div class="scroll"><table class="browse"><thead><tr><th>${BROWSE_LEVELS[level][0]}</th>${level === 1 ? "<th>Place</th>" : ""}<th class="n">Captures</th><th class="n">Processed</th><th>From</th><th>To</th></tr></thead><tbody>${rows.map(([k, l]) => `<tr><td>${'<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>'}<a href="${link(level)}/${encodeURIComponent(k)}">${esc(level === 3 ? `${MONTHS[+k.slice(5) - 1] || ""} ${k.slice(0, 4)}` : k)}</a></td>${level === 1 ? `<td class="mute">${l[0] ? esc(place(l[0])) : ""}</td>` : ""}<td class="n">${l.length}</td><td class="n">${l.filter(c => c.processed).length}</td><td>${oldest(l)}</td><td>${newest(l)}</td></tr>`).join("") || `<tr><td colspan="6" class="mute">Nothing here.</td></tr>`}</tbody></table></div>`;
   }
   page.innerHTML = `<div class="home info wideinfo browsepage"><h1>Browse</h1><p class="mute">The captures as folders: dataset, target, year, month, capture, files.</p><div class="row bbar">${head}${filter}</div>${body}</div>`;
-  document.title = `${crumbs.at(-1)} - Browse - HYPSO Data Portal`;
+  for (const t of page.querySelectorAll("table.browse")) { const hs = [...(t.tHead?.rows[0]?.cells || [])].map(h => h.textContent.trim()); for (const r of t.tBodies[0]?.rows || []) [...r.cells].forEach((c, i) => { if (hs[i]) c.dataset.l = hs[i]; }); }   // the labels of a row as a card on a phone
+  document.title = `${crumbs.at(-1)} - Browse - ${SITE}`;
   $("#bfind").oninput = e => { const at = e.target.selectionStart; browsePage(path, e.target.value); const i = $("#bfind"); i.focus(); i.setSelectionRange(at, at); };
 }
 // when a file of a capture was made (from portal.provenance, which reads capture.json)
@@ -2959,7 +3572,7 @@ async function minePage(el) {
   el.querySelectorAll(".minetools [data-new]").forEach(b => b.onclick = () => drawNew(map, b.dataset.new)); fitAll();
 }
 async function favouritesPage() {               // the captures one keeps a heart on (64)
-  document.title = "Favourites - HYPSO Data Portal"; await loadRates();
+  document.title = `Favourites - ${SITE}`; await loadRates();
   if (favSet()) return location.replace(`#/sets/${favSet().id}`);     // signed in: the dataset itself
   const list = state.captures.filter(c => rates.favs.has(c.name)).sort((a, b) => b.ms - a.ms), as = read("favAs", "tiles");
   page.innerHTML = `<div class="home account wideinfo favpage"><div class="row"><h1>Favourites</h1><span class="grow"></span>${list.length ? `<a class="button" href="#/captures?fav=1">Show in Explore</a>${basketable(list[0]) || list.some(basketable) ? `<button type="button" id="favbasket">Add all to basket</button>` : ""}<button type="button" id="favclear">Take all off</button>` : ""}<span class="pair" role="group" aria-label="Show as"><button type="button" data-fas="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-fas="table" title="Table" aria-label="Table">☰</button></span></div>
@@ -2986,7 +3599,7 @@ async function account(tab = "profile") {
   if (location.hash !== at) return;
   const p = me.profile;
   if (own) {
-    const title = tab === "places" ? "Pins and regions" : "Answer requests"; document.title = `${title} - HYPSO Data Portal`;
+    const title = tab === "places" ? "Pins and regions" : "Answer requests"; document.title = `${title} - ${SITE}`;
     page.innerHTML = `<div class="home account wideinfo"><h1>${title}</h1><div id="acc"></div></div>`; const el = $("#acc");
     if (tab === "places") return minePage(el);
     const kinds = manages(u);
@@ -2996,7 +3609,7 @@ async function account(tab = "profile") {
   }
   page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${esc(u.name)}, ${esc(u.role)}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Manage the portal</a>` : ""}</div>
     <nav class="tabs" aria-label="Your account">${tabs.map(([k, t]) => `<a href="#/account/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><div id="acc"></div></div>`;
-  document.title = `${tabs.find(t => t[0] === tab)[1]} - HYPSO Data Portal`;
+  document.title = `${tabs.find(t => t[0] === tab)[1]} - ${SITE}`;
   const el = $("#acc"), said = (f, text) => { $(".problem", f).textContent = text; };
   if (tab === "usage") {
     await usageTab(el);
@@ -3020,12 +3633,19 @@ async function account(tab = "profile") {
   }
 }
 
-// ---------------------------------------------------------------- about, information, contact, cite: the same everywhere; only Cite
+// ---------------------------------------------------------------- about (with the information), contact, cite: the same everywhere; only Cite
 // is also specific to a capture (or a dataset) when opened from one
 const INSTITUTION = "Norwegian University of Science and Technology", LAB = "NTNU SmallSat Lab", HOME = "https://hypso.space", CONTACT = "Cameron Penne", REPOSITORY = "https://github.com/CameronLP/hypso-portal";
 const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
-const INFO = [["about", "About"], ["information", "Information"], ["contact", "Contact"], ["cite", "Cite"], ["privacy", "Privacy"]];
-const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - HYPSO Data Portal`; };
+const INFO = [["about", "About"], ["contact", "Contact"], ["cite", "Cite"], ["privacy", "Privacy"]];
+const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - ${SITE}`; };
+const INFORMATION = `<h2>Product levels</h2>${table([["L1A", "Raw sensor counts"], ["L1B", "Calibrated radiance"], ["L1C", "Top-of-atmosphere reflectance, georeferenced"], ["L2A", "After atmospheric correction: remote-sensing reflectance (RRS) or surface reflectance (RHOS), and the intermediate results (AUX)"], ["L2B", "Derived: chlorophyll-a and suspended matter (BGC), inherent optical properties (IOP)"]], ["Level", "Content"])}
+    <h2>Atmospheric correction</h2>${table([["OC-SMART", "RRS, BGC, IOP, AUX", "Made from calibration release V3.1v2spec (file label v31v2spec), which its networks need"], ["MACHI", "RHOS", "Calibration release of the main L1C"], ["DPS", "RHOS", "Calibration release of the main L1C"]], ["Method", "Products", "Calibration"])}
+    <h2>Masks</h2><p>Land, cloud, saturated and corrupted pixels are flagged (<code>pixel_flags</code>); Level 2 is masked where land, saturated or corrupted. Corrupted lines are found from the correlation of neighbouring bands; from shortly before the first bad line to the end of the capture everything is masked. The pictures (RGB) are not masked.</p>
+    <h2>File names</h2><p><code>HYPSO2_HSI.20260825T153759.mvco.L2A.RRS.ocsmart.nc</code>: satellite and instrument, time (UTC), target, level, product, method. A label such as <code>.v31v2spec</code> is another calibration release than the main one. Files are NetCDF-4.</p>
+    <h2>Quality of a capture</h2><p>In the quick facts every pixel is counted once: corrupted, else cloud, else land, else saturated, else water (no flag set). The scene is rated by water among what is not land: excellent above 70%, good above 40%. Derived quantities are medians of the valid pixels and are not validated.</p>
+    <h2>Places and times</h2><p>A capture of a matchup site has that site's name; other names come from Nominatim (© OpenStreetMap contributors) for the point the satellite aimed at: "Near" within 60 km, "Off" farther out. Local time is the clock time at the centre of the capture. Georeferencing called "direct" can be kilometres off.</p>
+    <h2>Data policy</h2><p>Open access for scientific and educational use. Please <a href="#/cite">cite</a> the data.</p>`;   // product levels, methods, masks, ...: part of About
 const PAGES = {
   privacy: () => state.demo ? `<p>This is a static copy of the portal. Its accounts are simulated: made-up people, no passwords, and what you enter stays in this browser (Reset at the bottom deletes it). It sets no cookies and sends nothing. Choices such as the colours or the last view are kept in your browser only. If you choose another base map than the plain one, your browser loads its tiles from OpenStreetMap, OpenTopoMap or NASA, who then see your address; if you switch on the radio of the gallery, it connects to Radio Browser and to the station. The web server that holds this copy may keep its usual logs.</p>` : `<p class="mute">Draft of 2026-12-01, describing what the portal does technically. To be reviewed by NTNU before the portal is opened to others.</p>
     <p>You can look at the portal without an account, unless it is set to require one. The portal has no advertising, no analytics and no tracking, and shows no content of third parties except base maps of others if you choose one.</p>
@@ -3050,23 +3670,16 @@ const PAGES = {
       ["What admins and approvers do (time, their name, action, account or request concerned)", "Accountability", "As set by the admins (at first kept), also after an account is removed"]], ["What", "Why", "How long"])}
     <p>Wrong passwords are counted per name, and per network address when the portal is reached directly, for 15 minutes in memory, to slow down guessing. They are not stored.</p>
     <h2>Kept in this browser</h2><p>Choices of display (maps, columns, views, colours), the order being put together and your pins (when not signed in) are kept in this browser only (local storage), never sent. <button type="button" data-resetall class="small">Reset all display choices</button> <span class="mute small" id="resetsaid"></span></p><h2>Cookies</h2><p>One, <code>session</code>, set when you sign in and needed to stay signed in. It cannot be read by scripts and is not sent to other sites. Without an account there are no cookies.</p>
-    <h2>Other services</h2><ul><li>Base maps (the plain one at first, which comes from this server): if you choose another, your browser loads its tiles from OpenStreetMap (${ext("https://osmfoundation.org/wiki/Privacy_Policy", "policy")}), OpenTopoMap (${ext("https://opentopomap.org/about", "about")}) or NASA GIBS (${ext("https://www.nasa.gov/privacy/", "policy")}), who see your network address. The choice is remembered.</li><li>Radio in the gallery (off unless you choose it in the gallery's settings): your browser then asks Radio Browser (${ext("https://www.radio-browser.info/", "radio-browser.info")}) for stations, sending the position of the capture shown (Local) or the name you search for, and plays the station from its own server; both see your network address. The choice is remembered.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
+    <h2>Other services</h2><ul><li>Base maps (the plain one at first, which comes from this server): if you choose another, your browser loads its tiles from OpenStreetMap (${ext("https://osmfoundation.org/wiki/Privacy_Policy", "policy")}), OpenTopoMap (${ext("https://opentopomap.org/about", "about")}) or NASA GIBS (${ext("https://www.nasa.gov/privacy/", "policy")}), who see your network address. The choice is remembered. City lights on the night side (when it is shown over the Blue Marble base map) come from NASA GIBS too.</li><li>Radio in the gallery and the satellite view (off unless you choose it in the Radio tab of the left side bar): your browser then asks Radio Browser (${ext("https://www.radio-browser.info/", "radio-browser.info")}) for stations, sending the position of the capture shown (Local) or the name you search for, and plays the station from its own server; both see your network address. The choice is remembered.</li><li>Place names: the portal's server asks Nominatim (OpenStreetMap) for names of places, sending only coordinates of captures, nothing about visitors.</li><li>Everything else (pages, maps, fonts, scripts) comes from this server.</li></ul>
     <h2>Who sees it, and your rights</h2><p>Data of accounts are seen by the portal's admins, requests also by the approvers, and nothing is given to others. In your account you can see, correct and download what is kept about you, and delete the account (admins: ask another admin). You can also ask ${CONTACT}, and you can complain to the Norwegian Data Protection Authority (${ext("https://www.datatilsynet.no/en/", "Datatilsynet")}). An admin can remove your account with everything in it, too.</p>
     <h2>Please do not</h2><p>write personal or confidential details into requests: they are read by the people who run the portal.</p>`,
-  about: () => `<p class="llmnote" id="llm"><b>LLM disclaimer: this website was created using an LLM.</b> Its code and texts were written with large language models (Claude, by Anthropic, and models on ${ext("https://www.hpc.ntnu.no/idun/documentation/ai-coding-assistant-and-large-language-models-llms-on-idun/#ib-toc-anchor-18", "NTNU's LLM API server on IDUN")}) and have not been reviewed line by line. Check anything that matters before you rely on it.</p><p>The HYPSO Data Portal shows the captures of the HYPSO satellites and lets you search, view, compare and download them: ${state.captures.length} captures, ${state.captures.filter(c => c.processed).length} processed, ${state.datasets.length} datasets.</p>
+  about: () => `<p class="llmnote" id="llm"><b>LLM disclaimer: this website was created using an LLM.</b> Its code and texts were written with large language models (Claude, by Anthropic, and models on ${ext("https://www.hpc.ntnu.no/idun/documentation/ai-coding-assistant-and-large-language-models-llms-on-idun/#ib-toc-anchor-18", "NTNU's LLM API server on IDUN")}) and have not been reviewed line by line. Check anything that matters before you rely on it.</p><p>${viewOnly ? "HYPSO Viewer, a view-only copy of the HYPSO Data Portal," : "The HYPSO Data Portal"} shows the captures of the HYPSO satellites and lets you search, view, compare and download them: ${state.captures.length} captures, ${state.captures.filter(c => c.processed).length} processed, ${state.datasets.length} datasets.</p>
     <p>HYPSO-1 and HYPSO-2 are Norwegian small satellites of the ${LAB} at the ${INSTITUTION} (NTNU). Their hyperspectral imager (HSI) records about 120 bands from visible to near-infrared light, for research on ocean colour, water quality and coastal waters.</p>
-    <h2>What is here</h2><ul><li>${`<a href="#/captures">Explore</a>`}: all captures on a map or globe, by place, date, cloud, level and site</li><li>${`<a href="#/datasets">Datasets</a>`}: captures grouped for a purpose, with their results</li><li>A page per capture: map, quick facts, every product, its quality, geometry, provenance and downloads</li><li>${`<a href="#/information">Information</a>`}: product levels, methods, masks and file names</li></ul>
-    <h2>Contact</h2><p>${CONTACT}, who made this portal. Data provider: the ${LAB}. More under <a href="#/contact">Contact</a>.</p>
+    <h2>What is here</h2><ul><li>${`<a href="#/captures">Explore</a>`}: all captures on a map or globe, by place, date, cloud, level and site</li><li>${`<a href="#/datasets">Datasets</a>`}: captures grouped for a purpose, with their results</li><li>A page per capture: map, quick facts, every product, its quality, geometry, provenance and downloads</li><li>${`<a href="#/about">Below</a>`}: product levels, methods, masks, file names and the data policy</li></ul>
+    ${INFORMATION}
     <h2>Links</h2><ul><li>${ext(HOME, "HYPSO website")}</li><li>${ext("https://www.ntnu.edu/smallsat", LAB)}</li><li>${ext("https://github.com/NTNU-SmallSat-Lab/hypso-package", "hypso-package")}, the processing software</li><li>${ext(REPOSITORY, "hypso-portal")}, the code of this website</li></ul>
-    <h2>Credits</h2><ul><li>Written with large language models: Claude (Anthropic) and ${ext("https://www.hpc.ntnu.no/idun/documentation/ai-coding-assistant-and-large-language-models-llms-on-idun/#ib-toc-anchor-18", "NTNU's LLM API server")} on ${ext("https://www.hpc.ntnu.no/idun/", "IDUN")}, NTNU's high-performance computing cluster: M. Själander, M. Jahre, G. Tufte and N. Reissmann (2019), <i>EPIC: An Energy-Efficient, High-Performance GPGPU Computing Research Infrastructure</i>, ${ext("https://arxiv.org/abs/1912.05848", "arXiv:1912.05848")}</li><li>Maps drawn with ${ext("https://maplibre.org/", "MapLibre GL JS")} (BSD 3-Clause licence)</li><li>Coastlines, countries and map labels: ${ext("https://www.naturalearthdata.com/", "Natural Earth")}, read with ${ext("https://github.com/topojson/topojson-client", "topojson-client")}</li><li>Place names: © ${ext("https://www.openstreetmap.org/copyright", "OpenStreetMap contributors")}, looked up with ${ext("https://nominatim.org/", "Nominatim")}</li><li>Other base maps, when chosen: ${ext("https://www.openstreetmap.org/copyright", "OpenStreetMap")}, ${ext("https://opentopomap.org/about", "OpenTopoMap")} and ${ext("https://earthdata.nasa.gov/gibs", "NASA GIBS")} (Blue Marble)</li><li>Local times: ${ext("https://github.com/darkskyapp/tz-lookup-oss", "tz-lookup")}</li><li>Radio in the gallery: ${ext("https://www.radio-browser.info/", "Radio Browser")}, a community directory of radio stations; each station streams from its own server</li></ul>`,
-  information: () => `<h2>Product levels</h2>${table([["L1A", "Raw sensor counts"], ["L1B", "Calibrated radiance"], ["L1C", "Top-of-atmosphere reflectance, georeferenced"], ["L2A", "After atmospheric correction: remote-sensing reflectance (RRS) or surface reflectance (RHOS), and the intermediate results (AUX)"], ["L2B", "Derived: chlorophyll-a and suspended matter (BGC), inherent optical properties (IOP)"]], ["Level", "Content"])}
-    <h2>Atmospheric correction</h2>${table([["OC-SMART", "RRS, BGC, IOP, AUX", "Made from calibration release V3.1v2spec (file label v31v2spec), which its networks need"], ["MACHI", "RHOS", "Calibration release of the main L1C"], ["DPS", "RHOS", "Calibration release of the main L1C"]], ["Method", "Products", "Calibration"])}
-    <h2>Masks</h2><p>Land, cloud, saturated and corrupted pixels are flagged (<code>pixel_flags</code>); Level 2 is masked where land, saturated or corrupted. Corrupted lines are found from the correlation of neighbouring bands; from shortly before the first bad line to the end of the capture everything is masked. The pictures (RGB) are not masked.</p>
-    <h2>File names</h2><p><code>HYPSO2_HSI.20260825T153759.mvco.L2A.RRS.ocsmart.nc</code>: satellite and instrument, time (UTC), target, level, product, method. A label such as <code>.v31v2spec</code> is another calibration release than the main one. Files are NetCDF-4.</p>
-    <h2>Quality of a capture</h2><p>In the quick facts every pixel is counted once: corrupted, else cloud, else land, else saturated, else water (no flag set). The scene is rated by water among what is not land: excellent above 70%, good above 40%. Derived quantities are medians of the valid pixels and are not validated.</p>
-    <h2>Places and times</h2><p>A capture of a matchup site has that site's name; other names come from Nominatim (© OpenStreetMap contributors) for the point the satellite aimed at: "Near" within 60 km, "Off" farther out. Local time is the clock time at the centre of the capture. Georeferencing called "direct" can be kilometres off.</p>
-    <h2>Data policy</h2><p>Open access for scientific and educational use. Please <a href="#/cite">cite</a> the data.</p>`,
-  contact: () => `<h2>This portal</h2><p>${CONTACT}</p><p>For questions about the data, and for collaboration, please contact the ${LAB}; from a capture, give its granule name.</p>
+    <h2>Credits</h2><ul><li>Written with large language models: Claude (Anthropic) and ${ext("https://www.hpc.ntnu.no/idun/documentation/ai-coding-assistant-and-large-language-models-llms-on-idun/#ib-toc-anchor-18", "NTNU's LLM API server")} on ${ext("https://www.hpc.ntnu.no/idun/", "IDUN")}, NTNU's high-performance computing cluster: M. Själander, M. Jahre, G. Tufte and N. Reissmann (2019), <i>EPIC: An Energy-Efficient, High-Performance GPGPU Computing Research Infrastructure</i>, ${ext("https://arxiv.org/abs/1912.05848", "arXiv:1912.05848")}</li><li>Maps drawn with ${ext("https://maplibre.org/", "MapLibre GL JS")} (BSD 3-Clause licence)</li><li>Coastlines, countries and map labels: ${ext("https://www.naturalearthdata.com/", "Natural Earth")}, read with ${ext("https://github.com/topojson/topojson-client", "topojson-client")}</li><li>Place names: © ${ext("https://www.openstreetmap.org/copyright", "OpenStreetMap contributors")}, looked up with ${ext("https://nominatim.org/", "Nominatim")}</li><li>Other base maps, when chosen: ${ext("https://www.openstreetmap.org/copyright", "OpenStreetMap")}, ${ext("https://opentopomap.org/about", "OpenTopoMap")} and ${ext("https://earthdata.nasa.gov/gibs", "NASA GIBS")} (Blue Marble; Black Marble city lights)</li><li>Local times: ${ext("https://github.com/darkskyapp/tz-lookup-oss", "tz-lookup")}</li><li>Radio in the gallery and the satellite view: ${ext("https://www.radio-browser.info/", "Radio Browser")}, a community directory of radio stations; each station streams from its own server</li></ul>`,
+  contact: () => `<h2>This portal</h2><p>${CONTACT}, who made and runs this portal.</p><p>For questions about the data, and for collaboration, please contact the ${LAB}; from a capture, give its granule name.</p>
     <h2>Data provider</h2><p>${LAB}<br>${INSTITUTION} (NTNU)<br>Trondheim, Norway</p><ul><li>${ext(HOME, "HYPSO website")}</li><li>${ext("https://www.ntnu.edu/smallsat", LAB)}</li><li>${ext("https://www.ntnu.edu/", "NTNU")}</li></ul>
     <h2>Problems with the software</h2><p>${ext("https://github.com/NTNU-SmallSat-Lab/hypso-package/issues", "hypso-package on GitHub")} (processing), ${ext(REPOSITORY + "/issues", "hypso-portal on GitHub")} (this website)</p>`,
   cite: () => `<p>For one capture, open it and choose Cite there: it names the capture, its time and place. Generally:</p>${citations({ key: "hypso_data_portal", title: "HYPSO hyperspectral data", year: new Date().getUTCFullYear(), sat: "HYPSO-1 and HYPSO-2", when: "", note: "Accessed " + new Date().toISOString().slice(0, 10) })}`,
@@ -3120,7 +3733,7 @@ async function frontMap(every, changed) {
   const having = k => every.filter(c => hasPicture(c, k)).slice(0, 12); let key = having(productNow()).length ? productNow() : "l1c", list = having(key);
   const box = $(".latest"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches; if (!list.length) { box.hidden = true; return; }
   let at = 0, timer = null, playing = !calm, turn = 0, globe = read("globe", true), over = null;
-  const map = makeMap($(".map", box), { globe }); map.scrollZoom.disable(); map.keyboard.disable(); map.touchZoomRotate.disableRotation();
+  const map = makeMap($(".map", box), { globe, day: true }); map.scrollZoom.disable(); map.keyboard.disable(); map.touchZoomRotate.disableRotation();
   const bar = $(".gbar i", box), caption = c => { const a = $("#lcap"); a.href = `#/captures/${encodeURIComponent(c.name)}`; a.innerHTML = `<span class="l"><b>${esc(place(c))}</b><span>${esc(stamp(c))}</span></span><span class="r"><small>${at ? `${at + 1} of the ${list.length} newest` : "Most recent capture"}</small>${tags(c)}</span>`; a.title = [c.name, latlon(c)].filter(Boolean).join(", "); };
   const wait = () => { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; if (!playing || list.length < 2) return; void bar.offsetWidth; bar.style.transition = `width ${FRONT_SECONDS}s linear`; bar.style.width = "100%"; timer = setTimeout(() => go(1), FRONT_SECONDS * 1000); };
   function show(first) {
@@ -3162,7 +3775,7 @@ const datasetTable = (el, list) => homeTable(el, [["Dataset", d => d.title, null
 const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""} · <a href="#/datasets/${encodeURIComponent(d.name)}/cite">Cite</a></p></div>`;
 function home() {
   const processed = state.captures.filter(c => c.processed), latest = processed.find(c => c.hasImages);
-  page.innerHTML = `<div class="home"><h1>HYPSO Data Portal</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
+  page.innerHTML = `<div class="home"><h1>${SITE}</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="front"><div class="frontleft"><div class="entries"><a class="entry" href="#/captures">${icon("globe")}<span><b>Explore</b>Map and globe, filters and timeline</span></a><a class="entry" href="#/list">${icon("list")}<span><b>Table</b>All captures as a sortable table, with CSV</span></a><a class="entry" href="#/gallery">${icon("play")}<span><b>Gallery</b>Captures one after the other, in order or at random</span></a><a class="entry" href="#/datasets">${icon("layers")}<span><b>Datasets</b>Captures grouped for a purpose</span></a></div>
     <div class="entries second">${viewOnly ? "" : (state.user ? state.may === "order" ? [["#/request/target", "target", "Request a target", "A place that HYPSO should capture"], ["#/request/processing", "process", "Request processing", "Atmospheric correction of captures"]]
@@ -3212,16 +3825,18 @@ function route() {
   Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.usePlace = null; mine.after = null; maps.forEach(m => m.drawOff && m.drawOff());
   pressed.clear(); $("#keyhelp")?.remove(); maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
-  document.title = "HYPSO Data Portal"; page.scrollTop = 0; window.scrollTo(0, 0);
+  document.title = SITE; page.scrollTop = 0; window.scrollTo(0, 0);
   const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : p[0] === "datasets" && p[1] ? `#/datasets/${encodeURIComponent(p[1])}/cite` : "#/cite";
   $("#cite-link").href = about;                // from a capture: that capture's citation; from a dataset: the dataset's
   const report = $("#report-link"); if (report) report.href = `${REPOSITORY}/issues/new?` + new URLSearchParams({ title: "Problem: ", body: `Page: ${location.hash || "#/"}\nCopy: ${viewOnly ? "view only" : state.demo ? "demo" : "portal"}\n\nWhat went wrong:\n\n\nWhat you expected:\n\n` });   // the page only, never the server's address
   if (state.required && !state.user && !["join", "ask", "privacy", "contact"].includes(p[0])) return signIn();
   if (viewOnly && (["basket", "request", "inbox", "ask", "join", "admin", "order", "decide"].includes(p[0]) || (p[0] === "account" && p[1] !== "places"))) return location.replace("#/");
+  if (p[0] === "information") return location.replace("#/about");   // the old page, now part of About
   if (state.demo && p[0] === "join") page.innerHTML = `<div class="home"><h1>Not in the demo</h1><p>In the portal, the invited person would choose a password here. The demo has no passwords. <a href="#/">Home</a></p></div>`;
   else if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
   else if (p[0] === "list") explorer(f, undefined, "table");
   else if (p[0] === "gallery") explorer(f, undefined, "show");
+  else if (p[0] === "satellite") explorer(f, undefined, "sat");
   else if (p[0] === "sets") setPage(p[1]);
   else if (p[0] === "inbox") inboxPage();
   else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/answer");
@@ -3241,7 +3856,7 @@ function route() {
   else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();
-  else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1]) && p[2] === "cite") { const d = state.datasets.find(x => x.name === p[1]); infoPage("cite", datasetCite(d)); document.title = `Cite ${d.title} - HYPSO Data Portal`; wireCopy(page); }
+  else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1]) && p[2] === "cite") { const d = state.datasets.find(x => x.name === p[1]); infoPage("cite", datasetCite(d)); document.title = `Cite ${d.title} - ${SITE}`; wireCopy(page); }
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1], f.mode);
   else notFound();
 }
@@ -3263,7 +3878,7 @@ window.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable || document.querySelector("dialog[open]")) return;
   const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); if (k === "escape") { $("#keyhelp")?.remove(); return; } const m = liveMap(); if (!m) return;
   if (k === "?") return keyHelp(); if (k === "n") return m.easeTo({ bearing: 0, pitch: 0 }); if (k === "g") { const b = $("#globe, #lglobe"); if (b) b.click(); return; }
-  if (k === "shift") { pressed.add(k); return; } if (!"wasdqezxrv+-".includes(k) || k.length !== 1 || (e.target.closest?.(".maplibregl-canvas-container") && "+-".includes(k))) return;
+  if (satFlying()) return; /* satellite view has its own keys */ if (k === "shift") { pressed.add(k); return; } if (!"wasdqezxrv+-".includes(k) || k.length !== 1 || (e.target.closest?.(".maplibregl-canvas-container") && "+-".includes(k))) return;
   e.preventDefault(); pressed.add(k); gallery?.pause?.(); if (!moving) { m.stop(); moving = requestAnimationFrame(() => moveMap(performance.now())); }
 });
 window.addEventListener("keyup", e => { const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); pressed.delete(k); if (k === "shift") pressed.delete("shift"); if (pressed.size === 1 && pressed.has("shift")) pressed.clear(); });
@@ -3327,7 +3942,7 @@ function fail(e) {
   const box = $("#error"), text = String((e && e.message) || e || "unknown error");
   box.innerHTML = `<span>${esc(text)}</span><button type="button" aria-label="Dismiss">×</button>`; box.hidden = false; $("button", box).onclick = () => { box.hidden = true; };
 }
-window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEventListener("error", e => fail(e.error || e.message));
+window.addEventListener("unhandledrejection", e => fail(e.reason)); window.addEventListener("error", e => { if (/^ResizeObserver loop/.test(e.message || "")) return; fail(e.error || e.message); });   /* the browser's notice that a resize was put off to the next frame: harmless */
 $("#basket-button").onclick = () => { location.hash = "#/basket"; }; window.addEventListener("hashchange", route);
 whoAmI().then(() => {
   if (state.required && !state.user) { keep(); return route(); }

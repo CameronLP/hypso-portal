@@ -86,7 +86,7 @@ can be downloaded. Everything is bundled; only the base maps of others (OpenStre
 catalog of processed captures, the pictures, and the analysis of the N newest captures that have one. No NetCDF or CSV files,
 accounts or server lists; paths are taken out, and it refuses to finish when any are found. What is copied becomes public where it is put.
 
-`--view-only` makes a copy for looking only, for example for a university web space: map, gallery, datasets and capture pages with
+`--view-only` makes HYPSO Viewer, a copy for looking only, for example for a university web space: map, gallery, datasets and capture pages with
 their pictures and analysis, but no accounts, basket, orders, requests or downloads (those pages lead back home, and the download
 lists say why). `--analysis 999` includes the analysis of every capture; `--newest N` keeps only the N newest captures (for a
 quick test). A `README.txt` in the folder says how to put it on a web server. Copy the whole folder as it is.

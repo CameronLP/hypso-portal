@@ -64,8 +64,8 @@ def copy_report(source: Path, target: Path) -> int:
     return done
 
 
-VIEW_README = """HYPSO Data Portal, view-only copy
-================================
+VIEW_README = """HYPSO Viewer: a view-only copy of the HYPSO Data Portal
+=======================================================
 A static copy for looking at the data library: Explore, Browse, Datasets, the pictures and analysis pages. No accounts, orders,
 requests or downloads. Open index.html through a web server (not by double-clicking the file); no PHP, database or other setup.
 """
@@ -81,7 +81,10 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     head = ('<meta name="robots" content="noindex, nofollow">\n'                     # web space sends no headers: the policy as a tag
             f'<meta http-equiv="Content-Security-Policy" content="{security.policy(meta=True)}">\n'
             + ('<meta name="hypso-view" content="1">\n' if view_only else ""))
-    (out / "index.html").write_text(index.replace("<title>", head + "<title>", 1).replace(script, first + script))
+    index = index.replace("<title>", head + "<title>", 1).replace(script, first + script)
+    if view_only:                                                                     # its name: HYPSO Viewer (before app.js runs too)
+        index = index.replace("<title>HYPSO Data Portal</title>", "<title>HYPSO Viewer</title>").replace('>HYPSO Data Portal</a>', '>HYPSO Viewer</a>', 1)
+    (out / "index.html").write_text(index)
     if not view_only:
         shutil.copyfile(DEMO, out / "demo.js")
     data = json.loads((catalog / "captures.json").read_text())

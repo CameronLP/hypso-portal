@@ -370,6 +370,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 
 - [x] 104. Static copies: a capture's Downloads part is there in view-only copies too, with its three pictures (map, full RGB, thumbnail) and its outline as GeoJSON and WKT, made in the browser from the outline the map draws (also the fallback in the full demo, whose reports list no footprint files). The data files stay out.
 - [x] 105. Products made with other settings (the paper run's `.unmasked.nc` files, `label: "unmasked"`) showed as a second identical entry in the capture sidebar and opened the default's page. Now titled "L2A RRS (unmasked)", with their own pages and their own file; their Variables and Metadata pages say the analysis describes the default product.
+- [x] 106. Explode view: the number of pictures before grouping scales with the map (8 to 60, about 30 on a desktop, 12 on a phone); "N with <product>" and the outlines follow the bin shown; an Others button hides or shows the other outlines while it is open. Its bar's toggles look as the top bar's, in both themes.
+- [x] 107. Isolate (top bar, I): only the selected capture on the map (no other outlines, dots, pictures or explode view); off when deselected. Top bar: Isolate and Deselect after the view's tools.
+- [x] 108. A dataset shown to admins only hides only itself (the list of datasets, its name on capture pages), like a private playlist; its captures, pictures, reports and files are there for everyone. Footer: "LLM Disclaimer".
 
 ## Public repository
 

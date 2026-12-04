@@ -37,7 +37,7 @@ from portal.common import config, security
 from portal.web import logs
 from portal.web.admin import Jobs, system
 from portal.common.previews import preview
-from portal.common.catalog import catalog_datasets, footprints, hidden_captures, load_json
+from portal.common.catalog import catalog_datasets, footprints, load_json
 from portal.common.paths import MARKER, report_dir
 from portal.web.runs import Runs
 
@@ -208,22 +208,12 @@ class Handler(SimpleHTTPRequestHandler):
         if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user() and not self.key_opens(parts):
             self.send_json({"error": "sign in first"}, body, 401)
             return
-        # datasets shown to admins only (until an admin shows them): for everyone else they and their captures are not there
-        hidden = self.accounts.hidden_datasets(self.user(), catalog_datasets(self.catalog)) if parts[:1] in (["catalog"], ["files"], ["reports"], ["swaths"]) else set()
-        if hidden:
-            gone = hidden_captures(self.catalog, hidden)
-            if (parts[:1] in (["files"], ["swaths"]) or (parts[:1] == ["reports"] and len(parts) >= 4)) and len(parts) >= 4 and (parts[1] in hidden or parts[2] in gone):
-                self.send_error(404)
-                return
-            if parts == ["reports", "available.json"]:
-                self.send_json(without_hidden("available.json", available_reports(self.catalog, self.reports), hidden, gone), body)
-                return
-            if (parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES) or (len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1])):
-                source = (self.catalog if parts[0] == "catalog" else self.reports) / parts[1]
-                if not source.is_file():
-                    self.send_error(404)
-                    return
-                self.send_json(without_hidden(parts[1], load_json(source), hidden, gone), body)
+        # datasets shown to admins only (until an admin shows them): for everyone else the dataset is not in the list of
+        # datasets (like a private playlist); its captures, pictures, reports and files are there for everyone as usual
+        if parts == ["catalog", "datasets.json"]:
+            hidden = self.accounts.hidden_datasets(self.user(), catalog_datasets(self.catalog))
+            if hidden and (self.catalog / "datasets.json").is_file():
+                self.send_json(without_hidden("datasets.json", load_json(self.catalog / "datasets.json"), hidden, set()), body)
                 return
         if parts[:1] == ["catalog"] and len(parts) == 2 and parts[1] in CATALOG_FILES:
             path = self.catalog / parts[1]
@@ -568,14 +558,12 @@ class Handler(SimpleHTTPRequestHandler):
             return set()
 
     def gone_for(self, user) -> set:
-        """The captures this person (or a visitor) may not see: only in hidden datasets."""
-        hidden = self.accounts.hidden_datasets(user, catalog_datasets(self.catalog))
-        return hidden_captures(self.catalog, hidden) if hidden else set()
+        """The captures this person (or a visitor) may not see: none (a hidden dataset hides only itself, not its captures)."""
+        return set()
 
     def seen_here(self, user: dict) -> dict:
         """{capture: footprint} of what this person sees in the catalog now."""
-        gone = hidden_captures(self.catalog, self.accounts.hidden_datasets(user, catalog_datasets(self.catalog)))
-        return {k: v for k, v in footprints(self.catalog).items() if k not in gone}
+        return dict(footprints(self.catalog))
 
     def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
         data = json.dumps(value).encode()

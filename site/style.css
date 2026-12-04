@@ -593,7 +593,7 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
   .explorer .results, .explorer.no-results .results { display:flex; flex-direction:column; position:fixed; left:0; right:0; bottom:0; z-index:15; height:52dvh; padding:0 .7rem; background:var(--bg); border:1px solid var(--line); border-bottom:0; border-radius:14px 14px 0 0; box-shadow:0 -6px 24px #0005; overflow:hidden; transition:height .2s; }
   .explorer .results.peek { height:3.6rem; } .explorer .results.full { height:calc(100dvh - 64px); } .explorer[data-view=show] .results { display:none; }
   .explorer .results > #many, .explorer .results > #one { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding-bottom:1rem; } .explorer .results.peek > #many, .explorer .results.peek > #one { visibility:hidden; }
-  .grabber { display:flex; justify-content:center; align-items:center; flex:none; width:100%; height:1.1rem; padding:0; margin:0; border:0; background:none; } .grabber i { display:block; width:2.6rem; height:4px; border-radius:2px; background:var(--mute); opacity:.7; }
+  .grabber { display:flex; justify-content:center; align-items:center; flex:none; width:100%; height:1.6rem; padding:0; margin:0; border:0; background:none; touch-action:none; cursor:ns-resize; } .explorer .results > .modes { touch-action:none; } .grabber i { display:block; width:2.6rem; height:4px; border-radius:2px; background:var(--mute); opacity:.7; }
   .explorer .results .modes { flex:none; position:static; margin:0 0 .4rem; } .explorer .results [data-hide=results] { display:none; } .results .modes { grid-template-columns:1fr 1fr; }
   footer { padding-bottom:4rem; }
 }

@@ -366,6 +366,10 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite" } = {})
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
 // the Show menu keeps its choices for maps, and apart for the gallery (which starts with those of the maps)
 const EXTRAS = { key: "extras", hidden: "outlinesHidden" };
+/* touch: the browser also sends mouse-over to what is under the finger when a tap ends (e.g. a tile that slid there as the
+   drawer opened); pointing previews are for a mouse only, so they are ignored just after a touch */
+let touchedAt = 0; addEventListener("pointerdown", e => { if (e.pointerType && e.pointerType !== "mouse") touchedAt = Date.now(); }, true); addEventListener("touchstart", () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+const noHover = matchMedia("(hover: none)"), byTouch = () => noHover.matches || Date.now() - touchedAt < 1000;   /* phones and tablets: never */
 const kept = () => { const x = read(EXTRAS.key, null) ?? read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; if (x.rgbFocus) { x.focus ??= "pictures"; delete x.rgbFocus; } return x; };   // the old usual colour
 const extras = () => ({ grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, heat: false, heatOpacity: 1, marksAway: true, outlineOpacity: 1, rgbMost: 40, focus: "off", noOverlap: false, gridText: true, space: true, coords: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5, ...kept() });
 let names = null;                              // loaded when first wanted
@@ -1319,6 +1323,7 @@ async function explorer(f, fixed, start = "map") {
   // pointing at a capture (tile, list or explode view): its outline, and its RGB unless only outlines are shown
   let peekTimer;
   function hover(name, on, from) {
+    if (on && byTouch()) return;
     if (view === "table" && name) {           // the table and the side bar follow each other: the row or tile pointed at is lit and scrolled to
       const tr = document.querySelector(`.tableview tr[data-row="${CSS.escape(name)}"]`), tile = document.querySelector(`#list .thumb[data-n="${CSS.escape(name)}"]`);
       tr?.classList.toggle("hovered", on); tile?.classList.toggle("hovered", on);
@@ -1358,8 +1363,27 @@ async function explorer(f, fixed, start = "map") {
   let explodeHid = false;                         // the explode view closed the side bar for a while (not kept)
   // phones: the captures and details are a sheet at the bottom: peek (its tabs only), half, or full height
   const SHEETS = ["peek", "half", "full"];
-  function sheetTo(to) { const r = $(".results"); if (!r) return; SHEETS.forEach(k => r.classList.toggle(k, k === to)); $(".grabber")?.setAttribute("aria-expanded", String(to !== "peek")); }
-  $(".grabber").onclick = () => { const r = $(".results"), at = SHEETS.findIndex(k => r.classList.contains(k)); sheetTo(SHEETS[(at + 1) % 3]); };
+  const PEEK = 58, sheetHeight = r => r.style.height ? parseFloat(r.style.height) : r.classList.contains("peek") ? PEEK : r.classList.contains("full") ? innerHeight - 64 : Math.round(innerHeight * 0.52);
+  function sheetTo(to) { const r = $(".results"); if (!r) return; r.style.height = ""; SHEETS.forEach(k => r.classList.toggle(k, k === to)); $(".grabber")?.setAttribute("aria-expanded", String(to !== "peek")); sheetPad(); }
+  /* a phone: the drawer covers the bottom of the map; the map's padding says how much, so that choosing, locating and fitting
+     frame captures in the part above it. What the map shows now does not move when the drawer does. */
+  function sheetPad() {
+    const r = $(".results"); if (!r) return; const bottom = innerWidth <= 900 && view !== "show" ? Math.max(0, sheetHeight(r) - PEEK) : 0, now = map.getPadding();
+    if (Math.abs((now.bottom || 0) - bottom) < 2) return; const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
+    const at = map.unproject([W / 2, Math.max(0, (H - bottom) / 2)]); map.setPadding({ top: 0, left: 0, right: 0, bottom }); if (Number.isFinite(at.lng) && Number.isFinite(at.lat)) map.jumpTo({ center: at });
+  }
+  addEventListener("resize", () => sheetPad());
+  /* the grabber and the tabs row: a tap on the grabber goes peek, half, full (a tap on a tab picks it); dragging either sets any height, snapping near the ends */
+  let dragged = false;
+  $(".grabber").onclick = () => { if (dragged) { dragged = false; return; } const r = $(".results"), at = SHEETS.findIndex(k => r.classList.contains(k)); sheetTo(SHEETS[(at + 1) % 3]); };
+  $(".results .modes").addEventListener("click", e => { if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  for (const handle of [$(".grabber"), $(".results .modes")]) handle.addEventListener("pointerdown", e => {
+    if (innerWidth > 900 || e.button > 0) return; const r = $(".results"), g = e.currentTarget, y0 = e.clientY, h0 = r.offsetHeight, high = innerHeight - 64; let h = h0, held = false; dragged = false;
+    const move = ev => { if (!dragged && Math.abs(ev.clientY - y0) < 8) return; if (!held) { held = true; g.setPointerCapture(ev.pointerId); r.style.transition = "none"; } dragged = true; h = Math.max(PEEK, Math.min(high, h0 + y0 - ev.clientY)); r.style.height = `${h}px`; if (r.classList.contains("peek") && h > PEEK + 20) { r.classList.remove("peek"); r.classList.add("half"); } };
+    const up = () => { g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up); r.style.transition = "";
+      if (!dragged) return; if (h < PEEK + 50) sheetTo("peek"); else if (h > high - 50) sheetTo("full"); else { SHEETS.forEach(k => r.classList.toggle(k, k === "half")); r.style.height = `${h}px`; $(".grabber").setAttribute("aria-expanded", "true"); sheetPad(); } };
+    g.addEventListener("pointermove", move); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+  });
   $(".results .modes").addEventListener("click", e => { if (innerWidth <= 900 && e.target.closest("[role=tab]") && $(".results").classList.contains("peek")) sheetTo("half"); });
   function hideSide(side, on, save = true) { hidden[side] = on; const keepIt = save && (view === "map" || view == null); box.classList.toggle("no-" + side, on); const b = $("#hide-" + side); b.classList.toggle("on", !on); b.setAttribute("aria-pressed", String(!on)); b.title = `${on ? "Show" : "Hide"} the ${side === "filters" ? "side bar of filters, view and places" : "captures and details"}`; if (keepIt) { try { localStorage.setItem("hypso.sides", JSON.stringify(hidden)); } catch { /* */ } } map.resize(); }
   for (const side of ["filters", "results"]) { hideSide(side, hidden[side]); $("#hide-" + side).onclick = () => { if (side === "results") explodeHid = false; side === "filters" && innerWidth <= 900 ? setDrawer(!document.body.classList.contains("drawer")) : side === "results" && innerWidth <= 900 ? sheetTo("half") : hideSide(side, !hidden[side]); }; $(`[data-hide=${side}]`).onclick = () => { if (side === "results") explodeHid = false; if (innerWidth <= 900) return side === "filters" ? setDrawer(false) : sheetTo("peek"); hideSide(side, true); }; }   // a side bar opened or closed by hand stays so when the explode view closes
@@ -1486,7 +1510,7 @@ async function explorer(f, fixed, start = "map") {
   }
   const opened = () => { if (explodeHid && ringed.closed()) { explodeHid = false; hideSide("results", false, false); } somethingOpen = !ringed.closed() || !strip.closed(); if (ringed.closed()) othersOff = null; outlines(); box.classList.toggle("stripped", !strip.closed()); };
   const ringed = explodeView(map, { choose: c => choose(c, false), hover, toggled: () => { opened(); exploded = !ringed.closed(); dots(); },
-    hoverMany: l => { overlay.set({ peeks: l ? l.slice(0, 60) : [], peek: null }); map.getContainer().classList.toggle("pointing", !!l); const names = new Set((l || []).map(c => c.name)); document.querySelectorAll("#list .thumb").forEach(b => b.classList.toggle("hi", names.has(b.dataset.n))); },
+    hoverMany: l => { if (l && byTouch()) return; overlay.set({ peeks: l ? l.slice(0, 60) : [], peek: null }); map.getContainer().classList.toggle("pointing", !!l); const names = new Set((l || []).map(c => c.name)); document.querySelectorAll("#list .thumb").forEach(b => b.classList.toggle("hi", names.has(b.dataset.n))); },
     others: v => { if (v !== undefined) { othersOff = v; outlines(); } return onlyOpen(); },
     level: names => { levelNames = names; outlines(); },
     opened: l => { if (spot && !spot.time) { spot.only = l ? new Set(l.map(c => c.name)) : null; spotPick(); drawList(); step(); } } }), strip = galleryStrip(map, { choose: c => choose(c, false), hover, toggled: () => opened(), picture: c => productNow() !== "l1c" && hasPicture(c, productNow()) ? pictureUrl(c, productNow(), fixed) : "" });

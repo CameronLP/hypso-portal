@@ -71,7 +71,7 @@ requests or downloads. Open index.html through a web server (not by double-click
 """
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0) -> dict:
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False) -> dict:
     shutil.copytree(SITE, out)
     index = (out / "index.html").read_text()
     script = '<script src="app.js" type="module"></script>'
@@ -85,7 +85,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     if not view_only:
         shutil.copyfile(DEMO, out / "demo.js")
     data = json.loads((catalog / "captures.json").read_text())
-    captures = [c for c in data["captures"] if c["processed"]]
+    captures = [c for c in data["captures"] if c["processed"] or unprocessed]       # unprocessed: as in the portal, with their outline and facts only
     if newest:
         captures = sorted(captures, key=lambda c: c["time"], reverse=True)[:newest]
     names = {c["name"] for c in captures}
@@ -161,11 +161,12 @@ def main() -> None:
     parser.add_argument("--zip", action="store_true", help="also OUT.zip")
     parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")
     parser.add_argument("--newest", type=int, default=0, metavar="N", help="only the N newest processed captures (default: all)")
+    parser.add_argument("--unprocessed", action="store_true", help="also the captures not processed yet, as the portal lists them (without pictures)")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
     if out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest)
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed)
     found = leaks(out)
     if found:
         sys.exit("private information in the copy, do not publish it:\n" + "\n".join(found))

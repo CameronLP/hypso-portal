@@ -310,6 +310,55 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    `portal/common`, with the `python -m portal.<name>` commands kept (step 2); the worker, `python -m portal.worker`, which
    starts what the site asks for and does the background work, so the server starts nothing (step 3). Next: Starlette (4),
    Caddy in front (5), `app.js` as ES modules (6).
+84. **Explode view: a bar at the top of the map** (the user, 2026-12-03; done 2026-12-03): the breadcrumbs and Dismiss were
+   a small pill floating near the bottom, hard to find and over the pictures on a phone. Now a bar in the accent colour
+   across the top of the map while it is open: "‹ Back" (one level up, also Backspace), the path in the middle
+   (scrolls sideways when long) and "✕ Close" (also Escape), all 44 px high; the pictures and the map's zoom buttons
+   start below it.
+85. **"Report a problem" in the footer** (the user, 2026-12-03; done 2026-12-03): beside "Created using an LLM"; opens a new
+   GitHub issue of the public repository with the page (its #/ path only, never the server's address) and the copy (portal,
+   view only, demo) filled in. Needs a GitHub account; the footer's links now wrap between links on a phone.
+86. **Explore's top bar: one Timeline button, icons when narrow** (the user, 2026-12-03; done 2026-12-03): the timeline is
+   shown and hidden by one toggle beside Map/Table/Gallery (a dot when a period is chosen and the timeline is hidden), in
+   place of the small ▾ in the timeline and the floating "▴ Timeline". Every button of the bar has an icon; the labels go
+   only when the bar would not fit on one line (fitTopbar).
+87. **Explode bar: Lines toggle, Close as a solid button** (the user, 2026-12-03; done 2026-12-03): the lines from the
+   pictures to the captures can be hidden (kept in the browser); Close in the colours of the bar inverted, no outlines.
+88. **Captures side bar: the ⋯ menu as tall as the buttons beside it** (the user, 2026-12-03; done 2026-12-03): its
+   details box had its own padding and border; the tools wrap from the left.
+89. **Zoomed-out marks as three ticks; the heatmap gives way to the outlines** (the user, 2026-12-03; done 2026-12-03):
+   Dots, Numbers and Heatmap tick in any combination (was a list of six, without heatmap with numbers; dots and numbers
+   stay the default). The heatmap has its own opacity slider, and fades out between zoom 2.5 and 4 when the outlines
+   are shown (they start at 2.5); with the outlines off it stays as before.
+90. **Gallery: longer stays** (the user, 2026-12-03; done 2026-12-03): Time per picture also 1, 2, 5 and 10 min, Custom
+   (seconds, 1 to 3600) and Until Next (stays until Next or → is pressed).
+91. **Gallery: radio** (the user, 2026-12-03; done 2026-12-03): Settings, Radio: Off (default), Local to the capture (the
+   most listened https station of Radio Browser within 300 km, else 1500 km; changed only when the gallery is more than
+   300 km from it) or One station (searched by name); volume; a chip with the station and pause. Stops on leaving the
+   gallery. Radio Garden has no public API. CSP: connect-src *.api.radio-browser.info, media-src https:; the privacy page
+   says so. Browsers may want a click before sound ("click to start").
+92. **Explode view: no dots, numbers or heatmap under it** (the user, 2026-12-03; done 2026-12-03): they go while it is open
+   and come back as they were set when it closes.
+93. **Gallery: settings in sections; radio fades, links, history** (the user, 2026-12-03; done 2026-12-03): the settings
+   menu in four sections (Pictures, Camera, On screen, Radio; two columns, a bottom sheet on a phone; rows that do not
+   apply are hidden whole). Radio: stations cross-fade (Off to 8 s, 3 s at first), the station's own page is linked (http(s)
+   only) from the chip and from "Now playing" under the caption (an option), and a history of the last 50 stations is kept
+   in this browser (Clear).
+
+- [x] 94. Gallery radio: the stations cross-fade during the camera's move (the next capture's station is looked up ahead and started silently 8 s before the move; at once for Until Next). Region placeholders ("-") are dropped from station names; the chip's pause button is aligned.
+- [x] 95. Gallery radio history redesigned: grouped by day, country-code badge, station page link, region and time, Now playing mark, a play-again button (switches to One station), Clear asks first. Now playing under the caption hugs the right on wide screens.
+
+- [x] 96. Gallery settings redesigned: one narrow column with tabs (Show, Camera, Screen, Radio; the last one remembered; a tab with nothing for the current view is hidden), fine camera movement under a "More" fold. Caption: tags and Now playing share the last line. Radio: optional station icon on the map (Station: on the map).
+
+- [x] 97. Gallery radio: variety (a station stays at most 3 captures; drawn from all stations near, weighted by sqrt of listens; the last few played are avoided, a third of the number near, at most 12); the radio is off on each page load until chosen in the settings (no "click to start" chip); the station pin is hidden behind the globe; Now playing styled like the caption's info line.
+
+- [x] 98. Now playing left the caption: in the normal view the chip in the bar shows the station; in Present (full screen) a line in the bottom right corner, apart from the caption (setting "Now playing: when presenting").
+
+- [ ] 99. Radio beyond the gallery (opt-in, off on each visit, never starting by itself; works in the static copies; privacy page already covers it):
+  - [ ] a. Site-wide mini player in the top bar that keeps playing across pages (the radio module is already outside the gallery; give the chip, pause and history a home in the bar). The base for b and c.
+  - [ ] b. Capture page: "Listen here" plays a station near the capture (on click, so no autoplay blocking).
+  - [ ] c. Explore: "Local to the map" retunes to where the map stops (after a pause, so panning does not hop), with the gallery's cross-fade and variety.
+  - Not planned: a layer of all stations on the map (clutters the science map, and it is Radio Garden's product).
 
 ## Public repository
 

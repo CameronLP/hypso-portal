@@ -556,7 +556,7 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 .startrow { display:flex; flex-wrap:wrap; justify-content:flex-start; align-items:center; gap:.5rem; margin:.5rem 0 0; }
 .startrow > button, .startrow > .button { display:inline-flex; align-items:center; justify-content:center; height:2.2rem; box-sizing:border-box; margin:0; padding:0 .9rem; font-size:.92rem; line-height:1; }
 .startbad:empty { display:none; } .startbad { margin:.3rem 0 0; }
-#deselect[hidden] { display:none; }
+#deselect[hidden], #isolate[hidden] { display:none; }
 .vrow[hidden] { display:none; }
 /* the heart on tiles, list rows and explode items; the rating opened in Explore's details, below its buttons */
 .panel .rateslot { border:1px solid var(--line); border-radius:8px; background:var(--card); padding:.6rem .7rem; margin:0 0 .6rem; } .panel .rateslot[hidden] { display:none; }
@@ -608,16 +608,16 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 .view-only #basket-button, .view-only #inbox, .view-only #who { display:none !important; }
 .view-only .ratemenu { display:none !important; }
 .explode .xbar { position:absolute; top:0; left:0; right:0; height:48px; z-index:8; pointer-events:auto; display:flex; align-items:stretch; gap:.25rem; padding:2px; background:var(--accent); color:var(--accent-ink); box-shadow:0 2px 10px #0005; font-size:.95rem; }
-.explode .xbar button { border:0; background:none; color:inherit; min-height:44px; padding:0 .8rem; border-radius:6px; font:inherit; white-space:nowrap; cursor:pointer; } .explode .xbar button:hover:not(:disabled), .explode .xbar button:focus-visible { background:#fff3; }
-.explode .xbar .xback, .explode .xbar .xclose { font-weight:700; flex:none; background:#ffffff26; } .explode .xcrumbs { flex:1; min-width:0; display:flex; align-items:center; overflow-x:auto; scrollbar-width:none; white-space:nowrap; } .explode .xcrumbs::-webkit-scrollbar { display:none; }
+.explode .xbar button { border:0; background:none; color:inherit; min-height:44px; padding:0 .8rem; border-radius:6px; font:inherit; white-space:nowrap; cursor:pointer; } .explode .xbar button:hover:not(:disabled), .explode .xbar button:focus-visible { background:color-mix(in srgb, var(--accent-ink) 20%, transparent); }
+.explode .xbar .xback, .explode .xbar .xclose { font-weight:700; flex:none; background:color-mix(in srgb, var(--accent-ink) 14%, transparent); } .explode .xcrumbs { flex:1; min-width:0; display:flex; align-items:center; overflow-x:auto; scrollbar-width:none; white-space:nowrap; } .explode .xcrumbs::-webkit-scrollbar { display:none; }
 .explode .xcrumbs button { padding:0 .45rem; text-decoration:underline; text-underline-offset:3px; } .explode .xcrumbs button:disabled { text-decoration:none; font-weight:700; cursor:default; opacity:1; } .explode .xcrumbs .sep { opacity:.8; } .explode .xcrumbs .n { margin-left:.35rem; background:var(--accent-ink); color:var(--accent); border-radius:99px; padding:0 .5rem; font-size:.8rem; font-weight:700; } .explode .xcrumbs .here { padding:0 .6rem; font-weight:600; }
 .exploding .maplibregl-ctrl-top-left, .exploding .maplibregl-ctrl-top-right { top:48px; }
 footer nav { flex-wrap:wrap; row-gap:.2rem; } footer nav a { white-space:nowrap; }
 .timetoggle { display:inline-flex; align-items:center; gap:.35rem; position:relative; } .timetoggle .tdot { position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background:#e4572e; } .timetoggle .tdot[hidden] { display:none; }
-.explode .xbar .xclose { background:var(--accent-ink); color:var(--accent); } .explode .xbar .xclose:hover, .explode .xbar .xclose:focus-visible { background:color-mix(in srgb, var(--accent-ink) 85%, var(--accent)); }
+/* Back and Close: the same light buttons (as the bar's toggles when on) */
 .topbar .ico { flex:none; vertical-align:-3px; } .topbar button:has(.ico), .topbar summary:has(.ico) { display:inline-flex; align-items:center; gap:.35rem; }
-.topbar.compact .tl { display:none; } .topbar.compact button:has(.ico), .topbar.compact summary:has(.ico), .topbar.compact #deselect { min-width:40px; justify-content:center; padding-left:.5rem; padding-right:.5rem; }
-.explode.nolines > svg { display:none; } .explode .xbar .xlines { flex:none; display:inline-flex; align-items:center; gap:.35rem; } .explode .xbar .xlines[aria-pressed=false] { opacity:.65; text-decoration:line-through; }
+.topbar.compact .tl { display:none; } .topbar.compact button:has(.ico), .topbar.compact summary:has(.ico), .topbar.compact #deselect, .topbar.compact #isolate { min-width:40px; justify-content:center; padding-left:.5rem; padding-right:.5rem; }
+.explode.nolines > svg { display:none; } .explode .xbar .xlines { flex:none; display:inline-flex; align-items:center; gap:.35rem; } .explode .xbar .xlines[aria-pressed=true] { background:color-mix(in srgb, var(--accent-ink) 14%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 60%, transparent); } .explode .xbar .xlines[aria-pressed=false] { opacity:.75; }   /* toggles as in the top bar: on tinted with a border, off plain */
 @media (max-width:480px) { .explode .xbar .xl { display:none; } }
 .explode .xbar svg { position:static; inset:auto; flex:none; }
 .manytools > details.cols { padding:0; border:0; background:none; box-shadow:none; } .manytools > details.cols > summary { border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); cursor:pointer; list-style:none; } .manytools > details.cols > summary::-webkit-details-marker { display:none; } .manytools > details.cols[open] > summary { border-color:var(--accent); }
@@ -652,3 +652,32 @@ footer nav { flex-wrap:wrap; row-gap:.2rem; } footer nav a { white-space:nowrap;
 .radiopin span { margin-top:.15rem; max-width:11rem; padding:.05rem .4rem; border-radius:4px; background:#000a; color:#fff; font-size:.72rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .radiopin { flex-direction:column-reverse; }
 /* when the bar wraps: the radio on a row of its own at the bottom, the rest above */
 .topbar.compact .tools > .gradio { order:99; flex:1 0 100%; max-width:none; } .topbar.compact .tools > .gradio .rname { flex:1; min-width:0; }
+/* what the pictures show, in the bar (the same as under Tools, Pictures) */
+.tprodl { display:inline-flex; align-items:center; gap:.35rem; padding:0 .15rem 0 .55rem; border:1px solid var(--line); border-radius:6px; background:var(--card); height:2.3rem; box-sizing:border-box; } .tprodl svg { flex:none; width:1.1rem; height:1.1rem; color:var(--mute); }
+.tprodl select { border:0; background:transparent; padding:.3rem .2rem; max-width:15rem; min-width:0; text-overflow:ellipsis; } .tprodl:focus-within { border-color:var(--accent); } .tprodl select:focus { outline:none; }
+.topbar.compact .tprodl select { max-width:8.5rem; }
+/* the stars behind the globe, on a layer of their own that moves with the view (starsFor) */
+.starsky { --s:max(260vmax, 2700px); position:absolute; left:calc(50% - var(--s) / 2); top:calc(50% - var(--s) / 2); width:var(--s); height:var(--s); background-size:900px 900px; background-repeat:repeat; pointer-events:none; transform-origin:50% 50%; will-change:transform; } .starsky[hidden] { display:none; }
+/* a capture without a picture of the chosen product (Tools, Pictures: Without it: Greyed out) */
+.thumb.lacks .pic img, .burst.lacks .pic img, .film.lacks .pic img { filter:grayscale(1); opacity:.4; } .thumb.lacks > span, .thumb.lacks .t { opacity:.7; } .burst .pic { position:relative; } .thumb .pic > img, .thumb .pic > .lackmark { grid-area:1 / 1; } .thumb .pic > .lackmark { position:static; transform:none; align-self:end; justify-self:center; margin-bottom:.4rem; }
+.lackmark { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); max-width:90%; padding:.1rem .4rem; border-radius:4px; background:#000b; color:#fff; font-size:.68rem; font-weight:600; line-height:1.25; text-align:center; pointer-events:none; }
+.burst .lackmark, .film .lackmark { font-size:.6rem; padding:.05rem .3rem; } #lacknote:empty { display:none; }
+/* a stack in the explode view: how many of its captures have the chosen product */
+.havecount { position:absolute; left:.25rem; bottom:.25rem; z-index:2; padding:.05rem .35rem; border-radius:99px; background:var(--accent); color:var(--accent-ink); font-size:.62rem; font-weight:700; line-height:1.3; pointer-events:none; } .havecount.none { background:#000b; color:#fff; }
+.xwith { margin-left:.6rem; padding-left:.6rem; border-left:1px solid currentColor; font-weight:400; opacity:.9; white-space:nowrap; } .striphead .xwith { border-left-color:var(--line); color:var(--mute); }
+@media (max-width:600px) { .xbar .xwith { display:none; } }
+.no-download a[download].keepdl { display:inline-flex; }   /* the pictures of a capture in a copy for viewing */
+
+/* Isolate: only the selected capture on the map */
+.alone .explode, .alone .badgeon, .alone .radiopin { display:none !important; }
+#isolate[aria-pressed=true] { background:color-mix(in srgb, var(--accent) 18%, var(--card)); border-color:var(--accent); color:var(--accent); }   /* as the other toggles of the bar (.sidebtn.on) */
+
+/* a narrow top bar: the product menu as its icon only (the menu still opens on it; its name is in the tooltip); coloured when not the true colour */
+.topbar.tight .tprodl { position:relative; width:2.3rem; padding:0; justify-content:center; cursor:pointer; }
+.topbar.tight .tprodl select { position:absolute; inset:0; width:100%; max-width:none; opacity:0; cursor:pointer; }
+.topbar.tight .tprodl.set { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 18%, var(--card)); } .topbar.tight .tprodl.set svg { color:var(--accent); }
+/* tight: smaller buttons and gaps, the count without its word, "Add to basket" shortened, so that a phone keeps the map's bar on one row */
+.topbar.tight { gap:.3rem; padding-left:.4rem; padding-right:.4rem; } .topbar.tight .tools { gap:.3rem; }
+.topbar.tight > button, .topbar.tight button:has(.ico), .topbar.tight > .pair > button, .topbar.tight .tools > button, .topbar.tight .tools > .pair > button, .topbar.tight .tools > details.cols > summary, .topbar.tight #deselect, .topbar.tight #isolate { min-width:34px; padding-left:.35rem; padding-right:.35rem; }
+.topbar.tight .tprodl { width:34px; } .topbar.tight .tw { display:none; }
+.topbar.tight #tadd { font-size:0; } .topbar.tight #tadd::before { content:"+ Basket"; font-size:.85rem; }

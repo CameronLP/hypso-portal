@@ -19,6 +19,7 @@ from pathlib import Path
 
 import netCDF4
 from portal.common import config
+from portal.common.paths import library_of
 
 FILE, VERSION = "provenance.json", 2
 FIELDS = {"calibration": "Calibration release", "radiometric": "Radiometric file", "spectral": "Spectral file", "smile": "Smile file", "destriping": "Destriping file",
@@ -88,8 +89,8 @@ def of_files(folder: Path, files, tools: dict | None = None) -> dict:
 def of_capture(folder: Path, files, created: str, tools: dict | None = None) -> dict:
     folder = Path(folder)
     out = of_files(folder, files, tools)
-    if folder.parent.name == "captures":
-        out["profile"].add(folder.parent.parent.name)
+    if library_of(folder) is not None:
+        out["profile"].add(library_of(folder))
     if created:
         out["processed"].add(created[:10])
     try:

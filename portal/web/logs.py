@@ -8,6 +8,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from portal.common.paths import capture_files
+
 JOB = re.compile(r"(\d{8}T\d{6})_([A-Za-z0-9._-]+?)(?:_(\d+))?\.log")
 FOLDER, TAIL, MOST = re.compile(r"\d{4}-\d{2}|portal"), 64 * 1024, 3000
 BAD = re.compile(r" ERROR[ :]| CRITICAL[ :]|^Traceback", re.M)
@@ -47,7 +49,7 @@ def _utc(local: str) -> str:
 def steps(root: Path) -> list[dict]:
     """Every step of every capture, newest first."""
     out = []
-    for path in Path(root).glob("library/*/captures/*/state.json"):
+    for path in capture_files(root, "library/*/captures", "state.json"):
         state = _cached(path, lambda p: json.loads(p.read_text()))
         for step, v in (state.items() if isinstance(state, dict) else ()):
             if not isinstance(v, dict):

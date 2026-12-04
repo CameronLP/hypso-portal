@@ -19,6 +19,7 @@ import yaml
 from portal.web.accounts import CAPTURE, AccountError
 from portal.common import outbox
 from portal.web.admin import free_gb
+from portal.common.paths import capture_folder
 
 NOW_CAPTURES, NOW_MEMORY_GB, QUEUE_CAPTURES = 10, 26, 500
 WORKFLOW = """# Request {id} of the portal; written by portal.runs.
@@ -60,9 +61,9 @@ class Runs:
         """Of one capture in the library: "done" | "failed" | "started" | "waiting"."""
         try:
             # one folder per capture (hypso-workflow's one library); the folder per profile of before, until it is moved
-            path = next((p for p in (self.root / "library/captures" / name / "state.json",
-                                     self.root / "library/standard/captures" / name / "state.json") if p.is_file()),
-                        self.root / "library/captures" / name / "state.json")
+            path = next((p for p in (capture_folder(self.root / "library/captures", name) / "state.json",
+                                     capture_folder(self.root / "library/standard/captures", name) / "state.json") if p.is_file()),
+                        capture_folder(self.root / "library/captures", name) / "state.json")
             steps = json.loads(path.read_text())
             statuses = {k: v.get("status") for k, v in steps.items()}
             return "failed" if "failed" in statuses.values() else "done" if statuses.get("record") == "done" else "started"

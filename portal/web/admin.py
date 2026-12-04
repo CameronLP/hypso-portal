@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from portal.common import config, outbox
+from portal.common.paths import capture_files
 from pathlib import Path
 
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
@@ -152,7 +153,7 @@ class Jobs:
         file = {"index": self.catalog / "captures.json", "servers": "server_captures", "all": None, **{k: None for k in FETCHES}}.get(name, name)
         try:
             if name == "pages":
-                return max((p.stat().st_mtime for p in self.reports.glob("*/*/report.json")), default=None)
+                return max((p.stat().st_mtime for p in capture_files(self.reports, "*", "report.json")), default=None)
             if name in ("reindex", "all", *FETCHES) or file is None:
                 logs = sorted(self.logs.glob(f"*_{name}.log"))
                 return logs[-1].stat().st_mtime if logs else None
@@ -178,7 +179,7 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
     out: dict = {"worker": {**(beat or {}), "alive": outbox.alive(root)}, "memory_gb": round(free_gb(), 1), "disk_tb": None, "queue": [], "datasets": {}, "pages": 0, "captures": 0, "processed": 0, "catalog": ""}
     try:
         out["disk_tb"] = round(shutil.disk_usage(root).free / 1e12, 1)
-        out["pages"] = sum(1 for _ in reports.glob("*/*/report.json"))
+        out["pages"] = sum(1 for _ in capture_files(reports, "*", "report.json"))
         for job in sorted((root / "queue").glob("*.job")):
             lines = job.read_text().splitlines()
             out["queue"].append(" ".join(x for x in lines if x and x != "0"))
@@ -186,7 +187,7 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
             out["datasets"][status.parent.name] = status.read_text().splitlines()[-4:]
         data = json.loads((catalog / "captures.json").read_text())
         out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
-        out["locked"] = [p.parent.name for p in (root / "library").glob("*/captures/*/.lock")]
+        out["locked"] = [p.parent.name for p in capture_files(root / "library", "*/captures", ".lock")]
     except (OSError, ValueError, KeyError) as error:
         out["note"] = str(error)
     return out

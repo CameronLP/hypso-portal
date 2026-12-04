@@ -38,7 +38,7 @@ from portal.web import logs
 from portal.web.admin import Jobs, system
 from portal.common.previews import preview
 from portal.common.catalog import catalog_datasets, footprints, hidden_captures, load_json
-from portal.common.paths import MARKER, report_dir
+from portal.common.paths import MARKER, capture_files, report_dir
 from portal.web.runs import Runs
 
 SITE = config.CODE / "site"
@@ -100,7 +100,7 @@ def available_reports(catalog: Path, reports: Path) -> list[str]:
     db = sqlite3.connect(f"file:{catalog / 'catalog.sqlite'}?mode=ro", uri=True)
     rows = db.execute("SELECT dataset, capture, folder FROM dataset_captures ORDER BY dataset, capture").fetchall()
     db.close()
-    made = {p.parent for p in reports.glob(f"*/*/{MARKER}")}
+    made = {p.parent for p in capture_files(reports, "*", MARKER)}   # library/YYYY/YYYY_MM/capture, or flat (before the move)
     return [f"{d}/{c}" for d, c, folder in rows if report_dir(reports, folder, c) in made]
 
 

@@ -13,7 +13,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from portal.common import config
-from portal.common.paths import MARKER, PAGE
+from portal.common.paths import MARKER, PAGE, capture_files
 
 
 
@@ -88,7 +88,7 @@ def main(argv=None) -> int:
     parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args(argv)
-    folders = sorted(p.parent for p in args.reports.expanduser().glob("*/*/" + MARKER) if (p.parent / PAGE).is_file()
+    folders = sorted(p.parent for p in capture_files(args.reports.expanduser(), "*", MARKER) if (p.parent / PAGE).is_file()
                      and '.png"' in (p.parent / PAGE).read_text())
     print(f"{len(folders)} pages with PNG figures", flush=True)
     failed = 0

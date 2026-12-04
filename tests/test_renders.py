@@ -48,7 +48,7 @@ def test_pictures_are_made_once(tmp_path):
     assert renders.update(tmp_path / "catalog", reports) == (1, 0, 0)
     data = json.loads((reports / "renders.json").read_text())
     assert data["captures"][folder.name]["fields"] == ["chl_yoc", "rrs_443", "flags"]          # no band near 490, 560 or 665
-    assert (reports / "swaths/standard" / folder.name / "f_chl_yoc.webp").is_file()
+    assert (reports / "swaths/standard" / "2026" / "2026_01" / folder.name / "f_chl_yoc.webp").is_file()
     assert renders.update(tmp_path / "catalog", reports) == (0, 1, 0)
     (folder / ".lock").touch()
     (reports / "renders.json").unlink()

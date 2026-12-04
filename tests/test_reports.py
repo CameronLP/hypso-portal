@@ -20,7 +20,8 @@ def test_report_replaces_only_when_it_worked(tmp_path):
 
 
 def test_only_library_folders_have_reports(tmp_path):
-    assert reports.report_dir(tmp_path, "/d/library/standard/captures/venice_1", "venice_1") == tmp_path / "standard" / "venice_1"
+    assert reports.report_dir(tmp_path, "/d/library/standard/captures/venice_1", "venice_1") == tmp_path / "standard" / "undated" / "venice_1"
+    assert reports.report_dir(tmp_path, "/d/library/standard/captures/2025/2025_03/v_2025-03-04T10-38-05Z", "v_2025-03-04T10-38-05Z") == tmp_path / "standard" / "2025" / "2025_03" / "v_2025-03-04T10-38-05Z"
     assert reports.report_dir(tmp_path, "/d/other/venice_1", "venice_1") is None
 
 

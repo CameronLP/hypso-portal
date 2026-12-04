@@ -652,3 +652,18 @@ footer nav { flex-wrap:wrap; row-gap:.2rem; } footer nav a { white-space:nowrap;
 .radiopin span { margin-top:.15rem; max-width:11rem; padding:.05rem .4rem; border-radius:4px; background:#000a; color:#fff; font-size:.72rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .radiopin { flex-direction:column-reverse; }
 /* when the bar wraps: the radio on a row of its own at the bottom, the rest above */
 .topbar.compact .tools > .gradio { order:99; flex:1 0 100%; max-width:none; } .topbar.compact .tools > .gradio .rname { flex:1; min-width:0; }
+/* what the pictures show, in the bar (the same as under Tools, Pictures) */
+.tprodl { display:inline-flex; align-items:center; gap:.35rem; padding:0 .15rem 0 .55rem; border:1px solid var(--line); border-radius:6px; background:var(--card); height:2.3rem; box-sizing:border-box; } .tprodl svg { flex:none; width:1.1rem; height:1.1rem; color:var(--mute); }
+.tprodl select { border:0; background:transparent; padding:.3rem .2rem; max-width:15rem; min-width:0; text-overflow:ellipsis; } .tprodl:focus-within { border-color:var(--accent); } .tprodl select:focus { outline:none; }
+.topbar.compact .tprodl select { max-width:8.5rem; }
+/* the stars behind the globe, on a layer of their own that moves with the view (starsFor) */
+.starsky { --s:max(260vmax, 2700px); position:absolute; left:calc(50% - var(--s) / 2); top:calc(50% - var(--s) / 2); width:var(--s); height:var(--s); background-size:900px 900px; background-repeat:repeat; pointer-events:none; transform-origin:50% 50%; will-change:transform; } .starsky[hidden] { display:none; }
+/* a capture without a picture of the chosen product (Tools, Pictures: Without it: Greyed out) */
+.thumb.lacks .pic img, .burst.lacks .pic img, .film.lacks .pic img { filter:grayscale(1); opacity:.4; } .thumb.lacks > span, .thumb.lacks .t { opacity:.7; } .burst .pic { position:relative; } .thumb .pic > img, .thumb .pic > .lackmark { grid-area:1 / 1; } .thumb .pic > .lackmark { position:static; transform:none; align-self:end; justify-self:center; margin-bottom:.4rem; }
+.lackmark { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); max-width:90%; padding:.1rem .4rem; border-radius:4px; background:#000b; color:#fff; font-size:.68rem; font-weight:600; line-height:1.25; text-align:center; pointer-events:none; }
+.burst .lackmark, .film .lackmark { font-size:.6rem; padding:.05rem .3rem; } #lacknote:empty { display:none; }
+/* a stack in the explode view: how many of its captures have the chosen product */
+.havecount { position:absolute; left:.25rem; bottom:.25rem; z-index:2; padding:.05rem .35rem; border-radius:99px; background:var(--accent); color:var(--accent-ink); font-size:.62rem; font-weight:700; line-height:1.3; pointer-events:none; } .havecount.none { background:#000b; color:#fff; }
+.xwith { margin-left:.6rem; padding-left:.6rem; border-left:1px solid currentColor; font-weight:400; opacity:.9; white-space:nowrap; } .striphead .xwith { border-left-color:var(--line); color:var(--mute); }
+@media (max-width:600px) { .xbar .xwith { display:none; } }
+.no-download a[download].keepdl { display:inline-flex; }   /* the pictures of a capture in a copy for viewing */

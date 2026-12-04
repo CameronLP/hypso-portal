@@ -671,3 +671,13 @@ footer nav { flex-wrap:wrap; row-gap:.2rem; } footer nav a { white-space:nowrap;
 /* Isolate: only the selected capture on the map */
 .alone .explode, .alone .badgeon, .alone .radiopin { display:none !important; }
 #isolate[aria-pressed=true] { background:color-mix(in srgb, var(--accent) 18%, var(--card)); border-color:var(--accent); color:var(--accent); }   /* as the other toggles of the bar (.sidebtn.on) */
+
+/* a narrow top bar: the product menu as its icon only (the menu still opens on it; its name is in the tooltip); coloured when not the true colour */
+.topbar.tight .tprodl { position:relative; width:2.3rem; padding:0; justify-content:center; cursor:pointer; }
+.topbar.tight .tprodl select { position:absolute; inset:0; width:100%; max-width:none; opacity:0; cursor:pointer; }
+.topbar.tight .tprodl.set { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 18%, var(--card)); } .topbar.tight .tprodl.set svg { color:var(--accent); }
+/* tight: smaller buttons and gaps, the count without its word, "Add to basket" shortened, so that a phone keeps the map's bar on one row */
+.topbar.tight { gap:.3rem; padding-left:.4rem; padding-right:.4rem; } .topbar.tight .tools { gap:.3rem; }
+.topbar.tight > button, .topbar.tight button:has(.ico), .topbar.tight > .pair > button, .topbar.tight .tools > button, .topbar.tight .tools > .pair > button, .topbar.tight .tools > details.cols > summary, .topbar.tight #deselect, .topbar.tight #isolate { min-width:34px; padding-left:.35rem; padding-right:.35rem; }
+.topbar.tight .tprodl { width:34px; } .topbar.tight .tw { display:none; }
+.topbar.tight #tadd { font-size:0; } .topbar.tight #tadd::before { content:"+ Basket"; font-size:.85rem; }

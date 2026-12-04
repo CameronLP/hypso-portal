@@ -1201,7 +1201,7 @@ async function explorer(f, fixed, start = "map") {
   const lackOutlines = () => { map.lackNames = lackMode() === "dim" && productNow() !== "l1c" ? shown.filter(lacks).map(c => c.name) : []; if (map.getLayer("fp-line")) setOutlines(map, map.outlineOpts || {}); };
   $("#product").onchange = e => { useProduct(e.target.value); if (view === "show") slides.use(e.target.value); e.target.blur(); syncProduct(); };
   // the same choice in the top bar: a copy of the one under Tools, Pictures, kept in step both ways
-  const syncProduct = () => { const a = $("#product"), b = $("#tproduct"); if (!a || !b) return; if (b.innerHTML !== a.innerHTML) b.innerHTML = a.innerHTML; b.value = a.value; b.closest("label").title = `What the pictures show: ${a.selectedOptions[0]?.textContent || ""} (also under Tools, Pictures)`; };
+  const syncProduct = () => { const a = $("#product"), b = $("#tproduct"); if (!a || !b) return; if (b.innerHTML !== a.innerHTML) b.innerHTML = a.innerHTML; b.value = a.value; b.closest("label").classList.toggle("set", a.value !== "l1c"); b.closest("label").title = `What the pictures show: ${a.selectedOptions[0]?.textContent || ""} (also under Tools, Pictures)`; };
   new MutationObserver(syncProduct).observe($("#product"), { childList: true, subtree: true, attributes: true }); syncProduct();
   $("#lacking").value = lackMode(); $("#lacking").onchange = e => { try { localStorage.setItem("hypso.lacking", JSON.stringify(e.target.value)); } catch { /* */ } e.target.blur(); pick(); draw(); strip.redraw(); ringed.redraw(); };
   $("#tproduct").onchange = e => { const a = $("#product"); a.value = e.target.value; a.dispatchEvent(new Event("change")); e.target.blur(); };
@@ -1999,7 +1999,9 @@ const MODES = [["map", "Map"], ["table", "Table"], ["show", "Gallery"]];
 // icons only when the labels would not fit on one line: checked when the bar changes size or what it shows
 function fitTopbar(bar) {
   if (!bar) return;
-  const check = () => { bar.classList.remove("compact"); const top = [...bar.children].filter(e => e.offsetParent && e.offsetHeight).map(e => e.offsetTop); if (top.length && Math.max(...top) - Math.min(...top) > 8) bar.classList.add("compact"); };
+  /* narrower in steps while the bar wraps: compact (no text beside the icons), then tight (the product menu as its icon only) */
+  const wraps = () => { const kids = [...bar.children].filter(e => e.offsetParent && e.offsetHeight), top = kids.map(e => e.offsetTop), row = Math.min(...kids.map(e => e.offsetHeight)); return top.length > 0 && (Math.max(...top) - Math.min(...top) > 8 || kids.some(e => e.offsetHeight > row * 1.6)); };
+  const check = () => { bar.classList.remove("compact", "tight"); if (!wraps()) return; bar.classList.add("compact"); if (wraps()) bar.classList.add("tight"); };
   new ResizeObserver(check).observe(bar); new MutationObserver(check).observe(bar, { subtree: true, attributes: true, attributeFilter: ["hidden"], childList: true, characterData: true }); check();
 }
 // the table of the explorer
@@ -2049,7 +2051,7 @@ function tableView({ el, sort, list, chosen, choose, changed, point = () => {} }
     }); colResize(tab, "explore"); const more = $("#more", tab); if (more) more.onclick = () => { t.room += 500; t.draw(); };
   };
   function tools() {                          // act on what is ticked; the CSV on all when nothing is
-    const p = t.picked(), all = $("#pickall", tab); $("#tcount").textContent = p.length ? `${p.length} of ${found.length} ticked` : `${found.length} capture${found.length === 1 ? "" : "s"}`;
+    const p = t.picked(), all = $("#pickall", tab); $("#tcount").innerHTML = p.length ? `${p.length} of ${found.length}<span class="tw"> ticked</span>` : `${found.length}<span class="tw"> capture${found.length === 1 ? "" : "s"}</span>`;   /* .tw: words left out when the bar is tight */
     all.checked = p.length > 0 && p.length === found.length; all.indeterminate = p.length > 0 && p.length < found.length;
     addAllButton($("#tadd"), p, () => t.draw()); if (!p.length) { $("#tadd").textContent = "Add to basket"; $("#tadd").title = "Tick captures first"; } else if (!p.some(basketable)) $("#tadd").title = "None of these can go in the basket";
     $("#tcsv").disabled = !found.length; $("#tcsv").innerHTML = tbl(TB.csv, p.length ? `CSV (${p.length})` : "CSV"); const m = $(".tools[data-for=table] .setmenu"); if (m) m.hidden = !p.length;

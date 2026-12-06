@@ -5116,8 +5116,8 @@ function home() {
       li.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => { const names = l.map(f => f.capture), j = names.indexOf(name), k = j + +b.dataset.mv; [names[j], names[k]] = [names[k], names[j]]; api("featured/order", { captures: names }).then(take, fail2); }); }); };
   api("featured").then(x => { state.featured = x.featured || []; state.featuredMay = !!x.may; }, () => { state.featured = []; state.featuredMay = false; }).then(() => { if (!document.body.contains(page.querySelector(".home") || document.body)) return; drawFeat(); if (!chose && feat.length) showTab("featured"); });
   if (latest) frontMap(processed.filter(c => c.hasImages && c.map_corners && !(c.corrupted * 100 > +CORRUPT)), () => {}).catch(fail);
-  const open = read("folds", {});              // which are open is kept in this browser
-  if (open.captures === undefined) open.captures = !!(open.newest || open.random); page.querySelectorAll("[data-fold]").forEach(d => { d.open = !!open[d.dataset.fold]; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.folds", JSON.stringify(open)); } catch { /* */ } }; });
+  const open = read("homefolds", {});          // which are open is kept in this browser; open until closed
+  page.querySelectorAll("[data-fold]").forEach(d => { d.open = open[d.dataset.fold] ?? true; d.ontoggle = () => { open[d.dataset.fold] = d.open; try { localStorage.setItem("hypso.homefolds", JSON.stringify(open)); } catch { /* */ } }; });
   $(".search").onsubmit = e => { e.preventDefault(); location.hash = "#/captures?" + new URLSearchParams({ q: new FormData(e.target).get("q") }); };
 }
 const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };

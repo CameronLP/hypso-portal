@@ -28,7 +28,7 @@ import time
 from http.cookies import CookieError, SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from portal.web.accounts import CAPTURE, PERMISSIONS, PRESETS, AccountError, Accounts, check_request, level
 from portal.web.own_places import OwnPlaces
@@ -128,6 +128,8 @@ class Handler(SimpleHTTPRequestHandler):
     require_login: bool = False
     visitors: str = "order"
     secure: bool = False
+    proxy_files: bool = False                                       # behind Caddy: checked files are sent by it (X-Accel-Redirect)
+    inner: tuple = ()                                               # (name, folder) that Caddy serves under /_internal/<name>/
     protocol_version = "HTTP/1.1"
 
     def do_HEAD(self):
@@ -301,18 +303,17 @@ class Handler(SimpleHTTPRequestHandler):
             except AccountError as error:
                 self.send_json({"error": str(error)}, body, 402)
             return
-        start, end, status = 0, size - 1, 200
+        if self.proxy_files and (inner := self.inner_url(path)):
+            self.hand_over(inner, path, parts, body, metered, payer, size)
+            return
         if not metered and not self.headers.get("Range"):           # the site's own files, catalog, reports, pictures: cached, compressed
             self.send_cached(path, parts, body)
             return
-        match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
-        if match and (match[1] or match[2]):                       # downloads can go on after an interruption
-            start = int(match[1]) if match[1] else max(0, size - int(match[2]))
-            end = min(int(match[2]), size - 1) if match[1] and match[2] else size - 1
-            status = 206
-            if start > end:
-                self.send_error(416)
-                return
+        span = byte_range(self.headers.get("Range", ""), size)      # downloads can go on after an interruption
+        if span is None:
+            self.send_error(416)
+            return
+        start, end, status = span
         if metered and body:
             try:
                 self.usage.check_download(payer, end - start + 1)
@@ -323,7 +324,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Cache-Control", "max-age=3600" if "vendor" in parts or path.suffix in (".webp", ".png") else "no-cache")
+        self.send_header("Cache-Control", cache_for(path, parts))
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         if path.suffix == ".nc":
@@ -346,6 +347,40 @@ class Handler(SimpleHTTPRequestHandler):
                     self.usage.charge_download(payer["name"] if payer else "(visitor)", "/".join(parts[1:]), parts[2], sent)
                 except sqlite3.Error as error:
                     print(f"usage: {error}", file=sys.stderr)
+
+    def inner_url(self, path: Path) -> str | None:
+        """Where Caddy finds this file, under /_internal/<folder's name>/: only in the folders it was told of (never the
+        accounts); None for any other file, which this server then sends itself."""
+        for p in (path, path.resolve()):
+            for name, folder in self.inner:
+                for f in (folder, folder.resolve()):
+                    if p.is_relative_to(f) and ".." not in p.relative_to(f).parts:
+                        return f"/_internal/{name}/" + quote(p.relative_to(f).as_posix())
+        return None
+
+    def hand_over(self, inner: str, path: Path, parts: list, body: bool, metered: bool, payer, size: int) -> None:
+        """Checked here, sent by Caddy (its file server: ranges, ETag, 304, gzip for text). A metered download is checked
+        against the quota and charged now, for the bytes asked for (the whole file, or the range): Caddy cannot say how many
+        went out, so a download that breaks off counts in full."""
+        span = byte_range(self.headers.get("Range", ""), size)
+        if metered and body and span is not None:
+            start, end, _ = span
+            try:
+                self.usage.check_download(payer, end - start + 1)
+            except AccountError as error:
+                self.send_json({"error": str(error)}, body, 402)
+                return
+            try:
+                self.usage.charge_download(payer["name"] if payer else "(visitor)", "/".join(parts[1:]), parts[2], end - start + 1)
+            except sqlite3.Error as error:
+                print(f"usage: {error}", file=sys.stderr)
+        self.send_response(200)
+        self.send_header("X-Accel-Redirect", inner)
+        self.send_header("Cache-Control", cache_for(path, parts))
+        if path.suffix == ".nc":
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     # ---- accounts
     def token(self) -> str | None:
@@ -719,7 +754,7 @@ class Handler(SimpleHTTPRequestHandler):
         st = path.stat()
         zipped = path.suffix in COMPRESS and st.st_size >= 1024 and self.gzip_ok()
         tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}{"-gz" if zipped else ""}"'
-        cache = "max-age=3600" if "vendor" in parts or path.suffix in (".webp", ".png") else "no-cache"
+        cache = cache_for(path, parts)
         if tag in [x.strip() for x in self.headers.get("If-None-Match", "").split(",")]:
             self.send_response(304)
             self.send_header("ETag", tag)
@@ -766,7 +801,7 @@ class Handler(SimpleHTTPRequestHandler):
         """The visitor's address, for the limits on sign-in and account requests. Behind the proxy (--behind-https) the
         connection comes from the proxy: then the last entry of X-Forwarded-For, the one the proxy added (earlier entries
         come from the visitor and prove nothing). Empty when unknown: then only the per-name limit applies."""
-        if not self.secure:
+        if not (self.secure or self.proxy_files):
             return self.client_address[0]
         return self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()[:64]
 
@@ -777,6 +812,20 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def byte_range(header: str, size: int):
+    """(start, end, status) of a Range header (200 and the whole file without one); None when it cannot be met (416)."""
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
+    if not (match and (match[1] or match[2])):
+        return 0, size - 1, 200
+    start = int(match[1]) if match[1] else max(0, size - int(match[2]))
+    end = min(int(match[2]), size - 1) if match[1] and match[2] else size - 1
+    return None if start > end else (start, end, 206)
+
+
+def cache_for(path: Path, parts: list) -> str:
+    return "max-age=3600" if "vendor" in parts or path.suffix in (".webp", ".png") else "no-cache"
 
 
 COMPRESS = {".json", ".js", ".css", ".html", ".svg", ".txt", ".geojson", ".csv"}
@@ -803,7 +852,7 @@ def gzipped(path: Path, st) -> bytes:
 
 def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path | None = None,
                 accounts: Path | None = None, require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order",
-                email_signin=()) -> ThreadingHTTPServer:
+                email_signin=(), proxy_files: bool = False) -> ThreadingHTTPServer:
     catalog, reports = Path(catalog).expanduser(), Path(reports or config.reports()).expanduser()
     accounts = Path(accounts or config.accounts()).expanduser()
     root = reports.parent
@@ -813,11 +862,18 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     jobs.setting = people.option                                       # how often and how fast the capture servers are asked
     people.signin_domains = tuple(d.strip().lower().lstrip("@") for d in email_signin if d.strip())
     handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people, usage),
-                   "accounts": people, "usage": usage, "places": places, "ratings": ratings, "hides": hides, "featured": featured, "popular": popular, "require_login": require_login, "secure": secure, "visitors": visitors})
+                   "accounts": people, "usage": usage, "places": places, "ratings": ratings, "hides": hides, "featured": featured, "popular": popular, "require_login": require_login, "secure": secure, "visitors": visitors,
+                   "proxy_files": proxy_files, "inner": inner_folders(catalog, reports)})
     server = ThreadingHTTPServer((host, port), handler)
     if not people.site:                                                # links in mails saved as files (no HYPSO_PORTAL_URL): this server
         people.site = f"http://{'localhost' if host in ('127.0.0.1', '::1') else host}:{server.server_address[1]}"
     return server
+
+
+def inner_folders(catalog: Path, reports: Path) -> tuple:
+    """The folders Caddy may send files from when this server says so (``portal.caddy`` writes the same ones)."""
+    catalog, reports = Path(catalog).expanduser(), Path(reports).expanduser()
+    return tuple((name, folder) for name, folder in (("library", reports.parent / "library"), ("catalog", catalog), ("reports", reports), ("site", SITE)))
 
 
 def restart_on_change() -> None:
@@ -878,6 +934,8 @@ def main(argv=None) -> int:
     parser.add_argument("--require-login", action="store_true", help="nothing is shown without an account")
     parser.add_argument("--visitors", choices=("view", "download", "order"), default="order", help="what is possible without an account (requests never are)")
     parser.add_argument("--behind-https", action="store_true", help="a proxy in front of this serves https")
+    parser.add_argument("--behind-caddy", action="store_true", default=os.environ.get("HYPSO_PORTAL_CADDY") == "1",
+                        help="Caddy in front (python -m portal.caddy): it sends the files this server has checked, and its X-Forwarded-For is trusted (default: $HYPSO_PORTAL_CADDY=1)")
     parser.add_argument("--email-signin", default=os.environ.get("HYPSO_EMAIL_SIGNIN", ""), metavar="DOMAINS",
                         help="sign in with a link mailed to an address of these domains, e.g. ntnu.no,stud.ntnu.no; the first sign-in makes a member account (default: $HYPSO_EMAIL_SIGNIN)")
     parser.add_argument("--reload", action="store_true", help="start again when the server's code changes (development)")
@@ -895,7 +953,7 @@ def main(argv=None) -> int:
     if args.host not in ("127.0.0.1", "localhost", "::1") and not args.behind_https:
         parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
     server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors,
-                         email_signin=[d for d in args.email_signin.split(",") if d.strip()])
+                         email_signin=[d for d in args.email_signin.split(",") if d.strip()], proxy_files=args.behind_caddy)
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()

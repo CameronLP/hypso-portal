@@ -40,6 +40,22 @@ stop it, then start it again. A server started by a version before `--stop` has 
 `fuser -k 8123/tcp`. Don't stop it with `pkill -f portal.serve`: that name also matches the other portal jobs
 (`portal.server_captures`, `portal.server_places`) and the shell that started them.
 
+### Caddy in front (the way it runs on aulus2)
+
+Caddy sends the site's own files itself, passes the rest to the server, and sends the files the server has checked (catalog,
+reports, pictures, data files: ranges, ETag, gzip) when the server's answer names them (`X-Accel-Redirect`). The server then
+moves to port 8124 and Caddy takes 8123, so the address and the ssh tunnel stay the same:
+
+    nohup setsid .venv/bin/python -m portal.serve --port 8124 --behind-caddy > portal.log 2>&1 < /dev/null &
+    nohup setsid .venv/bin/python -m portal.caddy run > caddy.log 2>&1 < /dev/null &     # writes <root>/portal/Caddyfile, starts Caddy
+    .venv/bin/python -m portal.caddy status|stop
+    .venv/bin/python -m portal.caddy file                                                # only print the Caddyfile
+
+`caddy` is taken from `$HYPSO_CADDY`, the PATH, or hypso-prod's `bin/` (the official binary from caddyserver.com, one file).
+Caddy sends files only from `library/`, `catalog/`, `reports/` and `site/`, never from `portal/` (the accounts); its admin
+interface is a socket in `<root>/portal/`. With Caddy a data file is counted for the bytes asked for when it is handed over,
+also when the download breaks off. Without `--behind-caddy` the server sends everything itself, as before.
+
 ### The worker (needed for rescans, requests and watched places)
 
 The server starts nothing itself. What the site starts (rescans from Management, processing requests) and the background work
@@ -195,10 +211,13 @@ For a server used only inside one institution, nobody needs a password: anyone m
 processing one signs in with a link mailed to an address of the institution. The first sign-in makes a member account named
 from the address; admins change roles as usual.
 
-    python -m portal.serve --host ADDRESS --behind-https --visitors download --email-signin ntnu.no,stud.ntnu.no
-    python -m portal.worker                 # beside it, with the same HYPSO_MAIL_CONFIG
+    python -m portal.serve --port 8124 --behind-caddy --behind-https --visitors download --email-signin ntnu.no,stud.ntnu.no
+    python -m portal.caddy run --https NAME --listen :443 --cert CERT --key KEY
+    python -m portal.worker                 # beside them, with the same HYPSO_MAIL_CONFIG
 
-Put https in front (Caddy or nginx, with a certificate from IT) and set `HYPSO_PORTAL_URL` to that address. Sign-in links are
+NAME, the certificate and an open port come from IT (port 443 needs `setcap cap_net_bind_service=+ep` on the caddy binary, or
+another port above 1024); without `--cert` Caddy asks Let's Encrypt, which needs a public name. Set `HYPSO_PORTAL_URL` to
+`https://NAME`. Sign-in links are
 valid 30 minutes and once; a few are sent per address and per visitor an hour. Without mail the same server works with accounts
 given by admins (`invite NAME --role member`). Accounts with a password keep working beside sign-in by e-mail.
 

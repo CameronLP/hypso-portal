@@ -41,6 +41,7 @@ def test_health(server):  # noqa: F811
 
 class _Fake:
     address = Handler.address
+    proxy_files = False
 
     def __init__(self, secure, forwarded=None):
         self.secure, self.client_address = secure, ("10.0.0.1", 1)

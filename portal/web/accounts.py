@@ -35,10 +35,14 @@ PERMISSIONS = {"view": "look at captures", "download": "download files", "order"
                "datasets": "make datasets", "publish": "show own datasets to everyone", "approve_processing": "approve processing requests",
                "approve_target": "approve target requests", "start_processing": "start approved processing",
                "process": "process captures directly, within one's allocation",
+               "reprocess": "reprocess captures already processed (the same release and methods)",
+               "experimental": "make and remove experimental L2 slots (exp-<name>) to compare processing",
+               "urgent": "give processing the Urgent priority",
+               "queue": "manage the processing queue: pause, stop, resume, take jobs out",
                "admin": "everything: accounts, all requests, logs, settings"}
 PRESETS = {"viewer": ("view",), "downloader": ("view", "download"), "member": ("view", "download", "order", "request", "datasets"),
            "admin": ("view", "download", "order", "request", "datasets", "admin")}
-EXTRAS = ("publish", "approve_processing", "approve_target", "start_processing", "process")          # given on top of a preset
+EXTRAS = ("publish", "approve_processing", "approve_target", "start_processing", "process", "reprocess", "experimental", "urgent", "queue")          # given on top of a preset
 
 
 def effective(permissions) -> set:
@@ -113,6 +117,8 @@ EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
+#: Also in a processing setup or a profile (slow: not offered with the plain request)
+SETUP_METHODS = ("polymer", "acolite")
 
 
 DAY, CAPTURE = re.compile(r"\d{4}-\d{2}-\d{2}"), re.compile(r"[A-Za-z0-9_.-]{3,120} HYPSO-[12]")      # as in a capture list: name satellite
@@ -829,7 +835,9 @@ class Accounts:
             places = [{**dict(r), "geometry": json.loads(r["geometry"])} for r in db.execute("SELECT name, shape, geometry, colour, note, watch, created, changed FROM own_places WHERE user = ?", (user["id"],))] if have else []
             rated = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'ratings'").fetchone()
             ratings = [dict(r) for r in db.execute("SELECT capture, stars, note, time FROM ratings WHERE user = ?", (user["id"],))] if rated else []
-        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "places": places, "ratings": ratings, "actions as admin or approver": audit}
+            hid = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'own_hides'").fetchone()
+            hidden = [dict(r) for r in db.execute("SELECT capture, reason, time FROM own_hides WHERE user = ?", (user["id"],))] if hid else []
+        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "places": places, "ratings": ratings, "hidden captures": hidden, "actions as admin or approver": audit}
 
     def delete_me(self, user: dict, password: str) -> None:
         with self._db() as db:
@@ -973,6 +981,20 @@ class Accounts:
                 self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", "#/account/answer")
         self.note(user["name"], "edit request", f"{number}: {changed}")
 
+    def set_priority(self, number: int, priority: str, by: str) -> None:
+        """The queue's priority of a processing request (who starts it sets it; the server checks who)."""
+        request = self.request(number)
+        data = {k: v for k, v in request["data"].items() if k != "priority"} | ({"priority": priority} if priority != "normal" else {})
+        if data == request["data"]:
+            return
+        setter = self.person(by)
+        with self._db() as db:
+            db.execute("UPDATE requests SET data = ? WHERE id = ?", (json.dumps(data), number))
+            row = db.execute("SELECT user FROM requests WHERE id = ?", (number,)).fetchone()
+            if setter is None or row["user"] != setter["id"]:
+                self._tell(db, [row["user"]], f"Your request {number} ({self._what('processing', data)}): priority {priority}, set by {by}", "#/basket?requests")
+        self.note(by, "priority", f"{number}: {priority}")
+
     def request(self, number) -> dict:
         found = next((r for r in self.requests() if r["id"] == number), None) if isinstance(number, int) and not isinstance(number, bool) else None
         if found is None:
@@ -1001,6 +1023,12 @@ class Accounts:
     def unclaim(self, number: int, status: str) -> None:
         with self._db() as db:
             db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, number))
+
+    def tell_requests(self, numbers, what: str) -> None:
+        """Tell the people of these requests something about them (the queue paused, stopped, resumed)."""
+        with self._db() as db:
+            for row in db.execute(f"SELECT id, user, kind, data FROM requests WHERE id IN ({','.join('?' * len(numbers))})", list(numbers)).fetchall():
+                self._tell(db, [row["user"]], f"Your request {row['id']} ({self._what(row['kind'], json.loads(row['data']))}): {what}", "#/basket?requests")
 
     def run_status(self, number: int, status: str, note: str) -> None:
         """What became of the run; the person is told."""
@@ -1058,9 +1086,23 @@ def check_request(kind, data, known=None) -> dict:
         missing = [c for c in captures if known and not known(*reversed(c.split(" ")))]
         if missing:
             raise AccountError(f"not on the servers: {', '.join(missing[:5])}")
-        if not isinstance(methods, list) or not methods or any(m not in METHODS for m in methods):
-            raise AccountError("choose atmospheric correction methods: " + ", ".join(METHODS))
-        return {"captures": sorted(set(captures)), "methods": sorted(set(methods)), "mask": bool(data.get("mask", True)), "reason": reason}
+        allowed = METHODS + SETUP_METHODS if data.get("setup") is not None or data.get("profile") is not None else METHODS
+        if not isinstance(methods, list) or not methods or any(m not in allowed for m in methods):
+            raise AccountError("choose atmospheric correction methods: " + ", ".join(allowed))
+        out = {"captures": sorted(set(captures)), "methods": sorted(set(methods)), "mask": bool(data.get("mask", True)), "reason": reason}
+        # the processing setup (portal.web.setup): a profile of its own (YAML, checked by the server with hypso-workflow) or
+        # a profile's name; and the queue's priority (urgent: checked against the person by the server)
+        setup, profile, priority = data.get("setup"), data.get("profile"), data.get("priority", "normal")
+        if setup is not None and (not isinstance(setup, str) or not setup.strip() or len(setup) > 20000):
+            raise AccountError("the processing setup: YAML text of at most 20000 characters")
+        if profile is not None and (not isinstance(profile, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", profile)):
+            raise AccountError("no such profile")
+        if setup is not None and profile is not None:
+            raise AccountError("a processing setup or a profile, not both")
+        if priority not in ("low", "normal", "high", "urgent"):
+            raise AccountError("priority: low, normal, high or urgent")
+        return {**out, **({"setup": setup} if setup is not None else {}), **({"profile": profile} if profile is not None else {}),
+                **({"priority": priority} if priority != "normal" else {})}
     if kind == "target":
         name, lat, lon = text("name", 80), data.get("lat"), data.get("lon")
         number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v  # noqa: E731

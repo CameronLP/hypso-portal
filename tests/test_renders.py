@@ -49,7 +49,73 @@ def test_pictures_are_made_once(tmp_path):
     data = json.loads((reports / "renders.json").read_text())
     assert data["captures"][folder.name]["fields"] == ["chl_yoc", "rrs_443", "flags"]          # no band near 490, 560 or 665
     assert (reports / "swaths/standard" / folder.name / "f_chl_yoc.webp").is_file()
+    stats = json.loads((reports / "stats.json").read_text())
+    assert stats["captures"][folder.name]["chl_yoc"]["n"] == 16 and stats["captures"][folder.name]["flags"]["f"]["land"] == 20
+    assert "stats" not in data["captures"][folder.name] and len(stats["edges"]["chl_yoc"]) == renders.BINS + 1
     assert renders.update(tmp_path / "catalog", reports) == (0, 1, 0)
     (folder / ".lock").touch()
     (reports / "renders.json").unlink()
     assert renders.update(tmp_path / "catalog", reports) == (0, 0, 1)
+
+
+def _decode(raw, integer=False):
+    h = (raw[..., 0].astype(np.uint16) << 8) | raw[..., 1]
+    return h if integer else h.view(np.float16).astype(float)
+
+
+def test_values_beside_the_map_pictures(tmp_path, monkeypatch):
+    from PIL import Image
+    folder, target = tmp_path / "cap", tmp_path / "out"
+    folder.mkdir()
+    chl = np.array([[0.05, 1.234, 29.0], [np.nan, 300.0, 2e6]])
+    with netCDF4.Dataset(folder / "a.L1C.nc", "w") as ds:
+        ds.createDimension("y", 2)
+        ds.createDimension("x", 3)
+        v = ds.createVariable("pixel_flags", "u1", ("y", "x"))
+        v.flag_masks, v.flag_meanings = np.array([1, 2, 4, 8], "u1"), "saturated corrupted land cloud"
+        v[:] = [[0, 4, 8], [12, 1, 0]]
+    with netCDF4.Dataset(folder / "a.L2B.BGC.polymer.nc", "w") as ds:
+        ds.createDimension("y", 2)
+        ds.createDimension("x", 3)
+        ds.createVariable("chla", "f4", ("y", "x"), fill_value=np.nan)[:] = chl
+    with netCDF4.Dataset(folder / "a.L2A.RRS.polymer.nc", "w") as ds:
+        ds.createDimension("y", 2)
+        ds.createDimension("x", 3)
+        v = ds.createVariable("polymer_flags", "u2", ("y", "x"))
+        v.flag_meanings = "LAND CLOUD_BASE L1_INVALID OUT_OF_BOUNDS EXCEPTION THICK_AEROSOL HIGH_AIR_MASS EXTERNAL_MASK CASE2 INCONSISTENCY ANOMALY_RWMOD_BLUE"
+        v.flag_masks = np.array([1, 2, 4, 16, 32, 64, 128, 512, 1024, 2048, 4096], "u2")
+        v[:] = [[0, 2, 1024], [3072, 1, 0]]
+    with netCDF4.Dataset(folder / "a.L2A.RRS.ocsmart.nc", "w") as ds:
+        ds.createDimension("y", 2)
+        ds.createDimension("x", 3)
+        ds.createVariable("ocsmart_l2_flags", "i2", ("y", "x"))[:] = [[0, 16, 64], [256, 1024, 1]]
+    index = np.array([[0, 1, 2, 3], [4, 5, -1, -1]])                    # the map: 2 x 4 cells, two outside the swath
+    monkeypatch.setattr(renders, "map_grid", lambda *a: index)
+    made = renders.make(folder, target, [("a.L1C.nc", "L1C", None, None, None), ("a.L2B.BGC.polymer.nc", "L2B", "BGC", "polymer", None),
+                                         ("a.L2A.RRS.polymer.nc", "L2A", "RRS", "polymer", None), ("a.L2A.RRS.ocsmart.nc", "L2A", "RRS", "ocsmart", None)])
+    assert made == ["chl_polymer", "flags", "q_ocsmart", "q_polymer"]
+    raw = np.asarray(Image.open(target / "f_chl_polymer_map.v.png"))
+    assert raw.shape == (2, 4, 4) and list(raw[..., 3].ravel()) == [255, 255, 255, 0, 255, 255, 0, 0]
+    got = _decode(raw).ravel()
+    np.testing.assert_allclose(got[[0, 1, 2, 4]], [0.05, 1.234, 29.0, 300.0], rtol=1e-3)
+    assert np.isinf(got[5])                                              # past half precision: infinite, said so in the browser
+    assert list(_decode(np.asarray(Image.open(target / "f_flags_map.v.png")), True).ravel()[:6]) == [0, 1, 2, 3, 4, 0]   # land 1, cloud 2, saturated 4
+    assert list(_decode(np.asarray(Image.open(target / "f_q_polymer_map.v.png")), True).ravel()[:6]) == [0, 2, 1024, 3072, 1, 0]
+    assert list(_decode(np.asarray(Image.open(target / "f_q_ocsmart_map.v.png")), True).ravel()[:6]) == [0, 16, 64, 256, 1024, 1]
+    legend = renders.legend()
+    assert legend["q_ocsmart"]["bits"][0] == ["invalid radiance", 1] and legend["flags"]["bits"] == [["land", 1], ["cloud", 2], ["saturated", 4], ["corrupted", 8]]
+    with netCDF4.Dataset(folder / "a.L2A.RRS.polymer.nc", "a") as ds:  # other bits than we know: no picture rather than a wrong one
+        ds["polymer_flags"].flag_meanings = "LAND CLOUD_BASE L1_INVALID OUT_OF_BOUNDS EXCEPTION THICK_AEROSOL HIGH_AIR_MASS EXTERNAL_MASK CASE2 INCONSISTENCY NEW_FLAG"
+    assert "q_polymer" not in renders.make(folder, target, [("a.L2A.RRS.polymer.nc", "L2A", "RRS", "polymer", None)])
+
+
+def test_statistics_for_the_filters():
+    values = np.array([[0.05, 0.1, 1.0, 1.0], [5.0, 30.0, 100.0, np.nan], [-1, 0, 2.0, 2.0]])
+    s = renders.summary("chl_yoc", values)                                # log scale 0.1..30: -1 and 0 are no value there
+    assert s["n"] == 9 and s["p50"] == 2.0 and sum(s["h"]) == 9 and len(s["h"]) == renders.BINS + 2
+    assert s["h"][0] == 1 and s["h"][-1] == 1 and s["h"][1] == 1 and s["h"][-2] == 1      # 0.05 below, 100 above, 0.1 and 30 the ends
+    e = renders.edges("chl_yoc")
+    assert len(e) == renders.BINS + 1 and e[0] == 0.1 and e[-1] == 30
+    assert renders.summary("rrs_443", np.full((2, 2), np.nan)) == {"n": 0}
+    f = renders.flag_summary("q_ocsmart", np.array([[0, 16, 64], [64, 1, 0]]))
+    assert f["n"] == 6 and f["f"]["cloud"] == 2 and f["f"]["land"] == 1 and f["f"]["invalid radiance"] == 1

@@ -109,7 +109,12 @@
   };
   GET.ratings = u => { const all = {}; for (const r of db.ratings) (all[r.capture] ||= []).push(r.stars);
     return { ratings: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, [Math.round(v.reduce((s, x) => s + x, 0) / v.length * 100) / 100, v.length]])), mine: u ? Object.fromEntries(db.ratings.filter(r => r.user === u.name).map(r => [r.capture, r.stars])) : {}, }; };
+  GET.hidden = u => ({ site: Object.fromEntries(Object.entries(db.site_hides).map(([k, v]) => [k, u?.role === "admin" ? v : { reason: v.reason, time: v.time }])), mine: u ? db.own_hides[u.name] || {} : {} });   // as portal/web/hides.py
   const POST = {
+    "hidden/set": (u, d) => { need(typeof d.hide === "boolean", "hide and everyone: true or false"); need(!d.everyone || u.role === "admin", "only admins hide captures for everyone");
+      const reason = String(d.reason || "").split(/\s+/).join(" ").trim().slice(0, 200), at = d.everyone ? db.site_hides : (db.own_hides[u.name] ||= {});
+      const was = at[d.capture];   // any admin changes a hide for everyone; who hid it stays
+      if (d.hide) at[d.capture] = d.everyone && was ? { ...was, reason, changed_by: u.name, changed: now() } : { reason, time: now(), ...(d.everyone ? { by: u.name } : {}) }; else delete at[d.capture]; return GET.hidden(u); },
     "ratings/set": (u, d) => { need(Number.isInteger(d.stars) && d.stars >= 0 && d.stars <= 5, "stars: 1 to 5, or 0 to take it back"); db.ratings = db.ratings.filter(r => !(r.user === u.name && r.capture === d.capture));
       if (d.stars) db.ratings.push({ user: u.name, capture: d.capture, stars: d.stars, note: String(d.note || "").trim().slice(0, 300), time: now() }); return rateOf(d.capture, u); },
     "requests/delete": (u, d) => { const r = request(d.id); need(u.role === "admin" || u.approves.includes(r.kind), "no such request of those you answer"); need(!["queued", "running"].includes(r.status), `it is ${r.status}: take it out of the queue or let it end first`); db.requests = db.requests.filter(x => x !== r); },
@@ -172,9 +177,10 @@
   }
   async function api(action, data) {
     await open(); tick(); const u = who();
+    if (!db.site_hides) { db.site_hides = await fetch("reports/hidden.json").then(r => r.ok ? r.json() : {}).then(x => x.site || {}).catch(() => ({})); db.own_hides = db.own_hides || {}; store(); }   // as hidden for everyone when the copy was made
     if (!data && action.startsWith("admin/log/")) { need(u?.role === "admin", "only admins"); return { text: "2026-12-01 12:00:00 INFO: an example of a log\n2026-12-01 12:00:09 INFO: done\n" }; }
     if (!data && action.startsWith("ratings/")) return clone(rateOf(decodeURIComponent(action.slice(8)), u));
-    if (!data) { need(GET[action], "not in the demo"); need(u || ["me", "sets", "ratings"].includes(action), "sign in first"); return clone(GET[action](u)); }
+    if (!data) { need(GET[action], "not in the demo"); need(u || ["me", "sets", "ratings", "hidden"].includes(action), "sign in first"); return clone(GET[action](u)); }
     if (["login", "join", "password"].includes(action)) throw new Refused("The demo has no passwords: choose who you are at the top.");
     if (action === "ask_account") { need(db.asking, "accounts cannot be asked for here"); const steps = ["viewer", "downloader", "member"], role = u ? steps[steps.indexOf(u.role) + 1] : steps[0]; need(role && (!u || steps.includes(u.role)), "your account may do that already"); need((data.reason || "").trim(), "please say what you want to do with it"); db.asks = db.asks.filter(a => !(u && a.name === u.name)); db.asks.push({ id: ++db.next, has: !!u, now: null, name: u ? u.name : data.name, role, full_name: data.full_name || "", affiliation: data.affiliation || "", contact_email: data.contact_email || "", reason: data.reason.trim(), created: now() }); tell(["demo-admin"], u ? `${u.name} asks to become ${role}` : `${data.full_name} asks for an account (${role})`, "#/admin/users"); store(); return { ok: true }; }
     need(u, "sign in first"); const f = POST[action]; need(f || action.startsWith("admin/"), "not in the demo");

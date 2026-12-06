@@ -15,6 +15,7 @@ machine needs ``--behind-https``: passwords and sessions must not cross a networ
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import mimetypes
 import os
@@ -29,17 +30,21 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from portal.web.accounts import PERMISSIONS, PRESETS, AccountError, Accounts, check_request, level
+from portal.web.accounts import CAPTURE, PERMISSIONS, PRESETS, AccountError, Accounts, check_request, level
 from portal.web.own_places import OwnPlaces
+from portal.web.hides import Hides
 from portal.web.ratings import Ratings
+from portal.web.featured import Featured
+from portal.web.popular import Popular
 from portal.web.usage import KINDS, SETTINGS, OverAllocation, Usage
 from portal.common import config, security
 from portal.web import logs
-from portal.web.admin import Jobs, system
+from portal.web.admin import Jobs, queue_info, system
 from portal.common.previews import preview
 from portal.common.catalog import catalog_datasets, footprints, load_json
 from portal.common.paths import MARKER, report_dir
 from portal.web.runs import Runs
+from portal.web.setup import check_priority
 
 SITE = config.CODE / "site"
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
@@ -176,6 +181,27 @@ class Handler(SimpleHTTPRequestHandler):
             mine = self.ratings.mine(user) if user else {}
             self.send_json({"ratings": self.ratings.summary(gone), "mine": {k: v for k, v in mine.items() if k not in gone}}, body)
             return
+        if parts == ["api", "featured"]:                                 # the front page's featured captures, in order
+            user = self.user()
+            if self.require_login and not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+            else:
+                self.send_json({"featured": self.featured.list(user, self.gone_for(user)), "may": bool(user and user.get("role") in ("admin", "member"))}, body)
+            return
+        if parts == ["api", "popular"]:                                  # the front page's Popular: counts only, never who
+            user = self.user()
+            if self.require_login and not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+            else:
+                self.send_json({"popular": self.popular.list(self.gone_for(user))}, body)
+            return
+        if parts == ["api", "hidden"]:                                   # captures hidden as bad quality: for everyone, and one's own
+            user = self.user()
+            if self.require_login and not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+            else:
+                self.send_json(self.hides.lists(user, self.gone_for(user)), body)
+            return
         if parts == ["api", "places"]:
             user = self.user()
             if not user:
@@ -195,6 +221,24 @@ class Handler(SimpleHTTPRequestHandler):
             user = self.user()
             blocked = self.require_login and not user
             self.send_json({"error": "sign in first"} if blocked else self.accounts.sets(user), body, 401 if blocked else 200)
+            return
+        if parts == ["api", "queue"]:                                    # the queue's state, for who manages it
+            user = self.user()
+            allowed = bool(user and "queue" in user["permissions"])
+            self.send_json(queue_info(self.root) if allowed else {"error": "managing the queue needs the permission queue" if user else "sign in first"}, body, 200 if allowed else 403 if user else 401)
+            return
+        if parts == ["api", "setup"]:                                    # the Processing setup's options (hypso-workflow)
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            try:
+                options = self.runs.setup.options()
+            except AccountError as error:
+                self.send_json({"error": str(error)}, body, 503)
+                return
+            perms = user["permissions"]
+            self.send_json({"options": options, "may": {"save": user["role"] == "admin", **{k: k in perms for k in ("urgent", "reprocess", "experimental", "request", "process")}}}, body)
             return
         if parts == ["api", "decide"]:
             user = self.user()
@@ -257,6 +301,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": str(error)}, body, 402)
             return
         start, end, status = 0, size - 1, 200
+        if not metered and not self.headers.get("Range"):           # the site's own files, catalog, reports, pictures: cached, compressed
+            self.send_cached(path, parts, body)
+            return
         match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
         if match and (match[1] or match[2]):                       # downloads can go on after an interruption
             start = int(match[1]) if match[1] else max(0, size - int(match[2]))
@@ -391,7 +438,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set", "hidden/set", "featured/set", "featured/order", "setup/check", "setup/save", "requests/priority", "queue"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -407,7 +454,43 @@ class Handler(SimpleHTTPRequestHandler):
                     raise AccountError("one capture")
                 self.send_json({"key": a.download_key(user, data["items"])}, True)
             elif action == "requests":
-                self.send_json({"id": a.add_request(user, data.get("kind"), data.get("data"), known_captures(self.reports))}, True)
+                wanted = self.with_setup(user, data.get("data")) if data.get("kind") == "processing" else data.get("data")
+                self.send_json({"id": a.add_request(user, data.get("kind"), wanted, known_captures(self.reports))}, True)
+            elif action == "setup/check":                             # a profile checked; with captures: those processed with it already
+                out = self.runs.setup.check(data.get("text"))
+                names = data.get("captures")
+                if out.get("ok") and isinstance(names, list) and names:
+                    if len(names) > 500 or not all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in names):
+                        raise AccountError("1 to 500 captures")
+                    todo = self.runs.setup.todo(data["text"], [c.split()[0] for c in names])
+                    out["processed"] = [c for c in names if not todo.get(c.split()[0])]
+                self.send_json(out, True)
+            elif action == "queue":                                   # hypso-prod's queue: pause, stop, resume, clear a job
+                if "queue" not in user["permissions"]:
+                    raise AccountError("managing the queue needs the permission queue")
+                self.runs.queue_control(word("action"), data.get("job"))
+                a.note(user["name"], "queue " + word("action"), str(data.get("job") or ""))
+                told = {"pause": "the processing queue was paused: what runs now finishes, what waits starts when the queue is resumed",
+                        "stop": "the processing queue was stopped: it goes on from where it stopped when the queue is resumed",
+                        "resume": "the processing queue goes on again"}.get(word("action"))
+                if told:                                          # the people whose processing waits or runs in it
+                    a.tell_requests(self.runs.in_queue(), f"{told} (by {user['name']})")
+                self.send_json({"ok": True}, True)
+            elif action == "setup/save":
+                if user["role"] != "admin":
+                    raise AccountError("only admins save profiles")
+                self.runs.setup.save(data.get("name"), data.get("text"), data.get("about", ""), user["name"])
+                a.note(user["name"], "save profile", str(data.get("name")))
+                self.send_json({"ok": True}, True)
+            elif action == "requests/priority":                       # who starts it (approvers, admins): also while it waits in the queue
+                request = a.request(data.get("id"))
+                decides = user["role"] == "admin" or ("processing" in user["approves"] and request["user"] != user["name"])
+                if request["kind"] != "processing" or not (a.may_start(user, request) or decides) or request["status"] not in ("new", "accepted", "failed", "queued"):
+                    raise AccountError("you may not do this")
+                priority = check_priority(user, data.get("priority"))
+                a.set_priority(request["id"], priority, user["name"])
+                self.runs.set_priority(request["id"], priority)
+                self.send_json({"ok": True}, True)
             elif action == "seen":
                 a.seen(user)
                 self.send_json({"ok": True}, True)
@@ -440,6 +523,19 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "ratings/set":
                 self.ratings.rate(user, data.get("capture"), data.get("stars"), data.get("note", ""), self.capture_names() - self.gone_for(user))
                 self.send_json(self.ratings.of(data["capture"], user), True)
+            elif action == "hidden/set":
+                everyone = data.get("everyone", False)
+                self.hides.set(user, data.get("capture"), data.get("hide"), everyone, data.get("reason", ""), self.capture_names() - self.gone_for(user))
+                if everyone is True:
+                    a.note(user["name"], "hide for everyone" if data.get("hide") is True else "show again for everyone", f"{data.get('capture')}: {data.get('reason', '')}".rstrip(": "))
+                self.send_json(self.hides.lists(user, self.gone_for(user)), True)
+            elif action in ("featured/set", "featured/order"):
+                if action == "featured/set":
+                    self.featured.set(user, data.get("capture"), data.get("on"), data.get("note", ""), self.capture_names() - self.gone_for(user))
+                    a.note(user["name"], "feature" if data.get("on") is True else "unfeature", str(data.get("capture")))
+                else:
+                    self.featured.order(user, data.get("captures"))
+                self.send_json({"featured": self.featured.list(user, self.gone_for(user)), "may": True}, True)
             elif action == "favourites/set":
                 known = self.capture_names() - self.gone_for(user)
                 names = [c for c in data.get("captures", []) if c in known] if isinstance(data.get("captures"), list) else data.get("captures")
@@ -462,12 +558,12 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "requests/cancel":
                 if not a.may_start(user, a.request(data.get("id"))):
                     raise AccountError("you may not do this")
-                self.runs.cancel(data["id"])
+                self.runs.cancel(data["id"], user["name"])
                 a.note(user["name"], "cancel", str(data["id"]))
                 self.runs.follow()
                 self.send_json({"ok": True}, True)
             elif action == "requests/edit":
-                a.edit_request(user, data.get("id"), data.get("data"), known_captures(self.reports))
+                a.edit_request(user, data.get("id"), self.with_setup(user, data.get("data"), a.request(data.get("id"))), known_captures(self.reports))
                 self.send_json({"ok": True}, True)
             elif action == "requests/withdraw":
                 a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
@@ -523,6 +619,35 @@ class Handler(SimpleHTTPRequestHandler):
         self.usage.charge_process(request["user"], units, captures, f"request {request['id']}", user["name"])
         self.accounts.note(user["name"], f"start {mode}" + (" over the allocation" if forced else ""), str(number))
 
+    def with_setup(self, user: dict, data, before: dict | None = None):
+        """A processing request's setup checked (hypso-workflow): its methods and masking taken from it, the priority allowed
+        to this person (urgent: kept when it was urgent before), and no capture asked for that has all its results already."""
+        if not isinstance(data, dict):
+            return data
+        setup = self.runs.setup
+        out = dict(data)
+        if (before or {}).get("data", {}).get("priority") != "urgent" or out.get("priority") != "urgent":
+            check_priority(user, out.get("priority"))
+        if out.get("setup") is not None or out.get("profile") is not None:
+            if out.get("setup") is not None and out.get("profile") is not None:
+                raise AccountError("a processing setup or a profile, not both")
+            text = out["setup"] if out.get("setup") is not None else setup.profile_text(out["profile"])
+            checked = setup.check(text)
+            if not checked.get("ok"):
+                raise AccountError(f"the processing setup: {checked.get('error')}")
+            methods = checked["settings"]["methods"]
+            out["methods"] = sorted({m["method"] for m in methods})
+            out["mask"] = all(m["masked"] for m in methods)
+        captures = out.get("captures")
+        if setup.available() and isinstance(captures, list) and captures and all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in captures):
+            _, text = setup.profile_of({**out, "methods": out.get("methods") or []})
+            todo = setup.todo(text, [c.split()[0] for c in captures])
+            done = [c.split()[0] for c in captures if not todo.get(c.split()[0])]
+            if done:
+                raise AccountError(f"{len(done)} of the captures have all the results of this setup already ({', '.join(done[:3])}"
+                                   f"{' ...' if len(done) > 3 else ''}): leave them out. Results are never made again with the same settings")
+        return out
+
     def process_directly(self, user: dict, data: dict) -> dict:
         """Permission process: the captures are processed at once, as a request done by their person. Over their allocation it
         becomes an ordinary request for who approves (then a reason is needed)."""
@@ -534,9 +659,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not isinstance(wanted, dict):
             raise AccountError("not a request")
         known = known_captures(self.reports)
+        wanted = self.with_setup(user, wanted)
         clean = check_request("processing", {**wanted, "reason": "-"}, known)      # checked here for the units; the reason is optional
-        if not clean["mask"]:
-            raise AccountError("unmasked processing needs a profile of its own: send a request")
         units, _ = self.runs.units({"data": clean})
         try:
             self.usage.check_process(user, units)
@@ -565,12 +689,52 @@ class Handler(SimpleHTTPRequestHandler):
         """{capture: footprint} of what this person sees in the catalog now."""
         return dict(footprints(self.catalog))
 
+    def gzip_ok(self) -> bool:
+        return "gzip" in self.headers.get("Accept-Encoding", "").lower()
+
+    def send_cached(self, path: Path, parts: list, body: bool) -> None:
+        """A file that is not a metered download: with an ETag (an unchanged file costs a 304), and gzip-compressed for text
+        (JSON, scripts, styles, pages) when the browser takes it; the compressed copy is kept until the file changes."""
+        st = path.stat()
+        zipped = path.suffix in COMPRESS and st.st_size >= 1024 and self.gzip_ok()
+        tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}{"-gz" if zipped else ""}"'
+        cache = "max-age=3600" if "vendor" in parts or path.suffix in (".webp", ".png") else "no-cache"
+        if tag in [x.strip() for x in self.headers.get("If-None-Match", "").split(",")]:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return
+        data = gzipped(path, st) if zipped else None
+        self.send_response(200)
+        self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        self.send_header("Content-Length", str(len(data) if data is not None else st.st_size))
+        if data is not None:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        if not body:
+            return
+        if data is not None:
+            self.wfile.write(data)
+            return
+        with open(path, "rb") as f:
+            while block := f.read(1 << 20):
+                self.wfile.write(block)
+
     def send_json(self, value, body: bool, status: int = 200, cookie: str | None = None):
         data = json.dumps(value).encode()
         self.send_response(status)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", "application/json")
+        if len(data) >= 2048 and self.gzip_ok():                   # the larger answers (decide, logs, available reports)
+            data = gzip.compress(data, 5)
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
@@ -594,6 +758,28 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+COMPRESS = {".json", ".js", ".css", ".html", ".svg", ".txt", ".geojson", ".csv"}
+_ZIPPED: dict = {}                                                   # (path, mtime, size) -> gzip bytes
+_ZIPPED_LOCK = threading.Lock()
+_ZIPPED_MAX = 256 << 20                                              # all copies together at most
+
+
+def gzipped(path: Path, st) -> bytes:
+    """The file gzip-compressed, made once per version of it (two requests at once may both make it: harmless)."""
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    with _ZIPPED_LOCK:
+        data = _ZIPPED.get(key)
+    if data is None:
+        data = gzip.compress(path.read_bytes(), 6, mtime=0)
+        with _ZIPPED_LOCK:
+            for old in [k for k in _ZIPPED if k[0] == key[0]]:      # the file's older versions
+                del _ZIPPED[old]
+            while _ZIPPED and sum(len(v) for v in _ZIPPED.values()) + len(data) > _ZIPPED_MAX:
+                del _ZIPPED[next(iter(_ZIPPED))]                     # the oldest first
+            _ZIPPED[key] = data
+    return data
+
+
 def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path | None = None,
                 accounts: Path | None = None, require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order") -> ThreadingHTTPServer:
     catalog, reports = Path(catalog).expanduser(), Path(reports or config.reports()).expanduser()
@@ -601,10 +787,10 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     root = reports.parent
     tree = tree or config.tree()
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
-    usage, places, ratings = Usage(people), OwnPlaces(people), Ratings(people)
+    usage, places, ratings, hides, featured, popular = Usage(people), OwnPlaces(people), Ratings(people), Hides(people), Featured(people), Popular(people)
     jobs.setting = people.option                                       # how often and how fast the capture servers are asked
     handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people, usage),
-                   "accounts": people, "usage": usage, "places": places, "ratings": ratings, "require_login": require_login, "secure": secure, "visitors": visitors})
+                   "accounts": people, "usage": usage, "places": places, "ratings": ratings, "hides": hides, "featured": featured, "popular": popular, "require_login": require_login, "secure": secure, "visitors": visitors})
     return ThreadingHTTPServer((host, port), handler)
 
 

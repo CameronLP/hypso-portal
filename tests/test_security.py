@@ -16,6 +16,8 @@ def test_tiles_match_the_base_maps():
     hosts |= {f"{k}.{rest}" for letters, rest in re.findall(r'\[((?:"[a-z]",? ?)+)\]\.map\(k => `https://\$\{k\}\.([a-z.\-]+)/', bases)
               for k in re.findall(r'"([a-z])"', letters)}
     assert {h.removeprefix("https://") for h in security.TILES} == hosts
+    dem = re.search(r'const DEM_TILES = "https://([a-z0-9.\-]+)/', js).group(1)
+    assert {h.removeprefix("https://") for h in security.DEM} == {dem}
 
 
 def test_no_inline_scripts():

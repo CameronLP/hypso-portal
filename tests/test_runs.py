@@ -11,7 +11,7 @@ from portal.web.accounts import AccountError, Accounts
 from portal.web.runs import Runs
 from portal.web.usage import Usage
 
-ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2", "oslo_2025-03-05T10-38-05Z HYPSO-1"], "methods": ["dps"], "reason": "x"}
+ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2", "oslo_2025-03-05T10-38-05Z HYPSO-1"], "methods": ["dps", "machi", "ocsmart"], "reason": "x"}
 
 
 @pytest.fixture
@@ -107,7 +107,7 @@ def test_now_has_limits(made, monkeypatch):
     with pytest.raises(AccountError, match="memory"):
         runs.start(r, "now")
     monkeypatch.setattr(module, "free_gb", lambda: 40)
-    for bad in ({**r, "kind": "target"}, {**r, "data": {**ASK, "mask": False}}, {**r, "data": {**ASK, "captures": ["x; rm -rf / HYPSO-2"]}}, {**r, "data": {**ASK, "captures": ["a_1 HYPSO-2"] * 11}}):
+    for bad in ({**r, "kind": "target"}, {**r, "data": {**ASK, "captures": ["x; rm -rf / HYPSO-2"]}}, {**r, "data": {**ASK, "captures": ["a_1 HYPSO-2"] * 11}}):
         with pytest.raises(AccountError):
             runs.start(bad, "now")
     assert not (root / "requests/7/state").exists()
@@ -172,7 +172,7 @@ def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
     threading.Thread(target=s.serve_forever, daemon=True).start()
     session = {n: accounts.login(n, "a long password") for n in ("ann", "pat", "boss")}
     post = lambda n, action, data: (lambda r: (r[0], json.loads(r[1])))(call(s, "POST", "/api/" + action, data, session[n]))  # noqa: E731
-    want = {"captures": ASK["captures"], "methods": ["dps"], "mask": True}
+    want = {"captures": ASK["captures"], "methods": ["dps", "machi", "ocsmart"], "mask": True}
     assert post("ann", "process", {"data": want}) == (400, {"error": "your account cannot process directly: send a request"})
     accounts.set_permissions("ann", accounts.permissions("ann") | {"process"})
     status, out = post("ann", "process", {"data": want, "mode": "queue"})
@@ -216,3 +216,49 @@ def test_the_server_only_writes_a_job(made):
     runs.start(request, "now")
     assert not (root / "run_request.sh.called").exists()                     # nothing started by the server
     assert [j for _, j in outbox.waiting(root)][0]["kind"] == "request" and called(root, "run_request.sh") == [str(r)]
+
+
+def test_told_when_taken_out_or_cleared(made):
+    runs, accounts, who, root = made
+    usage = Usage(accounts)
+    runs.usage = usage
+    inbox = lambda: [m["text"] for m in accounts.inbox(who("ann"))]  # noqa: E731
+    numbers = []
+    for _ in range(2):
+        r = accounts.add_request(who("ann"), "processing", ASK)
+        accounts.decide(who("pat"), r, True, "")
+        request, _ = accounts.claim_start(who("boss"), r, "queue")
+        usage.charge_process("ann", *runs.units(request), f"request {r}", "boss")
+        runs.start(request, "queue")
+        numbers.append(r)
+    first, second = numbers
+    assert sorted(runs.in_queue()) == sorted(numbers)
+    runs.cancel(first, "boss")
+    runs.follow()
+    assert any(f"Your request {first}" in t and "taken out of the queue by boss" in t for t in inbox())
+    for job in (root / "queue").glob(f"*_request-{second}.job"):     # queue.sh clear
+        job.unlink()
+    assert not runs.cleared(second)                                 # not yet: it may just be being queued
+    old = time.time() - 120
+    os.utime(root / f"requests/{second}/state", (old, old))
+    assert runs.cleared(second)
+    runs.follow()
+    assert accounts.request(second)["status"] == "accepted" and runs.state(second) == "cancelled"
+    assert any(f"Your request {second}" in t and "cleared from the processing queue" in t for t in inbox())
+    assert usage.used("ann", 0)["units"] == 0                       # both given back
+
+
+def test_told_about_the_queue(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    accounts.run_status(r, "queued", "")
+    assert runs.in_queue() == [r]
+    (runs.folder(r) / "mode").write_text("now")                     # run beside the queue: not concerned
+    assert runs.in_queue() == []
+    (runs.folder(r) / "mode").write_text("queue")
+    accounts.tell_requests(runs.in_queue(), "the processing queue was paused (by boss)")
+    assert any(f"Your request {r}" in m["text"] and "paused (by boss)" in m["text"] for m in accounts.inbox(who("ann")))
+    accounts.tell_requests([], "nothing")                            # none: no error

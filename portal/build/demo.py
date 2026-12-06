@@ -17,6 +17,9 @@ from pathlib import Path
 from portal.common.paths import MARKER, PAGE, report_dir      # MARKER: finished; it names the source files, so it is not copied
 from portal.common import config, security
 from portal.build.webp import figure_names, save_webp
+from portal.web.hides import site_hides
+from portal.web.featured import featured_list
+from portal.web.popular import popular_list
 
 DEMO = config.CODE / "demo/demo.js"
 SITE = config.CODE / "site"
@@ -71,7 +74,7 @@ requests or downloads. Open index.html through a web server (not by double-click
 """
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False) -> dict:
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None) -> dict:
     shutil.copytree(SITE, out)
     index = (out / "index.html").read_text()
     script = '<script src="app.js" type="module"></script>'
@@ -126,6 +129,9 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     outlines["features"] = [f for f in outlines["features"] if (f.get("properties") or {}).get("name", f.get("id")) in names]
     write(out / "catalog/footprints.json", outlines)
     write(out / "reports/available.json", made)
+    write(out / "reports/hidden.json", {"site": {k: v for k, v in (hidden or {}).items() if k in names}})   # hidden as bad quality by an admin, as in the portal
+    write(out / "reports/featured.json", {"featured": [f for f in (featured or []) if f["capture"] in names]})   # the front page's featured ones
+    write(out / "reports/popular.json", {"popular": [f for f in (popular or []) if f["capture"] in names]})     # and its Popular, as it was when made
     for name in ("places", "sites", "facts", "swaths", "renders", "provenance"):
         if not (reports / f"{name}.json").is_file():
             continue
@@ -164,12 +170,13 @@ def main() -> None:
     parser.add_argument("--zip", action="store_true", help="also OUT.zip")
     parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")
     parser.add_argument("--newest", type=int, default=0, metavar="N", help="only the N newest processed captures (default: all)")
+    parser.add_argument("--accounts", type=Path, default=config.accounts(), help="the portal's accounts: only the captures hidden for everyone (and why) are taken from it")
     parser.add_argument("--unprocessed", action="store_true", help="also the captures not processed yet, as the portal lists them (without pictures)")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
     if out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed)
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts))
     found = leaks(out)
     if found:
         sys.exit("private information in the copy, do not publish it:\n" + "\n".join(found))

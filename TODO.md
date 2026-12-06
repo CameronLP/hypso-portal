@@ -12,7 +12,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 2. **HYPSO location on the maps**, maybe on a page of its own: where HYPSO-1 and HYPSO-2 are now (position, ground track
    before and after, day and night side), updated live from current TLEs. On a capture's map: the satellite's position at the
    capture time, its ground track and the line of sight to the target, from the TLE of item 1. Check against the positions in
-   the captures' own files. Same as item 10 of hypso-prod's `PLAN.md`.
+   the captures' own files. Same as item 10 of hypso-prod's `PLAN.md`. Live part done 2026-12-06 (HYPSO-1 re-entered 2026-11-02, so
+   HYPSO-2 only): Explore's HYPSO now layer (2D/3D, track times on hover), the front page's HYPSO Status, `#/hypso/<name>` (orbit
+   elements, TLE download). Open: the position at the capture time on a capture's map (needs item 1).
 
 3. **Requests**: batches from a dataset and from a search; splitting large batches; unmasked processing (needs a profile); only the
    methods asked for; notices by e-mail (now: inbox; needs a mail server).
@@ -396,7 +398,8 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
   City lights on the night side: NASA Black Marble (VIIRS 2016) from GIBS, shown once the sun is about 3° down.
 - [ ] 112. Satellite view, more realistic: real orbits from TLEs (HYPSO-1 and HYPSO-2; CelesTrak now, Space-Track for the past, so
   stored with the portal's data rather than fetched live) propagated with SGP4 (satellite.js), so tracks, times and noon crossings are
-  the satellites' own.
+  the satellites' own. Live part done 2026-12-06: "With HYPSO-2 now" flies the real orbit in real time (CelesTrak via
+  `portal.build.tle`, propagated in `orbitOf`, SGP4's secular terms, not satellite.js). Open: past orbits (Space-Track).
 - [x] 113. Satellite view, HYPSO's own pointing: a slew manoeuvre, as in HYPSO's concept of operations. It begins slightly before the
   start of the capture looking a little ahead (6°, SLEW in app.js), pitches back as it flies over, and ends slightly after its end looking
   a little back; the scan line goes over the capture slower than the satellite. The model's long axis points at the scan line as seen,
@@ -412,6 +415,13 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
   Done 2026-12-04 (fitted version; the TLE part stays with 112). Also: the view of the imager is a fan fixed to the satellite, out
   of the lens along its slit (wing to wing), as wide as the capture seen straight down; the swath line is where it meets the ground,
   and while imaging the satellite yaws so its slit lies along the capture's scan line. It turns in about 2 s of its own time.
+- [ ] 119. **DEM, self-hosted**: the terrain and hillshade (View, Terrain, and the Terrain menu of the other maps; off by default; the "Copernicus GLO-30" choice of its Heights menu is there, greyed out, to be switched on with this; done 2026-12-06 with AWS Terrain Tiles,
+  Terrarium) from our own tiles made from Copernicus GLO-30 (land) and a bathymetry (GEBCO), so no third party sees the visitors'
+  addresses and the land is better. Terrarium PNG, 256 px, the same layout: only `DEM_TILES` and `DEM_CREDIT` in `site/app.js` (and `DEM` in `portal/common/security.py`, or none when same-origin)
+  change, and the AWS line goes from the privacy page. Size: a few GB to zoom 8 or 9, much more for full detail; maybe full
+  detail only over the places with captures.
+- [ ] 120. `python -m portal.build.tle` in `refresh.sh` (hypso_prod): it was running when the builder came (2026-12-06), so
+  `reports/tle.json` is only made by hand until then; the site uses elements up to 30 days old.
 
 ## Public repository
 

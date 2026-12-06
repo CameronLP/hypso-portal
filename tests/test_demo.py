@@ -32,7 +32,8 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
     (out / "reports/facts.json").write_text('{"x": "/home/someone/data"}')
     assert leaks(out)
     view = tmp_path / "view"                                            # only for looking: no simulated accounts, nothing to ask for
-    build(view, catalog, reports, 5, view_only=True)
+    build(view, catalog, reports, 5, view_only=True, hidden={"venice_1": {"reason": "striping", "time": 1}, "secret_2": {"reason": "x", "time": 1}})
+    assert json.loads((view / "reports/hidden.json").read_text()) == {"site": {"venice_1": {"reason": "striping", "time": 1}}}   # hidden for everyone, only those copied
     index = (view / "index.html").read_text()
     assert '<meta name="hypso-view"' in index and "Content-Security-Policy" in index and "demo.js" not in index and not (view / "demo.js").exists() and not (view / "reports/server_captures.json").exists()
     assert "view-only" in (view / "README.txt").read_text() and leaks(view) == []

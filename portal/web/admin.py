@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -172,6 +173,40 @@ class Jobs:
                 for n, t in {"all": "Rescan everything (all below except pages, rebuild and the places from the servers)", **TITLES}.items()]
 
 
+def queue_state(root: Path) -> dict:
+    """hypso-prod's queue (queue.sh): running (its lock is held), paused (since when, by whom), the job it is at."""
+    q = root / "queue"
+    try:
+        paused = (q / "paused").read_text().strip()
+    except OSError:
+        paused = ""
+    running = False                       # from queue/.running (host, process group), never its lock: a test of the lock could
+    try:                                  # keep a queue.sh run starting that moment from working
+        host, group = (q / ".running").read_text().split()[:2]
+        if host == socket.gethostname().split(".")[0] or host == socket.gethostname():
+            os.kill(int(group), 0)
+            running = True
+    except (OSError, ValueError):
+        pass
+    try:
+        current = (q / ".current").read_text().strip() if running else ""
+    except OSError:
+        current = ""
+    return {"queue_running": running, "queue_paused": paused, "queue_current": current}
+
+
+def queue_info(root: Path) -> dict:
+    """The queue's state and its jobs: {queue: [what], jobs: [{file, what}], queue_running, queue_paused, queue_current}."""
+    jobs = []
+    for job in sorted((root / "queue").glob("*.job")):
+        try:
+            lines = job.read_text().splitlines()
+        except OSError:                                  # taken up meanwhile
+            continue
+        jobs.append({"file": job.name, "what": " ".join(x for x in lines if x and x != "0")})
+    return {"queue": [j["what"] for j in jobs], "jobs": jobs, **queue_state(root)}
+
+
 def system(root: Path, catalog: Path, reports: Path) -> dict:
     """A picture of the processing and of the website; only reading."""
     beat = outbox.heartbeat(root)
@@ -179,9 +214,7 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
     try:
         out["disk_tb"] = round(shutil.disk_usage(root).free / 1e12, 1)
         out["pages"] = sum(1 for _ in reports.glob("*/*/report.json"))
-        for job in sorted((root / "queue").glob("*.job")):
-            lines = job.read_text().splitlines()
-            out["queue"].append(" ".join(x for x in lines if x and x != "0"))
+        out.update(queue_info(root))
         for status in sorted((root / "datasets").glob("*/run.status")):
             out["datasets"][status.parent.name] = status.read_text().splitlines()[-4:]
         data = json.loads((catalog / "captures.json").read_text())

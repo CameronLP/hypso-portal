@@ -704,12 +704,13 @@ function padControl(map) {
 }
 // a button on the map (top left: the small maps hide the top right) that brings the capture back after panning or zooming away; it stands out
 // while the capture is out of sight
-function centreButton(map, b) {
+function centreButton(map, b, where = "top-left") {   // b: the bounds, or a function that gives them (the front page: the capture shown now)
+  const get = typeof b === "function" ? b : () => b;
   const box = document.createElement("div"); box.className = "maplibregl-ctrl maplibregl-ctrl-group centrectl";
   box.innerHTML = `<button type="button" title="Centre on the capture" aria-label="Centre on the capture"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7.5"/></svg></button>`;
-  box.firstChild.onclick = () => map.fitBounds(b, { padding: 50, maxZoom: 9, duration: 800 });
-  map.addControl({ onAdd: () => box, onRemove: () => box.remove() }, "top-left");
-  const away = () => { const v = map.getBounds(), c = b.getCenter(); box.classList.toggle("lost", !v.contains(c)); };
+  box.firstChild.onclick = () => { const x = get(); if (x) map.fitBounds(x, { padding: 50, maxZoom: 9, duration: 800 }); };
+  map.addControl({ onAdd: () => box, onRemove: () => box.remove() }, where);
+  const away = () => { const x = get(); if (x) box.classList.toggle("lost", !map.getBounds().contains(x.getCenter())); };
   map.on("moveend", away); away();
 }
 function wireWide(holder, map, refit) {
@@ -1145,7 +1146,7 @@ function wireGoto(box, map) {
   const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.matches("details") && d.open && e.target.isConnected && !d.contains(e.target) && !map.placing && !d.closest(".sidepane") && !e.target.closest(".minebar, .vtx")) d.open = false; }; document.addEventListener("click", out);
 }
 document.addEventListener("click", e => { for (const d of document.querySelectorAll("details.barmenu[open]")) if (!d.contains(e.target)) d.open = false; });
-document.addEventListener("toggle", e => { const d = e.target; if (d.matches?.("details.barmenu, .lbar details.gotomenu") && d.open) d.closest(".lbar").querySelectorAll("details.barmenu[open], details.gotomenu[open]").forEach(x => { if (x !== d) x.open = false; }); }, true);
+document.addEventListener("toggle", e => { const d = e.target; if (d.matches?.("details.barmenu, .lbar details.gotomenu") && d.open) d.closest(".lbar").querySelectorAll("details.barmenu[open], details.gotomenu[open]").forEach(x => { if (x !== d && !x.contains(d)) x.open = false; }); }, true);   /* a menu inside another (Map options) leaves its parent open */
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".viewshow", box) || $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
   d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save(EXTRAS.hidden, !i.checked); outlines && outlines(); } else { save(EXTRAS.key, { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(m => m.showPad?.()); maps.forEach(showColours); maps.forEach(showSpace); maps.forEach(showNight); maps.forEach(starsFor); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts" || k === "heat" || k === "marksAway") dotsOn && dotsOn(); if (k === "noOverlap") maps.forEach(m => m.rgb && m.rgb.refocus()); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
@@ -2815,7 +2816,8 @@ async function overview(el, c, dataset, made, from, base) {
     ${quickFacts(c)}
     ${made || !c.processed ? "" : "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>"}${previews(c, dataset, made, from, base)}`;
   { const L = $(".capture .latest"), bar = $(".lbar", L), sel = $(".lselects", bar), row = document.createElement("div"), mt = document.createElement("span"), pt = document.createElement("span");   // one layout for both: Map | Picture, the product, Wide; under it the tools of the one shown
-    row.className = "lbar lrow2"; mt.className = "maptools"; pt.className = "pictools"; bar.after(row); bar.prepend($(".ovmode", sel), $("#product", sel)); mt.append(...sel.childNodes, ...[$(".showmenu", bar), $(".gotomenu", bar)].filter(Boolean)); row.append(mt, pt); sel.remove(); }
+    row.className = "lbar lrow2"; mt.className = "maptools"; pt.className = "pictools"; bar.after(row); bar.prepend($(".ovmode", sel), $("#product", sel)); const opts = document.createElement("details"); opts.className = "barmenu optmenu"; opts.innerHTML = `<summary>Map options</summary><div class="optsecs"></div>`;   /* the map's five menus in one: the base map and recentring are buttons on the map */
+    $(".optsecs", opts).append(...[$(".showmenu", bar), $(".gotomenu", bar)].filter(Boolean)); mt.append(...sel.childNodes, opts); row.append(mt, pt); sel.remove(); }
   { const b = $("#aboutcsv"); if (b) b.onclick = () => aboutCsv(c); }
   if (c.lon == null) { $(".latest").hidden = true; return; }
   const map = makeMap($(".map"), { day: true }); await ready(map); if (!document.body.contains(map.getContainer())) return;
@@ -4887,7 +4889,7 @@ async function frontMap(every, changed) {
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (over) wait(); }; document.addEventListener("visibilitychange", hide);
   gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
   await ready(map); if (!document.body.contains(box)) return;
-  for (const l of ["cluster", "cluster-count", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 }), () => map); wireGoto(box, map); showSites(map); wireBase(map);
+  for (const l of ["cluster", "cluster-count", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 }), () => map); wireGoto(box, map); showSites(map); wireBase(map); centreButton(map, () => list[at] && bounds([list[at]]), "top-right");
   showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 });
   const use = k => { over.reset(); over.picture = k === "l1c" ? null : c => pictureUrl(c, k); showLegend($(".maplegend", box), k); };
   const sel = $("#lproduct"); sel.innerHTML = productOptions(key, every); sel.onchange = () => { key = sel.value; try { localStorage.setItem("hypso.product", JSON.stringify(key)); } catch { /* */ } const now = list[at]; list = having(key); at = Math.max(0, list.indexOf(now)); showOn(map, list); use(key); show(true); if (changed) changed(); };

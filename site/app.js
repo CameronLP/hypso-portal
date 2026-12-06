@@ -382,7 +382,21 @@ function setBase(map, key) {
 }
 const baseStart = () => BASES[read("base", "plain")] ? read("base", "plain") : "plain";
 const baseControl = () => `<select id="base" aria-label="Base map">${Object.entries(BASES).map(([k, b]) => `<option value="${k}" ${k === baseStart() ? "selected" : ""}>${b.title}</option>`).join("")}</select>`;
-function wireBase(map) { setBase(map, baseStart()); $("#base").onchange = e => { setBase(map, e.target.value); try { localStorage.setItem("hypso.base", JSON.stringify(e.target.value)); } catch { /* */ } }; }
+function chooseBase(map, key) { setBase(map, key); try { localStorage.setItem("hypso.base", JSON.stringify(key)); } catch { /* */ } for (const s of document.querySelectorAll("select#base")) s.value = key; }
+function wireBase(map) { setBase(map, baseStart()); $("#base").onchange = e => chooseBase(map, e.target.value); baseButton(map); }
+// the base maps also from a button on the map itself (under the zoom buttons), as on most map sites; the same choice as View, Map
+function baseButton(map) {
+  if (map.baseBox) return;
+  const box = map.baseBox = document.createElement("div"); box.className = "maplibregl-ctrl maplibregl-ctrl-group basectl";
+  box.innerHTML = `<button type="button" title="Base map" aria-label="Base map" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg></button><div class="basepick" role="menu" hidden></div>`;
+  const btn = box.firstChild, list = box.lastChild;
+  const close = () => { list.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  btn.onclick = e => { e.stopPropagation(); if (!list.hidden) return close(); list.innerHTML = `<b>Base map</b>` + Object.entries(BASES).map(([k, b]) => `<button type="button" role="menuitemradio" aria-checked="${k === map.baseKey}" data-k="${k}">${esc(b.title)}</button>`).join(""); list.hidden = false; btn.setAttribute("aria-expanded", "true"); };
+  list.onclick = e => { e.stopPropagation(); const k = e.target.closest("[data-k]")?.dataset.k; if (k) { chooseBase(map, k); close(); } };
+  map.getContainer().addEventListener("pointerdown", e => { if (!box.contains(e.target)) close(); });
+  box.addEventListener("keydown", e => { if (e.key === "Escape" && !list.hidden) { e.stopPropagation(); e.closedSomething = true; close(); btn.focus(); } });
+  map.addControl({ onAdd: () => box, onRemove: () => box.remove() }, "top-right");
+}
 function makeMap(el, { globe = read("globe", true), colour = "satellite", day = false } = {}) {   // day: never the night side or the sun (the home page, a capture's own map)
   const map = new maplibregl.Map({
     container: el, attributionControl: { compact: true }, maxZoom: 14, center: [10, 35], zoom: 1.4, canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -2397,7 +2411,9 @@ async function explorer(f, fixed, start = "map") {
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   }, true);
   map.on("click", async e => {                // one capture: choose it; several: explode view
-    if (view !== "map" || map.placing || performance.now() - boxedAt < 400 || capsOff()) return; const kept = !ringed.closed();   /* captures hidden (Layers): nothing to click */   // an open explode view is held until dismissed (the gallery strip closes as before)
+    if (view !== "map" || map.placing || performance.now() - boxedAt < 400 || capsOff()) return;
+    if (alone && chosen) return;               /* Isolate (I): clicks on the map choose, tick or explode nothing; I or the button ends it */
+    const kept = !ringed.closed();   /* captures hidden (Layers): nothing to click */   // an open explode view is held until dismissed (the gallery strip closes as before)
     if (!kept) { burst.close(); closeSpot(); }
     const here = map.queryRenderedFeatures(e.point, { layers: ["cluster", "cluster-count", "point"] }), group = here.find(f => f.properties.cluster_id != null), mod = selMode || (e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey || e.originalEvent.shiftKey));
     if (group && mod) { const leaves = (await map.getSource("pt").getClusterLeaves(group.properties.cluster_id, 1e5, 0)).map(f => f.properties.name), on = !leaves.every(n => ticked.has(n)); for (const n of leaves) on ? ticked.add(n) : ticked.delete(n); return ticks(); }   // Ctrl/Cmd or Shift on a cluster: tick (or untick) all in it

@@ -515,7 +515,7 @@ const mapBox = (player, more, inner) => { const x = showParts(...more); return `
 const LAYERS = [["captures", "Captures", "outlines, shading, dots, numbers, pins, heatmap, dense areas", ["fp-fill", "fp-line", "cluster", "point", "cluster-count", "heat", "pins"], "nocaptures"],
   ["pictures", "Pictures", "the RGB pictures on the map", [], "nopictures"], ["selected", "Selected", "the outlines of the selected captures", ["tick-fill", "tick-line", "tick-pt"], "noselected"],
   ["mine", "My places", "your own pins and areas", ["mine-fill", "mine-line", "mine-name"], "nomine"], ["sites", "Calibration sites", "AERONET-OC and other sites", ["sites"], "nosites"], ["satnow", "HYPSO now", "where the satellites are, with their track 50 min back and ahead", ["satnow-past", "satnow-next", "satnow-dot", "satnow-name", "satnow-3d", "satnow-hit"], "nosatnow"]];
-const VIEW_LAYERS = [["labels", "Place names", ""], ["grid", "Grid", "latitude and longitude"], ["night", "Night side", "at the time of the capture shown"]];
+const VIEW_LAYERS = [["tip", "Name and picture", "when pointing at a capture (T)"], ["labels", "Place names", ""], ["grid", "Grid", "latitude and longitude"], ["night", "Night side", "at the time of the capture shown"]];
 const layersOff = () => new Set(read("layersOff", [])), capsOff = () => layersOff().has("captures");
 function orbitOf(s) {                          // where a satellite is at a time (ms), from its TLE: SGP4's secular J2/J4 terms and the drag of line 1; a few km off
   const f = (l, a, b) => +s[l].slice(a, b), D = Math.PI / 180, J2 = 1.082616e-3, J4 = -1.65597e-6, XKE = 60 / Math.sqrt(6378.135 ** 3 / 398600.8), RE = 6378.135;
@@ -2211,7 +2211,8 @@ async function explorer(f, fixed, start = "map") {
   $("#isolate").onclick = () => isolate(!alone);
   $("#onlyticked").onclick = () => { onlyTicked = !onlyTicked && ticked.size > 0; pick(); draw(); tickTools(); };
   $("#untick").onclick = () => { ticked.clear(); if (onlyTicked) { onlyTicked = false; pick(); draw(); } ticks(); if (view === "table") table.draw(); };
-  window.addEventListener("keydown", function layerKey(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", layerKey); if ((e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey && view === "map" && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !document.querySelector("dialog[open]")) (map.toggleShown || map.toggleLayer)?.("captures"); });   // H: the captures hidden or shown (the eye in the top bar)
+  window.addEventListener("keydown", function layerKey(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", layerKey); if ((e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey && view === "map" && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !document.querySelector("dialog[open]")) (map.toggleShown || map.toggleLayer)?.("captures");
+    if ((e.key === "t" || e.key === "T") && !e.ctrlKey && !e.metaKey && !e.altKey && view === "map" && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !document.querySelector("dialog[open]")) { const v = $('#viewpane [data-show="tip"]'); if (v) { v.checked = !v.checked; v.dispatchEvent(new Event("change", { bubbles: true })); map.layersButton?.(); } } });   // T: the name and picture when pointing, on or off   // H: the captures hidden or shown (the eye in the top bar)
   window.addEventListener("keydown", function iso(e) { if (!document.body.contains(box)) return window.removeEventListener("keydown", iso); if ((e.key === "i" || e.key === "I") && !e.ctrlKey && !e.metaKey && !e.altKey && chosen && view === "map" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) isolate(!alone); });
   $("#deselect").onclick = () => { burst.close(); if (chosen) choose(null); closeSpot(); deselectShow(); };
   new MutationObserver(deselectShow).observe(box, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
@@ -5002,7 +5003,7 @@ function route() {
   else notFound();
 }
 // ---------------------------------------------------------------- moving the map with the keyboard, flat or globe, on any page with a map
-const MAP_KEYS = [["W A S D", "move"], ["Z X or − +", "zoom out, in"], ["Q E", "turn"], ["R V", "tilt up, down"], ["N", "north up, not tilted"], ["G", "globe or flat map"], ["Shift", "faster"], ["Ctrl/⌘ or Shift + click", "add a capture to the selection"], ["Shift + drag", "select the captures in a box"], ["C", "gallery: back to the capture (Reset view), the camera moves on"], ["?", "this help"]];
+const MAP_KEYS = [["W A S D", "move"], ["Z X or − +", "zoom out, in"], ["Q E", "turn"], ["R V", "tilt up, down"], ["N", "north up, not tilted"], ["G", "globe or flat map"], ["Shift", "faster"], ["Ctrl/⌘ or Shift + click", "add a capture to the selection"], ["Shift + drag", "select the captures in a box"], ["C", "gallery: back to the capture (Reset view), the camera moves on"], ["H", "Explore: hide or show the captures"], ["T", "Explore: name and picture when pointing, on or off"], ["?", "this help"]];
 const pressed = new Set(); let moving = 0;
 const liveMap = () => { const m = maps[maps.length - 1]; return m && m.getContainer().offsetParent && !m.getContainer().closest("[data-view=table]") && !m.getContainer().parentElement.matches(".picture") ? m : null; };
 function moveMap(last) {

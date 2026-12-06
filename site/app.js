@@ -12,6 +12,7 @@ function tags(c, long) {
   const rb = rateBadge(c); if (rb) t.push(rb); const hb = hideBadge(c); if (hb) t.push(hb); t.push(`<span class="badge faved" data-favbadge="${esc(c.name)}" title="One of your favourites" ${rates.favs.has(c.name) ? "" : "hidden"}>♥</span>`);
   return t.length ? `<span class="badges">${t.join("")}</span>` : "";
 }
+const localStamp = t => { const d = new Date(t * 1000), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
 const stamp = c => Number.isFinite(c.ms) ? new Date(c.ms).toISOString().slice(0, 19).replace("T", " ") + " UTC" : "";
 const title = c => `${place(c)} | ${stamp(c)}`;      // in one line, for tips and the window
 const heading = c => `${esc(place(c))}<span class="when">${esc(stamp(c))}</span>`;
@@ -225,7 +226,7 @@ let allowNow = null;                             // the person's allocation (Acc
 function basketPage() {
   document.title = `Basket and requests - ${SITE}`;
   const fold = (key, title, id, count) => `<details class="card pickfold" data-fold="${key}" ${read("fold." + key, true) ? "open" : ""}><summary class="boxhead"><h2>${title}</h2><span class="mute" id="${count}"></span></summary><div id="${id}"></div></details>`;
-  const frame = withBasket => { page.innerHTML = `<div class="home account wideinfo orderpage"><div class="row"><h1>Basket and requests</h1><span class="grow"></span><a class="button" href="#/captures">Choose in Explore</a>${mayRequest() || mayProcess() ? `<a class="button" href="#/request/processing">${mayProcess() ? "Process captures" : "Request processing"}</a>` : ""}${mayRequest() ? `<a class="button" href="#/request/target">Request a target</a>` : ""}</div>
+  const frame = withBasket => { page.innerHTML = `<div class="home account wideinfo orderpage"><div class="row"><h1>Basket and requests</h1><span class="grow"></span><a class="button" href="#/captures">Choose in Explore</a>${mayRequest() || mayProcess() ? `<a class="button" href="#/request/processing">${mayProcess() ? "Process captures" : "Capture processing"}</a>` : ""}${mayRequest() ? `<a class="button" href="#/request/target">Request a target</a>` : ""}</div>
     <p class="mute">${withBasket ? `Processed captures in the basket can be downloaded: as an order, by a script or as a list of links. The others can be processed: ${mayProcess() ? "directly within your allowance, and beyond it by a request that a person approves" : "by a request that a person approves"}. ` : ""}Your requests (processing and targets) and their answers are below.</p>
     <div class="basketfolds">${withBasket ? fold("b-basket", "Basket", "basket", "bcount") : ""}${fold("b-requests", "My requests", "myreqs", "rcount")}${withBasket && state.user ? fold("b-orders", "Saved orders", "savedorders", "ocount") : ""}</div></div>`; wireFolds(page); };
   if (state.may !== "order" && state.user && (mayRequest() || mayProcess())) { frame(false); myRequests($("#myreqs")); return; }
@@ -2812,7 +2813,7 @@ async function overview(el, c, dataset, made, from, base) {
   el.innerHTML = `<div class="capture"><div>
     <section class="latest" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: `<span class="pair ovmode" role="group" aria-label="Map or picture"><button type="button" data-ovmode="map" title="The capture on the map">Map</button><button type="button" data-ovmode="pic" title="The picture alone: zoom in to its pixels, north up or as recorded">Picture</button></span><select id="product" aria-label="What the picture shows" title="What the picture shows"></select>${rgbControls(["outline", "one"])}`, over: `<div class="lpic" hidden></div>` })}</section>
     </div>
-    <div class="about"><h3 class="row">About${state.may === "view" ? "" : `<button type="button" id="aboutcsv" class="csvbtn" title="These facts, the numbers under them and the processing provenance as one CSV file">CSV</button>`}</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed. <a href="#/request/processing/${encodeURIComponent(c.name)}">${mayProcess() ? "Process it" : "Request processing"}</a></p>`}</div></div>
+    <div class="about"><h3 class="row">About${state.may === "view" ? "" : `<button type="button" id="aboutcsv" class="csvbtn" title="These facts, the numbers under them and the processing provenance as one CSV file">CSV</button>`}</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed. <a href="#/request/processing/${encodeURIComponent(c.name)}">${mayProcess() ? "Process it" : "Capture processing"}</a></p>`}</div></div>
     ${quickFacts(c)}
     ${made || !c.processed ? "" : "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>"}${previews(c, dataset, made, from, base)}`;
   { const L = $(".capture .latest"), bar = $(".lbar", L), sel = $(".lselects", bar), row = document.createElement("div"), mt = document.createElement("span"), pt = document.createElement("span");   // one layout for both: Map | Picture, the product, Wide; under it the tools of the one shown
@@ -3199,9 +3200,9 @@ function placeOf(c) {
 }
 const serverPicture = c => { const x = state.byName.get(c.name); return x && x.hasImages && (!x.satellite || x.satellite === c.sat) ? url(x, "images/thumb.webp") : `api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/picture`; };
 async function requestProcessing(first, edit) {
-  if (!mayRequest() && !mayProcess() && !edit) return needAccount("Request processing");
-  const direct = !edit && mayProcess(), title = edit ? `Edit request ${edit.id}` : direct ? "Process captures" : "Request processing";
-  const at = location.hash; let all; try { all = await serverCaptures(); } catch (e) { page.innerHTML = `<div class="home account"><h1>Request processing</h1><p>${esc(e.message)}</p></div>`; return; }
+  if (!mayRequest() && !mayProcess() && !edit) return needAccount("Capture processing");
+  const direct = !edit && mayProcess(), title = edit ? `Edit request ${edit.id}` : direct ? "Process captures" : "Capture processing";
+  const at = location.hash; let all; try { all = await serverCaptures(); } catch (e) { page.innerHTML = `<div class="home account"><h1>Capture processing</h1><p>${esc(e.message)}</p></div>`; return; }
   if (location.hash !== at) return;
   const key = c => `${c.name} ${c.sat}`, byKey = new Map(all.map(c => [key(c), c])), chosen = new Set();
   if (edit) for (const k of edit.data.captures) { if (!byKey.has(k)) { const [name, sat] = k.split(" "), c = { name, sat, target: name.split("_")[0], time: "" }; all.push(c); byKey.set(k, c); } chosen.add(k); }
@@ -3413,7 +3414,7 @@ async function setupPage() {
   form.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
     if (b.id === "setadd") { const free = o.methods.find(x => !S.methods.some(m => m.method === x.name)) || o.methods[0]; S.methods.push({ method: free.name, release: "", masked: true, flags: null, derive: [] }); draw(); }
     else if (b.dataset.m === "remove") { S.methods.splice(+b.closest("[data-i]").dataset.i, 1); draw(); } });
-  $("#setuse").onclick = () => { keepSetup("setup", yaml()); $("#setused").innerHTML = `Kept in this browser as <b>My setup</b>: choose it under Setup when you process: <a href="#/request">Request processing</a>, <a href="#/basket">the basket</a>.`; };
+  $("#setuse").onclick = () => { keepSetup("setup", yaml()); $("#setused").innerHTML = `Kept in this browser as <b>My setup</b>: choose it under Setup when you process: <a href="#/request">Capture processing</a>, <a href="#/basket">the basket</a>.`; };
   $("#setcopy").onclick = async () => { await copyText(yaml()); $("#setused").textContent = "Copied."; };
   $("#setdown").onclick = () => saveText("profile.yaml", yaml());
   const sv = $("#setsave"); if (sv) sv.onsubmit = async e => { e.preventDefault(); const bad = $(".problem", sv); bad.textContent = ""; try { await api("setup/save", { name: sv.name.value, about: sv.about.value, text: yaml() }); setupInfo = null; bad.textContent = `Saved as the profile ${sv.name.value}.`; } catch (err) { bad.textContent = err.message; } };
@@ -4351,17 +4352,17 @@ const requestHead = r => `<summary><span class="badge st-${esc(r.status)}">${esc
 const REQUEST_COLUMNS = [["id", "No.", r => r.id], ["status", "Status", r => r.status], ["kind", "Kind", r => r.kind], ["what", "What", r => requestText(r)], ["user", "From", r => r.user], ["created", "Date", r => r.created], ["reason", "Reason", r => r.data.reason], ["by", "Answered by", r => r.decided_by], ["note", "Note", r => r.note]];
 // Also the sheets of management (accounts, datasets, usage): hide = columns hidden at first (a Columns menu when there are many),
 // the first column stays in view when the table scrolls sideways; status = false: no status filter; csv: the file's name
-function requestTable(el, list, { title = "Requests", key, actions = () => "", wire = () => {}, own = false, opened = [], fresh = 0, kinds = true, columns = REQUEST_COLUMNS, detail = requestDetail, head = "", filters = [], hide = [], sort = "created", status = true, csv = "hypso_requests", find = "Find" }) {
-  const cols = columns.filter(c => (!own || c[0] !== "user") && (kinds || c[0] !== "kind")), set = { sort, down: sort === "created", folded: false, hide, ...read("req." + key, {}) }, open = new Set(opened), choose = cols.length > 8;
+function requestTable(el, list, { title = "Requests", key, actions = () => "", wire = () => {}, own = false, opened = [], fresh = 0, kinds = true, columns = REQUEST_COLUMNS, detail = requestDetail, head = "", filters = [], hide = [], sort = "created", status = true, csv = "hypso_requests", find = "Find", badges = {}, down = sort === "created" }) {
+  const cols = columns.filter(c => (!own || c[0] !== "user") && (kinds || c[0] !== "kind")), set = { sort, down, folded: false, hide, ...read("req." + key, {}) }, open = new Set(opened), choose = cols.length > 8;
   el.innerHTML = `<details class="fold reqs" ${set.folded ? "" : "open"}><summary><h2>${title}</h2><span class="mute">${list.length || "none"}</span>${fresh ? ` <span class="badge bell">${fresh} new</span>` : ""}</summary>${head}<div class="row reqbar"><input type="search" placeholder="${esc(find)}" aria-label="Find in ${esc(title)}">${status ? `<select data-f="status" aria-label="Status"><option value="">all</option>${[...new Set(list.map(r => r.status))].sort().map(v => `<option>${esc(v)}</option>`).join("")}</select>` : ""}${kinds ? `<select data-f="kind" aria-label="Kind"><option value="">both kinds</option><option>processing</option><option>target</option></select>` : ""}${filters.map(([k, t, get]) => `<select data-f="${k}" aria-label="${t}"><option value="">${t}: all</option>${[...new Set(list.map(get))].sort().map(x => `<option>${esc(x)}</option>`).join("")}</select>`).join("")}${choose ? `<details class="cols"><summary>Columns</summary><div>${cols.slice(1).map(([k, t]) => `<label class="check"><input type="checkbox" data-col="${k}" ${set.hide.includes(k) ? "" : "checked"}> ${esc(t)}</label>`).join("")}</div></details>` : ""}<span class="mute small" data-count></span><button type="button" data-csv>CSV</button></div><div class="sheet reqsheet"><table></table></div></details>`;
   const fold = $("details.reqs", el), tab = $(".reqsheet table", el), keep = () => { try { localStorage.setItem("hypso.req." + key, JSON.stringify(set)); } catch { /* */ } }, shown = () => cols.filter((c, i) => !i || !set.hide.includes(c[0]));
   fold.ontoggle = e => { if (e.target === fold) { set.folded = !fold.open; keep(); } };
   const found = () => { const q = $("input[type=search]", el).value.toLowerCase().split(/\s+/).filter(Boolean), v = n => $(`[data-f=${n}]`, el)?.value || "", get = (cols.find(c => c[0] === set.sort) || cols[0])[2], cmp = new Intl.Collator("en", { numeric: true }).compare;
     return list.filter(r => (!v("status") || r.status === v("status")) && (!v("kind") || r.kind === v("kind")) && filters.every(([k, , get]) => !v(k) || get(r) === v(k)) && q.every(w => (cols.map(c => c[2](r)).join(" ") + " " + (r.data?.captures || []).join(" ")).toLowerCase().includes(w))).sort((a, b) => { const x = get(a) ?? "", y = get(b) ?? ""; return (typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y))) * (set.down ? -1 : 1) || b.id - a.id; }); };
-  const cell = (r, k, v) => k === "status" ? `<span class="badge st-${esc(v)}">${esc(v)}</span>${own && r.unseen ? ' <span class="badge bell">new</span>' : ""}` : k === "created" ? esc(new Date(v * 1000).toISOString().slice(0, 16).replace("T", " ")) : esc(v);
+  const cell = (r, k, v) => k === "status" ? `<span class="badge ${esc(badges[v] || "st-" + v)}">${esc(v)}</span>${own && r.unseen ? ' <span class="badge bell">new</span>' : ""}` : k === "created" ? esc(new Date(v * 1000).toISOString().slice(0, 16).replace("T", " ")) : esc(v);
   function draw() {
     const rows = found(), vis = shown(), n = $("[data-count]", el); if (n) n.textContent = rows.length === list.length ? "" : `${rows.length} of ${list.length}`;
-    tab.innerHTML = `<thead><tr>${vis.map(([k, t]) => `<th aria-sort="${k === set.sort ? (set.down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k}">${t}<i>${k === set.sort ? (set.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr class="reqrow" data-r="${r.id}" tabindex="0" aria-expanded="${open.has(r.id)}">${vis.map(([k, , get], i) => { const v = get(r); return `<td class="${typeof v === "number" && k !== "id" ? "n" : ""}" title="${esc(k === "reason" || k === "note" || k === "what" ? v : "")}">${i === 0 ? (open.has(r.id) ? "▾ " : "▸ ") : ""}${cell(r, k, v)}</td>`; }).join("")}</tr>${open.has(r.id) ? `<tr class="reqopen"><td colspan="${vis.length}"><div class="reqdetail">${detail(r)}${actions(r)}</div></td></tr>` : ""}`).join("") || `<tr><td colspan="${vis.length}" class="mute">None.</td></tr>`}</tbody>`;
+    tab.innerHTML = `<thead><tr>${vis.map(([k, t]) => `<th aria-sort="${k === set.sort ? (set.down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k}">${t}<i>${k === set.sort ? (set.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr class="reqrow" data-r="${r.id}" tabindex="0" aria-expanded="${open.has(r.id)}">${vis.map(([k, , get], i) => { const v = get(r); return `<td class="${typeof v === "number" && k !== "id" && k !== "created" ? "n" : ""}" title="${esc(k === "reason" || k === "note" || k === "what" ? v : "")}">${i === 0 ? (open.has(r.id) ? "▾ " : "▸ ") : ""}${cell(r, k, v)}</td>`; }).join("")}</tr>${open.has(r.id) ? `<tr class="reqopen"><td colspan="${vis.length}"><div class="reqdetail">${detail(r)}${actions(r)}</div></td></tr>` : ""}`).join("") || `<tr><td colspan="${vis.length}" class="mute">None.</td></tr>`}</tbody>`;
     tab.querySelectorAll(".reqopen").forEach(t => wire(t, list.find(r => r.id === +t.previousElementSibling.dataset.r))); colResize(tab, "req:" + key);
   }
   const toggle = t => { const id = +t.dataset.r; open.has(id) ? open.delete(id) : open.add(id); draw(); $(`[data-r="${id}"]`, el).focus({ preventScroll: true }); };
@@ -4459,7 +4460,7 @@ const permsOf = u => u.permissions || [...(PRESET_PERMISSIONS[u.role] || []), ..
 const workerNote = s => s && s.worker && !s.worker.alive ? `<p class="problem" role="alert">The portal's worker is not running, so rescans and requests cannot start and watched places are not checked. Start it on the server: <code>python -m portal.worker</code> (see the README).</p>` : "";
 async function adminPage(tab = "overview", sub) {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Management</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
-  const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["datasets", "Datasets"], ["jobs", "Rescan"], ["system", "Status"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
+  const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["datasets", "Datasets"], ["jobs", "Rescan"], ["system", "Status"], ["mail", "E-mail"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
   const d = await api("admin"); if (location.hash !== at) return;
   const tabName = tabs.find(x => x[0] === tab)[1];
   page.innerHTML = `<div class="home info wideinfo manage"><h1>Management: ${tabName}</h1><nav class="tabs" aria-label="Management">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><p class="problem" role="alert"></p><div id="adm"></div></div>`;
@@ -4517,39 +4518,82 @@ async function adminPage(tab = "overview", sub) {
     draw(d.jobs); if (d.jobs.some(j => j.state === "running")) setTimeout(poll, 3000);
   } else if (tab === "system") {
     const s = d.system;
-    el.innerHTML = workerNote(s) + table([["Worker (python -m portal.worker)", s.worker?.alive ? `running, pid ${s.worker.pid} on ${s.worker.host}${(s.worker.running || []).length ? `; now: ${s.worker.running.join(", ")}` : ""}` : "not running"], ["Captures in the catalog", `${s.captures}, ${s.processed} processed`], ["Catalog built", when(s.catalog)], ["Analysis pages", String(s.pages)], ["Memory free (GB)", String(s.memory_gb)], ["Disk free (TB)", String(s.disk_tb)], ["Being processed now", (s.locked || []).join(", ") || "none"]]) + queueBox(s) + (Object.keys(s.datasets).length ? `<h2 class="loghead">Dataset runs</h2>` : "") + Object.entries(s.datasets).map(([n, l]) => `<details class="fold logfold"><summary><h2>${esc(n)}</h2><span class="mute">${esc(l.filter(x => x.trim()).slice(-1)[0] || "")}</span></summary><pre>${esc(l.join("\n"))}</pre></details>`).join("") + (s.note ? `<p class="mute">${esc(s.note)}</p>` : "");
-    wireQueue(el, () => adminPage("system")); mailBox(el, d.mail, act);
+    const cleared = d.runs_cleared || {}, runs = s.runs || [], shown = runs.filter(r => !(cleared[r.dataset] >= r.changed)), hidden = runs.length - shown.length, showAll = admAllRuns;
+    const fold = (key, title, body, note = "") => `<details class="fold admfold" data-fold="${key}" ${read("fold." + key, true) ? "open" : ""}><summary><h2>${title}</h2>${note ? `<span class="mute">${note}</span>` : ""}</summary>${body}</details>`;
+    const w = s.worker || {};
+    el.innerHTML = workerNote(s) + fold("adm-sys", "System", table([["Worker", w.alive ? `running, pid ${w.pid} on ${w.host}${(w.running || []).length ? `; now: ${w.running.join(", ")}` : ""}` : "not running"], ["Captures in the catalog", `${s.captures}, ${s.processed} processed`], ["Catalog built", when(s.catalog)], ["Analysis pages", String(s.pages)], ["Memory free (GB)", String(s.memory_gb)], ["Disk free (TB)", String(s.disk_tb)], ["Being processed now", (s.locked || []).join(", ") || "none"]]))
+      + fold("adm-queue", "Queue", queueBox(s), s.queue_running ? "running" : s.queue_paused ? "paused" : `${(s.jobs || []).length} waiting`) + QUEUE_SLOTS + `<div class="admsheet" id="admruns"></div>` + (s.note ? `<p class="mute">${esc(s.note)}</p>` : "");
+    wireFolds(el); wireQueue(el, s, () => adminPage("system"), "adm");
+    const clear = list => act("runs_clear", { runs: Object.fromEntries(list.map(r => [r.dataset, r.changed])) }, () => adminPage("system"));
+    const steps = r => r.steps.map(x => `<span class="stepchip ${x.rc == null ? "now" : x.rc ? "bad" : "ok"}" title="${esc(x.start)}${x.end ? " to " + esc(x.end) : ""}">${esc(x.step)}${x.rc ? ` <b>rc=${x.rc}</b>` : x.rc == null ? " …" : ""}</span>`).join(" ");
+    const rows = (showAll ? runs : shown).map((r, i) => ({ ...r, id: i + 1, status: r.state, gone: cleared[r.dataset] >= r.changed }));
+    requestTable($("#admruns", el), rows, { title: "Dataset runs", key: "admin-runs", kinds: false, sort: "dataset", csv: "hypso_dataset_runs", find: "Find a dataset run", badges: RUN_BADGES,
+      head: `<p class="mute small">The newest run of each dataset (hypso-prod run_dataset.sh logs). Clearing only takes a run out of this list until the dataset runs again; the files stay.${hidden ? ` ${hidden} cleared.` : ""}</p><div class="row formbtns"><button type="button" id="runsclear" ${shown.some(r => r.state !== "running") ? "" : "disabled"}>Clear all but running</button>${hidden ? `<button type="button" id="runsall">${showAll ? "Hide cleared" : `Show ${hidden} cleared`}</button><button type="button" id="runsback">Restore all</button>` : ""}</div>`,
+      columns: [["dataset", "Dataset", r => r.dataset + (r.gone ? " (cleared)" : "")], ["status", "State", r => r.status], ["started", "Started", r => r.started], ["ended", "Ended", r => r.ended || (r.state === "running" ? "" : localStamp(r.changed) + " (last line)")], ["host", "Host", r => r.host], ["steps", "Steps", r => r.steps.map(x => x.step + (x.rc == null ? " …" : x.rc ? ` rc=${x.rc}` : "")).join(", ")], ["runs", "Runs in log", r => r.runs]],
+      detail: r => `<p class="runs"><span class="steps">${steps(r)}</span></p><pre class="logtail">${esc(r.tail.join("\n"))}</pre>`,
+      actions: r => r.state === "running" ? "" : `<div class="row formbtns"><button type="button" class="small" data-runclear title="Out of this list until its next run">Clear this run</button></div>`,
+      wire: (t, r) => { const b = $("[data-runclear]", t); if (b) b.onclick = () => clear([r]); } });
+    if ($("#runsclear", el)) $("#runsclear", el).onclick = () => clear(shown.filter(r => r.state !== "running"));
+    if ($("#runsall", el)) $("#runsall", el).onclick = () => { admAllRuns = !showAll; adminPage("system"); };
+    if ($("#runsback", el)) $("#runsback", el).onclick = () => act("runs_clear", { restore: true }, () => adminPage("system"));
+  } else if (tab === "mail") {
+    mailBox(el, d.mail, act);
   } else if (tab === "usage") await usageAdmin(el, act);
   else await logTab(el, d.options, sub);
 }
 // Management, Status: the mail (settings from HYPSO_MAIL_CONFIG on the server), a test message, the newest mails and what became of them
+let admAllRuns = false;                         /* Management, Status: the cleared dataset runs shown too */
 function mailBox(el, m, act) {
-  if (!m) return; const box = document.createElement("section"); box.className = "card mailbox";
-  const st = { sent: "st-done", saved: "st-waiting", waiting: "st-waiting", failed: "st-failed", dropped: "st-failed" };
-  box.innerHTML = `<div class="boxhead"><h3>E-mail</h3></div><p>${m.on ? `<b>Sent</b> through ${esc(m.host)} as ${esc(m.sender)}${m.reply_to ? `, answers to ${esc(m.reply_to)}` : ""}; links point to ${esc(m.site)}.` : `<b>Not sent</b>: ${m.problem ? esc(m.problem) : "no mail server set (HYPSO_MAIL_CONFIG), so each mail is saved as a file on the server"}.`}</p>
-    <form class="row nowrap" id="mailtest"><input name="email" type="email" value="${esc(m.mine || "")}" placeholder="E-mail address" aria-label="Send the test to" maxlength="254"><button class="primary">Send a test e-mail</button><span class="problem" role="alert"></span></form><p class="mute small" id="mailtestsaid" role="status"></p>
-    ${(m.recent || []).length ? `<table class="small mailrecent"><thead><tr><th>When</th><th>To</th><th>What</th><th>State</th></tr></thead><tbody>${m.recent.map(x => `<tr><td>${esc(new Date(x.time * 1000).toLocaleString())}</td><td>${esc(x.address)}</td><td>${esc(x.kind)}</td><td><span class="badge ${st[x.state] || ""}">${esc(x.state)}</span>${x.error ? ` <span class="mute">${esc(x.error)}</span>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="mute small">No mails yet.</p>`}`;
-  el.appendChild(box);
-  onForm($("#mailtest", box), async f => { const r = await api("admin/mail_test", f); $("#mailtestsaid", box).textContent = `Queued for ${r.mailed}: ${m.on ? "sent within a few seconds" : "saved as a file (no mail server)"}. The list below shows it after a reload.`; setTimeout(() => { if (document.body.contains(box)) adminPage("system"); }, 8000); });
+  if (!m) return; const st = { sent: "st-done", saved: "st-waiting", waiting: "st-waiting", failed: "st-failed", dropped: "st-failed" }, recent = m.recent || [];
+  const fold = (key, title, body, note = "") => `<details class="fold admfold" data-fold="${key}" ${read("fold." + key, true) ? "open" : ""}><summary><h2>${title}</h2>${note ? `<span class="mute">${note}</span>` : ""}</summary>${body}</details>`;
+  const counts = Object.entries(recent.reduce((n, x) => (n[x.state] = (n[x.state] || 0) + 1, n), {})).map(([k, v]) => `${v} ${k}`).join(", ");
+  el.innerHTML = fold("adm-mailset", "Sending", table([["State", m.on ? "sent" : m.problem ? `not sent: ${m.problem}` : "not sent: no mail server set (HYPSO_MAIL_CONFIG), each mail is saved as a file on the server"], ["Mail server", m.host || ""], ["From", m.sender || ""], ["Answers to", m.reply_to || ""], ["Links point to", m.site || ""]])
+      + `<form class="row nowrap" id="mailtest"><input name="email" type="email" value="${esc(m.mine || "")}" placeholder="E-mail address" aria-label="Send the test to" maxlength="254"><button class="primary">Send a test e-mail</button><span class="problem" role="alert"></span></form><p class="mute small" id="mailtestsaid" role="status"></p>`, m.on ? "on" : "off")
+    + `<div class="admsheet" id="admmails"></div>`;
+  requestTable($("#admmails", el), recent.map((x, i) => ({ ...x, id: i + 1, status: x.state })), { title: "Mails", key: "admin-mails", kinds: false, sort: "created", csv: "hypso_mails", find: "Find a mail", badges: MAIL_BADGES, hide: ["error"],
+    head: `<p class="mute small">The newest ${recent.length}${counts ? `: ${counts}` : ""}.</p>`, filters: [["kind", "What", r => r.kind]],
+    columns: [["created", "When (UTC)", r => r.time], ["to", "To", r => r.address], ["kind", "What", r => r.kind], ["subject", "Subject", r => r.subject], ["status", "State", r => r.status], ["tries", "Tries", r => r.tries || 0], ["error", "Error", r => r.error || ""]],
+    detail: r => table([["To", r.address], ["What", r.kind], ["Subject", r.subject], ["State", r.state], ["Tries", String(r.tries || 0)], ["Error", r.error || "none"]]) });
+  wireFolds(el);
+  onForm($("#mailtest", el), async f => { const r = await api("admin/mail_test", f); $("#mailtestsaid", el).textContent = `Queued for ${r.mailed}: ${m.on ? "sent within a few seconds" : "saved as a file (no mail server)"}.`; setTimeout(() => { if (document.body.contains($("#mailtest"))) adminPage("mail"); }, 8000); });
 }
-// hypso-prod's queue (queue.sh) in Management, Status: its state, its jobs, and the buttons
-const queueBox = (s, head = true) => { const run = s.queue_running, paused = s.queue_paused, jobs = s.jobs || [];
-  return `<section class="card queuebox">${head ? `<div class="boxhead"><h3>Queue</h3></div>` : ""}<p>${run ? `<b>Running</b>${s.queue_current ? `: ${esc(s.queue_current)}` : ""}` : "<b>Not running</b>"}${paused ? `; <b>paused</b> (${esc(paused)}): ${run ? "no further job is taken" : "nothing starts it until it is resumed"}` : ""}.</p>
+// hypso-prod's queue (queue.sh), in Management, Status and on the Processing queue page: its state and buttons (queueBox),
+// then its sheets (QUEUE_SLOTS, filled by wireQueue): waiting jobs (each opens to its details), done ones, taken out ones
+const RUN_BADGES = { running: "st-running", finished: "st-done", "finished with errors": "st-failed", stopped: "st-waiting" };
+const MAIL_BADGES = { sent: "st-done", saved: "st-waiting", waiting: "st-waiting", failed: "st-failed", dropped: "st-failed" };
+const QUEUE_SLOTS = `<div class="admsheet" data-qs="wait"></div><div class="admsheet" data-qs="done"></div><div class="admsheet" data-qs="cleared"></div>`;
+const jobMore = j => { const r = j.last_run;
+  return `<div class="jobmore">${table([["Dataset", j.dataset], ["Captures listed", j.captures == null ? "unknown" : String(j.captures)], ["Captures this job", j.limit ? `the first ${j.limit} not done` : "all not done yet"], ["Pace", j.pace || "as fast as possible"], ["Priority", j.priority], ["Added", j.added], ["Job file", j.file],
+    ["Last run", r ? `${r.state}, started ${r.started}${r.ended ? `, ended ${r.ended}` : ""} on ${r.host}; steps: ${r.steps.map(x => x.step + (x.rc == null ? " (at it)" : x.rc ? ` (rc=${x.rc})` : "")).join(", ") || "none"}` : "none"]])}
+    ${j.workflow ? `<details class="sub"><summary>workflow.yaml <span class="mute">(hypso-prod datasets/${esc(j.dataset)})</span></summary><pre class="logtail">${esc(j.workflow)}</pre></details>` : ""}</div>`; };
+const queueBox = s => { const run = s.queue_running, paused = s.queue_paused, log = s.log || [];
+  return `<section class="queuebox"><p>${run ? `<span class="badge st-running">running</span> ${s.queue_current ? esc(s.queue_current) : ""}` : `<span class="badge">not running</span>`}${paused ? ` <span class="badge st-waiting">paused</span> <span class="mute">${esc(paused)}</span>: ${run ? "no further job is taken" : "nothing starts it until it is resumed"}` : ""}</p>
     <div class="row formbtns"><button type="button" data-q="pause" ${paused ? "disabled" : ""} title="Take no further job: the running one finishes first">Pause</button><button type="button" class="danger" data-q="stop" ${run ? "" : "disabled"} title="End the running job now (it goes on from where it stopped when resumed) and pause">Stop now</button><button type="button" data-q="resume" ${paused || !run ? "" : "disabled"} title="Not paused any more, and start it">${paused ? "Resume" : "Start"}</button></div>
-    ${jobs.length ? `<ul class="plainlist small queuejobs">${jobs.map(j => `<li><b>${esc(j.what)}</b> <span class="mute">${esc(j.file)}</span> ${run && j.file === s.queue_current ? `<span class="badge st-running">running</span>` : `<button type="button" data-qclear="${esc(j.file)}" title="Take it out of the queue (kept in queue/cleared/)">Clear</button>`}</li>`).join("")}</ul>` : `<p class="mute small">No jobs.</p>`}</section>`; };
-/* the queue's buttons: done by the worker, so the state is read again a moment later */
-function wireQueue(el, redraw) {
+    <details class="sub" data-fold="adm-qlog" ${read("fold.adm-qlog", false) ? "open" : ""}><summary>Queue log <span class="mute">(last ${log.length} lines)</span></summary><pre class="logtail">${esc(log.join("\n"))}</pre></details></section>`; };
+/* the queue's buttons and sheets: the buttons are done by the worker, so the state is read again a moment later */
+function wireQueue(el, s, redraw, key) {
   const go = async (d, b) => { b.disabled = true; try { await api("queue", d); setTimeout(redraw, 2500); } catch (e) { b.disabled = false; fail(e.message); } };
   el.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { const k = b.dataset.q; if (k === "stop" && !confirm("Stop the queue now?\n\nThe running job is ended; the capture it is at is done again when the queue is resumed. The queue stays paused until then.")) return; go({ action: k }, b); });
-  el.querySelectorAll("[data-qclear]").forEach(b => b.onclick = () => { if (!confirm(`Take ${b.dataset.qclear} out of the queue?\n\nIt is kept in queue/cleared/.`)) return; go({ action: "clear", job: b.dataset.qclear }, b); });
+  const cur = j => s.queue_running && j.file === s.queue_current;
+  const jobs = (s.jobs || []).map((j, i) => ({ ...j, id: i + 1, status: cur(j) ? "running" : "waiting" })), slot = k => $(`[data-qs=${k}]`, el);
+  requestTable(slot("wait"), jobs, { title: "Waiting jobs", key: key + "-qwait", kinds: false, sort: "id", csv: "hypso_queue", find: "Find a job", badges: { waiting: "st-waiting", running: "st-running" }, filters: [["priority", "Priority", r => r.priority]],
+    head: `<p class="mute small">In the order they are taken: Urgent and High first, then by the time they were added. Click a job for its details.</p>`,
+    columns: [["id", "#", r => r.id], ["dataset", "Dataset", r => r.dataset], ["status", "State", r => r.status], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added], ["limit", "Captures this job", r => r.limit || "all"], ["listed", "Captures listed", r => r.captures ?? ""], ["pace", "Pace", r => r.pace || ""], ["file", "Job file", r => r.file]],
+    detail: jobMore, actions: j => cur(j) ? "" : `<div class="row formbtns"><button type="button" class="small danger" data-qclear title="Take it out of the queue (kept in queue/cleared/)">Take out of the queue</button></div>`,
+    wire: (t, j) => { const b = $("[data-qclear]", t); if (b) b.onclick = () => { if (!confirm(`Take ${j.file} out of the queue?\n\nIt is kept in queue/cleared/.`)) return; go({ action: "clear", job: j.file }, b); }; } });
+  const past = (k, list, title, when) => requestTable(slot(k), list.map((j, i) => ({ ...j, id: i + 1, status: undefined })), { title, key: key + "-q" + k, kinds: false, status: false, sort: "ended", down: true, csv: "hypso_queue_" + k, find: "Find a job",
+    columns: [["dataset", "Dataset", r => r.dataset], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added], ["ended", when, r => r.changed ? localStamp(r.changed) : ""], ["limit", "Captures", r => r.limit || "all"], ["file", "Job file", r => r.file]],
+    detail: j => table([["Dataset", j.dataset], ["Priority", j.priority], ["Added", j.added], [when, j.changed ? localStamp(j.changed) : ""], ["Captures", j.limit ? `the first ${j.limit} not done` : "all not done"], ["Pace", j.pace || "as fast as possible"], ["Job file", j.file]]) });
+  past("done", s.done || [], "Done jobs", "Ended");
+  if ((s.cleared || []).length) past("cleared", s.cleared, "Taken out of the queue", "Taken out");
 }
 /* Processing queue: for who holds the permission queue (admins also have it in Management, Status) */
 async function queuePage() {
   if (!state.user) return signIn();
   const at = location.hash; let s; try { s = await api("queue"); } catch (e) { page.innerHTML = `<div class="home account"><h1>Processing queue</h1><p class="problem">${esc(e.message)}</p></div>`; return; }
   if (location.hash !== at) return;
-  page.innerHTML = `<div class="home account"><h1>Processing queue</h1><p class="mute">The processing queue runs datasets and queued processing requests one at a time, Urgent and High requests first. Finished captures are kept, so a stopped job carries on where it left off.</p>${queueBox(s, false)}</div>`;
-  wireQueue(page, queuePage);
+  page.innerHTML = `<div class="home account wideinfo"><h1>Processing queue</h1><p class="mute">The processing queue runs datasets and queued processing requests one at a time, Urgent and High requests first. Finished captures are kept, so a stopped job carries on where it left off.</p><section class="card">${queueBox(s)}</section>${QUEUE_SLOTS}</div>`;
+  wireFolds(page); wireQueue(page, s, queuePage, "queue");
 }
 // The first page of management: numbers of captures, processing, accounts and requests at a glance
 async function adminOverview(el, d, at) {
@@ -4652,7 +4696,7 @@ function manageTable(el, list, kind) {
 // servers, not processed yet (the target within NEWS_KM; their footprints are not known); "new" until marked seen, in this
 // browser. From them a draft: an order (the basket) or a processing request, both checked and sent by the person.
 const NEWS_KM = 50, seenAt = () => read("placeSeen", {});
-let pickPreset = null;                         // a request draft: the place, and the captures chosen in Request processing
+let pickPreset = null;                         // a request draft: the place, and the captures chosen in Capture processing
 async function placeNews(box) {
   if (!box || !mine.list.length) { if (box) box.innerHTML = ""; return; }
   let server = []; try { server = await serverCaptures(); } catch { /* not there yet */ }
@@ -5006,7 +5050,7 @@ function home() {
   page.innerHTML = `<div class="home"><h1>${SITE}</h1><p class="mute">${state.captures.length} captures, ${processed.length} processed, ${state.datasets.length} datasets. Updated ${esc(when(state.built))}.</p>${read("homeNoteOff", 0) >= HOME_NOTE_V ? "" : HOME_NOTE}
     <form class="search"><input name="q" aria-label="Search" placeholder="Place, target, capture name or date"><button class="primary">Search</button></form>
     <div class="front"><div class="frontleft"><div class="entries"><a class="entry" href="#/captures">${icon("globe")}<span><b>Explore</b>Map and globe, filters and timeline</span></a><a class="entry" href="#/list">${icon("list")}<span><b>Table</b>All captures as a sortable table, with CSV</span></a><a class="entry" href="#/gallery">${icon("play")}<span><b>Gallery</b>Captures one after the other, in order or at random</span></a><a class="entry" href="#/datasets">${icon("layers")}<span><b>Datasets</b>Captures grouped for a purpose</span></a></div>
-    <div class="entries second">${viewOnly ? "" : (state.user ? state.may === "order" ? [["#/request/target", "target", "Request a target", "A place that HYPSO should capture"], ["#/request/processing", "process", "Request processing", "Atmospheric correction of captures"]]
+    <div class="entries second">${viewOnly ? "" : (state.user ? state.may === "order" ? [["#/request/target", "target", "Request a target", "A place that HYPSO should capture"], ["#/request/processing", "process", "Capture processing", "Atmospheric correction of captures"]]
       : [["#/account", "person", "My account", `${esc(state.user.name)}, ${esc(state.user.role)}`], state.asking ? ["#/ask", "mail", state.user.role === "viewer" ? "Request downloads" : "Request a member account", state.user.role === "viewer" ? "The next step after looking" : "Orders, requests and datasets"] : ["#/contact", "mail", "Contact", "Orders, requests and datasets need a member account"]]
       : [["#/account", "person", "Sign in", "To order, request targets or processing, and make datasets"], state.asking ? ["#/ask", "mail", "Request an account", ""] : ["#/contact", "mail", "Contact", "Accounts are by invitation"]]).map(([h, k, t, x]) => `<a class="entry quiet" href="${h}">${icon(k)}<span><b>${t}</b>${x}</span></a>`).join("")}</div></div>${latest ? `<section class="latest" aria-label="Newest captures on the map">${mapBox('<span class="pair player"><button type="button" id="lprev" title="Before" aria-label="Before">|◀</button><button type="button" id="lplay" aria-label="Pause">❚❚</button><button type="button" id="lnext" title="Next" aria-label="Next">▶|</button></span>', [SITES_TOO], { selects: '<select id="lproduct" aria-label="What the pictures show" title="What the pictures show, here and on the tiles"></select>', over: '<a class="lcap" id="lcap"></a><div class="gbar"><i></i></div>' })}</section>` : ""}</div>
     <details class="fold" data-fold="captures"><summary>${icon("new")}<h2>Captures</h2><span class="mute" id="newcount"></span></summary>

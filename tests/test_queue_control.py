@@ -58,6 +58,22 @@ def test_checked_then_done_by_the_worker(made):
         runs.queue_control("pause")
 
 
+def test_runs_and_jobs(tmp_path):
+    from portal.web.admin import dataset_run, job_info
+    (tmp_path / "d").mkdir()
+    s = tmp_path / "d" / "run.status"
+    s.write_text("2026-12-01 10:00:00 === d on host1\n2026-12-01 10:00:00 fetch\n2026-12-01 10:01:00   rc=0\n2026-12-01 10:01:00 === finished\n"
+                 "2026-12-05 16:46:29 === d on host2\n2026-12-05 16:46:29 fetch\n2026-12-05 19:40:23   rc=1\n2026-12-05 19:40:23 process\n  a detail line\n")
+    r = dataset_run(s)
+    assert (r["runs"], r["started"], r["host"], r["state"], r["ended"]) == (2, "2026-12-05 16:46:29", "host2", "stopped", "")
+    assert [(x["step"], x["rc"]) for x in r["steps"]] == [("fetch", 1), ("process", None)] and dataset_run(s, "d")["state"] == "running"
+    s.write_text(s.read_text() + "2026-12-05 20:00:00   rc=0\n2026-12-05 20:00:00 === finished\n")
+    assert dataset_run(s)["state"] == "finished with errors"
+    j = tmp_path / "0_20261206T101010_5_snr.job"
+    j.write_text("snr\n12\npace\n")
+    assert {k: job_info(j)[k] for k in ("dataset", "limit", "pace", "priority", "added")} == {"dataset": "snr", "limit": 12, "pace": "pace", "priority": "urgent", "added": "2026-12-06 10:10:10"}
+
+
 def test_state(tmp_path):
     q = tmp_path / "queue"
     q.mkdir()
@@ -88,7 +104,10 @@ def test_who_holds_the_permission(made, tmp_path):
     get = lambda n: (lambda r: (r[0], json.loads(r[1])))(call(s, "GET", "/api/queue", None, session[n]))  # noqa: E731
     assert get("ann")[0] == 403 and post("ann", {"action": "pause"}) == (400, {"error": "managing the queue needs the permission queue"})
     status, info = get("boss")                                          # admins have every permission
-    assert status == 200 and info["jobs"] == [{"file": "20261205T164629_1_hypso2_random.job", "what": "hypso2_random"}] and info["queue_running"] is False
+    (job,) = info["jobs"]
+    assert status == 200 and info["queue_running"] is False and {k: job[k] for k in ("file", "what", "dataset", "priority", "added", "limit")} == {
+        "file": "20261205T164629_1_hypso2_random.job", "what": "hypso2_random", "dataset": "hypso2_random", "priority": "normal", "added": "2026-12-05 16:46:29", "limit": 0}
+    assert info["done"] == [] and info["log"] == []
     assert post("boss", {"action": "pause"}) == (200, {"ok": True})
     accounts.set_permissions("ann", accounts.permissions("ann") | {"queue"})
     assert get("ann")[0] == 200 and post("ann", {"action": "resume"}) == (200, {"ok": True})

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -195,16 +196,90 @@ def queue_state(root: Path) -> dict:
     return {"queue_running": running, "queue_paused": paused, "queue_current": current}
 
 
-def queue_info(root: Path) -> dict:
-    """The queue's state and its jobs: {queue: [what], jobs: [{file, what}], queue_running, queue_paused, queue_current}."""
-    jobs = []
-    for job in sorted((root / "queue").glob("*.job")):
-        try:
-            lines = job.read_text().splitlines()
-        except OSError:                                  # taken up meanwhile
-            continue
-        jobs.append({"file": job.name, "what": " ".join(x for x in lines if x and x != "0")})
-    return {"queue": [j["what"] for j in jobs], "jobs": jobs, **queue_state(root)}
+PRIORITY = {"0": "urgent", "1": "high", "9": "low"}
+JOB_NAME = re.compile(r"(?:([019])_)?(\d{8}T\d{6})_")
+
+
+def job_info(job: Path) -> dict | None:
+    """One job file of queue.sh: what it runs (dataset, limit, pace), when it was added, its priority (the name's prefix)."""
+    try:
+        lines = job.read_text().splitlines() + ["", "", ""]
+        st = job.stat()
+    except OSError:                                      # taken up meanwhile
+        return None
+    m = JOB_NAME.match(job.name)
+    added = time.strftime("%Y-%m-%d %H:%M:%S", time.strptime(m[2], "%Y%m%dT%H%M%S")) if m else ""
+    return {"file": job.name, "what": " ".join(x for x in lines if x and x != "0"), "dataset": lines[0], "limit": int(lines[1]) if lines[1].isdigit() else 0,
+            "pace": lines[2], "priority": PRIORITY.get(m[1] if m else "", "normal"), "added": added, "changed": st.st_mtime}
+
+
+def queue_info(root: Path, done: int = 15, log: int = 40) -> dict:
+    """The queue's state, its jobs, the last done and cleared ones and the end of its log: {queue: [what], jobs: [job_info],
+    done, cleared, log, queue_running, queue_paused, queue_current}."""
+    q = root / "queue"
+    jobs = [j for j in map(job_info, sorted(q.glob("*.job"))) if j]
+    newest = lambda folder: [j for j in map(job_info, sorted(folder.glob("*.job"), key=lambda p: p.stat().st_mtime, reverse=True)[:done]) if j]   # noqa: E731
+    try:
+        tail = (q / "queue.log").read_text(errors="replace").splitlines()[-log:]
+    except OSError:
+        tail = []
+    for j in jobs:
+        j.update(job_detail(root, j))
+    return {"queue": [j["what"] for j in jobs], "jobs": jobs, "done": newest(q / "done"), "cleared": newest(q / "cleared"), "log": tail, **queue_state(root)}
+
+
+SECRETISH = re.compile(r"key|token|password|secret|credential", re.I)
+
+
+def job_detail(root: Path, job: dict) -> dict:
+    """What a waiting job will do, for its row in the queue: the dataset's workflow (hypso-prod's datasets/<name>/workflow.yaml,
+    lines that look like credentials left out), how many captures it lists, and its last run."""
+    name, out = job["dataset"], {"workflow": "", "captures": None, "last_run": None}
+    if not re.fullmatch(r"[\w.-]{1,100}", name or ""):
+        return out
+    try:
+        out["workflow"] = "\n".join(line for line in (config.tree() / "datasets" / name / "workflow.yaml").read_text(errors="replace").splitlines()[:60] if not SECRETISH.search(line))
+    except OSError:
+        pass
+    try:
+        out["captures"] = sum(1 for line in (root / "datasets" / name / "captures.txt").read_text(errors="replace").splitlines() if line.strip() and not line.startswith("#"))
+    except OSError:
+        pass
+    try:
+        r = dataset_run(root / "datasets" / name / "run.status")
+        out["last_run"] = {k: r[k] for k in ("started", "ended", "state", "host", "steps")}
+    except OSError:
+        pass
+    return out
+
+
+RUN_START = re.compile(r"^(\S+ \S+) === (\S+) on (\S+)$")
+RUN_STEP = re.compile(r"^(\S+ \S+) (\w[\w-]*)$")
+RUN_RC = re.compile(r"^(\S+ \S+)\s+rc=(-?\d+)$")
+
+
+def dataset_run(path: Path, current: str = "") -> dict:
+    """The last run of a dataset from run_dataset.sh's ``run.status``: started, host, the steps with their return codes, the
+    state (running: the queue is at it; finished, with errors or not; stopped: ended without finishing), the end of it."""
+    text = path.read_text(errors="replace").splitlines()
+    starts = [i for i, line in enumerate(text) if RUN_START.match(line)]
+    block = text[starts[-1]:] if starts else text
+    out = {"dataset": path.parent.name, "runs": len(starts), "started": "", "host": "", "steps": [], "ended": "", "changed": path.stat().st_mtime,
+           "tail": block[-14:]}
+    for line in block:
+        if m := RUN_START.match(line):
+            out["started"], out["host"] = m[1], m[3]
+        elif line.endswith("=== finished"):
+            out["ended"] = line[:19]
+        elif m := RUN_RC.match(line):
+            if out["steps"]:
+                out["steps"][-1].update(rc=int(m[2]), end=m[1])
+        elif m := RUN_STEP.match(line):
+            out["steps"].append({"step": m[2], "start": m[1], "rc": None})
+    bad = [s for s in out["steps"] if s["rc"] not in (None, 0)]
+    out["state"] = ("running" if current == out["dataset"] else "finished with errors" if out["ended"] and bad else "finished" if out["ended"]
+                    else "stopped")
+    return out
 
 
 def system(root: Path, catalog: Path, reports: Path) -> dict:
@@ -215,8 +290,17 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
         out["disk_tb"] = round(shutil.disk_usage(root).free / 1e12, 1)
         out["pages"] = sum(1 for _ in reports.glob("*/*/report.json"))
         out.update(queue_info(root))
+        current = next((j["dataset"] for j in out["jobs"] if j["file"] == out.get("queue_current")), "") if out.get("queue_running") else ""
+        if out.get("queue_running") and not current and out.get("queue_current"):
+            current = job_info(root / "queue" / out["queue_current"]) or {}
+            current = current.get("dataset", "") if isinstance(current, dict) else ""
+        out["runs"] = []
         for status in sorted((root / "datasets").glob("*/run.status")):
-            out["datasets"][status.parent.name] = status.read_text().splitlines()[-4:]
+            try:
+                out["runs"].append(dataset_run(status, current))
+            except OSError:
+                continue
+            out["datasets"][status.parent.name] = out["runs"][-1]["tail"][-4:]
         data = json.loads((catalog / "captures.json").read_text())
         out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
         out["locked"] = [p.parent.name for p in (root / "library").glob("*/captures/*/.lock")]

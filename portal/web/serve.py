@@ -158,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif parts == ["api", "admin"]:
                 a = self.accounts
                 self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "permissions": PERMISSIONS, "presets": PRESETS, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
-                                "system": system(self.root, self.catalog, self.reports), "mail": self.mail_state(user)}, body)
+                                "system": system(self.root, self.catalog, self.reports), "mail": self.mail_state(user), "runs_cleared": a.runs_cleared()}, body)
             elif parts == ["api", "admin", "usage"]:
                 u = self.usage
                 self.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS}, body)
@@ -409,9 +409,9 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             s = mail.settings()
         except mail.MailError as error:
-            return {"on": False, "problem": str(error), "recent": self.accounts.mails(15)}
+            return {"on": False, "problem": str(error), "recent": self.accounts.mails(100)}
         return {"on": mail.configured(s), "host": s.get("HYPSO_MAIL_HOST", ""), "sender": s.get("HYPSO_MAIL_FROM", ""), "reply_to": s.get("HYPSO_MAIL_REPLY_TO", ""),
-                "site": mail.site_url(s), "mine": self.accounts.profile(admin).get("settings", {}).get("email", ""), "recent": self.accounts.mails(15)}
+                "site": mail.site_url(s), "mine": self.accounts.profile(admin).get("settings", {}).get("email", ""), "recent": self.accounts.mails(100)}
 
     def mail_sent(self) -> bool:
         try:

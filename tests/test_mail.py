@@ -209,6 +209,19 @@ def test_topics_choose_what_comes_by_mail(accounts):
     assert [m["address"] for m in queued(a, "notice")[1:]] == ["ann@example.org", "boss@example.org"]          # the requester, and the admins
 
 
+def test_runs_cleared(accounts):
+    a = accounts
+    member(a, "boss")
+    a.change("boss", role="admin")
+    boss = a.user(a.login("boss", "a long password"))
+    a.manage(boss, "runs_clear", {"runs": {"aeronet_oc": 100.5, "snr": 7}})
+    assert a.runs_cleared() == {"aeronet_oc": 100.5, "snr": 7.0}
+    with pytest.raises(AccountError, match="runs"):
+        a.manage(boss, "runs_clear", {"runs": {"../x": 1}})
+    a.manage(boss, "runs_clear", {"restore": True})
+    assert a.runs_cleared() == {}
+
+
 def test_sign_in_with_a_mailed_link(accounts):
     a = accounts
     with pytest.raises(AccountError, match="not offered"):

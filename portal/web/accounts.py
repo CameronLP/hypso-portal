@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, user INTEGER NOT NULL
     created REAL NOT NULL, items TEXT NOT NULL, kinds TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
     data TEXT NOT NULL, created REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '', changed REAL);
+CREATE TABLE IF NOT EXISTS runs_cleared (dataset TEXT PRIMARY KEY, upto REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS profiles (user INTEGER PRIMARY KEY REFERENCES users(id), profile TEXT NOT NULL DEFAULT '{}', settings TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS sets (id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '', everyone INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, changed REAL NOT NULL);
@@ -302,6 +303,10 @@ class Accounts:
         with self._db() as db:
             return [dict(r) for r in db.execute("SELECT time, admin, action, detail, kind FROM audit ORDER BY id DESC LIMIT ?", (n,))]
 
+    def runs_cleared(self) -> dict:
+        with self._db() as db:
+            return {r["dataset"]: r["upto"] for r in db.execute("SELECT dataset, upto FROM runs_cleared")}
+
     def options(self) -> dict:
         with self._db() as db:
             kept = {r["name"]: r["value"] for r in db.execute("SELECT name, value FROM options")}
@@ -392,6 +397,17 @@ class Accounts:
                     raise AccountError("not sent: over the mail limits (300 a day, 5 an hour to one address)")
             self.note(admin["name"], "test mail", address)
             out["mailed"] = address
+            return out
+        if action == "runs_clear":                                     # Management, Status: dataset runs out of the list until a new run (the files stay)
+            runs = data.get("runs") if isinstance(data.get("runs"), dict) else {}
+            with self._db() as db:
+                if data.get("restore"):
+                    db.execute("DELETE FROM runs_cleared")
+                for dataset, upto in runs.items():
+                    if not (isinstance(dataset, str) and re.fullmatch(r"[\w.-]{1,100}", dataset) and isinstance(upto, (int, float))):
+                        raise AccountError("runs: {dataset: time}")
+                    db.execute("INSERT INTO runs_cleared VALUES (?, ?) ON CONFLICT (dataset) DO UPDATE SET upto = excluded.upto", (dataset, float(upto)))
+            self.note(admin["name"], "clear dataset runs", "all shown again" if data.get("restore") else ", ".join(sorted(runs)))
             return out
         if action == "dataset_shown":
             dataset = data.get("dataset")

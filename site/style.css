@@ -930,3 +930,8 @@ select option:disabled { color:var(--mute); } .topbar.compact .tlayers .tl { dis
 .vmorebtn { display:block; width:100%; margin:.5rem 0 .3rem; text-align:left; font-size:.85rem; color:var(--accent); background:none; border:1px dashed var(--line); }
 .vmorebtn:hover { border-color:var(--accent); }
 .regpick .findin { width:100%; box-sizing:border-box; margin:.35rem 0 .2rem; }
+/* top bar: the view buttons at the narrowest (only the current one, which opens the others below it), the selection as one group, the live dot */
+.topbar.narrow .views { position:relative; } .topbar.narrow .views > button:not(.on) { display:none; } .topbar.narrow .views > button.on::after { content:"▾"; font-size:.7rem; margin-left:.1rem; }
+.topbar.narrow .views.open > button:not(.on) { display:inline-flex; position:absolute; left:0; z-index:40; width:100%; border:1px solid var(--line); box-shadow:0 2px 6px rgb(0 0 0 / 15%); }
+.selgrp:empty { display:none; } .selgrp > button + button { border-left:0; }
+#glive { position:relative; } .livedot { position:absolute; top:4px; right:4px; width:7px; height:7px; border-radius:50%; background:#d33; }

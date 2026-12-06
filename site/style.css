@@ -958,3 +958,5 @@ select option:disabled { color:var(--mute); } .topbar.compact .tlayers .tl { dis
 .optsecs .barmenu:first-child { border-top:0; } .optsecs .barmenu > summary, .optsecs .gotomenu > summary { border:0; border-radius:0; background:none; padding:.45rem .2rem; font-size:.9rem; font-weight:600; }
 .optsecs .barmenu > summary::after, .optsecs .gotomenu > summary::after { content:" ▸"; } .optsecs .barmenu[open] > summary::after, .optsecs .gotomenu[open] > summary::after { content:" ▾"; } .optsecs .barmenu[open] > summary { color:var(--ink); }
 .optsecs .barmenu > div, .optsecs .gotomenu > div { position:static; width:auto; max-width:none; max-height:none; box-shadow:none; border:0; border-radius:0; padding:0 .2rem .6rem; background:none; }
+#mail .topics { border:0; margin:.2rem 0 .4rem 1.4rem; padding:0; } #mail .topics legend { color:var(--mute); padding:0; margin-bottom:.15rem; } #mail:has([name=email_notices]:not(:checked)) .topics { opacity:.5; }
+#mailtest { justify-content:flex-start; gap:.5rem; } #mailtest input { max-width:22rem; }

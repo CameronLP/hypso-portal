@@ -171,6 +171,44 @@ def test_admin_invites_and_resets_by_mail(accounts):
     assert out["mailed"] == "eve@example.org" and a.profile(a.user(a.join(out["token"], "a long password")))["settings"]["email"] == "eve@example.org"
 
 
+def test_test_mail_from_management(accounts):
+    a = accounts
+    member(a, "boss")
+    a.change("boss", role="admin")
+    boss = a.user(a.login("boss", "a long password"))
+    with pytest.raises(AccountError, match="give an e-mail"):
+        a.manage(boss, "mail_test", {})                                     # no own address yet
+    assert a.manage(boss, "mail_test", {"email": "boss@example.org"})["mailed"] == "boss@example.org"
+    (m,) = queued(a, "test")
+    assert m["address"] == "boss@example.org" and "boss" in m["body"] and a.mails(5)[0]["kind"] == "test"
+    ann = member(a)
+    with pytest.raises(AccountError, match="only admins"):
+        a.manage(ann, "mail_test", {"email": "ann@example.org"})
+
+
+def test_topics_choose_what_comes_by_mail(accounts):
+    a = accounts
+    member(a, "boss")
+    a.change("boss", role="admin")
+    boss, ann = a.user(a.login("boss", "a long password")), member(a)
+    assert [x["key"] for x in a.profile(ann)["topics"]] == ["mine", "places", "shares"]
+    assert [x["key"] for x in a.profile(boss)["topics"]] == ["mine", "places", "shares", "decide", "accounts", "failures"]
+    for who, address in ((boss, "boss@example.org"), (ann, "ann@example.org")):
+        a.set_settings(who, {"email": address, "email_notices": True, "topics": {"accounts": False, "nonsense": True}})
+        with a._db() as db:
+            db.execute("UPDATE profiles SET settings = json_set(settings, '$.email_verified', json('true')) WHERE user = ?", (who["id"],))
+    assert a.profile(boss)["settings"]["topics"] == {"accounts": False}
+    with a._db() as db:
+        a._tell(db, [boss["id"]], "someone asks for an account", "#/admin/users", "accounts")   # not chosen: the Inbox only
+        a._tell(db, [boss["id"]], "request 3 failed", "#/account/answer", "failures")
+    assert [m["subject"] for m in queued(a, "notice")] == ["HYPSO Data Portal: request 3 failed"] and len(a.inbox(boss)) == 2
+    with a._db() as db:
+        db.execute("INSERT INTO requests (user, kind, data, status, created, changed) VALUES (?, 'processing', ?, 'running', 0, 0)", (ann["id"], '{"captures": ["venice_1"]}'))
+        number = db.execute("SELECT max(id) FROM requests").fetchone()[0]
+    a.set_request(number, "failed", "OC-SMART crashed", "worker")
+    assert [m["address"] for m in queued(a, "notice")[1:]] == ["ann@example.org", "boss@example.org"]          # the requester, and the admins
+
+
 def test_sign_in_with_a_mailed_link(accounts):
     a = accounts
     with pytest.raises(AccountError, match="not offered"):

@@ -122,6 +122,10 @@ EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 MAIL_DAY, MAIL_ADDRESS_HOUR, MAIL_KEEP_DAYS, MAIL_TRIES = 300, 5, 90, 5
 TOKEN_MINUTES = {"verify": 48 * 60, "reset": 120, "signin": 30}            # how long a mailed one-time link works
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
+# what notices are about, for choosing which come by e-mail too (the Inbox has them all): (key, label, who may choose it)
+TOPICS = (("mine", "My requests and account", "all"), ("places", "New captures at my watched places", "all"),
+          ("shares", "Datasets shared with me", "all"), ("decide", "Requests waiting for my decision", "approvers"),
+          ("accounts", "Account requests", "admins"), ("failures", "Processing runs that failed", "admins"))
 STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 #: Also in a processing setup or a profile (slow: not offered with the plain request)
@@ -377,6 +381,18 @@ class Accounts:
             raise AccountError("no such account")
         if action in ("role", "permissions", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
+        if action == "mail_test":                                      # Management, Status: one test mail, sent by the worker in a few seconds
+            with self._db() as db:
+                address = (data.get("email") or "").strip() if isinstance(data.get("email"), str) else ""
+                address = address or self._settings(db, admin["id"]).get("email", "")
+                if not EMAIL.fullmatch(address or ""):
+                    raise AccountError("give an e-mail address (or set your own under Account, Settings)")
+                if not self._mail(db, address, "test", "HYPSO Data Portal: test", self._letter(
+                        f"This is a test message from the HYPSO Data Portal, sent by {admin['name']} from Management. Mail works."), admin["id"]):
+                    raise AccountError("not sent: over the mail limits (300 a day, 5 an hour to one address)")
+            self.note(admin["name"], "test mail", address)
+            out["mailed"] = address
+            return out
         if action == "dataset_shown":
             dataset = data.get("dataset")
             if not isinstance(dataset, str) or not dataset or len(dataset) > 100 or not isinstance(data.get("shown"), bool):
@@ -487,7 +503,7 @@ class Accounts:
             db.execute("INSERT INTO account_requests (user, name, role, data, created) VALUES (?, ?, ?, ?, ?)",
                        (user and user["id"], name, role, json.dumps({**clean, "reason": reason}, ensure_ascii=False), self.clock()))
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE role = 'admin' AND enabled = 1")]
-            self._tell(db, admins, f"{name} asks to become {role}" if user else f"{clean['full_name']} asks for an account ({role})", "#/admin/users")
+            self._tell(db, admins, f"{name} asks to become {role}" if user else f"{clean['full_name']} asks for an account ({role})", "#/admin/users", "accounts")
             if user is not None:
                 self._tell(db, [user["id"]], f"Your wish to become {role} was received", "#/account")
 
@@ -746,7 +762,7 @@ class Accounts:
                 return
             db.execute("INSERT INTO set_people VALUES (?, ?, ?) ON CONFLICT (collection, user) DO UPDATE SET edit = excluded.edit", (found["id"], person["id"], 1 if data.get("edit") else 0))
             if not had:
-                self._tell(db, [person["id"]], f"{user['name']} shares the dataset {found['name']} with you", f"#/sets/{found['id']}")
+                self._tell(db, [person["id"]], f"{user['name']} shares the dataset {found['name']} with you", f"#/sets/{found['id']}", "shares")
 
     def delete_set(self, user: dict, collection) -> None:
         """One's own; admins also those for everyone."""
@@ -834,7 +850,8 @@ class Accounts:
             dates = db.execute("SELECT created, last_login, email_login FROM users WHERE id = ?", (user["id"],)).fetchone()
             sessions = db.execute("SELECT count(*) FROM sessions WHERE user = ? AND expires > ?", (user["id"], self.clock())).fetchone()[0]
         return {"name": user["name"], "role": user["role"], "approves": user["approves"], "created": dates["created"], "last_login": dates["last_login"],
-                "sessions": sessions, "email_login": dates["email_login"] or "", "profile": json.loads(row["profile"]) if row else {}, "settings": json.loads(row["settings"]) if row else {}}
+                "sessions": sessions, "email_login": dates["email_login"] or "", "profile": json.loads(row["profile"]) if row else {}, "settings": json.loads(row["settings"]) if row else {},
+                "topics": [{"key": k, "label": label} for k, label, who in TOPICS if who == "all" or (who == "approvers" and (user.get("approves") or user["role"] == "admin")) or (who == "admins" and user["role"] == "admin")]}
 
     def _keep(self, user: dict, column: str, value: dict) -> None:
         with self._db() as db:
@@ -865,11 +882,12 @@ class Accounts:
         with self._db() as db:
             old, login = self._settings(db, user["id"]), db.execute("SELECT email_login FROM users WHERE id = ?", (user["id"],)).fetchone()["email_login"]
             same = email.lower() == old.get("email", "").lower()
+            topics = {**(old.get("topics") or {}), **{k: bool(v) for k, v in (data.get("topics") or {}).items() if k in {t[0] for t in TOPICS}}} if isinstance(data.get("topics", {}), dict) else old.get("topics") or {}
             if login and not same:
                 raise AccountError("this account signs in with its e-mail address, which stays as it is")
             verified = bool(email and same and old.get("email_verified"))
             db.execute("INSERT INTO profiles (user) VALUES (?) ON CONFLICT (user) DO NOTHING", (user["id"],))
-            db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({"email": email, "email_verified": verified, "email_notices": bool(data.get("email_notices"))}, ensure_ascii=False), user["id"]))
+            db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({"email": email, "email_verified": verified, "email_notices": bool(data.get("email_notices")), **({"topics": topics} if topics else {})}, ensure_ascii=False), user["id"]))
             if email and not verified and (not same or data.get("resend")):
                 if self._often(f"v:{user['id']}", 5):
                     raise AccountError("too many confirmation links; please try again in an hour")
@@ -1071,12 +1089,13 @@ class Accounts:
         return [{**r, "profile": known.get(r["user"], {})} for r in requests]
 
     # ---- inbox: what happened to somebody's requests, and new requests for who decides on them
-    def _tell(self, db, users, text: str, link: str) -> None:
+    def _tell(self, db, users, text: str, link: str, topic: str = "mine") -> None:
+        """A notice in the Inbox, and by e-mail to who has notices on, a confirmed address, and this topic chosen (all at first)."""
         for user in users:
             db.execute("INSERT INTO messages (user, time, text, link) VALUES (?, ?, ?, ?)", (user, self.clock(), text[:400], link))
             db.execute("DELETE FROM messages WHERE user = ? AND id NOT IN (SELECT id FROM messages WHERE user = ? ORDER BY id DESC LIMIT 300)", (user, user))
             settings = self._settings(db, user)
-            if settings.get("email_notices") and settings.get("email_verified") and settings.get("email"):
+            if settings.get("email_notices") and settings.get("email_verified") and settings.get("email") and (settings.get("topics") or {}).get(topic, True):
                 self._mail(db, settings["email"], "notice", f"HYPSO Data Portal: {text[:80]}", self._letter(
                     f"{text[:400]}\n\n{self.link(link) if link else ''}\n\nYou get this because e-mail notices are on in your account's settings; you can switch them off there."), user)
         db.execute("DELETE FROM messages WHERE read = 1 AND time < ?", (self.clock() - 180 * 86400,))
@@ -1113,8 +1132,8 @@ class Accounts:
             approvers = [p["id"] for p in people if kind in p["approves"].split()]
             admins = [p["id"] for p in people if p["role"] == "admin" and p["id"] not in approvers]
             what = f"New request {new} from {user['name']}: {self._what(kind, clean)}" + (f" ({over})" if over else "")
-            self._tell(db, approvers, what, "#/account/answer")
-            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), "#/account/answer")
+            self._tell(db, approvers, what, "#/account/answer", "decide")
+            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), "#/account/answer", "decide")
             self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}" + (f" (not processed directly: {over})" if over else ""), "#/basket?requests")
             return new
 
@@ -1282,6 +1301,9 @@ class Accounts:
         row = db.execute("SELECT user, kind, data FROM requests WHERE id = ?", (request,)).fetchone()
         self._tell(db, [row["user"]], f"Your request {request} ({self._what(row['kind'], json.loads(row['data']))}): {status}"
                    + (f" by {by}" if by else "") + (f". {note}" if note else ""), "#/basket?requests")
+        if status == "failed":                                         # the admins too: something to look at
+            admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || permissions || ' ' LIKE '% admin %') AND id != ?", (row["user"],))]
+            self._tell(db, admins, f"Request {request} failed ({self._what(row['kind'], json.loads(row['data']))})" + (f": {note}" if note else ""), "#/account/answer", "failures")
 
     def delete_order(self, user: dict, order) -> None:
         with self._db() as db:

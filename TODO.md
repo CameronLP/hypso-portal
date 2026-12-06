@@ -422,6 +422,10 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
   detail only over the places with captures.
 - [ ] 120. `python -m portal.build.tle` in `refresh.sh` (hypso_prod): it was running when the builder came (2026-12-06), so
   `reports/tle.json` is only made by hand until then; the site uses elements up to 30 days old.
+- [ ] 121. **A mail when the portal is down**: the worker cannot report its own end, and the server cannot report its own. A
+  small check from outside both (a cron line every 10 minutes: `/api/health` through Caddy, the worker's heartbeat in
+  `~/HYPSO/portal/worker.json`) that mails the admins, once per outage and once when it is back, through the same mail settings
+  (`HYPSO_MAIL_CONFIG`, `portal.common.mail`). Its own topic ("Portal down") under Account, Settings, for admins.
 
 ## Public repository
 

@@ -269,7 +269,7 @@ def test_profile_settings_my_data_and_deleting_oneself(accounts):
     accounts.set_profile(ann, {"full_name": " Ann A ", "affiliation": "NTNU", "contact_email": "ann@example.org", "website": "https://example.org", "about": "a\nb", "other": "x"})
     accounts.set_settings(ann, {"email": "private@example.org", "email_notices": True})
     p = accounts.profile(ann)
-    assert p["profile"]["full_name"] == "Ann A" and "other" not in p["profile"] and p["settings"] == {"email": "private@example.org", "email_notices": True}
+    assert p["profile"]["full_name"] == "Ann A" and "other" not in p["profile"] and p["settings"] == {"email": "private@example.org", "email_verified": False, "email_notices": True}
     for bad in ({"website": "javascript:alert(1)"}, {"contact_email": "x"}, {"full_name": "x" * 101}, {"about": 5}, {"phone": "1\x00"}):
         with pytest.raises(AccountError):
             accounts.set_profile(ann, bad)

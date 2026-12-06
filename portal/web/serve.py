@@ -37,7 +37,7 @@ from portal.web.ratings import Ratings
 from portal.web.featured import Featured
 from portal.web.popular import Popular
 from portal.web.usage import KINDS, SETTINGS, OverAllocation, Usage
-from portal.common import config, security
+from portal.common import config, mail, security
 from portal.web import logs
 from portal.web.admin import Jobs, queue_info, system
 from portal.common.previews import preview
@@ -146,7 +146,8 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
-                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited()}, body)
+                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited(),
+                            "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent()}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -368,6 +369,12 @@ class Handler(SimpleHTTPRequestHandler):
         age = 30 * 86400 if token else 0
         return f"session={token or ''}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict" + ("; Secure" if self.secure else "")
 
+    def mail_sent(self) -> bool:
+        try:
+            return mail.configured()
+        except mail.MailError:
+            return False
+
     def do_POST(self):
         """/api/<action> with a JSON body; only from this site's own pages."""
         action = urlsplit(self.path).path.removeprefix("/api/")
@@ -405,6 +412,18 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "ask_account":
                 a.ask_account(user, data, self.address())
                 self.send_json({"ok": True}, True)
+            elif action == "forgot":                                   # the same answer whether or not there is such an account
+                a.forgot(word("who"), self.address())
+                self.send_json({"ok": True}, True)
+            elif action == "reset":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.reset_password(word("token"), word("password"))))
+            elif action == "verify":
+                self.send_json({"address": a.verify_email(word("token"))}, True)
+            elif action == "signin/ask":
+                a.signin_ask(word("email"), self.address())
+                self.send_json({"ok": True}, True)
+            elif action == "signin":
+                self.send_json({"ok": True}, True, cookie=self.cookie(a.signin(word("token"))))
             elif action.startswith("admin/"):
                 if user is None or user["role"] != "admin":
                     self.send_json({"error": "only admins"}, True, 403 if user else 401)
@@ -502,9 +521,11 @@ class Handler(SimpleHTTPRequestHandler):
             elif action in ("sets/change", "sets/items", "sets/share"):
                 {"sets/change": a.change_set, "sets/items": a.set_items, "sets/share": a.share_set}[action](user, data)
                 self.send_json({"ok": True}, True)
-            elif action in ("profile", "settings"):
-                (a.set_profile if action == "profile" else a.set_settings)(user, data)
+            elif action == "profile":
+                a.set_profile(user, data)
                 self.send_json({"ok": True}, True)
+            elif action == "settings":
+                self.send_json({"ok": True, **a.set_settings(user, data)}, True)
             elif action == "delete_me":
                 a.delete_me(user, word("password"))
                 self.send_json({"ok": True}, True, cookie=self.cookie(None))
@@ -781,7 +802,8 @@ def gzipped(path: Path, st) -> bytes:
 
 
 def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, reports: Path | None = None,
-                accounts: Path | None = None, require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order") -> ThreadingHTTPServer:
+                accounts: Path | None = None, require_login: bool = False, secure: bool = False, tree: Path | None = None, visitors: str = "order",
+                email_signin=()) -> ThreadingHTTPServer:
     catalog, reports = Path(catalog).expanduser(), Path(reports or config.reports()).expanduser()
     accounts = Path(accounts or config.accounts()).expanduser()
     root = reports.parent
@@ -789,9 +811,13 @@ def make_server(catalog: Path, host: str = "127.0.0.1", port: int = 8123, report
     jobs, people = Jobs(tree, catalog, reports, root / "logs/portal"), Accounts(accounts)
     usage, places, ratings, hides, featured, popular = Usage(people), OwnPlaces(people), Ratings(people), Hides(people), Featured(people), Popular(people)
     jobs.setting = people.option                                       # how often and how fast the capture servers are asked
+    people.signin_domains = tuple(d.strip().lower().lstrip("@") for d in email_signin if d.strip())
     handler = type("CatalogHandler", (Handler,), {"catalog": catalog, "reports": reports, "jobs": jobs, "root": root, "runs": Runs(tree, root, people, usage),
                    "accounts": people, "usage": usage, "places": places, "ratings": ratings, "hides": hides, "featured": featured, "popular": popular, "require_login": require_login, "secure": secure, "visitors": visitors})
-    return ThreadingHTTPServer((host, port), handler)
+    server = ThreadingHTTPServer((host, port), handler)
+    if not people.site:                                                # links in mails saved as files (no HYPSO_PORTAL_URL): this server
+        people.site = f"http://{'localhost' if host in ('127.0.0.1', '::1') else host}:{server.server_address[1]}"
+    return server
 
 
 def restart_on_change() -> None:
@@ -852,6 +878,8 @@ def main(argv=None) -> int:
     parser.add_argument("--require-login", action="store_true", help="nothing is shown without an account")
     parser.add_argument("--visitors", choices=("view", "download", "order"), default="order", help="what is possible without an account (requests never are)")
     parser.add_argument("--behind-https", action="store_true", help="a proxy in front of this serves https")
+    parser.add_argument("--email-signin", default=os.environ.get("HYPSO_EMAIL_SIGNIN", ""), metavar="DOMAINS",
+                        help="sign in with a link mailed to an address of these domains, e.g. ntnu.no,stud.ntnu.no; the first sign-in makes a member account (default: $HYPSO_EMAIL_SIGNIN)")
     parser.add_argument("--reload", action="store_true", help="start again when the server's code changes (development)")
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--stop", action="store_true", help="stop the server running on --port (started with the same --accounts) and wait for it to end")
@@ -866,7 +894,8 @@ def main(argv=None) -> int:
         return 0 if pid else 1
     if args.host not in ("127.0.0.1", "localhost", "::1") and not args.behind_https:
         parser.error("--host for other machines needs --behind-https (passwords must not cross the network in the clear)")
-    server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors)
+    server = make_server(args.catalog, args.host, args.port, args.reports, args.accounts, args.require_login, args.behind_https, visitors=args.visitors,
+                         email_signin=[d for d in args.email_signin.split(",") if d.strip()])
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)")
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()

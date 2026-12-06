@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from portal.common import config, outbox
+from portal.common import config, mail, outbox
 from portal.common.catalog import catalog_datasets, footprints, hidden_captures
 from portal.web import logs
 from portal.web.accounts import Accounts
@@ -27,7 +27,7 @@ from portal.web.own_places import OwnPlaces
 from portal.web.runs import Runs
 from portal.web.usage import Usage
 
-EVERY = {"beat": 5, "outbox": 2, "follow": 20, "due": 300, "places": 300, "clean": 3600}   # seconds
+EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "due": 300, "places": 300, "clean": 3600}   # seconds
 
 
 class Worker:
@@ -83,6 +83,32 @@ class Worker:
         self.places.watch(footprints(self.catalog), hidden)
         self.footprints_seen = stamp
 
+    def send_mail(self) -> int:
+        """The mails waiting: sent when a mail server is set (portal.common.mail), else saved as files in <root>/portal/mail
+        (only the owner can read them). A failed one is tried again later, at most MAIL_TRIES times."""
+        from portal.web.accounts import MAIL_TRIES
+        try:
+            s = mail.settings()
+        except mail.MailError as error:
+            print(f"{time.strftime('%F %T')} mail settings: {error}", flush=True)
+            return 0
+        really, done = mail.configured(s), 0
+        for m in self.people.mails_waiting():
+            try:
+                message = mail.message(m["address"], m["subject"], m["body"], s)
+                if really:
+                    mail.send(message, s)
+                    self.people.mail_done(m["id"], "sent")
+                else:
+                    mail.save(message, self.root / "portal" / "mail", f"{m['id']:06d}_{m['kind']}")
+                    self.people.mail_done(m["id"], "saved")
+                done += 1
+            except (mail.MailError, ValueError, OSError) as error:
+                last = m["tries"] + 1 >= MAIL_TRIES
+                self.people.mail_done(m["id"], "failed" if last else "waiting", str(error))
+                print(f"{time.strftime('%F %T')} mail {m['id']} to {m['address']}: {error}{' (given up)' if last else ''}", flush=True)
+        return done
+
     def clean(self) -> None:
         self.people.purge()
         logs.purge(self.root, self.people.option("log_job_days"))
@@ -91,7 +117,7 @@ class Worker:
         """One round: what is due of the work above. One part that fails does not stop the others."""
         now = time.time() if now is None else now
         parts = {"beat": lambda: outbox.beat(self.root, running=[n for n, j in self.jobs.jobs.items() if j.get("state") == "running"]),
-                 "outbox": self.take_outbox, "follow": self.runs.follow, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
+                 "outbox": self.take_outbox, "mail": self.send_mail, "follow": self.runs.follow, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
                  "places": self.watch_places, "clean": self.clean}
         for name, do in parts.items():
             if now - self.last.get(name, 0) < EVERY[name]:

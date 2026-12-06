@@ -166,6 +166,42 @@ do is logged.
 
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
 
+## Mail
+
+The accounts put mail in a queue (table `mails` of the accounts database) and the worker sends it every few seconds, so a slow
+mail server never holds up a page. What is mailed: invitations (when an admin gives an address), the link to confirm an address
+(Account, Settings), a forgotten password, sign-in links (below), and notices for those who switch them on (requests, watched
+places) to a confirmed address. Limits: 300 messages a day in all, 5 an hour to one address, failed ones tried again 5 times,
+the record kept 90 days. No mail server set: nothing is sent, each message is saved as a file in `<root>/portal/mail/` (readable
+by its owner only), and the site leaves out "Forgot your password?"; invitations and resets then go by the links that
+Management and `python -m portal.accounts invite|reset NAME` print, as before.
+
+The settings come from the environment or from a file named by `HYPSO_MAIL_CONFIG` (`KEY=VALUE` lines; `chmod 600`, never in a
+repository): `HYPSO_PORTAL_URL` (the address people use, for the links), `HYPSO_MAIL_HOST`, `HYPSO_MAIL_PORT`,
+`HYPSO_MAIL_SECURITY` (starttls, ssl, or none for a relay in the same network), `HYPSO_MAIL_USER` and `HYPSO_MAIL_PASSWORD` if
+the server asks for a login, `HYPSO_MAIL_FROM` and `HYPSO_MAIL_REPLY_TO` (where answers go, e.g. the person who looks after the
+portal). Both the server and the worker need the same settings. Check them with
+
+    python -m portal.mail settings          # what is in use, without the password
+    python -m portal.mail test ADDRESS      # one message, sent now
+
+At a university the simplest is usually the institution's own mail relay for machines inside its network (ask IT for the host
+and whether it takes mail from this machine without a login); a personal Microsoft 365 address mostly cannot send by SMTP with a
+password. Answers then reach a person through `HYPSO_MAIL_REPLY_TO`.
+
+## Inside an institution (sign in by e-mail)
+
+For a server used only inside one institution, nobody needs a password: anyone may look and download, and to order or ask for
+processing one signs in with a link mailed to an address of the institution. The first sign-in makes a member account named
+from the address; admins change roles as usual.
+
+    python -m portal.serve --host ADDRESS --behind-https --visitors download --email-signin ntnu.no,stud.ntnu.no
+    python -m portal.worker                 # beside it, with the same HYPSO_MAIL_CONFIG
+
+Put https in front (Caddy or nginx, with a certificate from IT) and set `HYPSO_PORTAL_URL` to that address. Sign-in links are
+valid 30 minutes and once; a few are sent per address and per visitor an hour. Without mail the same server works with accounts
+given by admins (`invite NAME --role member`). Accounts with a password keep working beside sign-in by e-mail.
+
 ## Code
 
 | | |

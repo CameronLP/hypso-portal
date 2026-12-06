@@ -19,7 +19,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from portal.common import config
+from portal.common import config, mail
 
 ROLES = ("viewer", "downloader", "member", "admin")
 
@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS download_keys (key TEXT PRIMARY KEY, user INTEGER NOT
 CREATE TABLE IF NOT EXISTS options (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS datasets_shown (name TEXT PRIMARY KEY, shown INTEGER NOT NULL, changed REAL NOT NULL, by TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mails (id INTEGER PRIMARY KEY, time REAL NOT NULL, user INTEGER, address TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL,
+    body TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0, done REAL, error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, kind TEXT NOT NULL, user INTEGER, address TEXT NOT NULL DEFAULT '', expires REAL NOT NULL);
 """
 KINDS = ("processing", "target")
 OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
@@ -109,11 +112,15 @@ KEY_DAYS, KEYS = 7, 200                                                # a downl
 ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
-                     "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''", "last_seen": "REAL"},                  # added to databases made before
+                     "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''", "last_seen": "REAL",
+                     "email_login": "TEXT"},                                       # signs in with a link mailed to this address (no password)                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL",
                         "direct": "INTEGER NOT NULL DEFAULT 0"},          # processed directly by its person (permission process), not approved by another
            "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
+# E-mail (sent by the worker, portal.common.mail): at most so many a day in all and an hour to one address; kept for days; tries
+MAIL_DAY, MAIL_ADDRESS_HOUR, MAIL_KEEP_DAYS, MAIL_TRIES = 300, 5, 90, 5
+TOKEN_MINUTES = {"verify": 48 * 60, "reset": 120, "signin": 30}            # how long a mailed one-time link works
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
@@ -148,6 +155,13 @@ class Accounts:
     def __init__(self, path, clock=time.time):
         self.path, self.clock, self.lock, self.failures = Path(path).expanduser(), clock, threading.Lock(), {}
         self.asked: dict = {}
+        self.tried: dict = {}                                    # asked for mailed links: per key, the times within the last hour
+        self.signin_domains: tuple = ()                          # e-mail domains that may sign in with a mailed link (portal.serve --email-signin)
+        self.signin_role = "member"
+        try:
+            self.site = mail.site_url()                          # the start of the links in mails; set by the server when not configured
+        except mail.MailError:
+            self.site = ""
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self._db() as db:
             db.executescript(SCHEMA)
@@ -238,7 +252,7 @@ class Accounts:
                 self._drop_set(db, mine)
             db.execute("DELETE FROM set_people WHERE user = ?", (row["id"],))
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "own_places", "usage_limits", "ratings"):
+            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "own_places", "usage_limits", "ratings", "tokens", "mails"):
                 if table in tables:
                     db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM audit WHERE admin = ? AND kind = 'user'", (name.lower(),))
@@ -270,6 +284,8 @@ class Accounts:
                 if days:
                     db.execute("DELETE FROM audit WHERE kind = ? AND time < ?", (kind, self.clock() - days * 86400))
             db.execute("DELETE FROM download_keys WHERE expires < ?", (self.clock(),))
+            db.execute("DELETE FROM tokens WHERE expires < ?", (self.clock(),))
+            db.execute("DELETE FROM mails WHERE time < ? AND state != 'waiting'", (self.clock() - MAIL_KEEP_DAYS * 86400,))
 
     def prune(self, kind: str, days: int) -> int:
         """Delete now what people ("user") or admins ("admin") did more than so many days ago; how many."""
@@ -496,6 +512,13 @@ class Accounts:
                 with self._db() as db:
                     new = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
                     db.execute("INSERT OR IGNORE INTO profiles (user, profile) VALUES (?, ?)", (new, json.dumps({k: row[k] for k in ("full_name", "affiliation", "contact_email") if row.get(k)}, ensure_ascii=False)))
+                    if row.get("contact_email") and EMAIL.fullmatch(row["contact_email"]):       # the link goes to them directly; the admin still sees it
+                        db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({"email": row["contact_email"], "email_verified": False, "email_notices": False}), new))
+                        if self._mail(db, row["contact_email"], "invite", "Your account at the HYPSO Data Portal", self._letter(
+                                f"Hello {row.get('full_name') or name},\n\nyour account at the HYPSO Data Portal is ready. Your name to sign in with is {name}. "
+                                f"Choose your password here:\n\n{self.link('#/join/' + out['token'])}\n\nThe link works once, for {INVITE_DAYS} days."
+                                + (f"\n\nFrom the admin: {note}" if note else "")), new):
+                            out["mailed"] = row["contact_email"]
                 out["who"] += f" as {name}"
             out["who"] += f", {role}"
         with self._db() as db:
@@ -528,6 +551,10 @@ class Accounts:
                 raise AccountError("this invitation is not valid (any more)")
             self._set_password(db, row["user"], password)
             db.execute("DELETE FROM invites WHERE user = ?", (row["user"],))
+            sent = db.execute("SELECT address FROM mails WHERE user = ? AND kind = 'invite' AND state = 'sent' ORDER BY id DESC LIMIT 1", (row["user"],)).fetchone()
+            settings = self._settings(db, row["user"])
+            if sent and settings.get("email", "").lower() == sent["address"].lower():                # the link reached that address
+                db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({**settings, "email_verified": True}), row["user"]))
             return self._session(db, row["user"])
 
     def healthy(self) -> bool:
@@ -797,10 +824,10 @@ class Accounts:
     def profile(self, user: dict) -> dict:
         with self._db() as db:
             row = db.execute("SELECT profile, settings FROM profiles WHERE user = ?", (user["id"],)).fetchone()
-            dates = db.execute("SELECT created, last_login FROM users WHERE id = ?", (user["id"],)).fetchone()
+            dates = db.execute("SELECT created, last_login, email_login FROM users WHERE id = ?", (user["id"],)).fetchone()
             sessions = db.execute("SELECT count(*) FROM sessions WHERE user = ? AND expires > ?", (user["id"], self.clock())).fetchone()[0]
         return {"name": user["name"], "role": user["role"], "approves": user["approves"], "created": dates["created"], "last_login": dates["last_login"],
-                "sessions": sessions, "profile": json.loads(row["profile"]) if row else {}, "settings": json.loads(row["settings"]) if row else {}}
+                "sessions": sessions, "email_login": dates["email_login"] or "", "profile": json.loads(row["profile"]) if row else {}, "settings": json.loads(row["settings"]) if row else {}}
 
     def _keep(self, user: dict, column: str, value: dict) -> None:
         with self._db() as db:
@@ -821,11 +848,172 @@ class Accounts:
             raise AccountError("the website must start with http:// or https://")
         self._keep(user, "profile", clean)
 
-    def set_settings(self, user: dict, data: dict) -> None:
+    def set_settings(self, user: dict, data: dict) -> dict:
+        """The address and whether to get notices by e-mail. A new address gets a link to confirm it; nothing else is sent to it
+        before. ``resend``: the link again."""
         email = data.get("email", "")
         if not isinstance(email, str) or (email.strip() and (len(email) > 254 or not EMAIL.fullmatch(email.strip()))):
             raise AccountError("the e-mail address does not look right")
-        self._keep(user, "settings", {"email": email.strip(), "email_notices": bool(data.get("email_notices"))})
+        email, sent = email.strip(), False
+        with self._db() as db:
+            old, login = self._settings(db, user["id"]), db.execute("SELECT email_login FROM users WHERE id = ?", (user["id"],)).fetchone()["email_login"]
+            same = email.lower() == old.get("email", "").lower()
+            if login and not same:
+                raise AccountError("this account signs in with its e-mail address, which stays as it is")
+            verified = bool(email and same and old.get("email_verified"))
+            db.execute("INSERT INTO profiles (user) VALUES (?) ON CONFLICT (user) DO NOTHING", (user["id"],))
+            db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({"email": email, "email_verified": verified, "email_notices": bool(data.get("email_notices"))}, ensure_ascii=False), user["id"]))
+            if email and not verified and (not same or data.get("resend")):
+                if self._often(f"v:{user['id']}", 5):
+                    raise AccountError("too many confirmation links; please try again in an hour")
+                token = self._token(db, "verify", user["id"], email)
+                sent = self._mail(db, email, "verify", "Confirm your e-mail address", self._letter(
+                    f"Hello {user['name']},\n\nplease confirm that this is your address for the HYPSO Data Portal:\n\n{self.link('#/verify/' + token)}\n\n"
+                    "The link works once, for two days. If you did not ask for this, you can ignore this message."), user["id"])
+        return {"verified": verified, "sent": sent}
+
+    # ---- e-mail: the queue (sent by the worker), the mailed one-time links
+    def link(self, path: str) -> str:
+        return f"{self.site}/{path}" if self.site else path
+
+    def _letter(self, text: str) -> str:
+        return f"{text}\n\n-- \nHYPSO Data Portal{chr(10) + self.site if self.site else ''}\nThis message was sent automatically.\n"
+
+    def _settings(self, db, user: int) -> dict:
+        row = db.execute("SELECT settings FROM profiles WHERE user = ?", (user,)).fetchone()
+        return json.loads(row["settings"]) if row else {}
+
+    def _mail(self, db, address: str, kind: str, subject: str, body: str, user: int | None = None) -> bool:
+        """Into the queue; over the limits it is kept as dropped (not sent). Whether it will be sent."""
+        now = self.clock()
+        day = db.execute("SELECT count(*) FROM mails WHERE time > ? AND state != 'dropped'", (now - 86400,)).fetchone()[0]
+        hour = db.execute("SELECT count(*) FROM mails WHERE lower(address) = lower(?) AND time > ? AND state != 'dropped'", (address, now - 3600)).fetchone()[0]
+        ok = day < MAIL_DAY and hour < MAIL_ADDRESS_HOUR
+        db.execute("INSERT INTO mails (time, user, address, kind, subject, body, state, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (now, user, address, kind, subject[:200], body, "waiting" if ok else "dropped", "" if ok else "over the limits"))
+        return ok
+
+    def _token(self, db, kind: str, user: int | None, address: str) -> str:
+        token = secrets.token_urlsafe(32)
+        db.execute("DELETE FROM tokens WHERE expires < ?", (self.clock(),))
+        db.execute("DELETE FROM tokens WHERE kind = ? AND lower(address) = lower(?)", (kind, address))      # the newest link counts
+        db.execute("INSERT INTO tokens VALUES (?, ?, ?, ?, ?)", (digest(token), kind, user, address, self.clock() + TOKEN_MINUTES[kind] * 60))
+        return token
+
+    def _take(self, db, kind: str, token) -> sqlite3.Row:
+        """The link used: it works once (unless what follows fails: then the whole is undone)."""
+        row = db.execute("SELECT user, address FROM tokens WHERE token = ? AND kind = ? AND expires > ?", (digest(str(token)), kind, self.clock())).fetchone()
+        if row is None:
+            raise AccountError("this link is not valid (any more): please ask for a new one")
+        db.execute("DELETE FROM tokens WHERE token = ?", (digest(str(token)),))
+        return row
+
+    def _often(self, key: str, most: int) -> bool:
+        """Asked for more than so many times in the last hour (and counted)."""
+        now = self.clock()
+        with self.lock:
+            self.tried = {k: t for k, t in ((k, [x for x in t if now - x < 3600]) for k, t in self.tried.items()) if t}
+            if len(self.tried.get(key, [])) >= most:
+                return True
+            self.tried.setdefault(key, []).append(now)
+        return False
+
+    def verify_email(self, token) -> str:
+        """The address confirmed: its link was opened."""
+        with self._db() as db:
+            row = self._take(db, "verify", token)
+            settings = self._settings(db, row["user"])
+            if settings.get("email", "").lower() != row["address"].lower():
+                raise AccountError("the address was changed since: please confirm the new one")
+            db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({**settings, "email_verified": True}, ensure_ascii=False), row["user"]))
+            return row["address"]
+
+    def forgot(self, who: str, address: str = "") -> None:
+        """A link to choose a new password, to the account's confirmed address; ``who``: the name or that address. The answer is
+        the same whether or not there is such an account."""
+        who = who.strip().lower()[:254] if isinstance(who, str) else ""
+        if not who or self._often(f"f:{address}", 5) or self._often(f"f:{who}", 3):
+            return
+        with self._db() as db:
+            for r in db.execute("SELECT u.id, u.name, p.settings FROM users u JOIN profiles p ON p.user = u.id WHERE u.enabled = 1 AND u.password IS NOT NULL").fetchall():
+                settings = json.loads(r["settings"])
+                if settings.get("email_verified") and who in (r["name"], settings.get("email", "").lower()):
+                    token = self._token(db, "reset", r["id"], settings["email"])
+                    self._mail(db, settings["email"], "reset", "Choose a new password", self._letter(
+                        f"Hello {r['name']},\n\nsomebody, probably you, asked for a new password for your account {r['name']} at the HYPSO Data Portal. "
+                        f"Choose it here:\n\n{self.link('#/reset/' + token)}\n\nThe link works once, for two hours. If it was not you, ignore this "
+                        "message: your password stays as it is."), r["id"])
+                    return
+
+    def reset_password(self, token, password: str) -> str:
+        """The new password set with the mailed link; the session's token. The account's other sessions end."""
+        with self._db() as db:
+            row = self._take(db, "reset", token)
+            if not db.execute("SELECT enabled FROM users WHERE id = ?", (row["user"],)).fetchone()["enabled"]:
+                raise AccountError("this account is disabled")
+            self._set_password(db, row["user"], password)
+            return self._session(db, row["user"])
+
+    def signin_ask(self, email: str, address: str = "") -> None:
+        """A sign-in link to an address of the allowed domains (portal.serve --email-signin). The first sign-in makes the account."""
+        email = email.strip().lower() if isinstance(email, str) else ""
+        if not self.signin_domains:
+            raise AccountError("signing in by e-mail is not offered here")
+        if len(email) > 254 or not EMAIL.fullmatch(email) or email.rsplit("@", 1)[1] not in self.signin_domains:
+            raise AccountError("please use an address ending in " + " or ".join("@" + d for d in self.signin_domains))
+        if self._often(f"s:{address}", 10) or self._often(f"s:{email}", 3):
+            raise AccountError("too many sign-in links asked for; please try again in an hour")
+        with self._db() as db:
+            token = self._token(db, "signin", None, email)
+            if not self._mail(db, email, "signin", "Your sign-in link for the HYPSO Data Portal", self._letter(
+                    f"Hello,\n\nsign in to the HYPSO Data Portal with this link:\n\n{self.link('#/signin/' + token)}\n\nIt works once, for "
+                    f"{TOKEN_MINUTES['signin']} minutes, and keeps you signed in on that browser for {SESSION_DAYS} days. If you did not ask for it, "
+                    "you can ignore this message.")):
+                raise AccountError("the portal is sending too many messages just now; please try again later")
+
+    def signin(self, token) -> str:
+        """Signed in with a mailed link; the session's token. The account is made the first time, named after the address."""
+        with self._db() as db:
+            row = self._take(db, "signin", token)
+            email = row["address"].lower()
+            if email.rsplit("@", 1)[1] not in self.signin_domains:
+                raise AccountError("signing in by e-mail is not offered for this address")
+            found = db.execute("SELECT id, enabled FROM users WHERE email_login = ?", (email,)).fetchone()
+            if found is None:
+                name, role = self._free_name(db, email), self.signin_role
+                db.execute("INSERT INTO users (name, role, permissions, created, email_login) VALUES (?, ?, ?, ?, ?)", (name, role, " ".join(sorted(PRESETS[role])), self.clock(), email))
+                user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+                db.execute("INSERT OR IGNORE INTO profiles (user, profile, settings) VALUES (?, ?, ?)", (user, json.dumps({"contact_email": email}),
+                           json.dumps({"email": email, "email_verified": True, "email_notices": True})))
+                db.execute("INSERT INTO audit (time, admin, action, detail) VALUES (?, ?, ?, ?)", (self.clock(), name, "first sign-in by e-mail", f"{email}, {role}"))
+            elif not found["enabled"]:
+                raise AccountError("this account is disabled: please ask an admin")
+            else:
+                user = found["id"]
+            return self._session(db, user)
+
+    @staticmethod
+    def _free_name(db, email: str) -> str:
+        base = re.sub(r"[^a-z0-9._-]", "", email.split("@")[0].lower())[:28].lstrip("._-") or "user"
+        base = base if len(base) >= 2 else base + "0"
+        taken = {r[0] for r in db.execute("SELECT name FROM users WHERE name LIKE ?", (base + "%",))}
+        return next(n for n in (base if i == 1 else f"{base}{i}" for i in range(1, 10000)) if n not in taken)
+
+    def mails_waiting(self, most: int = 20) -> list[dict]:
+        """For the worker: what is to be sent now (a failed one again after 1, 2, 4 ... minutes)."""
+        now = self.clock()
+        with self._db() as db:
+            rows = [dict(r) for r in db.execute("SELECT id, address, kind, subject, body, tries, done FROM mails WHERE state = 'waiting' ORDER BY id LIMIT ?", (most * 5,))]
+        return [r for r in rows if not r["tries"] or now - (r["done"] or 0) >= 60 * 2 ** (r["tries"] - 1)][:most]
+
+    def mail_done(self, mail_id: int, state: str, error: str = "") -> None:
+        with self._db() as db:
+            db.execute("UPDATE mails SET state = ?, tries = tries + 1, done = ?, error = ? WHERE id = ?", (state, self.clock(), error[:300], mail_id))
+
+    def mails(self, n: int = 100) -> list[dict]:
+        """The newest, for admins: without their text (it holds links)."""
+        with self._db() as db:
+            return [dict(r) for r in db.execute("SELECT id, time, address, kind, subject, state, tries, error FROM mails ORDER BY id DESC LIMIT ?", (n,))]
 
     def my_data(self, user: dict) -> dict:
         """Everything kept about this person, without hashes."""
@@ -837,12 +1025,13 @@ class Accounts:
             ratings = [dict(r) for r in db.execute("SELECT capture, stars, note, time FROM ratings WHERE user = ?", (user["id"],))] if rated else []
             hid = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'own_hides'").fetchone()
             hidden = [dict(r) for r in db.execute("SELECT capture, reason, time FROM own_hides WHERE user = ?", (user["id"],))] if hid else []
-        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "places": places, "ratings": ratings, "hidden captures": hidden, "actions as admin or approver": audit}
+            mails = [dict(r) for r in db.execute("SELECT time, address, kind, subject, state FROM mails WHERE user = ? ORDER BY id", (user["id"],))]
+        return {**self.profile(user), "orders": self.orders(user), "requests": self.requests(user), "messages": self.inbox(user), "mails": mails, "asked for": [r for r in self.account_requests() if r["has"] and r["name"] == user["name"]], "datasets": [x for x in self.sets(user) if x["mine"]], "places": places, "ratings": ratings, "hidden captures": hidden, "actions as admin or approver": audit}
 
     def delete_me(self, user: dict, password: str) -> None:
         with self._db() as db:
             row = db.execute("SELECT password FROM users WHERE id = ?", (user["id"],)).fetchone()
-        if not check_password(password[:MAX_PASSWORD], row["password"]):
+        if row["password"] is not None and not check_password(password[:MAX_PASSWORD], row["password"]):
             raise AccountError("the password is wrong")
         if user["role"] == "admin":
             raise AccountError("admins cannot delete their own account: another admin removes it, or makes you a member first")
@@ -860,6 +1049,10 @@ class Accounts:
         for user in users:
             db.execute("INSERT INTO messages (user, time, text, link) VALUES (?, ?, ?, ?)", (user, self.clock(), text[:400], link))
             db.execute("DELETE FROM messages WHERE user = ? AND id NOT IN (SELECT id FROM messages WHERE user = ? ORDER BY id DESC LIMIT 300)", (user, user))
+            settings = self._settings(db, user)
+            if settings.get("email_notices") and settings.get("email_verified") and settings.get("email"):
+                self._mail(db, settings["email"], "notice", f"HYPSO Data Portal: {text[:80]}", self._letter(
+                    f"{text[:400]}\n\n{self.link(link) if link else ''}\n\nYou get this because e-mail notices are on in your account's settings; you can switch them off there."), user)
         db.execute("DELETE FROM messages WHERE read = 1 AND time < ?", (self.clock() - 180 * 86400,))
 
     def inbox(self, user: dict) -> list[dict]:
@@ -1152,6 +1345,7 @@ def main(argv=None) -> int:
     p.add_argument("name")
     p.add_argument("kinds", nargs="*", choices=KINDS)
     sub.add_parser("requests", help="all requests")
+    sub.add_parser("mails", help="the newest mails: sent, saved as files (no mail server set), waiting, failed or dropped")
     p = sub.add_parser("decide", help="set a request's status")
     p.add_argument("id", type=int)
     p.add_argument("status", choices=STATUSES)
@@ -1186,6 +1380,9 @@ def main(argv=None) -> int:
         elif args.command == "requests":
             for r in accounts.requests():
                 print(f"{r['id']:4} {time.strftime('%Y-%m-%d', time.gmtime(r['created']))} {r['user']:12} {r['kind']:10} {r['status']:9} {json.dumps(r['data'], ensure_ascii=False)}")
+        elif args.command == "mails":
+            for m in accounts.mails():
+                print(f"{m['id']:5} {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['time']))} {m['state']:8} {m['kind']:7} {m['address']:32} {m['subject']}{'  (' + m['error'] + ')' if m['error'] else ''}")
         elif args.command == "decide":
             accounts.set_request(args.id, args.status, args.note)
         elif args.command == "role":

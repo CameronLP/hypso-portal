@@ -2,6 +2,9 @@
 
 ``--view-only``: a copy only for looking at the library (no accounts, simulated or not; no basket, orders, requests, processing or
 downloads), for example for a university web space. ``--newest N``: only the N newest captures, for a smaller copy.
+``--name NAME``: the folder's name in the address, when it is built under another (e.g. OUT.new, renamed when done).
+``--moved-from OLD``: also a folder OLD-redirect beside it, to be uploaded as OLD: its page sends visitors (and bookmarks, with the
+place in the page) on to NAME.
 
 Copied: the site, the catalog (processed captures only, without folders and checksums), the RGB pictures, the swath pictures, and
 the analysis (figures as WebP) of the N newest captures that have one. Not copied: products (NetCDF), CSV files, accounts, orders,
@@ -67,6 +70,38 @@ def copy_report(source: Path, target: Path) -> int:
     return done
 
 
+MOVED = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="hypso-moved" content="1">
+<title>{title} has moved</title>
+<link rel="canonical" href="../{name}/">
+<script>location.replace("../{name}/" + location.hash);</script>
+<meta http-equiv="refresh" content="0; url=../{name}/">
+<style>body {{ font:16px/1.5 system-ui, sans-serif; margin:3rem auto; max-width:32rem; padding:0 1rem; color:#1c2430; }} a {{ color:#1a7fb0; }}</style>
+</head>
+<body>
+<h1>{title} has moved</h1>
+<p>This page is now at <a href="../{name}/">{name}</a>. Please update your bookmark.</p>
+</body>
+</html>
+"""
+
+
+def moved(folder: Path, name: str, title: str) -> Path:
+    """The page at an old name that sends visitors on to the new one, the place in the page (#/...) kept. Only a folder that is
+    new, or holds such a page only, is written."""
+    page = folder / "index.html"
+    if folder.exists() and ([p.name for p in folder.iterdir()] != ["index.html"] or 'name="hypso-moved"' not in page.read_text() and "has moved</title>" not in page.read_text()):
+        raise SystemExit(f"{folder} holds something else than a moved page: not touched")
+    folder.mkdir(parents=True, exist_ok=True)
+    page.write_text(MOVED.format(name=name, title=title))
+    return page
+
+
 VIEW_README = """HYPSO Viewer: a view-only copy of the HYPSO Data Portal
 =======================================================
 A static copy for looking at the data library: Explore, Browse, Datasets, the pictures and analysis pages. No accounts, orders,
@@ -74,7 +109,7 @@ requests or downloads. Open index.html through a web server (not by double-click
 """
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None) -> dict:
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "") -> dict:
     shutil.copytree(SITE, out)
     index = (out / "index.html").read_text()
     script = '<script src="app.js" type="module"></script>'
@@ -132,7 +167,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     write(out / "reports/hidden.json", {"site": {k: v for k, v in (hidden or {}).items() if k in names}})   # hidden as bad quality by an admin, as in the portal
     write(out / "reports/featured.json", {"featured": [f for f in (featured or []) if f["capture"] in names]})   # the front page's featured ones
     write(out / "reports/popular.json", {"popular": [f for f in (popular or []) if f["capture"] in names]})     # and its Popular, as it was when made
-    for name in ("places", "sites", "facts", "swaths", "renders", "provenance"):
+    for name in ("places", "sites", "facts", "swaths", "renders", "provenance", "stats", "tle"):
         if not (reports / f"{name}.json").is_file():
             continue
         value = json.loads((reports / f"{name}.json").read_text())
@@ -144,7 +179,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
         servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])
     if not view_only:
         write(out / "reports/server_captures.json", {"captures": servers})
-    (out / "README.txt").write_text((VIEW_README + "\n" + README.split("\n", 3)[3] if view_only else README).format(name=out.name))
+    (out / "README.txt").write_text((VIEW_README + "\n" + README.split("\n", 3)[3] if view_only else README).format(name=site_name or out.name))
     for p in out.rglob("*"):
         p.chmod(0o755 if p.is_dir() else 0o644)
     out.chmod(0o755)
@@ -171,12 +206,21 @@ def main() -> None:
     parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")
     parser.add_argument("--newest", type=int, default=0, metavar="N", help="only the N newest processed captures (default: all)")
     parser.add_argument("--accounts", type=Path, default=config.accounts(), help="the portal's accounts: only the captures hidden for everyone (and why) are taken from it")
+    parser.add_argument("--name", default="", help="the folder's name in the address (default: OUT's name); for building under another name")
+    parser.add_argument("--moved-from", action="append", default=[], metavar="OLD", help="also OLD-redirect/index.html beside OUT, to upload as OLD: it sends visitors on to NAME (may be given more than once)")
     parser.add_argument("--unprocessed", action="store_true", help="also the captures not processed yet, as the portal lists them (without pictures)")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
     if out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts))
+    name, title = args.name or out.name, "HYPSO Viewer" if args.view_only else "HYPSO Data Portal demo"
+    for old in args.moved_from:                                       # checked before the long part
+        folder = out.parent / f"{old}-redirect"
+        if old == name or (folder.exists() and [p.name for p in folder.iterdir()] != ["index.html"]):
+            sys.exit(f"--moved-from {old}: {folder} holds other files, or it is the new name itself")
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name)
+    for old in args.moved_from:
+        print(f"{moved(out.parent / f'{old}-redirect', name, title)}  (upload this folder as {old})")
     found = leaks(out)
     if found:
         sys.exit("private information in the copy, do not publish it:\n" + "\n".join(found))

@@ -127,6 +127,7 @@ PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email
 TOPICS = (("mine", "My requests and account", "all"), ("places", "New captures at my watched places", "all"),
           ("shares", "Datasets shared with me", "all"), ("decide", "Requests waiting for my decision", "approvers"),
           ("accounts", "Account requests", "admins"), ("failures", "Processing runs that failed", "admins"))
+LINKS_IN_MAIL = 100                                           # captures linked in the mail at the end of a request
 STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 #: Also in a processing setup or a profile (slow: not offered with the plain request)
@@ -1105,13 +1106,14 @@ class Accounts:
         return [{**r, "profile": known.get(r["user"], {})} for r in requests]
 
     # ---- inbox: what happened to somebody's requests, and new requests for who decides on them
-    def _tell(self, db, users, text: str, link: str, topic: str = "mine") -> None:
-        """A notice in the Inbox, and by e-mail to who has notices on, a confirmed address, and this topic chosen (all at first)."""
+    def _tell(self, db, users, text: str, link: str, topic: str = "mine", mail: bool = True) -> None:
+        """A notice in the Inbox, and by e-mail to who has notices on, a confirmed address, and this topic chosen (all at first);
+        mail=False: the Inbox only (the mail went otherwise)."""
         for user in users:
             db.execute("INSERT INTO messages (user, time, text, link) VALUES (?, ?, ?, ?)", (user, self.clock(), text[:400], link))
             db.execute("DELETE FROM messages WHERE user = ? AND id NOT IN (SELECT id FROM messages WHERE user = ? ORDER BY id DESC LIMIT 300)", (user, user))
             settings = self._settings(db, user)
-            if settings.get("email_notices") and settings.get("email_verified") and settings.get("email") and (settings.get("topics") or {}).get(topic, True):
+            if mail and settings.get("email_notices") and settings.get("email_verified") and settings.get("email") and (settings.get("topics") or {}).get(topic, True):
                 self._mail(db, settings["email"], "notice", f"HYPSO Data Portal: {text[:80]}", self._letter(
                     f"{text[:400]}\n\n{self.link(link) if link else ''}\n\nYou get this because e-mail notices are on in your account's settings; you can switch them off there."), user)
         db.execute("DELETE FROM messages WHERE read = 1 AND time < ?", (self.clock() - 180 * 86400,))
@@ -1315,11 +1317,30 @@ class Accounts:
 
     def _answered(self, db, request: int, status: str, note: str, by: str) -> None:
         row = db.execute("SELECT user, kind, data FROM requests WHERE id = ?", (request,)).fetchone()
-        self._tell(db, [row["user"]], f"Your request {request} ({self._what(row['kind'], json.loads(row['data']))}): {status}"
-                   + (f" by {by}" if by else "") + (f". {note}" if note else ""), "#/basket?requests")
+        data, text = json.loads(row["data"]), f"Your request {request} ({self._what(row['kind'], json.loads(row['data']))}): {status}" + (f" by {by}" if by else "") + (f". {note}" if note else "")
+        mailed = status in ("done", "failed") and data.get("notify") and self._ended_mail(db, row["user"], request, status, note, data)
+        self._tell(db, [row["user"]], text, "#/basket?requests", mail=not mailed)
         if status == "failed":                                         # the admins too: something to look at
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || permissions || ' ' LIKE '% admin %') AND id != ?", (row["user"],))]
             self._tell(db, admins, f"Request {request} failed ({self._what(row['kind'], json.loads(row['data']))})" + (f": {note}" if note else ""), "#/account/answer", "failures")
+
+    def _ended_mail(self, db, user: int, request: int, status: str, note: str, data: dict) -> bool:
+        """The mail asked for with a processing request (notify): it has ended, with a link to each capture. Sent to the
+        account's confirmed address, whatever its notice settings; False when there is none (the Inbox notice stays)."""
+        settings = self._settings(db, user)
+        if not (settings.get("email") and settings.get("email_verified")):
+            return False
+        names = [c.split(" ")[0] for c in data.get("captures", [])]
+        shown = names[:LINKS_IN_MAIL]
+        lines = [f"Your processing request {request} has {'ended' if status == 'done' else 'failed'}: {len(names)} capture{'s' if len(names) != 1 else ''}, "
+                 f"{', '.join(data.get('methods', []))}." + (f"\n{note}" if note else ""),
+                 "", "The request: " + self.link("#/basket?requests"), "", "The captures (their pages have the files to download):"]
+        lines += [f"  {n}: {self.link('#/captures/' + n)}" for n in shown]
+        if len(names) > len(shown):
+            lines.append(f"  and {len(names) - len(shown)} more: see the request")
+        lines += ["", "You get this mail because you asked for it with the request."]
+        self._mail(db, settings["email"], "request ended", f"HYPSO Data Portal: request {request} {'done' if status == 'done' else 'failed'}", self._letter("\n".join(lines)), user)
+        return True
 
     def delete_order(self, user: dict, order) -> None:
         with self._db() as db:
@@ -1359,7 +1380,7 @@ def check_request(kind, data, known=None) -> dict:
         if priority not in ("low", "normal", "high", "urgent"):
             raise AccountError("priority: low, normal, high or urgent")
         return {**out, **({"setup": setup} if setup is not None else {}), **({"profile": profile} if profile is not None else {}),
-                **({"priority": priority} if priority != "normal" else {})}
+                **({"priority": priority} if priority != "normal" else {}), **({"notify": True} if data.get("notify") else {})}
     if kind == "target":
         name, lat, lon = text("name", 80), data.get("lat"), data.get("lon")
         number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v  # noqa: E731

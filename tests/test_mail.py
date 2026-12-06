@@ -329,3 +329,26 @@ def test_through_the_server(tmp_path, monkeypatch):
     assert call(s, "POST", "/api/forgot", {"who": "kari"})[0] == 200 and not queued(a, "reset")   # no password account: nothing
     assert call(s, "POST", "/api/verify", {"token": "nonsense"})[0] == 400
     s.shutdown()
+
+
+def test_mail_when_a_request_has_ended(accounts):
+    a = accounts
+    ann, bob = member(a), member(a, "bob")
+    a.set_settings(ann, {"email": "ann@example.org", "email_notices": False})        # notices off: the asked-for mail still comes
+    with a._db() as db:
+        db.execute("UPDATE profiles SET settings = json_set(settings, '$.email_verified', json('true')) WHERE user = ?", (ann["id"],))
+    assert acc.check_request("processing", {"captures": ["venice_1 HYPSO-2"], "methods": ["ocsmart"], "reason": "r", "notify": 1})["notify"] is True
+    assert "notify" not in acc.check_request("processing", {"captures": ["venice_1 HYPSO-2"], "methods": ["ocsmart"], "reason": "r"})
+    with a._db() as db:
+        for who, data in ((ann, {"captures": ["venice_1 HYPSO-2", "oslo_2 HYPSO-1"], "methods": ["ocsmart"], "notify": True}), (ann, {"captures": ["x_1 HYPSO-2"]}),
+                          (bob, {"captures": ["y_1 HYPSO-2"], "notify": True})):
+            db.execute("INSERT INTO requests (user, kind, data, status, created, changed) VALUES (?, 'processing', ?, 'running', 0, 0)", (who["id"], json.dumps(data)))
+        first = db.execute("SELECT min(id) FROM requests").fetchone()[0]
+    a.run_status(first, "done", "")
+    (m,) = queued(a, "request ended")
+    assert m["kind"] == "request ended" and m["address"] == "ann@example.org" and m["subject"] == f"HYPSO Data Portal: request {first} done"
+    assert "https://portal.example.org/#/captures/venice_1" in m["body"] and "https://portal.example.org/#/captures/oslo_2" in m["body"] and "ocsmart" in m["body"]
+    assert a.inbox(ann)[0]["text"].endswith(": done")                                  # the Inbox too
+    a.run_status(first + 1, "done", "")                                                 # not asked for
+    a.run_status(first + 2, "failed", "")                                               # asked, but no confirmed address: the Inbox only
+    assert len(queued(a, "request ended")) == 1 and not queued(a, "notice") and a.inbox(bob)

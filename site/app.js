@@ -2681,14 +2681,39 @@ function rgbPage(el, c, dataset, key, p) {
     $(".rgbs", el).innerHTML = both.filter(x => k === "both" || x[0] === k).map(([f, t, note, src]) => `<figure class="swath"><a href="${src}" target="_blank" rel="noopener"><img alt="RGB of ${esc(productName(key))}, ${t.toLowerCase()}" src="${src}"></a><figcaption><b>${t}</b><br>${note}. Click for full size. <a href="${src}" download="${esc(c.name)}_${key}_rgb${f === "map" ? "_map" : ""}.webp">Download</a></figcaption></figure>`).join(""); };
   el.querySelectorAll("[data-rgb]").forEach(b => b.onclick = () => show(b.dataset.rgb)); show(["both", "map", "swath"].includes(read("rgbPage", "both")) ? read("rgbPage", "both") : "both");
 }
+/* A product's values on its page, from reports/stats.json (portal.renders): for each field of the map pictures made from this
+   product, the valid pixels, the 10th, 50th and 90th percentiles and the histogram on the colour bar's scale; for masks and quality
+   flags, the share of the pixels with each flag. Shown also when the capture's analysis has not been made yet. Only on the page of
+   the file the pictures were made from (renders.json, variants). */
+const groupGuess = (k, f) => f.level === "L1C" ? null : /^(chl|tsm)_/.test(k) ? "BGC" : /^(adg|aph|bbp)_/.test(k) ? "IOP" : /^rhos_/.test(k) ? "RHOS" : "RRS";   // legends written before they carried the group
+function productValues(el, c, p) {
+  const F = state.renders?.fields || {}, same = (a, b) => (a || "") === (b || "");
+  const made = state.renders?.captures?.[c.name] || {}, ks = Object.keys(F).filter(k => { const f = F[k]; return (made.fields || []).includes(k) && f.level === p.level && same(f.method, p.method) && same(f.group || groupGuess(k, f), p.grp) && same(made.variants?.[k], p.label); });   /* the file the picture was made from: the default, or the variant when there is no default */
+  if (!el || !ks.length) return;
+  loadStats().then(S => {
+    const mine = S.captures[c.name]; if (!mine || !document.body.contains(el)) return;
+    const pct = (a, n) => n ? `${(100 * a / n).toFixed(a / n < 0.001 && a ? 2 : 1)}%` : "";
+    const one = k => { const f = F[k], x = mine[k]; if (!x || !x.n) return "";
+      if (x.f) { const colour = Object.fromEntries(f.classes || []), rows = Object.entries(x.f).filter(([, a]) => a).sort((a, b) => b[1] - a[1]);
+        return `<figure class="pvfig"><figcaption><b>${esc(f.title)}</b> <span class="mute small">${x.n.toLocaleString("en")} pixels</span></figcaption>${rows.length ? `<table class="pvflags"><tr><th>Flag</th><th>Pixels</th><th>Share</th></tr>${rows.map(([t, a]) => `<tr><td><i class="sw" style="background:${colour[t] || "#999"}"></i>${esc(t)}</td><td>${a.toLocaleString("en")}</td><td>${pct(a, x.n)}</td></tr>`).join("")}</table><p class="mute small">A pixel can have several flags. Flags on no pixel are left out.</p>` : `<p class="mute small">No pixel has any of the flags.</p>`}</figure>`; }
+      if (!x.h) return ""; const h = x.h, most = Math.max(...h, 1), stops = f.stops || [], W = 260, H = 70, bw = W / h.length;
+      const fill = i => i === 0 || i === h.length - 1 ? "#999" : stops[Math.round((i - 1) / Math.max(1, h.length - 3) * (stops.length - 1))] || "#2b7bba";
+      const bars = h.map((a, i) => `<rect x="${(i * bw).toFixed(1)}" y="${(H - H * a / most).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${(H * a / most).toFixed(1)}" fill="${fill(i)}"><title>${i === 0 ? `below ${fmtValue(f.min, f)}` : i === h.length - 1 ? `above ${fmtValue(f.max, f)}` : `${fmtValue((S.edges[k] || [])[i - 1], f)} to ${fmtValue((S.edges[k] || [])[i], f)}`}: ${a.toLocaleString("en")} pixels (${pct(a, x.n)})</title></rect>`).join("");
+      return `<figure class="pvfig"><figcaption><b>${esc(f.title)}</b> <span class="mute small">${x.n.toLocaleString("en")} pixels with a value</span></figcaption><svg class="pvhist" viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of ${esc(f.title)}">${bars}</svg><div class="pvaxis mute small"><span>${fmtValue(f.min, f)}${f.log ? " (log)" : ""}</span><span>${fmtValue(f.max, f)}</span></div>`
+        + `<p class="small">Median <b>${fmtValue(x.p50, f)}</b>; 10th to 90th percentile ${fmtValue(x.p10, f)} to ${fmtValue(x.p90, f)}</p></figure>`; };
+    const html = ks.map(one).join(""); if (!html) return;
+    el.innerHTML = `<h3>Values</h3><p class="mute small">Of the pixels of the map pictures. Grey bars: below or above the colour bar's range. In Explore, Filters, Product values finds captures by these.</p><div class="pvfigs">${html}</div>`;
+  });
+}
 function productPage(el, c, dataset, now, files, sec, from) {
   if (now.id.endsWith("_rgb")) { const k = now.id.slice(0, -4), q = files.find(x => pageKey(x, files) === k && !(x.level.startsWith("L1") && x.label)); return rgbPage(el, c, dataset, q ? productKey(q) : k, q); }
   const id = now.id.replace(/_(variables|metadata)$/, ""), wantsMeta = now.id.endsWith("_metadata"), p = files.find(x => pageKey(x, files) === id && !(x.level.startsWith("L1") && x.label)), key = p ? productKey(p) : id, twin = p && twinOf(p, files);
   const info = twin ? null : (sec("metadata")?.products || []).find(x => x.product === key), none = twin ? `<p class='mute'>Made with other settings than the defaults (${esc(p.label)}). The analysis pages describe the default ${esc(productName(key))}; this file is the same product without those defaults.</p>` : "<p class='mute'>The analysis of this capture has not been made yet.</p>";
   const sheets = sheetPlaces();
-  el.innerHTML = `<div class="row"><div><h3 style="margin:0">${esc(productName(key))}${p.label && !p.level.startsWith("L1") ? ` (${esc(p.label)})` : ""}</h3><p class="mute">${esc(about(p))}</p></div><a class="button" href="${url(c, p.file, dataset)}" download>Download (${size(p.size)})</a></div><div id="figs"></div>
+  el.innerHTML = `<div class="row"><div><h3 style="margin:0">${esc(productName(key))}${p.label && !p.level.startsWith("L1") ? ` (${esc(p.label)})` : ""}</h3><p class="mute">${esc(about(p))}</p></div><a class="button" href="${url(c, p.file, dataset)}" download>Download (${size(p.size)})</a></div><div id="pvals"></div><div id="figs"></div>
     ${!info ? none : wantsMeta ? sheets.mark(["Attribute", "Value"], info.attributes, { name: `${c.name} ${key} metadata` }) : info.variables.length ? `<h3>Variables</h3>${sheets.mark(VARIABLE_HEAD, variableRows(info.variables), { name: `${c.name} ${key} variables`, group: 0, wrap: [6] })}` : "<p class='mute'>The variables of this product are not listed.</p>"}`;
   sheets.fill(el);
+  if (!wantsMeta && p) productValues($("#pvals", el), c, p);
   if (wantsMeta || !info) return;
   const m = p.method, figs = key === "l1c" ? sec("toa")?.figures : key.startsWith("aux_") ? [...(sec("geometry")?.figures || []), ...(sec("quality")?.figures || []).filter(f => (f.src || "").startsWith("aux_products/"))] : m ? (sec(m)?.figures || []).filter(f => figureProduct(f, m) === key) : [];
   const flags = (sec("quality")?.flags || []).filter(f => f.product === key);

@@ -41,8 +41,14 @@ FIELDS = {
     "rrs_490": ("Rrs 490 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 490), "sr⁻¹", False, 0, 0.015, "cividis"),
     "rrs_560": ("Rrs 560 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
     "rrs_665": ("Rrs 665 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 665), "sr⁻¹", False, 0, 0.01, "cividis"),
+    "rrs_443_polymer": ("Rrs 443 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 443), "sr⁻¹", False, 0, 0.015, "cividis"),
+    "rrs_490_polymer": ("Rrs 490 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 490), "sr⁻¹", False, 0, 0.015, "cividis"),
     "rrs_560_polymer": ("Rrs 560 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
+    "rrs_665_polymer": ("Rrs 665 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 665), "sr⁻¹", False, 0, 0.01, "cividis"),
+    "rrs_443_acolite": ("Rrs 443 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 443), "sr⁻¹", False, 0, 0.015, "cividis"),
+    "rrs_490_acolite": ("Rrs 490 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 490), "sr⁻¹", False, 0, 0.015, "cividis"),
     "rrs_560_acolite": ("Rrs 560 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
+    "rrs_665_acolite": ("Rrs 665 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 665), "sr⁻¹", False, 0, 0.01, "cividis"),
     "chl_polymer": ("Chlorophyll-a (POLYMER)", "Water", "L2B", "BGC", "polymer", "chla", "mg m⁻³", True, 0.1, 30, "viridis"),
     "rhos_560_dps": ("Surface reflectance 560 nm, DPS", "Reflectance", "L2A", "RHOS", "dps", ("rhos", 560), "1", False, 0, 0.15, "cividis"),
     "rhos_560_machi": ("Surface reflectance 560 nm, MACHI", "Reflectance", "L2A", "RHOS", "machi", ("rhos", 560), "1", False, 0, 0.15, "cividis"),
@@ -231,7 +237,7 @@ def make(folder: Path, target: Path, products, stats: dict | None = None) -> lis
 
 
 def legend() -> dict:
-    out = {k: {"title": t, "heading": h, "level": level, "method": method, "units": u, "log": log, "min": low, "max": high, "stops": hexes(colours(cmap)) if cmap else []} for k, (t, h, level, _, method, _, u, log, low, high, cmap) in FIELDS.items()}
+    out = {k: {"title": t, "heading": h, "level": level, "group": group, "method": method, "units": u, "log": log, "min": low, "max": high, "stops": hexes(colours(cmap)) if cmap else []} for k, (t, h, level, group, method, _, u, log, low, high, cmap) in FIELDS.items()}
     out["flags"]["classes"] = [["water", WATER], *MASKS.items()]
     out["flags"]["bits"] = [[name, 1 << i] for i, name in enumerate(MASKS)]
     for key, bits in QUALITY.items():

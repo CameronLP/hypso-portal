@@ -16,6 +16,8 @@ def test_scales():
     out = renders.shade(np.array([[-1, 0, 0.01, np.nan]]), False, 0, 0.02, table)
     assert list(out[0, :, 3]) == [255, 255, 255, 0] and (out[0, 2, :3] == table[128]).all()
     assert set(renders.legend()) == set(renders.FIELDS) and len(renders.legend()["chl_yoc"]["stops"]) == 17
+    assert {f"rrs_{nm}_{m}" for nm in (443, 490, 560, 665) for m in ("polymer", "acolite")} <= set(renders.FIELDS)
+    assert renders.legend()["rrs_443_polymer"]["group"] == "RRS" and renders.legend()["chl_polymer"]["group"] == "BGC" and renders.legend()["flags"]["group"] is None
 
 
 def test_pictures_are_made_once(tmp_path):

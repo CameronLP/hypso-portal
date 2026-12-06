@@ -924,3 +924,9 @@ select option:disabled { color:var(--mute); } .topbar.compact .tlayers .tl { dis
 .account > .row:first-child { align-items:center; } .manage .loghead { font-size:1.15rem; margin:1.2rem 0 .3rem; } .logfold > summary h2 { font-size:1rem; } .logfold > summary .mute { font-family:ui-monospace, monospace; font-size:.76rem; }
 .viewpane label.check:has(> span.mute.small) { flex-wrap:wrap; } .viewpane label.check > span.mute.small { flex-basis:100%; padding-left:1.55rem; margin-top:-.1rem; }
 .fold[open] > summary::after, .ovsec:not([open]) > summary::after { content:none; } .manage > .problem:empty { display:none; }
+/* Explore, left side bar: View holds the gallery's and the radio's sections (first, in the gallery and the satellite view) and More for the rarely changed ones */
+.filters details.sec[hidden], .filters .vgal[hidden], .filters #radiopane[hidden], .regpick label.check[hidden] { display:none; }
+.filters .vgal { border-bottom:2px solid var(--line); margin:0 0 .5rem; padding:0 0 .2rem; }
+.vmorebtn { display:block; width:100%; margin:.5rem 0 .3rem; text-align:left; font-size:.85rem; color:var(--accent); background:none; border:1px dashed var(--line); }
+.vmorebtn:hover { border-color:var(--accent); }
+.regpick .findin { width:100%; box-sizing:border-box; margin:.35rem 0 .2rem; }

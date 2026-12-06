@@ -149,6 +149,28 @@ def test_invitation_by_mail(accounts):
     assert a.profile(cara)["settings"] == {"email": "cara@example.org", "email_verified": True, "email_notices": False}
 
 
+def test_admin_invites_and_resets_by_mail(accounts):
+    a = accounts
+    member(a, "boss")
+    a.change("boss", role="admin")
+    boss = a.user(a.login("boss", "a long password"))
+    with pytest.raises(AccountError, match="not an e-mail"):
+        a.manage(boss, "invite", {"name": "dan", "role": "member", "email": "dan at example"})
+    out = a.manage(boss, "invite", {"name": "dan", "role": "member", "email": " dan@example.org "})
+    assert out["mailed"] == "dan@example.org" and out["token"]                 # the admin still has the link
+    (m,) = queued(a, "invite")
+    assert m["address"] == "dan@example.org" and link(m["body"], "join") == out["token"] and "dan" in m["body"] and "password" not in m["body"].split("here:")[1]
+    assert a.manage(boss, "invite", {"name": "eve", "role": "viewer"}).get("mailed") is None   # no address: the link only
+    a.mail_done(m["id"], "sent")
+    dan = a.user(a.join(out["token"], "a long password"))
+    assert a.profile(dan)["settings"]["email"] == "dan@example.org" and a.profile(dan)["settings"]["email_verified"]
+    out = a.manage(boss, "reset", {"name": "dan"})                             # to the account's own address
+    assert out["mailed"] == "dan@example.org" and link(queued(a, "reset")[-1]["body"], "join") == out["token"]
+    assert a.manage(boss, "reset", {"name": "eve"})["mailed"] == ""             # none known: the link only
+    out = a.manage(boss, "reset", {"name": "eve", "email": "eve@example.org"})
+    assert out["mailed"] == "eve@example.org" and a.profile(a.user(a.join(out["token"], "a long password")))["settings"]["email"] == "eve@example.org"
+
+
 def test_sign_in_with_a_mailed_link(accounts):
     a = accounts
     with pytest.raises(AccountError, match="not offered"):

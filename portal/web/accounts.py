@@ -386,12 +386,19 @@ class Accounts:
                            "shown = excluded.shown, changed = excluded.changed, by = excluded.by", (dataset, int(data["shown"]), self.clock(), admin["name"]))
             self.note(admin["name"], "show dataset" if data["shown"] else "hide dataset", dataset)
             return out
+        if action in ("invite", "reset"):
+            email = data.get("email").strip() if isinstance(data.get("email"), str) else ""
+            if email and not EMAIL.fullmatch(email):
+                raise AccountError("not an e-mail address")
         if action == "invite":
             if name in known:
                 raise AccountError("this account exists: use Reset")
             out["token"] = self.invite(name, data.get("role"))
+            if email:
+                out["mailed"] = self._mail_link(name, out["token"], email, new=True)
         elif action == "reset":
             out["token"] = self.invite(name, known[name]["role"] if known[name]["role"] in ROLES else "viewer")   # an existing account keeps its permissions
+            out["mailed"] = self._mail_link(name, out["token"], email, new=False)                               # to the address given, else the account's own
         elif action == "role":
             if data.get("role") not in ROLES:
                 raise AccountError("roles: " + ", ".join(ROLES))
@@ -875,6 +882,25 @@ class Accounts:
     # ---- e-mail: the queue (sent by the worker), the mailed one-time links
     def link(self, path: str) -> str:
         return f"{self.site}/{path}" if self.site else path
+
+    def _mail_link(self, name: str, token: str, address: str, new: bool) -> str:
+        """The one-time link of an invitation (new) or a reset, mailed by the admin's choice: to ``address``, or for a reset
+        without one to the account's own address. A new account keeps the address (not confirmed yet). The address, if queued."""
+        with self._db() as db:
+            user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+            settings = self._settings(db, user)
+            if not address:
+                address = settings.get("email", "") if not new else ""
+            if not address:
+                return ""
+            if new or not settings.get("email"):
+                db.execute("INSERT INTO profiles (user) VALUES (?) ON CONFLICT (user) DO NOTHING", (user,))
+                db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({**settings, "email": address, "email_verified": False, "email_notices": bool(settings.get("email_notices"))}, ensure_ascii=False), user))
+            what = (f"an account at the HYPSO Data Portal has been made for you. Your name to sign in with is {name}. Choose your password here:"
+                    if new else f"here is a link to set a new password for your account {name} at the HYPSO Data Portal:")
+            return address if self._mail(db, address, "invite" if new else "reset", "Your account at the HYPSO Data Portal" if new else "A new password for the HYPSO Data Portal",
+                              self._letter(f"Hello,\n\n{what}\n\n{self.link('#/join/' + token)}\n\nThe link works once, for {INVITE_DAYS} days. "
+                                           "If you did not expect this, ignore it."), user) else ""
 
     def _letter(self, text: str) -> str:
         return f"{text}\n\n-- \nHYPSO Data Portal{chr(10) + self.site if self.site else ''}\nThis message was sent automatically.\n"

@@ -429,7 +429,8 @@ const EXTRAS = { key: "extras", hidden: "outlinesHidden" };
 let touchedAt = 0; addEventListener("pointerdown", e => { if (e.pointerType && e.pointerType !== "mouse") touchedAt = Date.now(); }, true); addEventListener("touchstart", () => { touchedAt = Date.now(); }, { capture: true, passive: true });
 const noHover = matchMedia("(hover: none)"), byTouch = () => noHover.matches || Date.now() - touchedAt < 1000;   /* phones and tablets: never */
 const kept = () => { const x = read(EXTRAS.key, null) ?? read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; if (x.rgbFocus) { x.focus ??= "pictures"; delete x.rgbFocus; } return x; };   // the old usual colour
-const extras = () => ({ pins: "off", dense: "fade", grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, heat: false, heatOpacity: 1, marksAway: true, outlineOpacity: 1, rgbMost: 40, focus: "off", noOverlap: false, gridText: true, space: true, night: false, sun: false, coords: true, pad: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5, ...kept() });
+const EXTRA_DEFAULTS = { pins: "off", dense: "fade", grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, heat: false, heatOpacity: 1, marksAway: true, outlineOpacity: 1, rgbMost: 40, focus: "off", noOverlap: false, gridText: true, space: true, night: false, sun: false, coords: true, pad: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5 };
+const extras = () => ({ ...EXTRA_DEFAULTS, ...kept() });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
 const GRID_SIZES = GRID_STEPS.map(g => g[1]), DENSITIES = [["sparse", "Sparse"], ["normal", "Normal"], ["dense", "Dense"], ["very", "Very dense"], ...GRID_SIZES.map(v => [String(v), `every ${v}°`])];
@@ -2239,7 +2240,8 @@ async function explorer(f, fixed, start = "map") {
     g.onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); setWidth(side, widths[side] + (side === "filters" ? d : -d), true); map.resize(); };
   }
   wireSetMenu($("#many"), () => ticked.size ? [...ticked].filter(n => state.byName.has(n)) : tiles().map(c => c.name)); wireSetMenu($("#sel"), () => [...ticked].filter(n => state.byName.has(n)));
-  $("#tickall").onclick = () => { tiles().forEach(c => ticked.add(c.name)); ticks(); }; $("#ticknone").onclick = () => { ticked.clear(); ticks(); }; wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); wireShow($("#viewpane"), outlines, null, dots); { const vp = $("#viewpane"), on = $("[data-satnowon]", vp), fill = () => { const v = satNowSet(); vp.querySelectorAll("[data-satnow]").forEach(x => { x.value = String(v[x.dataset.satnow]); }); vp.querySelectorAll("[data-satnowck]").forEach(x => { x.checked = !!v[x.dataset.satnowck]; }); vp.querySelectorAll("[data-satnowcol]").forEach(x => { x.value = v[x.dataset.satnowcol]; }); vp.querySelectorAll("[data-satnowck], [data-satnow=model], [data-satnow=side]").forEach(x => { x.disabled = v.look !== "3d" && !!((x.dataset.satnowck && x.dataset.satnowck !== "ground") || x.dataset.satnow === "model") || (x.dataset.satnow === "side" && !v.span); }); on.checked = !layersOff().has("satnow"); };
+  $("#tickall").onclick = () => { tiles().forEach(c => ticked.add(c.name)); ticks(); }; $("#ticknone").onclick = () => { ticked.clear(); ticks(); }; wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); const viewNow = viewLayout($("#viewpane"), () => { wireShow($("#viewpane"), outlines, null, dots); maps.forEach(m => { showExtras(m); showColours(m); showSpace(m); showMe(m, extras().me); }); dots(); outlines(); });
+  wireShow($("#viewpane"), outlines, null, dots); viewNow(); { const vp = $("#viewpane"), on = $("[data-satnowon]", vp), fill = () => { const v = satNowSet(); vp.querySelectorAll("[data-satnow]").forEach(x => { x.value = String(v[x.dataset.satnow]); }); vp.querySelectorAll("[data-satnowck]").forEach(x => { x.checked = !!v[x.dataset.satnowck]; }); vp.querySelectorAll("[data-satnowcol]").forEach(x => { x.value = v[x.dataset.satnowcol]; }); vp.querySelectorAll("[data-satnowck], [data-satnow=model], [data-satnow=side]").forEach(x => { x.disabled = v.look !== "3d" && !!((x.dataset.satnowck && x.dataset.satnowck !== "ground") || x.dataset.satnow === "model") || (x.dataset.satnow === "side" && !v.span); }); on.checked = !layersOff().has("satnow"); };
     vp.querySelectorAll("[data-satnow]").forEach(x => x.onchange = () => { const k = x.dataset.satnow; try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [k]: k === "span" ? +x.value : x.value })); } catch { /* */ } map.satNowDraw?.(); fill(); });
     vp.querySelectorAll("[data-satnowck]").forEach(x => x.onchange = () => { try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [x.dataset.satnowck]: x.checked })); } catch { /* */ } map.satNowDraw?.(); });
     const keepSat = (k, val) => { try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [k]: val })); } catch { /* */ } map.satNowDraw?.(); };
@@ -2292,7 +2294,7 @@ async function explorer(f, fixed, start = "map") {
   }
   const leftTab = (k, keep = true) => { for (const t in PANES) { $("#left-" + t).setAttribute("aria-selected", t === k); $(PANES[t]).hidden = t !== k; } if (keep) try { localStorage.setItem("hypso.leftTab", JSON.stringify(k)); } catch { /* */ } };
   // View: the usual sections, and More for the rarely changed ones (terrain, the look of the captures, HYPSO now, tools)
-  const vmore = on => { for (const d of document.querySelectorAll("#viewpane .vmore")) d.hidden = !on; const b = $("#vmore"); b.textContent = on ? "Fewer settings" : "More settings: terrain, captures style, HYPSO now, tools"; b.setAttribute("aria-expanded", String(on)); foldIcon($("#viewpane")); };
+  const vmore = on => { for (const d of document.querySelectorAll("#viewpane .vmore")) d.hidden = !on; const b = $("#vmore"); b.textContent = on ? "Fewer settings" : "More settings: terrain, HYPSO now, tools"; b.setAttribute("aria-expanded", String(on)); foldIcon($("#viewpane")); };
   $("#vmore").onclick = () => { const on = !read("viewMore", false); try { localStorage.setItem("hypso.viewMore", JSON.stringify(on)); } catch { /* */ } vmore(on); }; vmore(read("viewMore", false));
   for (const t in PANES) $("#left-" + t).onclick = () => leftTab(t); leftTab(read("leftTab", "filters") in PANES ? read("leftTab", "filters") : "filters", false);
 
@@ -2427,7 +2429,7 @@ async function explorer(f, fixed, start = "map") {
   function setView(v) {
     if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (isShow(before)) slides.leave(); stop();
     view = v; box.dataset.view = isShow(v) ? "show" : v; box.toggleAttribute("data-sat", v === "sat"); Object.assign(EXTRAS, isShow(v) ? { key: "extrasShow", hidden: "outlinesHiddenShow" } : { key: "extras", hidden: "outlinesHidden" });
-    wireShow($("#viewpane"), outlines, null, dots); ready(map).then(() => { if (!maps.includes(map)) return; showExtras(map); showColours(map); showSpace(map); showNight(map); showMe(map, extras().me); dots(); outlines(); });
+    wireShow($("#viewpane"), outlines, null, dots); viewNow(); ready(map).then(() => { if (!maps.includes(map)) return; showExtras(map); showColours(map); showSpace(map); showNight(map); showMe(map, extras().me); dots(); outlines(); });
     document.querySelectorAll("[data-view].on, .views button").forEach(b => { if (b.parentElement.classList.contains("views")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", String(b.dataset.view === v)); } });
     document.querySelectorAll(".tools").forEach(t => { t.hidden = !t.dataset.for.split(" ").includes(isShow(v) ? "show" : v); });
     { const sb = $("#selmode"); if (sb) { if (v !== "map" && sb.getAttribute("aria-pressed") === "true") sb.click(); sb.hidden = v !== "map"; } }   // Select: the map view only
@@ -2980,6 +2982,46 @@ function radioScroll(el) {
   const over = t.scrollWidth - a.clientWidth; a.classList.toggle("scroll", over > 4); a.style.setProperty("--over", `${Math.max(0, over)}px`); a.style.setProperty("--dur", `${(4 + over / 22).toFixed(1)}s`);
 }
 // icons only when the labels would not fit on one line: checked when the bar changes size or what it shows
+/* Explore's View, by thing: Captures (how they show; their look folded under Style), Pictures (the rarer options folded), Map (the
+   grid's rows only with the grid, the globe's only on the globe). A dot on a section's heading when one of its settings is not the
+   usual, and a reset for that section. The rows come from showParts, shared with the other maps; here they are only moved. */
+const XKEY = { pins: "pins", dense: "dense", density: "density", lineop: "outlineOpacity", strength: "shadeStrength", heatop: "heatOpacity", rgbmost: "rgbMost", focus: "focus", air: "air" };
+const keysIn = el => { const ks = new Set(); for (const i of el.querySelectorAll("input, select")) { const d = i.dataset; if (d.show) ks.add(d.show); else if (d.zmark) ks.add(d.zmark); else if (d.colour) ks.add(d.colour); else for (const a in XKEY) if (a in d) ks.add(XKEY[a]); } return ks; };
+function viewLayout(pane, rewire) {
+  const v = $(".viewshow", pane); if (!v) return () => {};
+  const sec = k => $(`details[data-fold="${k}"]`, v), row = el => el && el.closest("label, .vrow");
+  const sub = (key, title) => { const d = document.createElement("details"); d.className = "vsub"; d.dataset.fold = key; d.setAttribute("data-shut", ""); d.innerHTML = `<summary>${title}</summary>`; return d; };
+  const main = sec("view-main"), caps = sec("view-captures"), pics = sec("view-pictures"), mapS = sec("view-map");
+  if (main && caps) {
+    $("summary", main).textContent = "Captures";
+    const style = sub("view-capstyle", "Style: outlines, shading, dots, heatmap");
+    main.append(...[row($("[data-pins]", caps)), row($('[data-show="tip"]', caps)), style].filter(Boolean));
+    style.append(...[...caps.children].filter(x => x.tagName !== "SUMMARY")); caps.remove();
+  }
+  if (pics && main) main.after(pics);   // Captures, Pictures, then the map
+  if (pics) { const more = sub("view-picmore", "More picture options"); more.append(...[row($("[data-focus]", pics)), row($('[data-show="noOverlap"]', pics)), row($("[data-rgbmost]", pics))].filter(Boolean)); pics.append(more); }
+  if (mapS) {
+    for (const q of ["[data-density]", '[data-show="gridText"]']) row($(q, mapS))?.classList.add("forgrid");
+    for (const q of ['[data-show="space"]', '[data-show="sun"]', "[data-air]"]) row($(q, mapS))?.classList.add("forglobe");
+  }
+  const tops = [...v.children].filter(d => d.matches("details.vsec"));
+  for (const d of tops) if (keysIn(d).size) { const b = document.createElement("button"); b.type = "button"; b.className = "small sreset"; b.textContent = "Reset this section"; b.hidden = true; d.append(b); $("summary", d).insertAdjacentHTML("beforeend", '<i class="chdot" hidden title="Changed from the usual"></i>'); }
+  const changed = k => { if (k === "outlines") return !!read(EXTRAS.hidden, false); const x = kept(); return k in x && JSON.stringify(x[k]) !== JSON.stringify(EXTRA_DEFAULTS[k]); };
+  const now = () => {
+    const grid = !!$('[data-show="grid"]', v)?.checked, globe = read("globe", true) !== false;
+    v.querySelectorAll(".forgrid").forEach(r => { r.hidden = !grid; }); v.querySelectorAll(".forglobe").forEach(r => { r.hidden = !globe; });
+    for (const d of tops) { const b = $(".sreset", d); if (!b) continue; const on = [...keysIn(d)].some(changed); b.hidden = !on; $(".chdot", d).hidden = !on; }
+  };
+  v.addEventListener("click", e => {
+    const b = e.target.closest(".sreset");
+    if (b) { const ks = keysIn(b.closest("details")), x = read(EXTRAS.key, null) ?? read("extras", {}); for (const k of ks) delete x[k];
+      try { localStorage.setItem("hypso." + EXTRAS.key, JSON.stringify(x)); if (ks.has("outlines")) localStorage.removeItem("hypso." + EXTRAS.hidden); } catch { /* */ } rewire(); }
+    setTimeout(now);
+  });
+  v.addEventListener("change", () => setTimeout(now)); v.addEventListener("input", () => setTimeout(now));
+  $("#globe")?.addEventListener("click", () => setTimeout(now));
+  return now;
+}
 /* at the narrowest (topbar.narrow) the view buttons show only the current one; it opens the others below it */
 function viewMenu(bar) {
   const v = $(".views", bar); if (!v || v.dataset.menu) return; v.dataset.menu = 1;

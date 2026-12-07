@@ -148,7 +148,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "me"]:
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
-                            "required": self.require_login, "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited(),
+                            "required": self.require_login, "needs_email": self.accounts.needs_email(user), "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited(),
                             "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent()}, body)
             return
         if parts[:2] == ["api", "admin"]:

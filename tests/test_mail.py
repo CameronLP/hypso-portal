@@ -160,7 +160,7 @@ def test_admin_invites_and_resets_by_mail(accounts):
     assert out["mailed"] == "dan@example.org" and out["token"]                 # the admin still has the link
     (m,) = queued(a, "invite")
     assert m["address"] == "dan@example.org" and link(m["body"], "join") == out["token"] and "dan" in m["body"] and "password" not in m["body"].split("here:")[1]
-    assert a.manage(boss, "invite", {"name": "eve", "role": "viewer"}).get("mailed") is None   # no address: the link only
+    assert a.manage(boss, "invite", {"name": "eve", "role": "admin"}).get("mailed") is None    # an admin without an address: the link only
     a.mail_done(m["id"], "sent")
     dan = a.user(a.join(out["token"], "a long password"))
     assert a.profile(dan)["settings"]["email"] == "dan@example.org" and a.profile(dan)["settings"]["email_verified"]

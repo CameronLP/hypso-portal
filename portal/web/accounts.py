@@ -204,11 +204,12 @@ class Accounts:
     def users(self) -> list[dict]:
         with self._db() as db:
             rows = [dict(r) for r in db.execute("SELECT u.name, u.role, u.permissions, u.enabled, u.approves, u.publishes, u.starts, u.order_max, u.order_wait, u.password IS NOT NULL AS joined, u.last_login, u.last_seen, u.created, "
-                    "u.last_order, p.profile, (SELECT count(*) FROM orders WHERE user = u.id) AS orders, (SELECT count(*) FROM requests WHERE user = u.id) AS requests, (SELECT count(*) FROM sets WHERE owner = u.id) AS sets, "
+                    "u.last_order, p.profile, p.settings, (SELECT count(*) FROM orders WHERE user = u.id) AS orders, (SELECT count(*) FROM requests WHERE user = u.id) AS requests, (SELECT count(*) FROM sets WHERE owner = u.id) AS sets, "
                     "(SELECT count(*) FROM sessions WHERE user = u.id AND expires > ?) AS sessions FROM users u LEFT JOIN profiles p ON p.user = u.id ORDER BY u.name", (self.clock(),))]
         for r in rows:
             r["permissions"] = sorted((r["permissions"] or "").split(), key=list(PERMISSIONS).index)
-            profile = json.loads(r.pop("profile") or "{}")
+            profile, settings = json.loads(r.pop("profile") or "{}"), json.loads(r.pop("settings") or "{}")
+            r |= {"email": settings.get("email", ""), "email_verified": bool(settings.get("email_verified"))}
             r |= {"full_name": profile.get("full_name", ""), "affiliation": profile.get("affiliation", ""), "contact_email": profile.get("contact_email", "")}
         return rows
 
@@ -426,6 +427,8 @@ class Accounts:
         if action == "invite":
             if name in known:
                 raise AccountError("this account exists: use Reset")
+            if not email and data.get("role") != "admin":
+                raise AccountError("give the e-mail address: every account except an admin's is linked to one")
             out["token"] = self.invite(name, data.get("role"))
             if email:
                 out["mailed"] = self._mail_link(name, out["token"], email, new=True)
@@ -435,6 +438,8 @@ class Accounts:
         elif action == "role":
             if data.get("role") not in ROLES:
                 raise AccountError("roles: " + ", ".join(ROLES))
+            if data["role"] != "admin" and not known[name].get("email"):
+                raise AccountError(f"{name} has no e-mail address, which every account except an admin's needs: Reset with an address first")
             self.change(name, role=data["role"])
         elif action == "enabled":
             self.change(name, enabled=1 if data.get("enabled") else 0)
@@ -889,6 +894,13 @@ class Accounts:
             raise AccountError("the website must start with http:// or https://")
         self._keep(user, "profile", clean)
 
+    def needs_email(self, user: dict | None) -> bool:
+        """An account other than an admin's without an e-mail address (made before addresses were needed): asked to add one."""
+        if not user or user["role"] == "admin":
+            return False
+        with self._db() as db:
+            return not self._settings(db, user["id"]).get("email")
+
     def set_settings(self, user: dict, data: dict) -> dict:
         """The address and whether to get notices by e-mail. A new address gets a link to confirm it; nothing else is sent to it
         before. ``resend``: the link again."""
@@ -902,6 +914,8 @@ class Accounts:
             topics = {**(old.get("topics") or {}), **{k: bool(v) for k, v in (data.get("topics") or {}).items() if k in {t[0] for t in TOPICS}}} if isinstance(data.get("topics", {}), dict) else old.get("topics") or {}
             if login and not same:
                 raise AccountError("this account signs in with its e-mail address, which stays as it is")
+            if not email and user["role"] != "admin":
+                raise AccountError("your account needs an e-mail address (only an admin's may have none)")
             verified = bool(email and same and old.get("email_verified"))
             db.execute("INSERT INTO profiles (user) VALUES (?) ON CONFLICT (user) DO NOTHING", (user["id"],))
             db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({"email": email, "email_verified": verified, "email_notices": bool(data.get("email_notices")), **({"topics": topics} if topics else {})}, ensure_ascii=False), user["id"]))

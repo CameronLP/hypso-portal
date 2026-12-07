@@ -178,8 +178,23 @@ def test_managing_accounts(accounts):
     ann = accounts.user(accounts.join(accounts.invite("ann"), "a long password"))
     with pytest.raises(AccountError, match="only admins"):
         accounts.manage(ann, "invite", {"name": "x", "role": "admin"})
-    token = accounts.manage(boss, "invite", {"name": "New", "role": "viewer"})["token"]
+    with pytest.raises(AccountError, match="e-mail address"):                    # every account but an admin's has an address
+        accounts.manage(boss, "invite", {"name": "New", "role": "viewer"})
+    token = accounts.manage(boss, "invite", {"name": "New", "role": "viewer", "email": "new@example.org"})["token"]
     assert accounts.user(accounts.join(token, "a long password"))["role"] == "viewer"
+    assert accounts.manage(boss, "invite", {"name": "chief", "role": "admin"})["token"]          # an admin's is optional
+    with pytest.raises(AccountError, match="no e-mail address"):
+        accounts.manage(boss, "role", {"name": "chief", "role": "member"})
+    with pytest.raises(AccountError, match="no e-mail address"):                 # ann was made before addresses were needed
+        accounts.manage(boss, "role", {"name": "ann", "role": "viewer"})
+    assert accounts.needs_email(ann) and not accounts.needs_email(boss)
+    accounts.set_settings(ann, {"email": "ann@example.org"})
+    assert not accounts.needs_email(ann)
+    with pytest.raises(AccountError, match="needs an e-mail address"):
+        accounts.set_settings(ann, {"email": ""})
+    accounts.set_settings(boss, {"email": "boss@example.org"})
+    accounts.set_settings(boss, {"email": ""})                                   # an admin may have none
+    assert next(u for u in accounts.users() if u["name"] == "ann")["email"] == "ann@example.org"
     accounts.manage(boss, "role", {"name": "ann", "role": "viewer"})
     accounts.manage(boss, "enabled", {"name": "ann", "enabled": 0})
     with pytest.raises(AccountError):
@@ -452,6 +467,7 @@ def test_permissions(accounts):
     sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"))}
     boss = accounts.user(sessions["boss"])
     ann = lambda: accounts.user(sessions["ann"])  # noqa: E731
+    accounts.set_settings(ann(), {"email": "ann@example.org"})
     # one by one: a custom mix; the old flags follow
     accounts.manage(boss, "permissions", {"name": "ann", "permissions": ["view", "download", "approve_target"]})
     assert ann()["role"] == "downloader" and ann()["approves"] == ["target"] and level(ann()["permissions"]) == "download"     # a preset and an extra

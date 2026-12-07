@@ -122,7 +122,8 @@ COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT '
                      "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''", "last_seen": "REAL",
                      "email_login": "TEXT", "expires": "REAL", "expiry_warned": "REAL"},     # expires: the account stops (NULL: never)                                       # signs in with a link mailed to this address (no password)                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL",
-                        "direct": "INTEGER NOT NULL DEFAULT 0"},          # processed directly by its person (permission process), not approved by another
+                        "direct": "INTEGER NOT NULL DEFAULT 0",
+                        "hidden_own": "INTEGER NOT NULL DEFAULT 0", "hidden_staff": "INTEGER NOT NULL DEFAULT 0"},   # out of My requests / Processing requests          # processed directly by its person (permission process), not approved by another
            "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"}}
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 # E-mail (sent by the worker, portal.common.mail): at most so many a day in all and an hour to one address; kept for days; tries
@@ -415,6 +416,19 @@ class Accounts:
             row = db.execute("SELECT k.captures, u.permissions FROM download_keys k JOIN users u ON u.id = k.user WHERE k.key = ? AND k.expires > ? AND u.enabled = 1", (digest(key), self.clock())).fetchone()
         return bool(row) and "download" in effective((row["permissions"] or "").split()) and capture in json.loads(row["captures"])
 
+    def clear_runs(self, who: dict, data: dict) -> None:
+        """Dataset runs out of the list until a new run (the files stay); restore: all shown again. Admins and who manages
+        the queue (the Processing queue page)."""
+        runs = data.get("runs") if isinstance(data.get("runs"), dict) else {}
+        with self._db() as db:
+            if data.get("restore"):
+                db.execute("DELETE FROM runs_cleared")
+            for dataset, upto in runs.items():
+                if not (isinstance(dataset, str) and re.fullmatch(r"[\w.-]{1,100}", dataset) and isinstance(upto, (int, float))):
+                    raise AccountError("runs: {dataset: time}")
+                db.execute("INSERT INTO runs_cleared VALUES (?, ?) ON CONFLICT (dataset) DO UPDATE SET upto = excluded.upto", (dataset, float(upto)))
+        self.note(who["name"], "clear dataset runs", "all shown again" if data.get("restore") else ", ".join(sorted(runs)))
+
     def manage(self, admin: dict, action: str, data: dict) -> dict:
         """What the admin page does to accounts and requests. An admin cannot lock themself or the last admin out."""
         if admin["role"] != "admin":
@@ -438,16 +452,8 @@ class Accounts:
             self.note(admin["name"], "test mail", masked(address))
             out["mailed"] = address
             return out
-        if action == "runs_clear":                                     # Management, Status: dataset runs out of the list until a new run (the files stay)
-            runs = data.get("runs") if isinstance(data.get("runs"), dict) else {}
-            with self._db() as db:
-                if data.get("restore"):
-                    db.execute("DELETE FROM runs_cleared")
-                for dataset, upto in runs.items():
-                    if not (isinstance(dataset, str) and re.fullmatch(r"[\w.-]{1,100}", dataset) and isinstance(upto, (int, float))):
-                        raise AccountError("runs: {dataset: time}")
-                    db.execute("INSERT INTO runs_cleared VALUES (?, ?) ON CONFLICT (dataset) DO UPDATE SET upto = excluded.upto", (dataset, float(upto)))
-            self.note(admin["name"], "clear dataset runs", "all shown again" if data.get("restore") else ", ".join(sorted(runs)))
+        if action == "runs_clear":
+            self.clear_runs(admin, data)
             return out
         if action == "dataset_shown":
             dataset = data.get("dataset")
@@ -1364,7 +1370,7 @@ class Accounts:
     def requests(self, user: dict | None = None) -> list[dict]:
         """One person's, or all (for who runs the portal)."""
         with self._db() as db:
-            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note, r.decided_by, r.unseen, r.edited_by, r.edited, r.direct FROM requests r JOIN users u ON u.id = r.user "
+            rows = db.execute("SELECT r.id, u.name AS user, r.kind, r.data, r.created, r.status, r.note, r.decided_by, r.unseen, r.edited_by, r.edited, r.direct, r.hidden_own, r.hidden_staff FROM requests r JOIN users u ON u.id = r.user "
                               "WHERE ? IS NULL OR r.user = ? ORDER BY r.id DESC", (user and user["id"], user and user["id"])).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
@@ -1490,6 +1496,26 @@ class Accounts:
         with self._db() as db:
             if not db.execute("DELETE FROM requests WHERE id = ? AND user = ? AND status = 'new'", (request, user["id"])).rowcount:
                 raise AccountError("no such open request")
+
+    FINISHED = ("done", "failed", "rejected", "cancelled")
+
+    def hide_requests(self, user: dict, ids, hide: bool = True, staff: bool = False) -> int:
+        """Finished requests out of one's list (My requests), or for who answers them out of Processing requests (staff);
+        hide=False brings them back. Nothing is deleted. How many changed."""
+        if not isinstance(ids, list) or len(ids) > 5000 or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            raise AccountError("the requests: a list of their numbers")
+        column = "hidden_staff" if staff else "hidden_own"
+        n = 0
+        with self._db() as db:
+            for i in ids:
+                row = db.execute("SELECT user, kind, status FROM requests WHERE id = ?", (i,)).fetchone()
+                if row is None:
+                    continue
+                mine = row["user"] == user["id"]
+                allowed = (user["role"] == "admin" or row["kind"] in user.get("approves", [])) if staff else mine
+                if allowed and (not hide or row["status"] in self.FINISHED):
+                    n += db.execute(f"UPDATE requests SET {column} = ? WHERE id = ?", (int(hide), i)).rowcount
+        return n
 
     def delete_request(self, user: dict, request) -> None:
         """Who answers that kind of request (or an admin) takes it off the list (TODO 65): not while it is queued or running."""

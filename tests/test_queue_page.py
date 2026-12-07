@@ -1,0 +1,91 @@
+"""The one Processing queue page: managers see everything (who asked, who queued, captures, job files to download),
+who may submit processing sees the order of the jobs with only their own in full; finished requests can be hidden."""
+import http.client
+import json
+import threading
+
+import pytest
+
+from portal.web.accounts import Accounts
+from portal.web.serve import make_server
+
+ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2"], "methods": ["dps"], "reason": "x"}
+
+
+@pytest.fixture
+def site(tmp_path):
+    catalog, reports, tree = tmp_path / "catalog", tmp_path / "reports", tmp_path / "tree"
+    for folder in (catalog, reports, tree / "datasets/korea", tmp_path / "queue/done", tmp_path / "queue/cleared"):
+        folder.mkdir(parents=True)
+    (catalog / "captures.json").write_text("{}")
+    (tree / "datasets/korea/workflow.yaml").write_text("dataset: korea\npassword: hunter2\nmethods: [dps]\n")
+    people = Accounts(tmp_path / "a.sqlite")
+    cookies = {n: people.join(people.invite(n, r), "a long password") for n, r in
+               (("boss", "admin"), ("ann", "view download order request"), ("pat", "view download order request"), ("vic", "view"))}
+    request = people.add_request(people.user(cookies["ann"]), "processing", ASK)
+    people.set_request(request, "queued")
+    folder = tmp_path / "requests" / str(request)
+    folder.mkdir(parents=True)
+    (folder / "workflow.yaml").write_text("dataset: request-1\n")
+    (folder / "captures.txt").write_text("venice_2025-03-04T10-38-05Z HYPSO-2\n")
+    (folder / "started_by").write_text("boss\n2026-12-07 10:00\n")
+    (tmp_path / "queue" / f"20261207T100000_1_request-{request}.job").write_text(f"request-{request}\n0\n\n")
+    (tmp_path / "queue/20261207T100001_2_korea.job").write_text("korea\n0\n\n")
+    (tmp_path / "queue/done/20261206T100000_3_korea.job").write_text("korea\n0\n\n")
+    s = make_server(catalog, port=0, reports=reports, accounts=tmp_path / "a.sqlite", tree=tree)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s.server_address[1], cookies, people, request
+    s.shutdown()
+
+
+def get(port, path, cookie=None):
+    c = http.client.HTTPConnection("127.0.0.1", port)
+    c.request("GET", path, headers={"Cookie": f"session={cookie}"} if cookie else {})
+    r = c.getresponse()
+    return r.status, r.read()
+
+
+def test_who_sees_what_of_the_queue(site):
+    port, cookies, _, request = site
+    status, body = get(port, "/api/queue", cookies["boss"])
+    q = json.loads(body)
+    assert status == 200 and q["manage"]
+    mine = next(j for j in q["jobs"] if j.get("request") == request)
+    assert (mine["asked_by"], mine["queued_by"], mine["queued"], mine["captures_list"]) == ("ann", "boss", "2026-12-07 10:00", ASK["captures"])
+    assert next(j for j in q["jobs"] if j["dataset"] == "korea")["queued_by"].startswith("command line")
+    assert len(q["done"]) == 1
+    ann = json.loads(get(port, "/api/queue", cookies["ann"])[1])
+    assert not ann["manage"] and ann["done"] == [] and ann["log"] == [] and ann["runs"] == []
+    assert [j["mine"] for j in ann["jobs"]] == [True, False] and ann["jobs"][0]["captures_list"] == ASK["captures"]
+    pat = json.loads(get(port, "/api/queue", cookies["pat"])[1])
+    other = pat["jobs"][0]
+    assert other["dataset"] == "a request of another person" and other["asked_by"] == "" and other["captures_list"] == [] and "ann" not in json.dumps(pat)
+    assert get(port, "/api/queue", cookies["vic"])[0] == 403 and get(port, "/api/queue")[0] in (401, 403)
+
+
+def test_job_files_to_download(site):
+    port, cookies, _, request = site
+    status, body = get(port, f"/api/queue/file/waiting/20261207T100000_1_request-{request}.job", cookies["boss"])
+    assert status == 200 and b"## workflow.yaml" in body and b"## captures.txt" in body and b"venice_2025" in body
+    status, body = get(port, "/api/queue/file/done/20261206T100000_3_korea.job", cookies["boss"])
+    assert status == 200 and b"methods: [dps]" in body and b"hunter2" not in body
+    assert get(port, "/api/queue/file/done/20261206T100000_3_korea.job", cookies["ann"])[0] == 403
+    for bad in ("/api/queue/file/done/..%2Fx.job", "/api/queue/file/elsewhere/a.job", "/api/queue/file/done/missing.job"):
+        assert get(port, bad, cookies["boss"])[0] in (400, 403, 404)
+
+
+def test_hide_finished_requests(site):
+    _, cookies, people, request = site
+    ann, pat, boss = (people.user(cookies[n]) for n in ("ann", "pat", "boss"))
+    assert people.hide_requests(ann, [request]) == 0                   # queued: not finished, stays
+    people.set_request(request, "done")
+    assert people.hide_requests(pat, [request]) == 0                   # not hers
+    assert people.hide_requests(ann, [request]) == 1
+    row = next(r for r in people.requests() if r["id"] == request)
+    assert (row["hidden_own"], row["hidden_staff"]) == (1, 0)
+    assert people.hide_requests(pat, [request], staff=True) == 0 and people.hide_requests(boss, [request], staff=True) == 1
+    assert people.hide_requests(ann, [request], hide=False) == 1
+    assert next(r for r in people.requests() if r["id"] == request)["hidden_own"] == 0
+    for bad in ("1", [True], ["1"], list(range(5001))):
+        with pytest.raises(Exception):
+            people.hide_requests(ann, bad)

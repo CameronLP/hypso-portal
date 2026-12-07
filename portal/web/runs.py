@@ -99,7 +99,7 @@ class Runs:
     def running_now(self) -> bool:
         return any((p / "mode").is_file() and (p / "mode").read_text() == "now" and self.state(p.name) == "running" for p in (self.root / "requests").glob("[0-9]*"))
 
-    def start(self, request: dict, mode: str) -> None:
+    def start(self, request: dict, mode: str, by: str = "") -> None:
         """(the server) mode: now (beside the queue) or queue (after the jobs that wait). Checks, prepares the request's
         folder (and its queue job), then hands the start to the worker (``launch``)."""
         if not outbox.alive(self.root):
@@ -121,6 +121,7 @@ class Runs:
                 raise AccountError("this request is waiting or running already")
             folder = self.prepare(request)
             (folder / "mode").write_text(mode)
+            (folder / "started_by").write_text(f"{by}\n{time.strftime('%Y-%m-%d %H:%M:%S')}\n")   # for the queue page
             (folder / "state").write_text("running\n" if mode == "now" else "waiting\n")
             try:
                 if mode == "queue":
@@ -227,6 +228,14 @@ class Runs:
                 except FileNotFoundError:
                     pass
         return n
+
+    def started_by(self, request: int) -> tuple[str, str]:
+        """(who, when) put the request into the queue or started it; ("", "") when not recorded (before this was kept)."""
+        try:
+            who, when = ((self.folder(request) / "started_by").read_text().splitlines() + ["", ""])[:2]
+            return who, when
+        except OSError:
+            return "", ""
 
     def set_priority(self, request: int, priority: str) -> None:
         """Its job moved in the queue (renamed: the queue goes by name), while it waits."""

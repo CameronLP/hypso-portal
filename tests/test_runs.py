@@ -68,7 +68,9 @@ def test_queue_follow_cancel(made):
     r = accounts.add_request(who("ann"), "processing", ASK)
     accounts.decide(who("pat"), r, True, "")
     request, _ = accounts.claim_start(who("boss"), r, "queue")
-    runs.start(request, "queue")
+    assert runs.started_by(r) == ("", "")
+    runs.start(request, "queue", "boss")
+    assert runs.started_by(r)[0] == "boss" and runs.started_by(r)[1][:2] == "20"
     job, = (root / "queue").glob("*.job")
     assert job.read_text().split() == [f"request-{r}", "0"] and called(root, "queue.sh") == ["run"]
     assert (root / f"requests/{r}/captures.txt").read_text().splitlines() == ["oslo_2025-03-05T10-38-05Z HYPSO-1", "venice_2025-03-04T10-38-05Z HYPSO-2"]

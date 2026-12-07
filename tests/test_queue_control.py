@@ -102,7 +102,7 @@ def test_who_holds_the_permission(made, tmp_path):
     session = {n: accounts.login(n, "a long password") for n in ("boss", "ann")}
     post = lambda n, data: (lambda r: (r[0], json.loads(r[1])))(call(s, "POST", "/api/queue", data, session[n]))  # noqa: E731
     get = lambda n: (lambda r: (r[0], json.loads(r[1])))(call(s, "GET", "/api/queue", None, session[n]))  # noqa: E731
-    assert get("ann")[0] == 403 and post("ann", {"action": "pause"}) == (400, {"error": "managing the queue needs the permission queue"})
+    assert get("ann")[0] == 200 and get("ann")[1]["manage"] is False and get("ann")[1]["log"] == [] and post("ann", {"action": "pause"}) == (400, {"error": "managing the queue needs the permission queue"})
     status, info = get("boss")                                          # admins have every permission
     (job,) = info["jobs"]
     assert status == 200 and info["queue_running"] is False and {k: job[k] for k in ("file", "what", "dataset", "priority", "added", "limit")} == {

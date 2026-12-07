@@ -47,6 +47,7 @@ from portal.web.runs import Runs
 from portal.web.setup import check_priority
 
 SITE = config.CODE / "site"
+SEES_QUEUE = {"request", "process", "start_processing", "approve_processing", "admin"}    # who sees the Processing queue page
 
 
 def site_version() -> str:
@@ -236,8 +237,25 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parts == ["api", "queue"]:                                    # the queue's state, for who manages it
             user = self.user()
-            allowed = bool(user and "queue" in user["permissions"])
-            self.send_json(queue_info(self.root) if allowed else {"error": "managing the queue needs the permission queue" if user else "sign in first"}, body, 200 if allowed else 403 if user else 401)
+            perms = set(user["permissions"]) if user else set()
+            if "queue" in perms:
+                self.send_json({**self.queue_view(), "manage": True}, body)
+            elif perms & SEES_QUEUE:
+                self.send_json(self.queue_public(user), body)
+            else:
+                self.send_json({"error": "You do not have permission to see the processing queue: it needs a permission to request or run processing." if user else "sign in first"}, body, 403 if user else 401)
+            return
+        if parts[:3] == ["api", "queue", "file"] and len(parts) == 5:   # one job's files, as one text file to download
+            user = self.user()
+            if not (user and "queue" in user["permissions"]):
+                self.send_json({"error": "You do not have permission to see the processing queue." if user else "sign in first"}, body, 403 if user else 401)
+                return
+            try:
+                text = self.job_files(parts[3], parts[4])
+            except AccountError as error:
+                self.send_json({"error": str(error)}, body, 404)
+                return
+            self.send_download(parts[4].removesuffix(".job") + ".txt", text, body)
             return
         if parts == ["api", "setup"]:                                    # the Processing setup's options (hypso-workflow)
             user = self.user()
@@ -521,7 +539,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set", "hidden/set", "featured/set", "featured/order", "setup/check", "setup/save", "setup/change", "setup/delete", "requests/priority", "queue"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set", "hidden/set", "featured/set", "featured/order", "setup/check", "setup/save", "setup/change", "setup/delete", "requests/priority", "requests/hide", "queue"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -551,6 +569,10 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "queue":                                   # hypso-prod's queue: pause, stop, resume, clear a job
                 if "queue" not in user["permissions"]:
                     raise AccountError("managing the queue needs the permission queue")
+                if word("action") == "runs_clear":                    # dataset runs out of the list (Processing queue page)
+                    a.clear_runs(user, data)
+                    self.send_json({"ok": True}, True)
+                    return
                 if word("action") == "forget":                        # done or taken-out jobs out of their list
                     n = self.runs.queue_forget(word("list"), data.get("jobs"))
                     a.note(user["name"], "queue forget", f"{word('list')}: {n}")
@@ -656,8 +678,9 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "requests/start":
                 self.start_request(user, data.get("id"), word("mode"), data.get("over") is True)
                 self.send_json({"ok": True}, True)
-            elif action == "requests/cancel":
-                if not a.may_start(user, a.request(data.get("id"))):
+            elif action == "requests/cancel":                       # out of the queue while it waits: who starts it, or its own person
+                request = a.request(data.get("id"))
+                if not (a.may_start(user, request) or request["user"] == user["name"] or "queue" in user["permissions"]):
                     raise AccountError("you may not do this")
                 self.runs.cancel(data["id"], user["name"])
                 a.note(user["name"], "cancel", str(data["id"]))
@@ -669,6 +692,8 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "requests/withdraw":
                 a.withdraw_request(user, data.get("id") if isinstance(data.get("id"), int) else -1)
                 self.send_json({"ok": True}, True)
+            elif action == "requests/hide":                        # finished ones out of a list (own, or staff: Processing requests)
+                self.send_json({"changed": a.hide_requests(user, data.get("ids"), data.get("hide", True) is not False, bool(data.get("staff")))}, True)
             elif action == "requests/delete":
                 a.delete_request(user, data.get("id"))
                 self.send_json({"ok": True}, True)
@@ -698,6 +723,78 @@ class Handler(SimpleHTTPRequestHandler):
             except sqlite3.Error as error:                             # the action itself is done
                 print(f"log: {error}", file=sys.stderr)
 
+    def job_files(self, where: str, name: str) -> str:
+        """A job of the queue (waiting, done or cleared): its file, the workflow.yaml it runs (lines that look like
+        credentials left out), and for a processing request its setup and captures."""
+        from portal.web.admin import SECRETISH
+        folder = {"waiting": "", "done": "done", "cleared": "cleared", "forgotten": "forgotten/done"}.get(where)
+        if folder is None or not re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", name):
+            raise AccountError("no such job")
+        job = self.root / "queue" / folder / name
+        if not job.is_file():
+            raise AccountError("no such job")
+        out = [f"# {name} ({where})", "", "## job file (dataset or request, captures limit, pace)", job.read_text(errors="replace").rstrip()]
+        dataset = (job.read_text(errors="replace").splitlines() or [""])[0].strip()
+        m = re.fullmatch(r"request-(\d+)", dataset)
+        if m:
+            wf, folder = self.root / "requests" / m[1] / "workflow.yaml", self.root / "requests" / m[1]
+        elif re.fullmatch(r"[\w.-]{1,100}", dataset):
+            wf, folder = self.runs.tree / "datasets" / dataset / "workflow.yaml", None
+        else:
+            wf, folder = None, None
+        if wf and wf.is_file():
+            out += ["", f"## {wf.name}", "\n".join(line for line in wf.read_text(errors="replace").splitlines() if not SECRETISH.search(line))]
+        if folder is not None:
+            for extra in sorted(folder.glob("request-*.yaml")) + [folder / "captures.txt"]:
+                if extra.is_file():
+                    out += ["", f"## {extra.name}", "\n".join(line for line in extra.read_text(errors="replace").splitlines() if not SECRETISH.search(line))]
+        return "\n".join(out) + "\n"
+
+    def send_download(self, filename: str, text: str, body: bool) -> None:
+        data = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if body:
+            self.wfile.write(data)
+
+    def queue_public(self, user: dict) -> dict:
+        """The queue for who may submit processing but not manage the queue: its state and the order of the waiting jobs;
+        one's own requests in full, the others' without who or which captures. Nothing of done jobs, logs or datasets' runs."""
+        full = self.queue_view()
+        jobs = []
+        for j in full["jobs"]:
+            if j.get("asked_by") == user["name"]:
+                jobs.append({**j, "mine": True, "workflow": "", "last_run": None})
+            else:
+                jobs.append({k: j.get(k) for k in ("file", "dataset", "priority", "added", "limit", "pace", "captures")}
+                            | {"dataset": "a request of another person" if j.get("request") else j.get("dataset"), "captures": len(j.get("captures_list") or []) or j.get("captures"),
+                               "captures_list": [], "asked_by": "", "queued_by": "", "mine": False})
+        return {"jobs": jobs, "queue_running": full.get("queue_running"), "queue_paused": bool(full.get("queue_paused")), "queue_current": full.get("queue_current"),
+                "done": [], "cleared": [], "log": [], "runs": [], "manage": False}
+
+    def queue_view(self) -> dict:
+        """The queue (queue_info) with, for each job of a processing request: who asked, who put it in the queue and when,
+        its captures and setup; the datasets' jobs were added on the command line (queue.sh add)."""
+        info = system(self.root, self.catalog, self.reports)          # the queue (queue_info) and the datasets' runs
+        info["runs_cleared"] = self.accounts.runs_cleared()
+        requests = {r["id"]: r for r in self.accounts.requests()}
+        for j in info["jobs"] + info["done"] + info["cleared"]:
+            m = re.fullmatch(r"request-(\d+)", j.get("dataset") or "")
+            r = requests.get(int(m[1])) if m else None
+            if r:
+                who, when = self.runs.started_by(r["id"])
+                d = r.get("data") or {}
+                j.update({"request": r["id"], "asked_by": r["user"], "queued_by": who or r.get("decided_by") or "", "queued": when,
+                          "captures_list": list(d.get("captures") or []), "setup": d.get("profile") or ("own setup" if d.get("setup") else "standard"),
+                          "request_status": r["status"]})
+            else:
+                j.update({"asked_by": "", "queued_by": "command line (queue.sh add)" if not m else "", "captures_list": []})
+        return info
+
     def start_request(self, user: dict, number, mode: str, over: bool = False) -> None:
         """over: who approves starts it although it is over its person's allocation (they were asked); never one's own."""
         if mode not in ("now", "queue"):
@@ -713,7 +810,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if not over or asker["name"] == user["name"]:
                         raise
                     forced = True
-            self.runs.start(request, mode)
+            self.runs.start(request, mode, user["name"])
         except Exception:
             self.accounts.unclaim(number, before)
             raise

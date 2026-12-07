@@ -190,7 +190,16 @@ changes without a restart.
 
 Processing queue (`#/queue`, permission queue): pause, stop, resume; a waiting job moves Next, Up, Down or Last (the job files
 swap the start of their names, which queue.sh goes by; the running job is never renamed) or is taken out; done and taken-out
-jobs can be removed from their lists (moved to `queue/forgotten/`). Management, Status only links to it.
+jobs can be removed from their lists (moved to `queue/forgotten/`). Management, Status only links to it. One page for
+everyone who may submit processing: with the permission queue it shows who asked for and who queued each job (kept in
+`requests/N/started_by`), its captures and setup, a download of its files (job file, workflow.yaml without lines that look
+like credentials, request setup, captures.txt), done and taken-out jobs and the datasets' runs; without it, the order of the
+waiting jobs, one's own requests in full and others' without who or which captures, and one's own waiting request can be
+taken out. Finished requests can be hidden from My requests (each person) and from Processing requests (who answers them),
+and shown again; nothing is deleted by hiding.
+
+Permissions are edited as grouped chips (Data, Processing, Approving, Datasets and front page, Running the portal) and
+saved with a Save button; admin includes everything.
 
 Processing setups (`#/setups`): every profile with its methods and what uses it (datasets, unfinished requests). With the
 permission setups: new ones (Processing setup page), and changing or deleting those nothing uses; the old text goes to

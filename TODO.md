@@ -485,6 +485,14 @@ keeping only a link.
 - [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
   (check the quota: the last build was 6.5 GB).
 
+- [ ] 128. **Refactor `site/app.js`** (the user, 2026-12-07): one file of about 5,500 lines. Split it into ES modules
+  loaded by the browser as they are (no build step, the site is served as files): the base (state, `api`, `esc`, tables,
+  `requestTable`, messages), maps, Explore and the gallery and satellite view, capture pages, basket and requests, Capture
+  processing and setups, the queue page, Management, accounts. Move texts that are settings (the contact address, the lab's
+  name) into a small JSON the server sends, so the code holds no personal data (a privacy hook blocks reading app.js in
+  shell commands because of the address). Keep the view-only and demo builds working (they copy `site/`), and check every
+  page in a browser after each step; do it in steps, one area at a time, each its own commit.
+
 ## Public repository
 
 - Branch `l1c-levels` pushed 2026-12-01; `main` unchanged.

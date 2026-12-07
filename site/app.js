@@ -5143,7 +5143,7 @@ async function favouritesPage() {               // the captures one keeps a hear
   if ($("#favclear")) $("#favclear").onclick = async () => { if (confirm(`Take the heart off all ${list.length} favourites?`)) { await setFavourite(list.map(c => c.name), false).catch(e => fail(e.message)); favouritesPage(); } };
 }
 // the person's pages (the user menu, in this order): Basket and requests (#/basket); Pins and regions; Answer requests (who
-// approves); My account: Usage, Profile, Account settings; Manage the portal (admins)
+// approves); My account: Usage, Profile, Account settings; Administration (admins)
 const ACCOUNT_TABS = [["usage", "Usage"], ["profile", "Profile"], ["settings", "Account settings"]];
 const manages = u => ["processing", "target"].filter(k => u.role === "admin" || u.approves.includes(k));
 async function account(tab = "profile") {
@@ -5165,7 +5165,7 @@ async function account(tab = "profile") {
     for (const k of kinds) manageTable($("#manage-" + k), decide, k);
     return;
   }
-  page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${p.full_name ? `${esc(u.name)}, ` : ""}${esc(kindOf(u))}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Manage the portal</a>` : ""}</div>
+  page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${p.full_name ? `${esc(u.name)}, ` : ""}${esc(kindOf(u))}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Administration</a>` : ""}</div>
     <nav class="tabs" aria-label="Your account">${tabs.map(([k, t]) => `<a href="#/account/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><div id="acc"></div></div>`;
   document.title = `${tabs.find(t => t[0] === tab)[1]} - ${SITE}`;
   const el = $("#acc"), said = (f, text) => { const p = $(".problem", f); if (!p) return; p.textContent = ""; let ok = $(".saidok", f); if (!ok) { ok = document.createElement("p"); ok.className = "saidok"; ok.setAttribute("role", "status"); p.after(ok); } ok.textContent = text; };
@@ -5581,7 +5581,7 @@ function userMenu() {
     + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + `<hr>` + item("#/basket", "Basket and requests") + item("#/account/places", "Pins and regions") + item("#/favourites", "Favourites") + (mayRequest() || mayProcess() || u.role === "admin" ? item("#/setup", "Processing setup") + item("#/setups", "Processing setups") : "") + (["queue", "request", "process", "process_now", "start_processing", "approve_processing", "admin"].some(k => u.permissions?.includes(k)) ? item("#/queue", "Processing queue") : "")
     + (manages(u).length ? item("#/account/answer", "Answer requests", u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") : "")
     + `<hr>` + ACCOUNT_TABS.map(([k, t]) => item("#/account/" + k, t)).join("")
-    + (u.role === "admin" ? `<hr>${item("#/admin", "Manage the portal")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;
+    + (u.role === "admin" ? `<hr>${item("#/admin", "Administration")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;
   a.onclick = e => { e.preventDefault(); showUserMenu(m.hidden); };
   $("#signout").onclick = async () => { showUserMenu(false); await api("logout", { everywhere: false }).catch(() => {}); await whoAmI(); if (state.required) return location.reload(); location.hash = "#/"; };
 }

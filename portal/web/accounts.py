@@ -33,7 +33,7 @@ PERMISSIONS = {"view": "look at captures", "download": "download files", "order"
                "approve_target": "approve target requests", "start_processing": "start approved processing",
                "process": "process captures directly, within one's allocation, through the queue",
                "process_now": "process directly at once, beside the queue, and give processing the Urgent priority",
-               "choose_setup": "choose the processing setup (otherwise the default setup, set in Management)",
+               "choose_setup": "choose the processing setup (otherwise the default setup, set in Administration)",
                "reprocess": "reprocess captures already processed (the same release and methods)",
                "experimental": "make and remove experimental L2 slots (exp-<name>) to compare processing",
                "queue": "manage the processing queue: pause, stop, resume, take jobs out",
@@ -487,7 +487,7 @@ class Accounts:
                 if not EMAIL.fullmatch(address or ""):
                     raise AccountError("give an e-mail address (or set your own under Account, Settings)")
                 if not self._mail(db, address, "test", "HYPSO Data Portal: test", self._letter(
-                        f"This is a test message from the HYPSO Data Portal, sent by {admin['name']} from Management. Mail works."), admin["id"]):
+                        f"This is a test message from the HYPSO Data Portal, sent by {admin['name']} from Administration. Mail works."), admin["id"]):
                     raise AccountError("not sent: over the mail limits (300 a day, 5 an hour to one address)")
             self.note(admin["name"], "test mail", masked(address))
             out["mailed"] = address

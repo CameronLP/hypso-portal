@@ -570,6 +570,20 @@ keeping only a link.
   right (requestTable got a side option for this). Register no longer asks which permissions (view and download are
   asked for; the admin decides when approving). The worker indexes the catalog within a minute of a request's capture
   being processed (refresh.sh's 5-minute index stops when the queue was idle, and its last report run holds its lock).
+- [ ] 132. **Permissions in Administration, Accounts: reorganize** (the user, 2026-12-07: the current organization is
+  unacceptable). Today a person's permissions are a truncated comma list in the Permissions column ("view, download,
+  order, reques..."), changed only inside the expanded row of the sheet (grouped chips, Save); an invite chooses them in
+  a separate "Permissions ▸" popover; an account request shows "Has now" and "Asks for" as two more comma lists, answered
+  elsewhere. Seventeen permissions, three places, three looks. To do, with the user before building:
+  - the Accounts tab in the queue page's layout: the people on the left or in the middle, the chosen person on the right
+    with their details and their permissions as one clear grouped panel (what each group is for, what each permission
+    allows, which ones need another: process_now needs process, start_processing needs approving), Save and Undo;
+  - an overview matrix: people as rows, permissions as columns grouped (Data, Processing, Approving, Datasets, Running
+    the portal), ticks, changes saved together, filter by "who may X";
+  - the same panel for an invite and for answering an account request (what is asked for pre-ticked and marked), so
+    permissions are chosen one way everywhere;
+  - ask the user whether presets ("viewer", "processor", "approver") are wanted now: on 2026-12-07 the decision was no
+    roles or templates.
 
 ## Public repository
 

@@ -12,7 +12,7 @@ from test_usage import Clock
 @pytest.fixture
 def feat(tmp_path):
     accounts = Accounts(tmp_path / "a.sqlite", Clock())
-    for name, role in (("ann", "viewer"), ("mel", "member"), ("boss", "admin")):
+    for name, role in (("ann", "view"), ("mel", "view download order request datasets feature"), ("boss", "admin")):
         accounts.invite(name, role)
     return Featured(accounts)
 
@@ -46,8 +46,8 @@ def test_choose_order_and_see(feat, tmp_path):
 def test_through_the_server(server, tmp_path):  # noqa: F811
     import http.client
     people = Accounts(tmp_path / "accounts.sqlite")
-    ann = "session=" + people.join(people.invite("ann", "viewer"), "a long password")
-    mel = "session=" + people.join(people.invite("mel", "member"), "a long password")
+    ann = "session=" + people.join(people.invite("ann", "view"), "a long password")
+    mel = "session=" + people.join(people.invite("mel", "view download order request datasets feature"), "a long password")
     (tmp_path / "catalog" / "captures.json").write_text(json.dumps({"captures": [{"name": "venice_1", "datasets": [{"dataset": "d"}]}]}))
 
     def post(action, data, **headers):

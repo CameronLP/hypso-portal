@@ -89,17 +89,17 @@ def test_reports(server):
 def test_what_roles_may(server, tmp_path):
     from portal.web.accounts import Accounts
     people = Accounts(tmp_path / "accounts.sqlite")
-    cookie = {r: "session=" + people.join(people.invite(r[:4] + "x", r), "a long password") for r in ("viewer", "downloader", "member")}
+    cookie = {r: "session=" + people.join(people.invite(f"p{len(r)}", r), "a long password") for r in ("view", "view download", "view download order request datasets feature")}
     data, picture = "/files/d/venice_1/a.L1C.nc", "/files/d/venice_1/images/thumb.webp"
     assert [get(server, data, Cookie=cookie[r])[0] for r in cookie] == [403, 200, 200]
-    assert get(server, data, Cookie=cookie["viewer"], Range="bytes=90-")[0] == 403
+    assert get(server, data, Cookie=cookie["view"], Range="bytes=90-")[0] == 403
     assert [get(server, picture, Cookie=cookie[r])[0] for r in cookie] == [200, 200, 200]
     assert get(server, data)[0] == 200
     s = make_server(tmp_path / "catalog", port=0, reports=tmp_path / "reports", accounts=tmp_path / "accounts.sqlite", visitors="view")
     threading.Thread(target=s.serve_forever, daemon=True).start()
     assert get(s.server_address[1], data)[0] == 403 and get(s.server_address[1], picture)[0] == 200
     s.shutdown()
-    for r in ("viewer", "downloader"):
+    for r in ("view", "view download"):
         user = people.user(cookie[r].split("=", 1)[1])
         for act in (lambda: people.save_order(user, "x", ["c_1"], ["L1C"]), lambda: people.add_request(user, "target", {}), lambda: people.add_set(user, {"name": "x"})):
             with pytest.raises(Exception, match="your account cannot"):

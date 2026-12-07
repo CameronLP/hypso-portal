@@ -42,7 +42,7 @@ def test_steps_jobs_and_deletion(tmp_path):
 def test_actions_are_recorded_and_deleted(tmp_path):
     now = [1e6]
     a = Accounts(tmp_path / "a.sqlite", clock=lambda: now[0])
-    boss, ann = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("ann", "member")))
+    boss, ann = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature")))
     a.act("ann", "sign in")
     a.note("boss", "run", "index")
     assert [(r["admin"], r["kind"]) for r in a.audit()] == [("boss", "admin"), ("ann", "user")]
@@ -64,7 +64,7 @@ def test_actions_are_recorded_and_deleted(tmp_path):
 def test_download_keys(tmp_path):
     now = [1e6]
     a = Accounts(tmp_path / "k.sqlite", clock=lambda: now[0])
-    boss, ann, vic = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("ann", "member"), ("vic", "viewer")))
+    boss, ann, vic = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("vic", "view")))
     key = a.download_key(ann, ["c_1", "c_2"])
     assert a.key_opens(key, "c_1") and not a.key_opens(key, "c_3") and not a.key_opens("x", "c_1") and not a.key_opens(None, "c_1")
     assert key not in (tmp_path / "k.sqlite").read_bytes().decode("latin1")
@@ -76,9 +76,9 @@ def test_download_keys(tmp_path):
         with pytest.raises(AccountError, match="switched off"):
             act()
     a.manage(boss, "options", {"scripts": 1})
-    a.change("ann", role="viewer")
+    a.set_permissions("ann", "view".split())
     assert not a.key_opens(key, "c_1")
-    a.change("ann", role="member")
+    a.set_permissions("ann", "view download order request datasets feature".split())
     a.change("ann", enabled=0)
     assert not a.key_opens(key, "c_1")
     a.change("ann", enabled=1)

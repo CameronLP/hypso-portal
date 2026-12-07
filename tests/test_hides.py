@@ -11,7 +11,7 @@ from test_usage import Clock
 @pytest.fixture
 def hides(tmp_path):
     accounts = Accounts(tmp_path / "a.sqlite", Clock())
-    accounts.invite("ann", "viewer")
+    accounts.invite("ann", "view")
     accounts.invite("boss", "admin")
     return Hides(accounts)
 
@@ -49,7 +49,7 @@ def test_site_wide_and_own_hides(hides, tmp_path):
 def test_through_the_server(server, tmp_path):  # noqa: F811
     import http.client
     people = Accounts(tmp_path / "accounts.sqlite")
-    ann = "session=" + people.join(people.invite("ann", "viewer"), "a long password")
+    ann = "session=" + people.join(people.invite("ann", "view"), "a long password")
     boss = "session=" + people.join(people.invite("boss", "admin"), "a long password")
     (tmp_path / "catalog" / "captures.json").write_text(json.dumps({"captures": [{"name": "venice_1", "datasets": [{"dataset": "d"}]}]}))
 

@@ -93,7 +93,7 @@ def test_who_holds_the_permission(made, tmp_path):
     from test_accounts import call
     runs, root = made
     accounts = runs.accounts
-    for n, r in (("boss", "admin"), ("ann", "member")):
+    for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature")):
         accounts.join(accounts.invite(n, r), "a long password")
     (tmp_path / "catalog").mkdir()
     (tmp_path / "catalog/captures.json").write_text("{}")

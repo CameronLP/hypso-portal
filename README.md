@@ -111,16 +111,19 @@ The site says on its About page and in the footer that it was created using an L
 
 ## Accounts
 
-By invitation; looking needs none unless the server runs with `--require-login`. What someone may do is a set of permissions:
-view, download, order, request, datasets (make them), publish (datasets for everyone), approve_processing, approve_target,
-start_processing, process (directly, see below), admin (everything). The roles are presets of them: viewer (view), downloader (also download), member (also order,
-request, datasets), admin; publish, approve and start processing are given on top, and any other mix is shown as custom. Visitors without an account may download unless the server runs with
-`--visitors view` (or `--require-login`): without one of these a viewer only has to sign out to download.
+By invitation; looking needs none unless the server runs with `--require-login`. There are two kinds of account, user and
+admin; what a user may do is only its permissions: view, download, order, request, datasets (make them), feature (choose the
+front page's featured captures), publish (datasets for everyone), approve_processing, approve_target, start_processing, process
+(directly, see below), reprocess, experimental, urgent, queue, and admin (everything, including managing accounts; an account with
+it is an admin). There are no roles or templates: each permission is ticked on its own. A new account gets view and download
+unless others are given. Signed-in users see their own permissions on their account page, and may ask for more there; an admin
+answers by ticking the ones to give (admin itself cannot be asked for). Names may have capitals and are kept as given; the same
+name in other capitals is the same account. Visitors without an account may download unless the server runs with `--visitors view`
+(or `--require-login`): without one of these a user with view only has to sign out to download.
 
-    python -m portal.accounts invite NAME [--role viewer|downloader|member|admin]   # prints a one-time link to give to that person
+    python -m portal.accounts invite NAME [--permissions PERM ...]      # default view download; prints a one-time link to give to that person
     python -m portal.accounts list
     python -m portal.accounts disable|enable|reset NAME
-    python -m portal.accounts role NAME ROLE
     python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
     python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]  # show or set what someone may do
 
@@ -171,16 +174,35 @@ several captures shown at once from overlapping.
 Signed in they are kept in the account (up to 200) and can be watched: a message in the inbox when a capture new to the
 catalog covers one (checked when `catalog/footprints.json` changes). Without an account they are kept in the browser.
 
-Members can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
+Users with the datasets permission can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
 privilege "publish datasets" (admins have it) visible to everyone.
 Every account has Favourites (the hearts); it cannot be renamed or deleted. The datasets of hypso-prod are separate and are not changed here.
 
-The first admin is made with `invite NAME --role admin`. Admins have a management page (from their account): invite, role,
-disable, reset and remove accounts, and their privileges; rescans (library, server lists, sites, places, facts, RGBs,
+The first admin is made with `invite NAME --permissions admin`. Admins have a management page (from their account): invite,
+disable, reset, expire and remove accounts, edit their details and permissions, force password resets (one account, all users,
+all admins, or everyone); rescans (library, server lists, sites, places, facts, RGBs,
 a few analysis pages) and the state of the processing. Rescans only read and describe; they never start processing. What admins
 do is logged.
 
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
+
+## Security
+
+- Passwords: each person chooses their own on the page of a one-time link (an invitation, a mailed reset); nobody else sees
+  it, it is never mailed or logged, and admins can only clear it (`force_reset`, which also ends sessions and links). 10 to
+  200 characters. Kept as scrypt (N = 2^15, r = 8, p = 1, 32 bytes) with a 16-byte random salt per password; a check takes as
+  long for an unknown name (`check_password`), comparisons in constant time.
+- Sessions: `secrets.token_urlsafe(32)` in a cookie `HttpOnly; SameSite=Strict` (`Secure` with `--behind-https`), 30 days;
+  only the SHA-256 of the token is stored. A new password, a reset, disabling, expiry or removal end all of an account's sessions.
+- One-time links (invitation 7 days, sign-in 30 minutes, reset 2 hours, address 48 hours) and download keys (7 days) are
+  stored as SHA-256 only. Sign-in failures: 5 per name or 20 per network address in 15 minutes pause signing in (in memory).
+- Requests: POST only from the site's own pages (the Origin must match the Host, JSON bodies only, at most 1 MiB); security
+  headers and a content security policy on every answer (`portal.common.security`), no inline scripts, no framing.
+- Files: `accounts.sqlite` is owner-only (0600, its folder 0700) and Caddy knows only the library, catalog, reports and site
+  folders, never `portal/`.
+- User accounts expire (`account_days`, 365 at first; a notice 14 days before); admins' do not.
+- Not yet: a second factor. Without https (`auto_https off` and plain HTTP on :8123, as on the lab machine now) passwords and
+  session cookies cross the network readable: the About page says so to visitors on http.
 
 ## Mail
 
@@ -208,8 +230,8 @@ password. Answers then reach a person through `HYPSO_MAIL_REPLY_TO`.
 ## Inside an institution (sign in by e-mail)
 
 For a server used only inside one institution, nobody needs a password: anyone may look and download, and to order or ask for
-processing one signs in with a link mailed to an address of the institution. The first sign-in makes a member account named
-from the address; admins change roles as usual.
+processing one signs in with a link mailed to an address of the institution. The first sign-in makes a user account with view, download, order,
+request, datasets and feature, named from the address; admins change its permissions as usual.
 
     python -m portal.serve --port 8124 --behind-caddy --behind-https --visitors download --email-signin ntnu.no,stud.ntnu.no
     python -m portal.caddy run --https NAME --listen :443 --cert CERT --key KEY
@@ -219,7 +241,7 @@ NAME, the certificate and an open port come from IT (port 443 needs `setcap cap_
 another port above 1024); without `--cert` Caddy asks Let's Encrypt, which needs a public name. Set `HYPSO_PORTAL_URL` to
 `https://NAME`. Sign-in links are
 valid 30 minutes and once; a few are sent per address and per visitor an hour. Without mail the same server works with accounts
-given by admins (`invite NAME --role member`). Accounts with a password keep working beside sign-in by e-mail.
+given by admins (`invite NAME --permissions ...`). Accounts with a password keep working beside sign-in by e-mail.
 
 ## Code
 

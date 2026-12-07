@@ -18,7 +18,7 @@ def box(w, s, e, n):
 @pytest.fixture
 def places(tmp_path):
     accounts = Accounts(tmp_path / "a.sqlite", Clock())
-    for name, role in (("ann", "member"), ("bob", "member")):
+    for name, role in (("ann", "view download order request datasets feature"), ("bob", "view download order request datasets feature")):
         accounts.invite(name, role)
     return OwnPlaces(accounts)
 
@@ -77,7 +77,7 @@ def test_watch_tells_once_of_new_captures_seen(places):
 def test_through_the_server(server, tmp_path):  # noqa: F811
     import http.client
     people = Accounts(tmp_path / "accounts.sqlite")
-    cookie = "session=" + people.join(people.invite("ann", "member"), "a long password")
+    cookie = "session=" + people.join(people.invite("ann", "view download order request datasets feature"), "a long password")
 
     def post(action, data, **headers):
         c = http.client.HTTPConnection("127.0.0.1", server)

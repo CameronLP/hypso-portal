@@ -13,7 +13,7 @@ def test_counts_and_order(tmp_path):
     clock = Clock()
     a = Accounts(tmp_path / "a.sqlite", clock)
     for n in ("ann", "bob", "cy"):
-        a.invite(n, "member")
+        a.invite(n, "view download order request datasets feature")
     ann, bob, cy = a.person("ann"), a.person("bob"), a.person("cy")
     usage, ratings, pop = Usage(a), Ratings(a), Popular(a)
     assert pop.list() == []

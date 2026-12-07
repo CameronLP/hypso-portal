@@ -51,7 +51,7 @@ def test_datasets_shown_to_admins_first(tmp_path):
     assert a.hidden_datasets(admin, {"snr": "", "new": ""}) == set()
     assert a.hidden_datasets(None, {"aeronet_oc": "", "snr": "", "new": ""}) == {"snr", "new"}
     a.manage(admin, "dataset_shown", {"dataset": "new", "shown": True})
-    assert a.hidden_datasets({"name": "x", "role": "viewer"}, {"aeronet_oc": "", "snr": "", "new": ""}) == {"snr"}
+    assert a.hidden_datasets({"name": "x", "role": "view"}, {"aeronet_oc": "", "snr": "", "new": ""}) == {"snr"}
 
 
 def test_without_hidden():

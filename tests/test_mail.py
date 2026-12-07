@@ -32,7 +32,7 @@ def link(body, what):
 
 
 def member(a, name="ann"):
-    session = a.join(a.invite(name), "a long password")
+    session = a.join(a.invite(name, "view download order request datasets feature"), "a long password")
     return a.user(session)
 
 
@@ -136,7 +136,7 @@ def test_limits(accounts, monkeypatch):
 def test_invitation_by_mail(accounts):
     a = accounts
     boss = member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss = a.user(a.login("boss", "a long password"))
     a.ask_account(None, {"name": "cara", "full_name": "Cara C", "contact_email": "cara@example.org", "reason": "research"}, "5.6.7.8")
     (r,) = a.account_requests()
@@ -152,15 +152,15 @@ def test_invitation_by_mail(accounts):
 def test_admin_invites_and_resets_by_mail(accounts):
     a = accounts
     member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss = a.user(a.login("boss", "a long password"))
     with pytest.raises(AccountError, match="not an e-mail"):
-        a.manage(boss, "invite", {"name": "dan", "role": "member", "email": "dan at example"})
-    out = a.manage(boss, "invite", {"name": "dan", "role": "member", "email": " dan@example.org "})
+        a.manage(boss, "invite", {"name": "dan", "permissions": "view download order request datasets feature", "email": "dan at example"})
+    out = a.manage(boss, "invite", {"name": "dan", "permissions": "view download order request datasets feature", "email": " dan@example.org "})
     assert out["mailed"] == "dan@example.org" and out["token"]                 # the admin still has the link
     (m,) = queued(a, "invite")
     assert m["address"] == "dan@example.org" and link(m["body"], "join") == out["token"] and "dan" in m["body"] and "password" not in m["body"].split("here:")[1]
-    assert a.manage(boss, "invite", {"name": "eve", "role": "admin"}).get("mailed") is None    # an admin without an address: the link only
+    assert a.manage(boss, "invite", {"name": "eve", "permissions": "admin"}).get("mailed") is None    # an admin without an address: the link only
     a.mail_done(m["id"], "sent")
     dan = a.user(a.join(out["token"], "a long password"))
     assert a.profile(dan)["settings"]["email"] == "dan@example.org" and a.profile(dan)["settings"]["email_verified"]
@@ -174,7 +174,7 @@ def test_admin_invites_and_resets_by_mail(accounts):
 def test_test_mail_from_management(accounts):
     a = accounts
     member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss = a.user(a.login("boss", "a long password"))
     with pytest.raises(AccountError, match="give an e-mail"):
         a.manage(boss, "mail_test", {})                                     # no own address yet
@@ -189,7 +189,7 @@ def test_test_mail_from_management(accounts):
 def test_topics_choose_what_comes_by_mail(accounts):
     a = accounts
     member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss, ann = a.user(a.login("boss", "a long password")), member(a)
     assert [x["key"] for x in a.profile(ann)["topics"]] == ["mine", "places", "shares"]
     assert [x["key"] for x in a.profile(boss)["topics"]] == ["mine", "places", "shares", "decide", "accounts", "failures"]
@@ -212,7 +212,7 @@ def test_topics_choose_what_comes_by_mail(accounts):
 def test_runs_cleared(accounts):
     a = accounts
     member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss = a.user(a.login("boss", "a long password"))
     a.manage(boss, "runs_clear", {"runs": {"aeronet_oc": 100.5, "snr": 7}})
     assert a.runs_cleared() == {"aeronet_oc": 100.5, "snr": 7.0}
@@ -357,7 +357,7 @@ def test_mail_when_a_request_has_ended(accounts):
 def test_admin_edits_details(accounts):
     a = accounts
     member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss, ann = a.user(a.login("boss", "a long password")), member(a)
     out = a.manage(boss, "user_info", {"name": "ann", "email": "ann@example.org", "profile": {"full_name": "Ann Example", "affiliation": "NTNU"}})
     assert out["sent"] and a.profile(ann)["profile"] == {"full_name": "Ann Example", "affiliation": "NTNU"}
@@ -376,15 +376,15 @@ def test_admin_edits_details(accounts):
 def test_accounts_expire(accounts):
     a, day = accounts, 86400
     member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss = a.user(a.login("boss", "a long password"))
     ann = member(a)                                                                     # made now: a year (the default)
     expires = {u["name"]: u["expires"] for u in a.users()}
     assert expires["ann"] == a.clock() + 365 * day
     a.manage(boss, "options", {"account_days": 30})
-    token = a.manage(boss, "invite", {"name": "chief", "role": "admin"})["token"]
+    token = a.manage(boss, "invite", {"name": "chief", "permissions": "admin"})["token"]
     assert a.user(a.join(token, "a long password"))["role"] == "admin"
-    a.manage(boss, "invite", {"name": "dan", "role": "viewer", "email": "dan@example.org"})
+    a.manage(boss, "invite", {"name": "dan", "permissions": "view", "email": "dan@example.org"})
     expires = {u["name"]: u["expires"] for u in a.users()}
     assert expires["chief"] is None and expires["dan"] == a.clock() + 30 * day       # an admin's never, unless set
     a.set_settings(ann, {"email": "ann@example.org"})
@@ -408,24 +408,24 @@ def test_accounts_expire(accounts):
 def test_forced_password_resets(accounts):
     a = accounts
     member(a, "boss")
-    a.change("boss", role="admin")
+    a.set_permissions("boss", "admin".split())
     boss = a.user(a.login("boss", "a long password"))
     for n in ("ann", "bob", "cat"):
         member(a, n)
-    a.change("cat", role="viewer")
+    a.set_permissions("cat", ["admin"])                                                 # another kind of account
     ann = a.user(a.login("ann", "a long password"))
     a.set_settings(ann, {"email": "ann@example.org"})
     with a._db() as db:
         db.execute("UPDATE profiles SET settings = json_set(settings, '$.email_verified', json('true')) WHERE user = ?", (ann["id"],))
     session = a.login("bob", "a long password")
-    out = a.manage(boss, "force_reset", {"scope": "role", "role": "member", "mail": True})
+    out = a.manage(boss, "force_reset", {"scope": "role", "role": "user", "mail": True})
     assert sorted(out["reset"]) == ["ann", "bob"] and out["mailed"] == ["ann"] and out["unmailed"] == ["bob"]
     assert a.user(session) is None
     with pytest.raises(AccountError):
         a.login("bob", "a long password")                                               # the old password is gone
-    a.login("cat", "a long password")                                                   # another role: untouched
+    a.login("cat", "a long password")                                                   # an admin: untouched
     (m,) = queued(a, "reset")
-    assert m["address"] == "ann@example.org" and a.user(a.join(link(m["body"], "join"), "another long password"))["level"] == "member"
+    assert m["address"] == "ann@example.org" and a.user(a.join(link(m["body"], "join"), "another long password"))["permissions"] == ["view", "download", "order", "request", "datasets", "feature"]
     out = a.manage(boss, "force_reset", {"scope": "all"})
     assert "boss" not in out["reset"] and "cat" in out["reset"] and not out["mailed"]
     a.login("boss", "a long password")                                                  # never the admin's own

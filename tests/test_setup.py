@@ -95,7 +95,7 @@ def made(tree, tmp_path, monkeypatch):
     root = tmp_path / "root"
     root.mkdir()
     accounts = Accounts(tmp_path / "a.sqlite")
-    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"))}
+    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("pat", "view download order request datasets feature"))}
     accounts.set_approver("pat", ["processing"])
     accounts.manage(accounts.user(people["boss"]), "starter", {"name": "pat", "on": True})
     monkeypatch.setattr(runs_module, "free_gb", lambda: 40)

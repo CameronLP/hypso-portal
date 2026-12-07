@@ -24,7 +24,7 @@ def made(tmp_path, monkeypatch):
         os.chmod(tree / name, stat.S_IRWXU)
     root.mkdir()
     accounts = Accounts(tmp_path / "a.sqlite")
-    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"))}
+    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("pat", "view download order request datasets feature"))}
     accounts.set_approver("pat", ["processing"])
     monkeypatch.setattr(module, "free_gb", lambda: 40)
     outbox.beat(root)                                              # a worker is there

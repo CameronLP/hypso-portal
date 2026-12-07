@@ -1,10 +1,11 @@
-"""User accounts of the portal: ``python -m portal.accounts invite|list|role|disable|enable|reset|requests|decide ...``.
+"""User accounts of the portal: ``python -m portal.accounts invite|list|permissions|disable|enable|reset|requests|decide ...``.
 
 Accounts exist by invitation only: ``invite NAME`` prints a one-time link with which that person sets their own password, so
-nobody else ever knows it. Kept: name, role, scrypt hash of the password, sessions (only their hashes), saved
-orders, requests, messages, and what the person chooses to write into their profile and settings. Roles: viewer (looks only), downloader (also downloads), member (also orders and requests), admin (manages).
-Besides, anybody can be an approver of processing or target requests: told of new ones, and approves or denies them; and may be allowed to
-publish datasets (make them visible to everyone), as admins are.
+nobody else ever knows it. Kept: name (its capitals as given; unique ignoring case), kind (user or admin), permissions,
+scrypt hash of the password, sessions (only their hashes), saved orders, requests, messages, and what the person chooses to
+write into their profile and settings. What an account may do is only its permissions (PERMISSIONS), given one by one; admin gives
+everything. Among them: approving processing or target requests (told of new ones, approves
+or denies them) and publishing datasets (visible to everyone), as admins may.
 """
 from __future__ import annotations
 
@@ -24,9 +25,9 @@ from portal.common import config, mail
 ROLES = ("user", "admin")       # two kinds of account (2026-12-07); what a user may do is its permissions, nothing else
 
 
-# What a person may do: named permissions, given one by one. PRESETS are templates of them (viewer, downloader, member, admin)
-# to fill an account's permissions at once; afterwards each permission is set alone, and "custom" is any mix that is no template
-# (TODO 42, 2026-12-02). Stored in users.permissions; role, approves, publishes and starts are kept in step for older code.
+# What a person may do: named permissions, given one by one, and nothing else (2026-12-07: no roles or templates). The
+# permission admin gives everything, the management too; an account with it is an admin, any other a user. Stored in
+# users.permissions; role (user or admin), approves, publishes and starts are kept in step for older code.
 PERMISSIONS = {"view": "look at captures", "download": "download files", "order": "order captures", "request": "request targets and processing",
                "datasets": "make datasets", "feature": "choose the captures featured on the main page", "publish": "show own datasets to everyone", "approve_processing": "approve processing requests",
                "approve_target": "approve target requests", "start_processing": "start approved processing",
@@ -36,9 +37,11 @@ PERMISSIONS = {"view": "look at captures", "download": "download files", "order"
                "urgent": "give processing the Urgent priority",
                "queue": "manage the processing queue: pause, stop, resume, take jobs out",
                "admin": "everything: accounts, all requests, logs, settings"}
-PRESETS = {"viewer": ("view",), "downloader": ("view", "download"), "member": ("view", "download", "order", "request", "datasets", "feature"),
-           "admin": ("view", "download", "order", "request", "datasets", "feature", "admin")}
-EXTRAS = ("publish", "approve_processing", "approve_target", "start_processing", "process", "reprocess", "experimental", "urgent", "queue")          # given on top of a preset
+NEW_PERMISSIONS = ("view", "download")      # a new account's, unless others are given (invitations, approved requests)
+SIGNIN_PERMISSIONS = ("view", "download", "order", "request", "datasets", "feature")   # the first sign-in by an institution's mailed link
+ASKABLE = tuple(k for k in PERMISSIONS if k != "admin")                     # what may be asked for in the portal
+_OLD_ROLES = {"viewer": ("view",), "downloader": ("view", "download"), "member": ("view", "download", "order", "request", "datasets", "feature"),
+              "admin": ("admin",)}                                            # only to read accounts and requests from before
 
 
 def effective(permissions) -> set:
@@ -52,17 +55,17 @@ def role_of(permissions) -> str:
     return "admin" if "admin" in set(permissions) else "user"
 
 
-def preset_of(permissions) -> str:
-    """The template these permissions are (the extras aside), else custom."""
-    if "admin" in permissions:
-        return "admin"
-    core = set(permissions) - set(EXTRAS)
-    return next((role for role, preset in PRESETS.items() if core == set(preset)), "custom")
+def permission_list(value) -> list:
+    """Permissions from a list or a space-separated text, checked, in their order."""
+    given = value.split() if isinstance(value, str) else value
+    if not isinstance(given, (list, tuple, set)) or any(p not in PERMISSIONS for p in given):
+        raise AccountError("permissions: " + ", ".join(PERMISSIONS))
+    return sorted(set(given), key=list(PERMISSIONS).index)
 
 
 def from_role(role: str, approves: str = "", publishes=0, starts=0) -> set:
     """The permissions of an account made before them (role and flags): nobody gains or loses anything."""
-    return (set(PRESETS.get(role, PRESETS["viewer"])) | {f"approve_{k}" for k in (approves or "").split()}
+    return (set(_OLD_ROLES.get(role, _OLD_ROLES["viewer"])) | {f"approve_{k}" for k in (approves or "").split()}
             | ({"publish"} if publishes else set()) | ({"start_processing"} if starts else set()))
 
 
@@ -111,7 +114,7 @@ KINDS = ("processing", "target")
 OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
            "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720), "account_days": (365, 3650)}   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
 KEY_DAYS, KEYS = 7, 200                                                # a download key of a script: valid for days, at most per person
-ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
+ASK_DAYS, ASK_OPEN, ASK_HOUR = 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 EXPIRY_WARN_DAYS = 14                                                  # the warning before an account expires
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
@@ -165,7 +168,7 @@ class Accounts:
         self.asked: dict = {}
         self.tried: dict = {}                                    # asked for mailed links: per key, the times within the last hour
         self.signin_domains: tuple = ()                          # e-mail domains that may sign in with a mailed link (portal.serve --email-signin)
-        self.signin_role = "member"
+        self.signin_permissions = SIGNIN_PERMISSIONS
         try:
             self.site = mail.site_url()                          # the start of the links in mails; set by the server when not configured
         except mail.MailError:
@@ -200,19 +203,13 @@ class Accounts:
         return db
 
     # ---- management
-    def invite(self, name: str, role: str = "member", permissions=None) -> str:
-        """A new account, or a new password for an existing one (which keeps its permissions): the one-time token. Ends the
-        account's sessions. A new one gets ``permissions``, else those of the template ``role`` (viewer, downloader, member, admin;
-        "user" is member)."""
+    def invite(self, name: str, permissions=NEW_PERMISSIONS) -> str:
+        """A new account with these permissions (a list, or a space-separated text; "admin" for an admin), or a new password
+        for an existing one, which keeps its own: the one-time token. Ends the account's sessions."""
         name = self.canon(name)                                  # an existing account keeps its capitals
-        template = "member" if role in (None, "", "user") else role
-        if not NAME.fullmatch(name) or template not in PRESETS:
-            raise AccountError("names: 2 to 32 of A-Z a-z 0-9 . _ -, starting with a letter or digit; templates: " + ", ".join(PRESETS))
-        given = set(PRESETS[template])
-        if permissions is not None:
-            if not isinstance(permissions, (list, tuple, set)) or any(p not in PERMISSIONS for p in permissions):
-                raise AccountError("permissions: " + ", ".join(PERMISSIONS))
-            given = set(permissions)
+        if not NAME.fullmatch(name):
+            raise AccountError("names: 2 to 32 of A-Z a-z 0-9 . _ -, starting with a letter or digit")
+        given = set(permission_list(permissions))
         role = role_of(given)
         token = secrets.token_urlsafe(32)
         with self._db() as db:
@@ -242,7 +239,6 @@ class Accounts:
                     "(SELECT count(*) FROM sessions WHERE user = u.id AND expires > ?) AS sessions FROM users u LEFT JOIN profiles p ON p.user = u.id ORDER BY u.name", (self.clock(),))]
         for r in rows:
             r["permissions"] = sorted((r["permissions"] or "").split(), key=list(PERMISSIONS).index)
-            r["level"] = preset_of(r["permissions"])                  # the template they are, else custom
             profile, settings = json.loads(r.pop("profile") or "{}"), json.loads(r.pop("settings") or "{}")
             r |= {"email": settings.get("email", ""), "email_verified": bool(settings.get("email_verified")), "profile": profile}
             r |= {"full_name": profile.get("full_name", ""), "affiliation": profile.get("affiliation", ""), "contact_email": profile.get("contact_email", "")}
@@ -258,8 +254,6 @@ class Accounts:
     def set_permissions(self, name: str, permissions) -> None:
         """The account's permissions; its role, approves, publishes and starts follow."""
         given = check_permissions(sorted(permissions))
-        if "admin" in given:
-            given |= set(PRESETS["admin"])
         with self._db() as db:
             if not db.execute("UPDATE users SET permissions = ?, role = ?, approves = ?, publishes = ?, starts = ? WHERE name = ? COLLATE NOCASE",
                               (" ".join(sorted(given, key=list(PERMISSIONS).index)), role_of(given), " ".join(k for k in KINDS if f"approve_{k}" in given),
@@ -272,14 +266,10 @@ class Accounts:
         self.set_permissions(name, {p for p in self.permissions(name) if not p.startswith("approve_")} | {f"approve_{k}" for k in kinds})
 
     def change(self, name: str, **what) -> None:
-        """role: a template's permissions (viewer, downloader, member, admin), keeping the extras (publish, approve, start
-        processing); "user" takes the admin permission away and keeps the rest. enabled: 0 or 1."""
+        """enabled: 0 or 1 (what an account may do: set_permissions)."""
         for key in what:
-            if key not in ("role", "enabled") or (key == "role" and what[key] not in set(PRESETS) | set(ROLES)):
+            if key != "enabled":
                 raise AccountError(f"cannot set {key}")
-        if "role" in what:
-            now = self.permissions(name)
-            self.set_permissions(name, now - {"admin"} if what["role"] == "user" else set(PRESETS[what["role"]]) | (now & set(EXTRAS)))
         with self._db() as db:
             if "enabled" in what and not db.execute("UPDATE users SET enabled = ? WHERE name = ? COLLATE NOCASE", (what["enabled"], name.strip())).rowcount:
                 raise AccountError(f"no account {name}")
@@ -421,9 +411,9 @@ class Accounts:
         name = self.canon(data["name"]) if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
-        if action in ("reset", "role", "permissions", "enabled", "remove", "approver", "publisher", "starter", "user_limits", "user_info", "expiry") and name not in known:
+        if action in ("reset", "permissions", "enabled", "remove", "approver", "publisher", "starter", "user_limits", "user_info", "expiry") and name not in known:
             raise AccountError("no such account")
-        if action in ("role", "permissions", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
+        if action in ("permissions", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
         if action == "mail_test":                                      # Management, Status: one test mail, sent by the worker in a few seconds
             with self._db() as db:
@@ -464,9 +454,11 @@ class Accounts:
         if action == "invite":
             if name in known:
                 raise AccountError("this account exists: use Reset")
-            if not email and data.get("role") != "admin":
+            given = permission_list(data.get("permissions", list(NEW_PERMISSIONS)))
+            if not email and "admin" not in given:
                 raise AccountError("give the e-mail address: every account except an admin's is linked to one")
-            out["token"] = self.invite(name, data.get("role"))
+            out["token"] = self.invite(name, given)
+            data = {**data, "role": " ".join(given)}                                                     # for the audit line
             if email:
                 out["mailed"] = self._mail_link(name, out["token"], email, new=True)
         elif action == "reset":
@@ -494,18 +486,15 @@ class Accounts:
                 self.set_profile(target, data["profile"])
             if isinstance(data.get("email"), str):
                 out["sent"] = self._set_address(target, data["email"], by=admin["name"])
-        elif action == "role":
-            if data.get("role") not in set(ROLES) | set(PRESETS):
-                raise AccountError("roles: " + ", ".join(ROLES) + "; templates: " + ", ".join(PRESETS))
-            if data["role"] != "admin" and not known[name].get("email"):
-                raise AccountError(f"{name} has no e-mail address, which every account except an admin's needs: Reset with an address first")
-            self.change(name, role=data["role"])
         elif action == "enabled":
             self.change(name, enabled=1 if data.get("enabled") else 0)
         elif action == "approver":
             self.set_approver(name, data.get("kinds"))
         elif action == "permissions":
-            self.set_permissions(name, check_permissions(data.get("permissions")))
+            given = check_permissions(data.get("permissions"))
+            if "admin" not in given and "admin" in known[name]["permissions"] and not known[name].get("email"):
+                raise AccountError(f"{name} has no e-mail address, which every account except an admin's needs: give one first")
+            self.set_permissions(name, given)
             data = {**data, "role": " ".join(sorted(data["permissions"], key=list(PERMISSIONS).index))}      # for the audit line
         elif action in ("publisher", "starter"):
             flag = "publish" if action == "publisher" else "start_processing"
@@ -545,7 +534,7 @@ class Accounts:
         self.note(admin["name"], action, f"{name} {data.get('role') or ''} {' '.join(data['kinds']) if action == 'approver' else ''}".strip())
         return out
 
-    # ---- asking for an account (anybody), or for a higher role (signed in); admins answer
+    # ---- asking for an account (anybody), or for more permissions (signed in); admins answer
     def asking(self) -> bool:
         return bool(self.option("account_requests"))
 
@@ -554,10 +543,13 @@ class Accounts:
             raise AccountError("accounts cannot be asked for here")
         text = lambda k, n: data[k].strip() if isinstance(data.get(k), str) and len(data[k]) <= n else ""  # noqa: E731
         reason = text("reason", 1000)
-        level = user and preset_of(user["permissions"])                       # the template the account is: one step up at a time
-        if user is not None and (level not in ASK_ROLES or level == ASK_ROLES[-1]):
+        wanted = data.get("permissions") or ["view"]
+        if not isinstance(wanted, list) or any(p not in ASKABLE for p in wanted):
+            raise AccountError("permissions that can be asked for: " + ", ".join(ASKABLE))
+        wanted = [p for p in permission_list(wanted) if not user or p not in user["permissions"]]
+        if user is not None and not wanted:
             raise AccountError("your account may do that already")
-        role = ASK_ROLES[ASK_ROLES.index(level) + 1] if user else ASK_ROLES[0]        # one step at a time, whatever is sent
+        role = " ".join(wanted)                                                # kept in the column role: the permissions asked for
         if not reason:
             raise AccountError("please say what you want to do with it (at most 1000 characters)")
         if user is None:
@@ -585,52 +577,54 @@ class Accounts:
             db.execute("INSERT INTO account_requests (user, name, role, data, created) VALUES (?, ?, ?, ?, ?)",
                        (user and user["id"], name, role, json.dumps({**clean, "reason": reason}, ensure_ascii=False), self.clock()))
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE role = 'admin' AND enabled = 1")]
-            self._tell(db, admins, f"{name} asks to become {role}" if user else f"{clean['full_name']} asks for an account ({role})", "#/admin/users", "accounts")
+            self._tell(db, admins, f"{name} asks for the permissions {role}" if user else f"{clean['full_name']} asks for an account ({role})", "#/admin/users", "accounts")
             if user is not None:
-                self._tell(db, [user["id"]], f"Your wish to become {role} was received", "#/account")
+                self._tell(db, [user["id"]], f"Your wish for the permissions {role} was received", "#/account")
 
     def account_requests(self) -> list[dict]:
         with self._db() as db:
             db.execute("DELETE FROM account_requests WHERE created < ?", (self.clock() - ASK_DAYS * 86400,))
             rows = db.execute("SELECT a.id, a.name, a.role, a.data, a.created, a.user IS NOT NULL AS has, u.permissions AS now FROM account_requests a LEFT JOIN users u ON u.id = a.user ORDER BY a.id").fetchall()
-        return [{**json.loads(r["data"]), "id": r["id"], "name": r["name"], "role": r["role"], "created": r["created"], "has": bool(r["has"]), "now": r["now"] and preset_of(r["now"].split())} for r in rows]
+        return [{**json.loads(r["data"]), "id": r["id"], "name": r["name"], "permissions": list(_OLD_ROLES.get(r["role"], r["role"].split())), "created": r["created"],
+                 "has": bool(r["has"]), "now": (r["now"] or "").split()} for r in rows]
 
     def _answer_account(self, admin: dict, data: dict) -> dict:
-        """Approved: an invitation to hand over, or the higher role. Either way the request itself is deleted."""
+        """Approved: an invitation to hand over, or the permissions added. Either way the request itself is deleted."""
         row = next((r for r in self.account_requests() if r["id"] == data.get("id") and not isinstance(data.get("id"), bool)), None)
         if row is None:
             raise AccountError("no such request: perhaps answered already")
         note, out = data["note"].strip()[:500] if isinstance(data.get("note"), str) else "", {"who": f"{'approved' if data.get('approve') else 'denied'} {row['name']}"}
         if data.get("approve"):
-            role = data.get("role", row["role"])
-            if role not in ASK_ROLES:
-                raise AccountError("roles: " + ", ".join(ASK_ROLES))
+            given = permission_list(data.get("permissions", row["permissions"]))
+            if "admin" in given:
+                raise AccountError("admin is given in the account's row, not by answering a request")
+            role = " ".join(given)
             if row["has"]:
-                if row["now"] == "admin":
+                if "admin" in row["now"]:
                     raise AccountError("this is an admin now")
-                self.change(row["name"], role=role)
+                self.set_permissions(row["name"], set(row["now"]) | set(given))
             else:
                 name = (data["name"] if isinstance(data.get("name"), str) and data["name"].strip() else row["name"]).strip()
                 if name.lower() in {u["name"].lower() for u in self.users()}:
                     raise AccountError(f"the name {name} is taken: give another")
-                out["token"], out["name"] = self.invite(name, role), name
+                out["token"], out["name"] = self.invite(name, given), name
                 with self._db() as db:
                     new = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()["id"]
                     db.execute("INSERT OR IGNORE INTO profiles (user, profile) VALUES (?, ?)", (new, json.dumps({k: row[k] for k in ("full_name", "affiliation", "contact_email") if row.get(k)}, ensure_ascii=False)))
                     if row.get("contact_email") and EMAIL.fullmatch(row["contact_email"]):       # the link goes to them directly; the admin still sees it
                         db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({"email": row["contact_email"], "email_verified": False, "email_notices": False}), new))
                         if self._mail(db, row["contact_email"], "invite", "Your account at the HYPSO Data Portal", self._letter(
-                                f"Hello {row.get('full_name') or name},\n\nyour account at the HYPSO Data Portal is ready. Your name to sign in with is {name}. "
+                                f"Hello {row.get('full_name') or name},\n\nYour account at the HYPSO Data Portal is ready. Your name to sign in with is {name}. "
                                 f"Choose your password here:\n\n{self.link('#/join/' + out['token'])}\n\nThe link works once, for {INVITE_DAYS} days."
                                 + (f"\n\nFrom the admin: {note}" if note else "")), new):
                             out["mailed"] = row["contact_email"]
                 out["who"] += f" as {name}"
-            out["who"] += f", {role}"
+            out["who"] += f", {role or 'no permissions'}"
         with self._db() as db:
             db.execute("DELETE FROM account_requests WHERE id = ?", (row["id"],))
             if row["has"]:
                 person = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (row["name"],)).fetchone()
-                self._tell(db, [person["id"]], (f"You are {data.get('role', row['role'])} now" if data.get("approve") else f"Your wish to become {row['role']} was denied") + (f". {note}" if note else ""), "#/account")
+                self._tell(db, [person["id"]], (f"You have the permissions {role} now" if data.get("approve") else f"Your wish for the permissions {' '.join(row['permissions'])} was denied") + (f". {note}" if note else ""), "#/account")
         return out
 
     # ---- signing in
@@ -708,7 +702,7 @@ class Accounts:
             return None
         given = set((row["permissions"] or "").split())
         allowed = effective(given)
-        return {"id": row["id"], "name": row["name"], "role": role_of(given), "level": preset_of(given), "permissions": sorted(allowed, key=list(PERMISSIONS).index),
+        return {"id": row["id"], "name": row["name"], "role": role_of(given), "permissions": sorted(allowed, key=list(PERMISSIONS).index),
                 "approves": [k for k in KINDS if f"approve_{k}" in given], "publishes": "publish" in allowed, "starts": "start_processing" in allowed}
 
     def logout(self, token: str, everywhere: bool = False) -> None:
@@ -990,9 +984,9 @@ class Accounts:
             if not chosen:
                 raise AccountError("no such account")
         elif scope == "role":
-            if data.get("role") not in ROLES + tuple(k for k in PRESETS if k != "admin") + ("custom",):
-                raise AccountError("roles: " + ", ".join(ROLES + tuple(k for k in PRESETS if k != "admin") + ("custom",)))
-            chosen = [u for u in users if data["role"] in (u["role"], u["level"])]
+            if data.get("role") not in ROLES:
+                raise AccountError("roles: " + ", ".join(ROLES))
+            chosen = [u for u in users if u["role"] == data["role"]]
         elif scope == "all":
             chosen = users
         else:
@@ -1015,7 +1009,7 @@ class Accounts:
                     token = self.invite(u["name"])       # the existing account keeps its permissions
                     with self._db() as db:
                         self._mail(db, u["email"], "reset", "Choose a new password for the HYPSO Data Portal", self._letter(
-                            f"Hello,\n\nan admin of the HYPSO Data Portal has reset the password of your account {u['name']}; the old one no longer works. "
+                            f"Hello,\n\nAn admin of the HYPSO Data Portal has reset the password of your account {u['name']}; the old one no longer works. "
                             f"Choose a new one here:\n\n{self.link('#/join/' + token)}\n\nThe link works once, for {INVITE_DAYS} days. "
                             "After that, use \"Forgot your password?\" on the sign-in page."), row["id"])
                     mailed.append(u["name"])
@@ -1069,7 +1063,7 @@ class Accounts:
                     raise AccountError("too many confirmation links; please try again in an hour")
                 token = self._token(db, "verify", user["id"], email)
                 sent = self._mail(db, email, "verify", "Confirm your e-mail address", self._letter(
-                    f"Hello {user['name']},\n\nplease confirm that this is your address for the HYPSO Data Portal:\n\n{self.link('#/verify/' + token)}\n\n"
+                    f"Hello {user['name']},\n\nPlease confirm that this is your address for the HYPSO Data Portal:\n\n{self.link('#/verify/' + token)}\n\n"
                     "The link works once, for two days. If you did not ask for this, you can ignore this message."), user["id"])
         return {"verified": verified, "sent": sent}
 
@@ -1090,8 +1084,8 @@ class Accounts:
             if new or not settings.get("email"):
                 db.execute("INSERT INTO profiles (user) VALUES (?) ON CONFLICT (user) DO NOTHING", (user,))
                 db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({**settings, "email": address, "email_verified": False, "email_notices": bool(settings.get("email_notices"))}, ensure_ascii=False), user))
-            what = (f"an account at the HYPSO Data Portal has been made for you. Your name to sign in with is {name}. Choose your password here:"
-                    if new else f"here is a link to set a new password for your account {name} at the HYPSO Data Portal:")
+            what = (f"An account at the HYPSO Data Portal has been made for you. Your name to sign in with is {name}. Choose your password here:"
+                    if new else f"Here is a link to set a new password for your account {name} at the HYPSO Data Portal:")
             return address if self._mail(db, address, "invite" if new else "reset", "Your account at the HYPSO Data Portal" if new else "A new password for the HYPSO Data Portal",
                               self._letter(f"Hello,\n\n{what}\n\n{self.link('#/join/' + token)}\n\nThe link works once, for {INVITE_DAYS} days. "
                                            "If you did not expect this, ignore it."), user) else ""
@@ -1160,7 +1154,7 @@ class Accounts:
                 if settings.get("email_verified") and who in (r["name"].lower(), settings.get("email", "").lower()):
                     token = self._token(db, "reset", r["id"], settings["email"])
                     self._mail(db, settings["email"], "reset", "Choose a new password", self._letter(
-                        f"Hello {r['name']},\n\nsomebody, probably you, asked for a new password for your account {r['name']} at the HYPSO Data Portal. "
+                        f"Hello {r['name']},\n\nSomebody, probably you, asked for a new password for your account {r['name']} at the HYPSO Data Portal. "
                         f"Choose it here:\n\n{self.link('#/reset/' + token)}\n\nThe link works once, for two hours. If it was not you, ignore this "
                         "message: your password stays as it is."), r["id"])
                     return
@@ -1186,7 +1180,7 @@ class Accounts:
         with self._db() as db:
             token = self._token(db, "signin", None, email)
             if not self._mail(db, email, "signin", "Your sign-in link for the HYPSO Data Portal", self._letter(
-                    f"Hello,\n\nsign in to the HYPSO Data Portal with this link:\n\n{self.link('#/signin/' + token)}\n\nIt works once, for "
+                    f"Hello,\n\nSign in to the HYPSO Data Portal with this link:\n\n{self.link('#/signin/' + token)}\n\nIt works once, for "
                     f"{TOKEN_MINUTES['signin']} minutes, and keeps you signed in on that browser for {SESSION_DAYS} days. If you did not ask for it, "
                     "you can ignore this message.")):
                 raise AccountError("the portal is sending too many messages just now; please try again later")
@@ -1200,7 +1194,7 @@ class Accounts:
                 raise AccountError("signing in by e-mail is not offered for this address")
             found = db.execute("SELECT id, enabled FROM users WHERE email_login = ?", (email,)).fetchone()
             if found is None:
-                name, given = self._free_name(db, email), PRESETS[self.signin_role]; role = role_of(given)
+                name, given = self._free_name(db, email), self.signin_permissions; role = role_of(given)
                 db.execute("INSERT INTO users (name, role, permissions, created, email_login, expires) VALUES (?, ?, ?, ?, ?, ?)", (name, role, " ".join(sorted(given, key=list(PERMISSIONS).index)), self.clock(), email, self._lifetime(db, role)))
                 user = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()["id"]
                 db.execute("INSERT OR IGNORE INTO profiles (user, profile, settings) VALUES (?, ?, ?)", (user, json.dumps({"contact_email": email}),
@@ -1574,13 +1568,10 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("invite", help="new account: prints the one-time link")
     p.add_argument("name")
-    p.add_argument("--role", choices=list(PRESETS) + ["user"], default="member", help="the template of the permissions (user: member)")
+    p.add_argument("--permissions", nargs="+", default=list(NEW_PERMISSIONS), metavar="PERM", help="what the account may do; admin for an admin. PERM: " + ", ".join(PERMISSIONS))
     sub.add_parser("list")
     for c in ("disable", "enable", "reset"):
         sub.add_parser(c).add_argument("name")
-    p = sub.add_parser("role")
-    p.add_argument("name")
-    p.add_argument("role", choices=list(PRESETS) + ["user"], help="a template of permissions; user: no longer admin")
     p = sub.add_parser("permissions", help="show, or set: permissions NAME [PERM ...] sets them all, +PERM or -PERM changes one; "
                                           "PERM: " + ", ".join(PERMISSIONS))
     p.add_argument("name")
@@ -1601,7 +1592,7 @@ def main(argv=None) -> int:
             known = args.name.strip().lower() in [u["name"].lower() for u in accounts.users()]
             if known != (args.command == "reset"):
                 raise AccountError("this account exists: use reset" if known else f"no account {args.name}")
-            token = accounts.invite(args.name, getattr(args, "role", "member"))
+            token = accounts.invite(args.name, getattr(args, "permissions", None) or list(NEW_PERMISSIONS))
             print(f"Give this link to {args.name}; it works once, for {INVITE_DAYS} days:\n{args.site}/#/join/{token}")
         elif args.command == "list":
             for u in accounts.users():
@@ -1618,7 +1609,7 @@ def main(argv=None) -> int:
                     given = set(changes)
                 accounts.set_permissions(args.name, sorted(given))
                 given = accounts.permissions(args.name)
-            print(f"{args.name}: {preset_of(given)}: {' '.join(sorted(given, key=list(PERMISSIONS).index))}")
+            print(f"{args.name}: {role_of(given)}: {' '.join(sorted(given, key=list(PERMISSIONS).index))}")
         elif args.command == "approver":
             accounts.set_approver(args.name, args.kinds)
         elif args.command == "requests":
@@ -1629,8 +1620,6 @@ def main(argv=None) -> int:
                 print(f"{m['id']:5} {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['time']))} {m['state']:8} {m['kind']:7} {m['address']:32} {m['subject']}{'  (' + m['error'] + ')' if m['error'] else ''}")
         elif args.command == "decide":
             accounts.set_request(args.id, args.status, args.note)
-        elif args.command == "role":
-            accounts.change(args.name, role=args.role)
         else:
             accounts.change(args.name, enabled=int(args.command == "enable"))
     except AccountError as error:

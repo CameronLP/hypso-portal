@@ -39,17 +39,17 @@ def test_invitation_password_session(accounts):
 
 
 def test_expiry(accounts):
-    token = accounts.invite("ann")
+    token = accounts.invite("ann", "view download order request datasets feature")
     accounts.clock.now += 8 * 86400
     with pytest.raises(AccountError):
         accounts.join(token, "a long password")
-    session = accounts.join(accounts.invite("ann"), "a long password")
+    session = accounts.join(accounts.invite("ann", "view download order request datasets feature"), "a long password")
     accounts.clock.now += 31 * 86400
     assert accounts.user(session) is None
 
 
 def test_guessing_is_slowed(accounts):
-    accounts.join(accounts.invite("ann"), "a long password")
+    accounts.join(accounts.invite("ann", "view download order request datasets feature"), "a long password")
     for _ in range(5):
         with pytest.raises(AccountError, match="wrong"):
             accounts.login("ann", "guess guess")
@@ -60,8 +60,8 @@ def test_guessing_is_slowed(accounts):
 
 
 def test_password_change_ends_sessions_and_orders_are_private(accounts):
-    a = accounts.join(accounts.invite("ann"), "a long password")
-    b = accounts.join(accounts.invite("bob", "viewer"), "a long password")
+    a = accounts.join(accounts.invite("ann", "view download order request datasets feature"), "a long password")
+    b = accounts.join(accounts.invite("bob", "view"), "a long password")
     ann, bob = accounts.user(a), accounts.user(b)
     order = accounts.save_order(ann, "mine", ["venice_1"], ["L1C"])
     assert accounts.orders(ann)[0]["items"] == ["venice_1"] and accounts.orders(bob) == []
@@ -77,8 +77,8 @@ TARGET = {"name": "Oslofjord", "lat": 59.5, "lon": 10.6, "from": "2026-12-05", "
 
 
 def test_requests(accounts):
-    ann = accounts.user(accounts.join(accounts.invite("ann"), "a long password"))
-    bob = accounts.user(accounts.join(accounts.invite("bob", "viewer"), "a long password"))
+    ann = accounts.user(accounts.join(accounts.invite("ann", "view download order request datasets feature"), "a long password"))
+    bob = accounts.user(accounts.join(accounts.invite("bob", "view"), "a long password"))
     a = accounts.add_request(ann, "target", TARGET)
     b = accounts.add_request(ann, "processing", {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2"], "methods": ["dps"], "reason": "test"})
     assert [r["id"] for r in accounts.requests(ann)] == [b, a] and accounts.requests(bob) == [] and len(accounts.requests()) == 2
@@ -140,11 +140,11 @@ def call(server, method, path, data=None, cookie=None, origin="own", kind="appli
 
 
 def test_api(server):
-    token = server.RequestHandlerClass.accounts.invite("ann")
+    token = server.RequestHandlerClass.accounts.invite("ann", "view download order request datasets feature")
     status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
     assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     session = cookie.split(";")[0].split("=", 1)[1]
-    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "user", "level": "member", "permissions": ["view", "download", "order", "request", "datasets", "feature"], "approves": [], "publishes": False, "starts": False, "decide": 0, "answers": 0, "inbox": 0}
+    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "user", "permissions": ["view", "download", "order", "request", "datasets", "feature"], "approves": [], "publishes": False, "starts": False, "decide": 0, "answers": 0, "inbox": 0}
     assert json.loads(call(server, "GET", "/api/me")[1])["user"] is None
     order = {"name": "o", "items": ["a"], "kinds": []}
     for bad in ({"origin": None}, {"origin": "http://evil.example"}, {"kind": "text/plain"}):
@@ -164,7 +164,7 @@ def test_required_login_hides_everything_but_the_page(server):
     for path in ("/catalog/captures.json", "/reports/available.json", "/files/d/c/f", "/reports/places.json"):
         assert call(server, "GET", path)[0] == 401 and call(server, "HEAD", path)[0] == 401
     assert call(server, "GET", "/")[0] == 200 and call(server, "GET", "/app.js")[0] == 200
-    _, _, cookie = call(server, "POST", "/api/join", {"token": server.RequestHandlerClass.accounts.invite("ann"), "password": "a long password"})
+    _, _, cookie = call(server, "POST", "/api/join", {"token": server.RequestHandlerClass.accounts.invite("ann", "view download order request datasets feature"), "password": "a long password"})
     assert call(server, "GET", "/catalog/captures.json", cookie=cookie.split(";")[0].split("=", 1)[1])[0] == 200
 
 
@@ -175,18 +175,16 @@ def test_other_machines_need_https(capsys):
 
 def test_managing_accounts(accounts):
     boss = accounts.user(accounts.join(accounts.invite("boss", "admin"), "a long password"))
-    ann = accounts.user(accounts.join(accounts.invite("ann"), "a long password"))
+    ann = accounts.user(accounts.join(accounts.invite("ann", "view download order request datasets feature"), "a long password"))
     with pytest.raises(AccountError, match="only admins"):
-        accounts.manage(ann, "invite", {"name": "x", "role": "admin"})
+        accounts.manage(ann, "invite", {"name": "x", "permissions": "admin"})
     with pytest.raises(AccountError, match="e-mail address"):                    # every account but an admin's has an address
-        accounts.manage(boss, "invite", {"name": "New", "role": "viewer"})
-    token = accounts.manage(boss, "invite", {"name": "New", "role": "viewer", "email": "new@example.org"})["token"]
-    assert accounts.user(accounts.join(token, "a long password"))["role"] == "user" and accounts.user(accounts.login("New", "a long password"))["level"] == "viewer"
-    assert accounts.manage(boss, "invite", {"name": "chief", "role": "admin"})["token"]          # an admin's is optional
+        accounts.manage(boss, "invite", {"name": "New", "permissions": "view"})
+    token = accounts.manage(boss, "invite", {"name": "New", "permissions": "view", "email": "new@example.org"})["token"]
+    assert accounts.user(accounts.join(token, "a long password"))["role"] == "user" and accounts.user(accounts.login("New", "a long password"))["permissions"] == ["view"]
+    assert accounts.manage(boss, "invite", {"name": "chief", "permissions": "admin"})["token"]          # an admin's is optional
     with pytest.raises(AccountError, match="no e-mail address"):
-        accounts.manage(boss, "role", {"name": "chief", "role": "member"})
-    with pytest.raises(AccountError, match="no e-mail address"):                 # ann was made before addresses were needed
-        accounts.manage(boss, "role", {"name": "ann", "role": "viewer"})
+        accounts.manage(boss, "permissions", {"name": "chief", "permissions": "view download order request datasets feature".split()})
     assert accounts.needs_email(ann) and not accounts.needs_email(boss)
     accounts.set_settings(ann, {"email": "ann@example.org"})
     assert not accounts.needs_email(ann)
@@ -195,18 +193,18 @@ def test_managing_accounts(accounts):
     accounts.set_settings(boss, {"email": "boss@example.org"})
     accounts.set_settings(boss, {"email": ""})                                   # an admin may have none
     assert next(u for u in accounts.users() if u["name"] == "ann")["email"] == "ann@example.org"
-    accounts.manage(boss, "role", {"name": "ann", "role": "viewer"})
+    accounts.manage(boss, "permissions", {"name": "ann", "permissions": "view".split()})
     accounts.manage(boss, "enabled", {"name": "ann", "enabled": 0})
     with pytest.raises(AccountError):
         accounts.login("ann", "a long password")
     accounts.manage(boss, "enabled", {"name": "ann", "enabled": 1})
     again = accounts.manage(boss, "reset", {"name": "ann"})["token"]
     assert accounts.join(again, "another password")
-    for action, data in (("role", {"name": "boss", "role": "viewer"}), ("enabled", {"name": "boss", "enabled": 0}), ("remove", {"name": "boss"}),
-                         ("invite", {"name": "ann"}), ("remove", {"name": "nobody"}), ("role", {"name": "ann", "role": "god"}), ("shell", {}), ("decide", {"id": True}), ("decide", {"id": 99, "status": "done"})):
+    for action, data in (("permissions", {"name": "boss", "permissions": "view".split()}), ("enabled", {"name": "boss", "enabled": 0}), ("remove", {"name": "boss"}),
+                         ("invite", {"name": "ann"}), ("remove", {"name": "nobody"}), ("permissions", {"name": "ann", "permissions": "god".split()}), ("shell", {}), ("decide", {"id": True}), ("decide", {"id": 99, "status": "done"})):
         with pytest.raises(AccountError):
             accounts.manage(boss, action, data)
-    r = accounts.add_request(accounts.user(accounts.login("new", "a long password")) | {"role": "member", "permissions": ["view", "download", "order", "request", "datasets"]}, "target", TARGET)
+    r = accounts.add_request(accounts.user(accounts.login("new", "a long password")) | {"role": "view download order request datasets feature", "permissions": ["view", "download", "order", "request", "datasets"]}, "target", TARGET)
     accounts.manage(boss, "decide", {"id": r, "status": "rejected", "note": "no pass"})
     assert accounts.requests()[0]["status"] == "rejected"
     accounts.manage(boss, "remove", {"name": "new"})
@@ -224,17 +222,17 @@ def test_admin_api_is_for_admins(server):
         assert call(server, "POST", "/api/admin/run", {"job": "index"}, cookie)[0] == status
     status, body, _ = call(server, "GET", "/api/admin", cookie=boss)
     assert status == 200 and {"users", "jobs", "audit", "system"} <= set(json.loads(body)) and b"scrypt" not in body
-    assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "member"}, boss, origin="http://evil.example")[0] == 403
+    assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "view download order request datasets feature"}, boss, origin="http://evil.example")[0] == 403
     assert call(server, "POST", "/api/admin/run", {"job": "rm -rf"}, boss)[0] == 400
     assert call(server, "GET", "/api/admin/users", cookie=boss)[0] == 404
 
 
 def test_approvers(accounts):
-    def person(name, role="member", kinds=()):
+    def person(name, role="view download order request datasets feature", kinds=()):
         session = accounts.join(accounts.invite(name, role), "a long password")
         accounts.set_approver(name, list(kinds))
         return lambda: accounts.user(session)
-    ann, pat, pru, boss = person("ann"), person("pat", "member", ["target"]), person("pru", "viewer", ["processing", "target"]), person("boss", "admin")
+    ann, pat, pru, boss = person("ann"), person("pat", "view download order request datasets feature", ["target"]), person("pru", "view", ["processing", "target"]), person("boss", "admin")
     r = accounts.add_request(ann(), "target", TARGET)
     own = accounts.add_request(pat(), "target", TARGET)
     texts = lambda who: [m["text"] for m in accounts.inbox(who())]  # noqa: E731
@@ -278,7 +276,7 @@ def test_databases_made_before_get_the_new_columns(tmp_path):
 
 
 def test_profile_settings_my_data_and_deleting_oneself(accounts):
-    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"))}
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("pat", "view download order request datasets feature"))}
     boss, ann, pat = (accounts.user(sessions[n]) for n in ("boss", "ann", "pat"))
     accounts.set_approver("pat", ["target"])
     accounts.set_profile(ann, {"full_name": " Ann A ", "affiliation": "NTNU", "contact_email": "ann@example.org", "website": "https://example.org", "about": "a\nb", "other": "x"})
@@ -306,7 +304,7 @@ def test_profile_settings_my_data_and_deleting_oneself(accounts):
 
 
 def test_datasets_of_users(accounts):
-    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"), ("vic", "viewer"))}
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("pat", "view download order request datasets feature"), ("vic", "view"))}
     who = lambda n: accounts.user(sessions[n])  # noqa: E731
     seen = lambda n: {x["name"] for x in accounts.sets(who(n) if n else None)}  # noqa: E731
     a = accounts.add_set(who("ann"), {"name": " Mine ", "captures": ["venice_1", "venice_2", "venice_1"]})
@@ -344,7 +342,7 @@ def test_datasets_of_users(accounts):
 
 
 def test_editing_requests(accounts):
-    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"), ("eve", "member"))}
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("pat", "view download order request datasets feature"), ("eve", "view download order request datasets feature"))}
     who = lambda n: accounts.user(sessions[n])  # noqa: E731
     accounts.set_approver("pat", ["processing"])
     ask = {"captures": ["venice_1 HYPSO-2"], "methods": ["dps"], "mask": True, "reason": "x"}
@@ -372,7 +370,7 @@ def test_editing_requests(accounts):
 def test_limits_of_orders(tmp_path):
     now = [1000.0]
     a = Accounts(tmp_path / "limits.sqlite", clock=lambda: now[0])
-    boss, ann = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("ann", "member")))
+    boss, ann = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature")))
     many = [f"c_{k}" for k in range(150)]
     assert a.order_limits(ann) == {"max": 100, "wait": 0, "until": 0} == a.order_limits(None) and a.order_limits(boss)["max"] == 0
     for act in (lambda: a.place_order(ann, many, ["L1C"]), lambda: a.save_order(ann, "x", many, ["L1C"])):
@@ -401,9 +399,9 @@ def test_limits_of_orders(tmp_path):
 def test_asking_for_an_account(tmp_path):
     now = [1e6]
     a = Accounts(tmp_path / "ask.sqlite", clock=lambda: now[0])
-    boss, vic = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("vic", "viewer")))
-    good = {"name": "New.One", "full_name": "New One", "affiliation": "X", "contact_email": "new@example.org", "role": "member", "reason": "science"}
-    for bad in ({"reason": " "}, {"contact_email": "no"}, {"full_name": ""}, {"name": "x y"}, {"reason": "x" * 1001}):
+    boss, vic = (a.user(a.join(a.invite(n, r), "a long password")) for n, r in (("boss", "admin"), ("vic", "view")))
+    good = {"name": "New.One", "full_name": "New One", "affiliation": "X", "contact_email": "new@example.org", "permissions": ["view", "download"], "reason": "science"}
+    for bad in ({"reason": " "}, {"contact_email": "no"}, {"full_name": ""}, {"name": "x y"}, {"reason": "x" * 1001}, {"permissions": ["admin"]}, {"permissions": ["fly"]}):
         with pytest.raises(AccountError):
             a.ask_account(None, {**good, **bad}, "1.2.3.4")
     a.ask_account(None, {**good, "website": "http://spam"}, "1.2.3.4")                        # a program: nothing is kept
@@ -414,24 +412,24 @@ def test_asking_for_an_account(tmp_path):
         a.ask_account(None, good, "5.6.7.8")
     now[0] += 3601
     a.ask_account(None, {**good, "name": "other"}, "5.6.7.8")
-    a.ask_account(vic, {"reason": "files"})
-    a.ask_account(vic, {"role": "admin", "reason": "files"})                                   # one step, whatever is sent; the newest counts
-    for done in (boss, {**vic, "permissions": ["view", "download", "order", "request", "datasets", "feature"]}):
+    a.ask_account(vic, {"permissions": ["download"], "reason": "files"})
+    a.ask_account(vic, {"permissions": ["view", "download", "order"], "reason": "files"})       # what it has already is left out; the newest counts
+    for done in (boss, {**vic, "permissions": ["view", "download", "order"]}):
         with pytest.raises(AccountError, match="already"):
-            a.ask_account(done, {"reason": "x"})
+            a.ask_account(done, {"permissions": ["download"], "reason": "x"})
     asks = a.account_requests()
-    assert [(r["name"], r["role"], r["has"]) for r in asks] == [("New.One", "viewer", False)] * 3 + [("other", "viewer", False), ("vic", "downloader", True)]
+    assert [(r["name"], r["permissions"], r["has"]) for r in asks] == [("New.One", ["view", "download"], False)] * 3 + [("other", ["view", "download"], False), ("vic", ["download", "order"], True)]
     assert len(a.inbox(boss)) == 6 and a.users()[0]["name"] == "boss" and len(a.users()) == 2    # asking makes no account
-    out = a.manage(boss, "account_answer", {"id": asks[0]["id"], "approve": True, "role": "downloader", "name": ""})
+    out = a.manage(boss, "account_answer", {"id": asks[0]["id"], "approve": True, "permissions": "view download", "name": ""})
     person = a.user(a.join(out["token"], "a long password"))
     assert person["role"] == "user" and person["permissions"] == ["view", "download"] and a.profile(person)["profile"]["contact_email"] == "new@example.org"
     with pytest.raises(AccountError, match="taken"):
-        a.manage(boss, "account_answer", {"id": asks[1]["id"], "approve": True, "role": "member"})
+        a.manage(boss, "account_answer", {"id": asks[1]["id"], "approve": True, "permissions": "view download order request datasets feature"})
     with pytest.raises(AccountError):
-        a.manage(boss, "account_answer", {"id": asks[1]["id"], "approve": True, "role": "admin", "name": "else"})
+        a.manage(boss, "account_answer", {"id": asks[1]["id"], "approve": True, "permissions": "admin", "name": "else"})
     a.manage(boss, "account_answer", {"id": asks[1]["id"], "approve": False})
-    a.manage(boss, "account_answer", {"id": asks[4]["id"], "approve": True, "role": "member"})
-    assert next(u for u in a.users() if u["name"] == "vic")["level"] == "member" and "member now" in a.inbox(vic)[0]["text"]
+    a.manage(boss, "account_answer", {"id": asks[4]["id"], "approve": True, "permissions": ["download"]})      # the admin may give less
+    assert next(u for u in a.users() if u["name"] == "vic")["permissions"] == ["view", "download"] and "permissions download now" in a.inbox(vic)[0]["text"]
     with pytest.raises(AccountError, match="only admins"):
         a.manage(person, "account_answer", {"id": asks[2]["id"], "approve": True})
     assert "new@example.org" not in str(a.audit())
@@ -452,10 +450,10 @@ def test_old_roles_and_flags_become_permissions(tmp_path):
                      "INSERT INTO users (name, role, created, approves, publishes, starts) VALUES ('pp', 'member', 1, 'processing target', 1, 1);")
     db.close()
     a = Accounts(tmp_path / "a.sqlite")
-    got = {u["name"]: (u["role"], u["level"], u["permissions"]) for u in a.users()}                  # two kinds of account; the old roles live on as templates
-    assert got == {"vv": ("user", "viewer", ["view"]), "dd": ("user", "downloader", ["view", "download"]), "mm": ("user", "member", ["view", "download", "order", "request", "datasets", "feature"]),
-                   "aa": ("admin", "admin", ["view", "download", "order", "request", "datasets", "feature", "admin"]),
-                   "pp": ("user", "member", ["view", "download", "order", "request", "datasets", "feature", "publish", "approve_processing", "approve_target", "start_processing"])}
+    got = {u["name"]: (u["role"], u["permissions"]) for u in a.users()}               # user or admin; the old roles become their permissions
+    assert got == {"vv": ("user", ["view"]), "dd": ("user", ["view", "download"]), "mm": ("user", ["view", "download", "order", "request", "datasets", "feature"]),
+                   "aa": ("admin", ["admin"]),
+                   "pp": ("user", ["view", "download", "order", "request", "datasets", "feature", "publish", "approve_processing", "approve_target", "start_processing"])}
     p = a.user(a.join(a.invite("pp"), "a long password"))
     assert p["approves"] == ["processing", "target"] and p["publishes"] and p["starts"]
     boss = a.user(a.join(a.invite("aa"), "a long password"))
@@ -463,25 +461,25 @@ def test_old_roles_and_flags_become_permissions(tmp_path):
 
 
 def test_permissions(accounts):
-    from portal.web.accounts import level, preset_of
-    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"))}
+    from portal.web.accounts import level
+    sessions = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"))}
     boss = accounts.user(sessions["boss"])
     ann = lambda: accounts.user(sessions["ann"])  # noqa: E731
     accounts.set_settings(ann(), {"email": "ann@example.org"})
     # one by one: a custom mix; the old flags follow
     accounts.manage(boss, "permissions", {"name": "ann", "permissions": ["view", "download", "approve_target"]})
-    assert ann()["role"] == "user" and preset_of(ann()["permissions"]) == "downloader" and ann()["approves"] == ["target"] and level(ann()["permissions"]) == "download"     # a preset and an extra
+    assert ann()["role"] == "user" and ann()["permissions"] == ["view", "download", "approve_target"] and ann()["approves"] == ["target"] and level(ann()["permissions"]) == "download"     # a preset and an extra
     accounts.manage(boss, "permissions", {"name": "ann", "permissions": ["view", "download", "order", "approve_target"]})
-    assert ann()["role"] == "user" and preset_of(ann()["permissions"]) == "custom" and level(ann()["permissions"]) == "order"                     # orders, but no requests or datasets
+    assert ann()["role"] == "user" and level(ann()["permissions"]) == "order"                     # orders, but no requests or datasets
     with pytest.raises(AccountError):
         accounts.add_request(ann(), "target", TARGET)
     with pytest.raises(AccountError):
         accounts.add_set(ann(), {"name": "x", "captures": []})
-    # a preset keeps the extras
-    accounts.manage(boss, "role", {"name": "ann", "role": "member"})
-    assert ann()["role"] == "user" and preset_of(ann()["permissions"]) == "member" and ann()["approves"] == ["target"] and "request" in ann()["permissions"]
+    # the whole set at once
+    accounts.manage(boss, "permissions", {"name": "ann", "permissions": "view download order request datasets feature approve_target".split()})
+    assert ann()["role"] == "user" and ann()["approves"] == ["target"] and "request" in ann()["permissions"]
     accounts.manage(boss, "publisher", {"name": "ann", "on": True})
-    assert ann()["publishes"] and preset_of(accounts.permissions("ann")) == "member"
+    assert ann()["publishes"] and {"order", "request", "datasets"} <= accounts.permissions("ann")
     # admin is everything, and is labelled admin however it was given
     accounts.manage(boss, "permissions", {"name": "ann", "permissions": ["admin"]})
     assert ann()["role"] == "admin" and ann()["starts"] and accounts.admins() == 2
@@ -494,11 +492,11 @@ def test_permissions(accounts):
 
 def test_permissions_on_the_command_line(accounts, capsys):
     from portal.web.accounts import main
-    accounts.invite("ann", "viewer")
+    accounts.invite("ann", "view")
     main(["--accounts", str(accounts.path), "permissions", "ann", "+download", "+publish"])
-    assert capsys.readouterr().out.strip() == "ann: downloader: view download publish"
+    assert capsys.readouterr().out.strip() == "ann: user: view download publish"
     main(["--accounts", str(accounts.path), "permissions", "ann", "view"])
-    assert capsys.readouterr().out.strip() == "ann: viewer: view"
+    assert capsys.readouterr().out.strip() == "ann: user: view"
 
 
 def test_names_with_capitals(tmp_path):
@@ -506,13 +504,13 @@ def test_names_with_capitals(tmp_path):
     a = Accounts(tmp_path / "a.sqlite")
     a.invite("boss", "admin")
     admin = {"name": "boss", "role": "admin"}
-    token = a.invite("AnnaK", "member")
+    token = a.invite("AnnaK", "view download order request datasets feature")
     a.join(token, "a long enough password")
     assert [u["name"] for u in a.users() if u["name"] != "boss"] == ["AnnaK"]          # kept as given
     assert a.login("annak", "a long enough password") and a.login("ANNAK", "a long enough password")   # signed in in any capitals
     with pytest.raises(AccountError):
         a.login("annak", "wrong password")
-    a.invite("annak", "member")                                                         # the same account: a new link, not a second account
+    a.invite("annak", "view download order request datasets feature")                                                         # the same account: a new link, not a second account
     assert [u["name"] for u in a.users()].count("AnnaK") == 1 and len(a.users()) == 2
     assert a.permissions("ANNAK") == a.permissions("AnnaK")
     a.manage(admin, "expiry", {"name": "annak", "expires": None})

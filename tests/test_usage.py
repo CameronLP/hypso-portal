@@ -20,7 +20,7 @@ class Clock:
 @pytest.fixture
 def usage(tmp_path):
     accounts = Accounts(tmp_path / "a.sqlite", Clock())
-    for name, role in (("boss", "admin"), ("ann", "member")):
+    for name, role in (("boss", "admin"), ("ann", "view download order request datasets feature")):
         accounts.invite(name, role)
     return Usage(accounts)
 
@@ -89,7 +89,7 @@ def settled(read, want):
 
 def test_downloads_are_metered_and_limited(server, tmp_path):  # noqa: F811
     people = Accounts(tmp_path / "accounts.sqlite")
-    ann = "session=" + people.join(people.invite("ann", "member"), "a long password")
+    ann = "session=" + people.join(people.invite("ann", "view download order request datasets feature"), "a long password")
     data = "/files/d/venice_1/a.L1C.nc"
     assert get(server, data, Cookie=ann)[0] == 200 and get(server, data, Cookie=ann, Range="bytes=90-")[0] == 206
     assert get(server, "/files/d/venice_1/images/thumb.webp", Cookie=ann)[0] == 200          # pictures are not metered

@@ -65,7 +65,7 @@ def test_checked_files_are_handed_to_caddy(made):
 def test_charged_when_handed_over(made):
     port, tmp_path = made
     people = Accounts(tmp_path / "portal" / "accounts.sqlite")
-    ann = "session=" + people.join(people.invite("ann", "member"), "a long password")
+    ann = "session=" + people.join(people.invite("ann", "view download order request datasets feature"), "a long password")
     data = "/files/d/venice_1/a.L1C.nc"
     assert get(port, data, Cookie=ann)[0] == 200 and get(port, data, Cookie=ann, Range="bytes=90-")[0] == 200
     assert get(port, data, "HEAD", Cookie=ann)[0] == 200 and get(port, "/files/d/venice_1/images/thumb.webp", Cookie=ann)[0] == 200

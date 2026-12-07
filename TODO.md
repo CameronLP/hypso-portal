@@ -484,7 +484,7 @@ keeping only a link.
     `requests/N/pages` (log `pages.log`), and the person is told.
   - [x] Requests linked to their captures (2026-12-07): "Its captures" in a request is a table (capture, processing state,
     a link to the capture once it is in the catalog). Open: the way back (a capture page naming the requests that made it).
-- [ ] 126. **Docs:** the hypso-architecture pages and SVGs for the one queue page, the setups page and the permissions.
+- [ ] 126. **Docs:** the hypso-architecture pages and SVGs for the one queue page, the setups page, the permissions and pause after capture.
 - [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
   (check the quota: the last build was 6.5 GB).
 
@@ -495,6 +495,22 @@ keeping only a link.
   name) into a small JSON the server sends, so the code holds no personal data (a privacy hook blocks reading app.js in
   shell commands because of the address). Keep the view-only and demo builds working (they copy `site/`), and check every
   page in a browser after each step; do it in steps, one area at a time, each its own commit.
+
+- [ ] 129. **RGB camera: co-registration in production and viewing on the map** (the user, 2026-12-07). HYPSO-2 captures
+  can have an image from the RGB camera (about 30 m, 108 x 78 km, in `<capture id>-rgb/` and
+  `processing-temp/rgb-camera-image*`). hypso-package already has the pieces (REFACTOR_PROGRESS 4e, x72/x84/x85):
+  `hypso.rgb.product.camera_product`, `hypso.rgb.registration.register_camera` (SIFT + RANSAC homography to the HSI,
+  quality check: 30 inliers, 25% coverage, RMS 500 m), `hypso.rgb.maps.regrid_camera`; never run on reading, never run
+  in production.
+  - hypso-workflow: a step for HYPSO-2 captures with a camera image: register, write `HYPSO2_RGB.<time>.<target>.L1A.nc`
+    into the capture's library folder, record a failed registration with its reason (no file is still an answer).
+  - Low-texture scenes (open water, Galata 2025-01-02, Venice 2026-01-10) fail feature matching: the fallback is the
+    planned geometric camera model on the ADCS pose (REFACTOR_PROGRESS 4h; boresight and exposure time to calibrate,
+    leave-one-out 1-4 km today), marked as such and less exact.
+  - Portal: the registered camera image as a picture layer on the capture's map and in Explore beside the HSI RGB
+    (switch and opacity), a thumbnail on the capture page, the file in the capture's downloads; "no camera image" or
+    "registration failed" said plainly. Pictures made by `portal.reports` like the other quicklooks.
+  - Later: the camera image for cloud and glint checks of matchups; fusion (4g) only after a tighter registration.
 
 ## Public repository
 

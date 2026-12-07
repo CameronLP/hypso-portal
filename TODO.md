@@ -599,6 +599,20 @@ keeping only a link.
     other facts, rechecked for recent captures since it can appear later.
   - Capture processing: a "Georeferencing" filter (any, indirect available, direct only) and the column showing it; the
     portal's own processed captures already carry `georeferencing` in the catalog (which one was used).
+- [ ] 134. **Partly processed captures in the library and Explore; a product level filter** (the user, 2026-12-07).
+  - When a capture's processing fails part way, what was made (L1A fetched, L1C, L1D / after the L1 levels merge L1B,
+    L1C) should still count: the capture in the library and in Explore with the levels it has, not shown as "not
+    processed". Today (hypso-workflow): `processed` in the catalog means a footprint, which comes from capture.json, which
+    `record.make_record` makes from the capture's main L1C only (`process._record`, run after the methods, also when a
+    method failed). So a capture whose L1C failed, or with only L1A, has no record: it is listed (the library is indexed
+    whole) but as not processed, with no footprint, so not on the map. To do: a record from the best level there is
+    (L1C, else L1B / L1A with the direct-georeferencing footprint from the ADCS, marked as such); `processed` replaced
+    or joined by the highest level reached (`level: L1A | L1B | L1C | L2A | L2B`); check that a failed request's
+    captures keep what they made (not cleaned away), and that the portal's "processed" logic (basket download or
+    process, Capture processing's "Only captures not processed", the request progress) uses the level.
+  - A product level filter in Explore (Filters panel), Capture processing, Browse and a dataset's page: "has at least"
+    L1A / L1B / L1C / L2A / L2B, and per AC method for L2 (dps, machi, ocsmart, ...); the levels as a column in the
+    tables. Follows the L1 levels merge names (L1_LEVELS_PLAN.md).
 
 ## Public repository
 

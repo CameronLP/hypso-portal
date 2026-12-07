@@ -166,7 +166,7 @@ TOPICS = (("mine", "My requests and account", "all"), ("places", "New captures a
           ("shares", "Datasets shared with me", "all"), ("decide", "Requests waiting for my decision", "approvers"),
           ("accounts", "Account requests", "admins"), ("failures", "Processing runs that failed", "admins"))
 LINKS_IN_MAIL = 100                                           # captures linked in the mail at the end of a request
-STATUSES = ("new", "accepted", "queued", "running", "done", "failed", "rejected")
+STATUSES = ("new", "accepted", "queued", "running", "done", "partial", "failed", "rejected")   # partial: some captures processed, others not
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 #: Also in a processing setup or a profile (slow: not offered with the plain request)
 SETUP_METHODS = ("polymer", "acolite")
@@ -1455,7 +1455,7 @@ class Accounts:
         if request["user"] == user["name"] and request["status"] == "new":
             return "request" in user["permissions"]
         manages = user["role"] == "admin" or (request["kind"] in user["approves"] and request["user"] != user["name"])
-        return manages and request["status"] in ("new", "accepted", "failed")
+        return manages and request["status"] in ("new", "accepted", "failed", "partial")
 
     def edit_request(self, user: dict, number, data, known=None) -> None:
         request = self.request(number)
@@ -1511,7 +1511,7 @@ class Accounts:
         if not self.may_start(user, request):
             raise AccountError("you may not start processing")
         with self._db() as db:
-            if not db.execute("UPDATE requests SET status = ?, changed = ? WHERE id = ? AND status IN ('accepted', 'failed')",
+            if not db.execute("UPDATE requests SET status = ?, changed = ? WHERE id = ? AND status IN ('accepted', 'failed', 'partial')",
                               ("running" if mode == "now" else "queued", self.clock(), number)).rowcount:
                 raise AccountError("only approved requests that are not waiting or running can be started")
         return request, request["status"]
@@ -1544,7 +1544,7 @@ class Accounts:
             if not db.execute("DELETE FROM requests WHERE id = ? AND user = ? AND status = 'new'", (request, user["id"])).rowcount:
                 raise AccountError("no such open request")
 
-    FINISHED = ("done", "failed", "rejected", "cancelled")
+    FINISHED = ("done", "partial", "failed", "rejected", "cancelled")
 
     def hide_requests(self, user: dict, ids, hide: bool = True, staff: bool = False) -> int:
         """Finished requests out of one's list (My requests), or for who answers them out of Processing requests (staff);
@@ -1586,12 +1586,12 @@ class Accounts:
         row = db.execute("SELECT user, kind, data FROM requests WHERE id = ?", (request,)).fetchone()
         data = json.loads(row["data"])
         text = f"Your request {request} ({self._what(row['kind'], data)}) {self._said(status, note, by)}"
-        mailed = status in ("done", "failed") and data.get("notify") and self._ended_mail(db, row["user"], request, status, note, data)
+        mailed = status in ("done", "partial", "failed") and data.get("notify") and self._ended_mail(db, row["user"], request, status, note, data)
         self._tell(db, [row["user"]], text, "#/queue" if status in ("queued", "running") else "#/basket?requests", mail=not mailed)
 
-        if status == "failed":                                         # the admins too: something to look at
+        if status in ("failed", "partial"):                            # the admins too: something to look at
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || permissions || ' ' LIKE '% admin %') AND id != ?", (row["user"],))]
-            self._tell(db, admins, f"Request {request} failed ({self._what(row['kind'], json.loads(row['data']))})" + (f": {note}" if note else ""), "#/account/answer", "failures")
+            self._tell(db, admins, f"Request {request} {'failed' if status == 'failed' else 'ended partly'} ({self._what(row['kind'], json.loads(row['data']))})" + (f": {note}" if note else ""), "#/account/answer", "failures")
 
     @staticmethod
     def _said(status: str, note: str, by: str) -> str:
@@ -1602,6 +1602,7 @@ class Accounts:
         said = {"approved": f"was approved{by}", "accepted": f"was approved{by}", "denied": f"was declined{by}", "rejected": f"was declined{by}",
                 "queued": f"is in the processing queue{' (put there' + by + ')' if by else ''}: it starts when the jobs before it are done. The Processing queue page shows where it is",
                 "running": "is being processed now", "done": "is done: its captures are processed", "failed": "failed",
+                "partial": "ended partly: some of its captures were processed, the others not (My requests shows which; it can be started again for them)",
                 "new": "is waiting for an approver", "cancelled": f"was cancelled{by}"}.get(status, f"is now {status}{by}")
         return said + (f". {note}." if note else ".")
 
@@ -1613,14 +1614,14 @@ class Accounts:
             return False
         names = [c.split(" ")[0] for c in data.get("captures", [])]
         shown = names[:LINKS_IN_MAIL]
-        lines = [f"Your processing request {request} has {'ended' if status == 'done' else 'failed'}: {len(names)} capture{'s' if len(names) != 1 else ''}, "
+        lines = [f"Your processing request {request} has {'ended' if status == 'done' else 'ended partly' if status == 'partial' else 'failed'}: {len(names)} capture{'s' if len(names) != 1 else ''}, "
                  f"{', '.join(data.get('methods', []))}." + (f"\n{note}" if note else ""),
                  "", "The request: " + self.link("#/basket?requests"), "", "The captures (their pages have the files to download):"]
         lines += [f"  {n}: {self.link('#/captures/' + n)}" for n in shown]
         if len(names) > len(shown):
             lines.append(f"  and {len(names) - len(shown)} more: see the request")
         lines += ["", "You get this mail because you asked for it with the request."]
-        self._mail(db, settings["email"], "request ended", f"HYPSO Data Portal: request {request} {'done' if status == 'done' else 'failed'}", self._letter("\n".join(lines)), user)
+        self._mail(db, settings["email"], "request ended", f"HYPSO Data Portal: request {request} {status if status in ('done', 'partial') else 'failed'}", self._letter("\n".join(lines)), user)
         return True
 
     def delete_order(self, user: dict, order) -> None:

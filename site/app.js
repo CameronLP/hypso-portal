@@ -253,7 +253,7 @@ function basketPage() {
   if (state.user && !state.demo) api("usage").then(a => { allowNow = a; if ($("#basket")) showBasket(); }).catch(() => {});
 }
 /* finished requests out of a list (hidden, not deleted): my own (hidden_own), or for who answers them (hidden_staff) */
-const REQ_FINISHED = ["done", "failed", "rejected", "cancelled"];
+const REQ_FINISHED = ["done", "partial", "failed", "rejected", "cancelled"];   /* partial: some captures processed, the others not */
 let myReqShowHidden = false, staffShowHidden = false;
 const hideButton = (r, col) => !REQ_FINISHED.includes(r.status) ? "" : r[col] ? `<button type="button" data-unhide>Show in the list again</button>` : `<button type="button" data-hide title="Out of this list; nothing is deleted">Remove from the list</button>`;
 const hideBar = (list, hiddenN, showing, col) => { const done = list.filter(r => REQ_FINISHED.includes(r.status) && !r[col]).length;
@@ -3307,7 +3307,7 @@ async function requestProcessing(first, edit) {
   const start = edit || pickPreset ? [] : first ? [first] : [...basket.items]; for (const n of start) { const c = state.byName.get(n), sat = c && c.satellite, k = all.find(x => x.name === n && (!sat || x.sat === sat)); if (k) chosen.add(key(k)); }
   const count = sat => all.filter(c => c.sat === sat).length;
   page.innerHTML = `<div class="procpage" data-step="pick">
-    <div class="procbar"><h1>${title}</h1><span class="pair" role="group" aria-label="Show as"><button type="button" data-pm="list">Table</button><button type="button" data-pm="folders">Folders</button><button type="button" data-pm="map">Map</button></span><span id="hits" class="mute small"></span><span class="grow"></span><details class="cols" id="pcols"><summary title="Which columns, in which order">Columns</summary><div>${PROC_COLUMNS.map(k => `<label class="check"><input type="checkbox" data-pcol="${k[0]}" ${k[0] === "target" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}<p class="mute small">Drag the heads of the columns to change their order.</p><button type="button" class="small" id="pcolreset">Reset columns</button></div></details><button type="button" id="all" class="small"></button><button type="button" id="none" class="small">Clear selection</button><button type="button" id="toorder" class="primary">Order processing</button></div>
+    <div class="procbar"><h1>${title}</h1><span class="pair" role="group" aria-label="Show as"><button type="button" data-pm="list">Table</button><button type="button" data-pm="folders">Folders</button><button type="button" data-pm="map">Map</button></span><span id="hits" class="mute small"></span><span class="grow"></span><details class="cols" id="pcols"><summary title="Which columns, in which order">Columns</summary><div>${PROC_COLUMNS.map(k => `<label class="check"><input type="checkbox" data-pcol="${k[0]}" ${k[0] === "target" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}<p class="mute small">Drag the heads of the columns to change their order.</p><button type="button" class="small" id="pcolreset">Reset columns</button></div></details><button type="button" id="prand" class="small" title="The list in a random order, shuffled again with each click (for a random sample: shuffle, then select the first ones); a click on a column head sorts it again">Random order</button><button type="button" id="all" class="small"></button><button type="button" id="none" class="small">Clear selection</button><button type="button" id="toorder" class="primary">Order processing</button></div>
     <div class="procgrid"><aside class="procfilters"><p class="mute small">${edit ? `From ${esc(edit.user)}. ` : ""}Captures on the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. Select them in the table, then Order processing. ${direct ? "Within your allocation (Account, Usage) they are processed directly; over it, they become a request that a person decides on." : "A person decides; you see the answer in your account."}</p>
       <div class="row procfrow"><h2 class="procfh">Filters</h2><button type="button" id="freset" class="small" title="Clear every filter, Near too" disabled>Reset filters</button></div><div id="find" class="findgrid"><label class="wide">Target, name or date<input name="q" type="search" placeholder="venice 2025-03"></label>
         <label>Satellite<select name="sat"><option value="">both</option><option>HYPSO-1</option><option>HYPSO-2</option></select></label><label>From<input type="date" name="from"></label><label>Until<input type="date" name="to"></label>
@@ -3350,7 +3350,10 @@ async function requestProcessing(first, edit) {
   let cols = procCols();
   const item = (c, on) => `<tr data-row="${esc(key(c))}" class="${on ? "picked" : ""}"><td class="pickcol"><input type="checkbox" data-k="${esc(key(c))}" ${on ? "checked" : ""} aria-label="Select ${esc(c.name)}"></td>${cols.map(k => cell(k[0], c)).join("")}</tr>`;
   const note = (t, cls = "mute small") => `<tr><td colspan="${cols.length + 1}" class="${cls}">${t}</td></tr>`;
-  const sortHits = l => { const get = colOf[srt.k] || colOf.time, cmp = new Intl.Collator("en", { numeric: true }).compare, blank = v => v == null || v === "";   // blanks last either way
+  /* Random order: each capture gets a number from its name and the seed (FNV-1a), so the order stays while filtering, until shuffled again */
+  const shuffled = (c, seed) => { let h = 2166136261 ^ seed; for (const ch of key(c)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const sortHits = l => { if (srt.k === "random") return [...l].sort((a, b) => shuffled(a, srt.seed) - shuffled(b, srt.seed));
+    const get = colOf[srt.k] || colOf.time, cmp = new Intl.Collator("en", { numeric: true }).compare, blank = v => v == null || v === "";   // blanks last either way
     return [...l].sort((a, b) => { const x = get(a), y = get(b); if (blank(x) || blank(y)) return blank(x) - blank(y); return (typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y))) * (srt.down ? -1 : 1); }); };
   function nearOf(text) {                     // latitude, longitude; else a target's place; else a place of the catalog
     const t = text.trim(), m = /^(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)$/.exec(t), say = x => { $("#nearnote").textContent = x; };
@@ -3437,7 +3440,8 @@ async function requestProcessing(first, edit) {
   const step = to => { $(".procpage").dataset.step = to; page.scrollTop = 0; if (to === "pick") setTimeout(() => pmap.resize(), 50); };
   $("#toorder").onclick = () => { if (chosen.size > 500) return fail("500 captures at most in one order"); step("order"); }; $("#back").onclick = () => step("pick");
   $("#none2").onclick = () => { chosen.clear(); draw(); };
-  $(".proctable thead").onclick = e => { const b = e.target.closest("[data-psort]"); if (!b) return; const k = b.dataset.psort; srt = { k, down: k === srt.k ? !srt.down : k === "time" }; room = 300; draw(); };
+  $(".proctable thead").onclick = e => { const b = e.target.closest("[data-psort]"); if (!b) return; const k = b.dataset.psort; srt = { k, down: k === srt.k ? !srt.down : k === "time" }; room = 300; $("#prand").classList.remove("on"); draw(); };
+  $("#prand").onclick = () => { srt = { k: "random", seed: crypto.getRandomValues(new Uint32Array(1))[0], down: false }; room = 300; $("#prand").classList.add("on"); draw(); };
   const pcolsSync = () => { const on = new Set(procCols().map(k => k[0])); document.querySelectorAll("[data-pcol]").forEach(i => { i.checked = on.has(i.dataset.pcol); }); };
   pcolsSync(); document.querySelectorAll("[data-pcol]").forEach(i => i.onchange = () => { procKeep("procCols", [...document.querySelectorAll("[data-pcol]")].filter(x => x.checked).map(x => x.dataset.pcol)); draw(); });
   $("#pcolreset").onclick = () => { for (const k of ["procCols", "procOrder"]) localStorage.removeItem("hypso." + k); pcolsSync(); draw(); };
@@ -3595,7 +3599,7 @@ async function editRequest(id) {
   const r = [...own, ...managed].find(x => String(x.id) === String(id)); if (!r || !canEdit(r)) { page.innerHTML = `<div class="home account"><h1>Edit request</h1><p>This request does not exist, or cannot be changed (any more) by you. <a href="#/basket?requests">Requests</a></p></div>`; return; }
   return r.kind === "target" ? requestTarget(r) : requestProcessing(null, r);
 }
-const canEdit = r => { const u = state.user; if (!u) return false; if (r.user === u.name && r.status === "new") return state.may === "order"; return (u.role === "admin" || (u.approves.includes(r.kind) && r.user !== u.name)) && ["new", "accepted", "failed"].includes(r.status); };
+const canEdit = r => { const u = state.user; if (!u) return false; if (r.user === u.name && r.status === "new") return state.may === "order"; return (u.role === "admin" || (u.approves.includes(r.kind) && r.user !== u.name)) && ["new", "accepted", "failed", "partial"].includes(r.status); };
 const editButton = r => canEdit(r) ? `<a class="button" href="#/request/edit/${r.id}">Edit</a>` : "";
 async function requestTarget(edit) {
   if (!mayRequest() && !edit) return needAccount("Request a target");
@@ -4503,12 +4507,12 @@ const requestCaptures = r => capFold((r.data.captures || []).map(c => { const n 
 const STARTS = [["wait", "approve only, start later"], ["queue", "and queue it"], ["now", "and run it now in the background"]];
 const canStart = r => r.kind === "processing" && (r.direct && r.user === state.user?.name ? mayProcess() : state.user?.starts && (state.user.role === "admin" || state.user.approves.includes("processing")));
 /* who approves or starts processing: its place in the queue (Urgent needs the permission process_now), until it runs */
-const priorityMenu = r => r.kind === "processing" && ["new", "accepted", "failed", "queued"].includes(r.status) ? `<label class="small primenu">Priority <select data-priority title="Its place in the queue: Urgent first, then High, Normal, Low; the oldest first within each">${PRIORITIES.map(([k, x]) => `<option value="${k}" ${k === (r.data.priority || "normal") ? "selected" : ""} ${k === "urgent" && !mayNow() && r.data.priority !== "urgent" ? "disabled" : ""}>${x}</option>`).join("")}</select></label>` : "";
+const priorityMenu = r => r.kind === "processing" && ["new", "accepted", "failed", "partial", "queued"].includes(r.status) ? `<label class="small primenu">Priority <select data-priority title="Its place in the queue: Urgent first, then High, Normal, Low; the oldest first within each">${PRIORITIES.map(([k, x]) => `<option value="${k}" ${k === (r.data.priority || "normal") ? "selected" : ""} ${k === "urgent" && !mayNow() && r.data.priority !== "urgent" ? "disabled" : ""}>${x}</option>`).join("")}</select></label>` : "";
 function startActions(r, more = "") {        // for who may start processing: an approved request, one that failed, one that waits;
   const row = b => b || more ? `<div class="row startrow">${b}${more}</div><p class="problem startbad" role="alert"></p>` : "";   // more: Edit, Withdraw, Remove, after them
   if (!canStart(r)) return row("");
   const pri = priorityMenu(r);
-  if (["accepted", "failed"].includes(r.status)) return row(`<button type="button" data-start="queue" class="primary">${r.status === "failed" ? "Queue again" : "Queue"}</button>${mayNow() || may("start_processing") ? `<button type="button" data-start="now" title="Start it now, beside what is running (asks first)">Run now</button>` : ""}${pri}`);
+  if (["accepted", "failed", "partial"].includes(r.status)) return row(`<button type="button" data-start="queue" class="primary" ${r.status === "partial" ? `title="Processed captures are skipped: only the others are done again"` : ""}>${r.status === "failed" ? "Queue again" : r.status === "partial" ? "Queue again for the rest" : "Queue"}</button>${mayNow() || may("start_processing") ? `<button type="button" data-start="now" title="Start it now, beside what is running (asks first)">Run now</button>` : ""}${pri}`);
   return row(r.status === "queued" ? `<button type="button" data-cancel>Take out of the queue</button>${pri}` : pri);
 }
 function wireStart(t, r, after) {
@@ -4518,7 +4522,7 @@ function wireStart(t, r, after) {
   const p = $("[data-priority]", t); if (p) p.onchange = () => go("requests/priority", { id: r.id, priority: p.value });
 }
 /* the log of a request's processing (run.log), read when opened; its person and who runs the queue or starts processing */
-const runLogFold = (id, status) => ["queued", "running", "done", "failed"].includes(status) ? `<details class="sub runlog" data-runlog="${id}"><summary>Log of the processing</summary><div class="row small"><button type="button" class="small" data-logagain>Read again</button><span class="mute" data-logwhen></span></div><pre class="logtext">Reading...</pre></details>` : "";
+const runLogFold = (id, status) => ["queued", "running", "done", "partial", "failed"].includes(status) ? `<details class="sub runlog" data-runlog="${id}"><summary>Log of the processing</summary><div class="row small"><button type="button" class="small" data-logagain>Read again</button><span class="mute" data-logwhen></span></div><pre class="logtext">Reading...</pre></details>` : "";
 async function readRunLog(d) {
   const pre = $(".logtext", d), when = $("[data-logwhen]", d);
   try { const x = await api(`requests/${d.dataset.runlog}/log`); pre.textContent = x.log || "Nothing written yet: it starts when the queue reaches it."; pre.scrollTop = pre.scrollHeight; when.textContent = `read ${new Date().toTimeString().slice(0, 8)}${x.status === "running" ? "; it is running, read again for more" : ""}`; }
@@ -4917,7 +4921,7 @@ async function adminOverview(el, d, at) {
   const stepRows = Object.entries(bySteps).sort((a, b) => b[1].last.localeCompare(a[1].last)).map(([k, o]) => [k, num(o.done), o.failed ? `<b class="bad-text">${num(o.failed)}</b>` : "0", num(o.skipped), num(o.other), esc(o.last.slice(0, 16))]);
   const fails = steps.filter(r => r.status === "failed").slice(0, 8).map(r => [esc(r.time.slice(0, 16)), `<a href="#/captures/${encodeURIComponent(r.capture)}">${esc(r.capture)}</a>`, esc(r.step), `<span class="small">${esc(r.note.slice(0, 140))}</span>`]);
   const roles = count(users, u => u.role), states = count(users, u => u.enabled ? (u.joined ? "active" : "invited") : "disabled");
-  const kinds = [...new Set(reqs.map(r => r.kind))].sort(), rstat = ["new", "accepted", "queued", "running", "done", "failed", "rejected"];
+  const kinds = [...new Set(reqs.map(r => r.kind))].sort(), rstat = ["new", "accepted", "queued", "running", "done", "partial", "failed", "rejected"];
   const perDataset = count(caps.flatMap(c => (c.datasets || []).map(x => x.dataset).filter(x => x !== "_library")), x => x);   /* _library: the captures of the library in no dataset, not a dataset */
   const setupNames = await loadSetup().then(x => (x.options.profiles || []).filter(p => p.ok).map(p => p.name)).catch(() => []); if (location.hash !== at) return;
   const def = d.default_setup || "standard", defNames = setupNames.includes(def) ? setupNames : [def, ...setupNames];
@@ -4982,7 +4986,7 @@ const PROFILE_FIELDS = [["full_name", "Full name", "text", "name", 100], ["affil
 function manageTable(el, list, kind) {
   const u = state.user, approver = u.approves.includes(kind), admin = u.role === "admin", again = () => account("answer");
   const answer = r => `<form data-answer="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${priorityMenu(r)}${canStart(r) ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: somebody with that right starts it.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>`;
-  const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
+  const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "partial", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
   const every = list.filter(r => r.kind === kind), hiddenN = every.filter(r => r.hidden_staff).length, mine = staffShowHidden ? every : every.filter(r => !r.hidden_staff), fresh = mine.filter(r => r.status === "new");
   requestTable(el, mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, opened: [...(approver ? fresh.filter(r => r.user !== u.name).slice(0, 1).map(r => r.id) : []), ...(reqOpen && kind === "processing" ? [reqOpen] : [])], fresh: fresh.length, kinds: false,
     head: hideBar(mine, hiddenN, staffShowHidden, "hidden_staff"),

@@ -380,7 +380,8 @@ class Runs:
                 self.accounts.run_status(r["id"], "running", "")
             elif state in ("done", "failed"):
                 good = n["done"] == len(done) and done
-                self.accounts.run_status(r["id"], "done" if good else "failed", "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step")
+                status = "done" if good else "partial" if n["done"] else "failed"       # partial: some processed, the others not
+                self.accounts.run_status(r["id"], status, "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step")
                 total = len(r["data"].get("captures", []))
                 lost = total - n["done"]
                 if lost > 0 and self.usage is not None:             # the captures that were not processed: given back
@@ -401,7 +402,7 @@ class Runs:
         that were processed). Marked in the request's folder (pages: started, done or failed) so each is made once."""
         out = []
         for r in self.accounts.requests():
-            if r["kind"] != "processing" or r["status"] not in ("done", "failed") or not r["data"].get("pages") or (self.folder(r["id"]) / "pages").exists():
+            if r["kind"] != "processing" or r["status"] not in ("done", "partial", "failed") or not r["data"].get("pages") or (self.folder(r["id"]) / "pages").exists():
                 continue
             done = sorted(c for c, k in self.progress(r["id"]).items() if k == "done")
             if done:
@@ -411,4 +412,4 @@ class Runs:
         return out
 
     def with_progress(self, requests: list[dict]) -> list[dict]:
-        return [{**r, "progress": self.progress(r["id"])} if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "failed") else r for r in requests]
+        return [{**r, "progress": self.progress(r["id"])} if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "partial", "failed") else r for r in requests]

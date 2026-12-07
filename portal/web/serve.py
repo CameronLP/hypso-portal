@@ -641,7 +641,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "requests/priority":                       # who starts it (approvers, admins): also while it waits in the queue
                 request = a.request(data.get("id"))
                 decides = user["role"] == "admin" or ("processing" in user["approves"] and request["user"] != user["name"])
-                if request["kind"] != "processing" or not (a.may_start(user, request) or decides) or request["status"] not in ("new", "accepted", "failed", "queued"):
+                if request["kind"] != "processing" or not (a.may_start(user, request) or decides) or request["status"] not in ("new", "accepted", "failed", "partial", "queued"):
                     raise AccountError("you may not do this")
                 priority = check_priority(user, data.get("priority"))
                 a.set_priority(request["id"], priority, user["name"])

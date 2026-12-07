@@ -91,10 +91,11 @@ def test_queue_follow_cancel(made):
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
     (root / f"requests/{r}/state").write_text("failed\n")
     runs.follow()
-    assert accounts.request(r)["status"] == "failed" and "1 of 2 captures" in accounts.inbox(who("ann"))[0]["text"]
+    assert accounts.request(r)["status"] == "partial" and "1 of 2 captures" in accounts.inbox(who("ann"))[0]["text"]   # some done, some not
+    assert "ended partly" in accounts.inbox(who("ann"))[0]["text"]
     assert runs.with_progress(accounts.requests(who("ann")))[0]["progress"] == {"venice_2025-03-04T10-38-05Z": "done", "oslo_2025-03-05T10-38-05Z": "failed"}
     request, before = accounts.claim_start(who("boss"), r, "queue")      # it can be tried again
-    assert before == "failed"
+    assert before == "partial"
     runs.start(request, "queue")
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", record="done")
     (root / f"requests/{r}/state").write_text("done\n")
@@ -335,3 +336,17 @@ def test_paused_between_captures_is_queued_again(made):
     runs.follow()
     assert accounts.request(r)["status"] == "queued"
     assert any("paused between captures" in m["text"] for m in accounts.inbox(who("ann")))
+
+
+def test_none_processed_is_failed_not_partial(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", l1c="failed")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
+    (root / f"requests/{r}/state").write_text("failed\n")
+    runs.follow()
+    assert accounts.request(r)["status"] == "failed"
+    assert "partial" in accounts.FINISHED and "partial" in __import__("portal.web.accounts", fromlist=["STATUSES"]).STATUSES

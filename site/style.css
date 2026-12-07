@@ -1041,3 +1041,5 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .reqgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1.2rem; align-items:start; } .reqgrid table { width:100%; } .reqgrid td:first-child { white-space:nowrap; vertical-align:top; width:1%; padding-right:1rem; } .reqgrid td { white-space:normal; overflow-wrap:anywhere; } .reqprog .runhead { margin:0 0 .3rem; } .reqprog > p:last-child { margin:.3rem 0 .4rem; }
 @media (max-width:900px) { .reqgrid { grid-template-columns:minmax(0,1fr); } }
 @media (max-width:900px) { .qpage #qtabs { display:flex; flex-wrap:wrap; width:100%; } .qpage #qtabs button { flex:1 1 auto; } }
+.procbar #prand.on { border-color:var(--accent); color:var(--accent); }
+.badge.st-partial { background:#b5651d; }

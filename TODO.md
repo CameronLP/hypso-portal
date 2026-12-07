@@ -427,6 +427,51 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
   `~/HYPSO/portal/worker.json`) that mails the admins, once per outage and once when it is back, through the same mail settings
   (`HYPSO_MAIL_CONFIG`, `portal.common.mail`). Its own topic ("Portal down") under Account, Settings, for admins.
 
+### Processing, queue and permissions (the user, 2026-12-07)
+
+The user's list of 2026-12-07, in three phases. Decisions: jobs stay bundles (one job per dataset or request, not one per
+capture); old requests are hidden or deleted; hypso2_random stays out of the queue for now (in `queue/cleared/`, about 640
+of 1000 done); fewer checkboxes for permissions; one queue page whose actions depend on the permissions, with Management
+keeping only a link.
+
+- [x] 122. **Phase 1, done 2026-12-07** (b37bc26 and before):
+  - One Processing queue page (`#/queue`). With the permission queue: the controls (pause, stop, resume, move, take out,
+    running job included), who asked for each job and who queued it and when (`requests/N/started_by`), its captures and
+    setup, a download of its files (credentials-looking lines left out), done and taken-out jobs with Clear, and the
+    datasets' runs (moved from Management, Status). With request or processing permissions only: the order of the waiting
+    jobs, one's own in full and taking one's own waiting request out, others' as "a request of another person".
+  - Finished requests hidden (not deleted) from My requests per person and from Processing requests per approver, with
+    Show hidden; "Remove" there is now "Delete" with a clearer warning.
+  - Permissions as grouped chips (Data, Processing, Approving, Datasets and front page, Running the portal; admin first)
+    with Save permissions and Undo; confirmation before adding admin or start_processing.
+  - Processing setups page with its own permission setups; Saved in green; reload offer when the site changes; the stop
+    and take-out of a running job (needed a worker restart).
+  - Not known for requests queued before 2026-12-07 who queued them: the approver is shown instead.
+- [ ] 123. **Phase 1, rest:**
+  - Colours site-wide: red only for warnings and errors, green for good news and information (for example `fail(x.told)`
+    shows information as an error).
+  - Clearer inbox messages about the queue (the texts of `tell_requests` in `portal/web/serve.py`).
+  - Descriptions in the rescan dropdown.
+  - Capture processing page: the buttons at the top right the same size.
+  - Find out what the green bar in My requests is (probably a progress meter) and label it.
+- [ ] 124. **Phase 2, permissions for processing:**
+  - The split: request (a request that needs approval), process (approved at once, queued), process_now (approved at once,
+    runs next; takes in urgent), queue (manages the whole queue), choose_setup (otherwise the default setup), setups,
+    reprocess, approve_processing.
+  - A default setup chosen in Management, used when the person may not choose one.
+  - Without the permissions, no processing or queue buttons and menus; processed captures without reprocess offer no
+    reprocessing.
+  - Moving the live accounts to the new permissions: show the user the mapping from the old ones first.
+- [ ] 125. **Phase 3, following and linking the runs:**
+  - Logs of running processing: each person their own (`~/HYPSO/requests/N/run.log`), who holds queue all of them.
+  - Pause after the current capture (a stop between captures): needs hypso-workflow and the run scripts, changed only
+    while the queue is idle.
+  - On a request, the option to also make the portal's analysis pages for the newly processed captures.
+  - Requests linked to the captures they processed, in a table (from the request to its captures and back).
+- [ ] 126. **Docs:** the hypso-architecture pages and SVGs for the one queue page, the setups page and the permissions.
+- [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
+  (check the quota: the last build was 6.5 GB).
+
 ## Public repository
 
 - Branch `l1c-levels` pushed 2026-12-01; `main` unchanged.

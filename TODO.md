@@ -497,6 +497,20 @@ keeping only a link.
 - [x] 126. **Docs** (done 2026-12-07): the hypso-architecture pages and SVGs for the queue page, setups, the permissions and pause after capture; a new sequence diagram of a processing request (06-portal, first picture).
 - [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
   (check the quota: the last build was 6.5 GB).
+  - Found 2026-12-07: `~/demo_build/hypso-viewer` is the complete 2026-12-06 build (1011 captures, 805 analysis pages,
+    6.5 GB); inside it, `hypso-viewer/hypso-viewer` (5.9 GB) is the morning's rebuild, unusable. `mv hypso-viewer.new
+    hypso-viewer` ran while `hypso-viewer` still existed, so the folder went inside it instead of replacing it, and the
+    build still writing to `.new` crashed (FileNotFoundError in `portal/build/webp.py`). No catalog in it.
+  - Running since 2026-12-07 afternoon: a fresh build, log `~/demo_build/viewer-20261207b-build.log`:
+    `nice -n 10 python3 -m portal.demo ~/demo_build/hypso-viewer.new --view-only --name hypso-viewer --analysis 999
+    --accounts ~/HYPSO/portal/accounts.sqlite --moved-from hypso-portal-view` (the ac env's python3).
+  - When it has ended without a traceback: swap in two steps, never `mv .new` onto an existing folder:
+    `mv hypso-viewer hypso-viewer.old && mv hypso-viewer.new hypso-viewer`; delete `hypso-viewer.old` (about 13 GB) only
+    after asking the user.
+  - Upload (the user runs it, with their NTNU login; `--delete-before` frees the old files first, for the quota):
+    `rsync -a --delete-before --info=progress2 ~/demo_build/hypso-viewer/ <user>@<NTNU login server>:/web/folk/<user>/hypso-viewer/`,
+    and, if the old name was ever uploaded, `rsync -a --delete-before ~/demo_build/hypso-portal-view-redirect/
+    <user>@<NTNU login server>:/web/folk/<user>/hypso-portal-view/` (replaces the old copy with a page that sends visitors on).
 
 - [ ] 128. **Refactor `site/app.js`** (the user, 2026-12-07): one file of about 5,500 lines. Split it into ES modules
   loaded by the browser as they are (no build step, the site is served as files): the base (state, `api`, `esc`, tables,

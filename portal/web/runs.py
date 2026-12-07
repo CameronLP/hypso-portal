@@ -163,10 +163,54 @@ class Runs:
                 job.unlink(missing_ok=True)
             (self.folder(request) / "state").write_text("cancelled\n")
 
+    def _current_job(self) -> str:
+        """The job file queue.sh is at now: never renamed (queue.sh would take it as cleared and start it again)."""
+        try:
+            return (self.root / "queue" / ".current").read_text().strip()
+        except OSError:
+            return ""
+
+    JOB_PREFIX = re.compile(r"((?:[019]_)?\d{8}T\d{6}_)(.+\.job)")
+
+    def queue_move(self, job: str, where: str) -> list[str]:
+        """A waiting job one place up or down, or next (first of the waiting ones). The queue takes jobs by name, so the
+        job and those it passes swap their name's start (priority and time); the running job is never touched. The new order."""
+        if where not in ("up", "down", "next", "last"):
+            raise AccountError("move: up, down, next or last")
+        q = self.root / "queue"
+        with self.lock:
+            current = self._current_job()
+            waiting = [p.name for p in sorted(q.glob("*.job")) if p.name != current]
+            if job not in waiting:
+                raise AccountError("no such waiting job (the running one cannot be moved)")
+            parts = [self.JOB_PREFIX.fullmatch(n) for n in waiting]
+            if not all(parts):
+                raise AccountError("a job in the queue has a name this cannot move")
+            heads, tails = [m[1] for m in parts], [m[2] for m in parts]
+            i = waiting.index(job)
+            order = list(range(len(waiting)))
+            j = {"up": max(i - 1, 0), "down": min(i + 1, len(order) - 1), "next": 0, "last": len(order) - 1}[where]
+            order.insert(j, order.pop(i))
+            new = [heads[k] + tails[order[k]] for k in range(len(order))]         # the k-th place keeps its name start
+            if len(set(new)) != len(new):
+                raise AccountError("two jobs would get the same name")
+            moves = [(waiting[order[k]], new[k]) for k in range(len(order)) if waiting[order[k]] != new[k]]
+            try:
+                for old, _ in moves:                                             # out of the queue's sight first (not *.job)
+                    (q / old).rename(q / (old + ".moving"))
+            finally:
+                for old, name in moves:
+                    if (q / (old + ".moving")).exists():
+                        (q / (old + ".moving")).rename(q / name)
+            return new
+
     def set_priority(self, request: int, priority: str) -> None:
         """Its job moved in the queue (renamed: the queue goes by name), while it waits."""
         with self.lock:
+            current = self._current_job()
             for job in (self.root / "queue").glob(f"*_request-{int(request)}.job"):
+                if job.name == current:                  # running: renaming it would make queue.sh run it again
+                    continue
                 bare = job.name.split("_", 1)[1] if job.name[:2] in {v for v in PRIORITY_PREFIX.values() if v} else job.name
                 new = job.with_name(PRIORITY_PREFIX.get(priority, "") + bare)
                 if new != job:

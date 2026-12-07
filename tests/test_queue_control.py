@@ -115,3 +115,24 @@ def test_who_holds_the_permission(made, tmp_path):
     assert sorted(a["action"] for a in accounts.audit() if a["action"].startswith("queue")) == ["queue pause", "queue resume"]
     assert "queue" in accounts.permissions("ann")
     s.shutdown()
+
+
+def test_move_waiting_jobs_never_the_running_one(made):
+    runs, root = made
+    q = root / "queue"
+    for name in ("20261206T100000_2_a.job", "1_20261206T110000_3_request-4.job", "20261207T090000_4_b.job"):
+        (q / name).write_text(name + "\n0\n\n")
+    (q / ".current").write_text("1_20261206T110000_3_request-4.job\n")      # running: stays as it is
+    names = lambda: sorted(p.name for p in q.glob("*.job"))                    # noqa: E731
+    runs.queue_move("20261207T090000_4_b.job", "next")
+    assert names()[0] == "1_20261206T110000_3_request-4.job"                  # the running one untouched
+    waiting = [n for n in names() if n != "1_20261206T110000_3_request-4.job"]
+    assert [n.split("_", 2)[2] for n in waiting] == ["b.job", "hypso2_random.job", "a.job"]
+    runs.queue_move(waiting[0], "down")
+    waiting = [n for n in names() if n != "1_20261206T110000_3_request-4.job"]
+    assert [n.split("_", 2)[2] for n in waiting] == ["hypso2_random.job", "b.job", "a.job"]
+    assert not list(q.glob("*.moving")) and len(names()) == 4
+    with pytest.raises(AccountError, match="running one"):
+        runs.queue_move("1_20261206T110000_3_request-4.job", "down")
+    runs.set_priority(4, "urgent")                                            # the running request is not renamed
+    assert "1_20261206T110000_3_request-4.job" in names()

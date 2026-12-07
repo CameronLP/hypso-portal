@@ -47,6 +47,15 @@ from portal.web.runs import Runs
 from portal.web.setup import check_priority
 
 SITE = config.CODE / "site"
+
+
+def site_version() -> str:
+    """When the page's own files last changed: an open page that sees another value offers to reload (a single page never
+    loads its script and styles again by itself)."""
+    try:
+        return str(max(int((SITE / f).stat().st_mtime) for f in ("index.html", "app.js", "style.css", "theme.js")))
+    except OSError:
+        return ""
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
 OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/
@@ -149,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
                             "required": self.require_login, "needs_email": self.accounts.needs_email(user), "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited(),
-                            "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent(), "banner": self.accounts.banner()}, body)
+                            "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent(), "banner": self.accounts.banner(), "site": site_version()}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -535,6 +544,11 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "queue":                                   # hypso-prod's queue: pause, stop, resume, clear a job
                 if "queue" not in user["permissions"]:
                     raise AccountError("managing the queue needs the permission queue")
+                if word("action") == "move":                          # a waiting job up, down, next or last (renamed here)
+                    order = self.runs.queue_move(word("job"), word("where"))
+                    a.note(user["name"], "queue move", f"{word('job')} {word('where')}")
+                    self.send_json({"ok": True, "order": order}, True)
+                    return
                 self.runs.queue_control(word("action"), data.get("job"))
                 a.note(user["name"], "queue " + word("action"), str(data.get("job") or ""))
                 told = {"pause": "the processing queue was paused: what runs now finishes, what waits starts when the queue is resumed",

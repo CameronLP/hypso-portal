@@ -433,3 +433,17 @@ def test_forced_password_resets(accounts):
         a.manage(boss, "force_reset", {"scope": "account", "name": "boss"})
     with pytest.raises(AccountError, match="scope"):
         a.manage(boss, "force_reset", {"scope": "everyone"})
+
+
+def test_sent_mail_keeps_no_links_and_masks_old_addresses(accounts):
+    a = accounts
+    ann = member(a)
+    a.set_settings(ann, {"email": "ann@example.org", "email_notices": True})
+    (m,) = queued(a, "verify")
+    a.mail_done(m["id"], "sent")
+    (m,) = queued(a, "verify")
+    assert m["body"] == "" and m["address"] == "ann@example.org"      # the one-time link is gone once sent
+    a.clock.now += (acc.MAIL_ADDRESS_DAYS + 1) * 86400
+    a.purge()
+    (m,) = queued(a, "verify")
+    assert m["address"] == "a…@example.org" and acc.masked("") == ""

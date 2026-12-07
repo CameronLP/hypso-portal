@@ -126,6 +126,13 @@ COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT '
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 # E-mail (sent by the worker, portal.common.mail): at most so many a day in all and an hour to one address; kept for days; tries
 MAIL_DAY, MAIL_ADDRESS_HOUR, MAIL_KEEP_DAYS, MAIL_TRIES = 300, 5, 90, 5
+MAIL_ADDRESS_DAYS = 30                      # after this the log of sent mail keeps only a masked address (a…@domain)
+
+
+def masked(address: str) -> str:
+    """a…@example.org: enough to recognize the domain in logs, not to write to it."""
+    local, at, domain = (address or "").partition("@")
+    return f"{local[:1]}…@{domain}" if at else ""
 TOKEN_MINUTES = {"verify": 48 * 60, "reset": 120, "signin": 30}            # how long a mailed one-time link works
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 # what notices are about, for choosing which come by e-mail too (the Inbox has them all): (key, label, who may choose it)
@@ -320,6 +327,9 @@ class Accounts:
             db.execute("DELETE FROM download_keys WHERE expires < ?", (self.clock(),))
             db.execute("DELETE FROM tokens WHERE expires < ?", (self.clock(),))
             db.execute("DELETE FROM mails WHERE time < ? AND state != 'waiting'", (self.clock() - MAIL_KEEP_DAYS * 86400,))
+            old = self.clock() - MAIL_ADDRESS_DAYS * 86400                  # older log entries: the address masked
+            for r in db.execute("SELECT id, address FROM mails WHERE time < ? AND state != 'waiting' AND address NOT LIKE '%…@%'", (old,)).fetchall():
+                db.execute("UPDATE mails SET address = ? WHERE id = ?", (masked(r["address"]), r["id"]))
 
     def prune(self, kind: str, days: int) -> int:
         """Delete now what people ("user") or admins ("admin") did more than so many days ago; how many."""
@@ -424,7 +434,7 @@ class Accounts:
                 if not self._mail(db, address, "test", "HYPSO Data Portal: test", self._letter(
                         f"This is a test message from the HYPSO Data Portal, sent by {admin['name']} from Management. Mail works."), admin["id"]):
                     raise AccountError("not sent: over the mail limits (300 a day, 5 an hour to one address)")
-            self.note(admin["name"], "test mail", address)
+            self.note(admin["name"], "test mail", masked(address))
             out["mailed"] = address
             return out
         if action == "runs_clear":                                     # Management, Status: dataset runs out of the list until a new run (the files stay)
@@ -1251,6 +1261,8 @@ class Accounts:
     def mail_done(self, mail_id: int, state: str, error: str = "") -> None:
         with self._db() as db:
             db.execute("UPDATE mails SET state = ?, tries = tries + 1, done = ?, error = ? WHERE id = ?", (state, self.clock(), error[:300], mail_id))
+            if state != "waiting":                                           # sent or given up: the text (with its one-time links) is not kept
+                db.execute("UPDATE mails SET body = '' WHERE id = ?", (mail_id,))
 
     def mails(self, n: int = 100) -> list[dict]:
         """The newest, for admins: without their text (it holds links)."""

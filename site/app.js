@@ -2968,9 +2968,16 @@ async function inboxPage() {
   page.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { api("inbox/read", { id: +b.dataset.open }).then(whoAmI).catch(() => {}); });
   if (can) $("#notices").onchange = async e => { let ok = e.target.checked; if (ok) ok = (await Notification.requestPermission()) === "granted"; if (e.target.checked && !ok) $(".problem").textContent = "The browser does not allow notices for this site."; e.target.checked = ok; try { localStorage.setItem("hypso.notices", JSON.stringify(ok)); } catch { /* */ } };
 }
+// the page's own files changed on the server since this page was loaded: offer to reload (also checked every 5 minutes)
+let siteLoaded = null;
+const siteCheck = me => { const v = me?.site; if (!v) return; if (siteLoaded === null) { siteLoaded = v; return; } if (v === siteLoaded || $("#siteupdate")) return;
+  const bar = document.createElement("div"); bar.id = "siteupdate"; bar.setAttribute("role", "status"); bar.innerHTML = `The portal was updated. <button type="button" class="small primary">Reload</button>`; $("button", bar).onclick = () => location.reload(); document.body.prepend(bar); };
+const siteRecheck = () => { if (document.visibilityState === "visible") api("me").then(siteCheck).catch(() => {}); };
+setInterval(siteRecheck, 5 * 60 * 1000); document.addEventListener("visibilitychange", siteRecheck);
 async function whoAmI() {
   const before = state.user?.name;
   const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.emailSignin = me?.email_signin || []; state.mail = !!me?.mail; state.scripts = me ? !!me.scripts : true; state.metered = !!me?.metered; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
+  siteCheck(me);
   { let bar = $("#sitebanner"); if (me?.banner) { if (!bar) { bar = document.createElement("div"); bar.id = "sitebanner"; bar.setAttribute("role", "note"); const h = document.querySelector("body > header"); if (h) h.after(bar); else page.before(bar); } bar.textContent = me.banner; } else bar?.remove(); }
   { let bar = $("#needmail"); if (me?.needs_email) { if (!bar) { bar = document.createElement("div"); bar.id = "needmail"; bar.setAttribute("role", "status"); page.before(bar); } bar.innerHTML = `Your account needs an e-mail address: every account except an admin's is linked to one. <a href="#/account/settings">Add it in Account, Settings</a>`; } else bar?.remove(); }
   document.body.classList.toggle("is-admin", state.user?.role === "admin"); document.body.classList.toggle("view-only", viewOnly); if (viewOnly) { const b = $(".brand"); if (b) b.textContent = SITE; } const a = $("#account"); a.hidden = !me || viewOnly; a.textContent = state.user ? state.user.name : "Sign in"; userMenu();
@@ -4691,10 +4698,11 @@ function wireQueue(el, s, redraw, key) {
   const cur = j => s.queue_running && j.file === s.queue_current;
   const jobs = (s.jobs || []).map((j, i) => ({ ...j, id: i + 1, status: cur(j) ? "running" : "waiting" })), slot = k => $(`[data-qs=${k}]`, el);
   requestTable(slot("wait"), jobs, { title: "Waiting jobs", key: key + "-qwait", kinds: false, sort: "id", csv: "hypso_queue", find: "Find a job", badges: { waiting: "st-waiting", running: "st-running" }, filters: [["priority", "Priority", r => r.priority]],
-    head: `<p class="mute small">In the order they are taken: Urgent and High first, then by the time they were added. Click a job for its details.</p>`,
+    head: `<p class="mute small">In the order they are taken: Urgent and High first, then by the time they were added. Click a waiting job to move it (Next, Up, Down, Last; it takes the priority of the place it moves to) or take it out. The running job stays where it is; to run another first, Stop now, move it to Next, then Resume.</p>`,
     columns: [["id", "#", r => r.id], ["dataset", "Dataset", r => r.dataset], ["status", "State", r => r.status], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added], ["limit", "Captures this job", r => r.limit || "all"], ["listed", "Captures listed", r => r.captures ?? ""], ["pace", "Pace", r => r.pace || ""], ["file", "Job file", r => r.file]],
-    detail: jobMore, actions: j => cur(j) ? "" : `<div class="row formbtns"><button type="button" class="small danger" data-qclear title="Take it out of the queue (kept in queue/cleared/)">Take out of the queue</button></div>`,
-    wire: (t, j) => { const b = $("[data-qclear]", t); if (b) b.onclick = () => { if (!confirm(`Take ${j.file} out of the queue?\n\nIt is kept in queue/cleared/.`)) return; go({ action: "clear", job: j.file }, b); }; } });
+    detail: jobMore, actions: j => cur(j) ? "" : `<div class="row formbtns"><span class="mute small">Move:</span><button type="button" class="small" data-qmove="next" title="Next after the running job">Next</button><button type="button" class="small" data-qmove="up" title="One place earlier">▲ Up</button><button type="button" class="small" data-qmove="down" title="One place later">▼ Down</button><button type="button" class="small" data-qmove="last" title="After all others">Last</button><button type="button" class="small danger" data-qclear title="Take it out of the queue (kept in queue/cleared/)">Take out of the queue</button></div>`,
+    wire: (t, j) => { const b = $("[data-qclear]", t); if (b) b.onclick = () => { if (!confirm(`Take ${j.file} out of the queue?\n\nIt is kept in queue/cleared/.`)) return; go({ action: "clear", job: j.file }, b); };
+      t.querySelectorAll("[data-qmove]").forEach(m => m.onclick = async () => { m.disabled = true; try { await api("queue", { action: "move", job: j.file, where: m.dataset.qmove }); redraw(); } catch (e) { m.disabled = false; fail(e.message); } }); } });
   const past = (k, list, title, when) => requestTable(slot(k), list.map((j, i) => ({ ...j, id: i + 1, status: undefined })), { title, key: key + "-q" + k, kinds: false, status: false, sort: "ended", down: true, csv: "hypso_queue_" + k, find: "Find a job",
     columns: [["dataset", "Dataset", r => r.dataset], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added], ["ended", when, r => r.changed ? localStamp(r.changed) : ""], ["limit", "Captures", r => r.limit || "all"], ["file", "Job file", r => r.file]],
     detail: j => table([["Dataset", j.dataset], ["Priority", j.priority], ["Added", j.added], [when, j.changed ? localStamp(j.changed) : ""], ["Captures", j.limit ? `the first ${j.limit} not done` : "all not done"], ["Pace", j.pace || "as fast as possible"], ["Job file", j.file]]) });
@@ -4923,7 +4931,7 @@ async function account(tab = "profile") {
   page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${p.full_name ? `${esc(u.name)}, ` : ""}${esc(kindOf(u))}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Manage the portal</a>` : ""}</div>
     <nav class="tabs" aria-label="Your account">${tabs.map(([k, t]) => `<a href="#/account/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><div id="acc"></div></div>`;
   document.title = `${tabs.find(t => t[0] === tab)[1]} - ${SITE}`;
-  const el = $("#acc"), said = (f, text) => { $(".problem", f).textContent = text; };
+  const el = $("#acc"), said = (f, text) => { const p = $(".problem", f); if (!p) return; p.textContent = ""; let ok = $(".saidok", f); if (!ok) { ok = document.createElement("p"); ok.className = "saidok"; ok.setAttribute("role", "status"); p.after(ok); } ok.textContent = text; };
   if (tab === "usage") {
     await usageTab(el);
   } else if (tab === "profile") {

@@ -264,15 +264,19 @@ const wireHide = (t, r, staff, after) => { const h = $("[data-hide]", t), u = $(
 const wireHideBar = (el, list, staff, after, toggle) => { const col = staff ? "hidden_staff" : "hidden_own", d = $("[data-hidedone]", el), s = $("[data-showhidden]", el);
   if (d) d.onclick = async () => { const ids = list.filter(r => REQ_FINISHED.includes(r.status) && !r[col]).map(r => r.id); if (!confirm(`Remove ${ids.length} finished requests from this list?\n\nNothing is deleted; "Show removed" brings them back.`)) return; await api("requests/hide", { ids, staff }); after(); };
   if (s) s.onclick = toggle; };
+/* a request to open when its list is drawn (a capture page links the requests it was in): opened, scrolled to, then forgotten */
+let reqOpen = null;
+const showReqOpen = el => { if (!reqOpen) return; const t = el.querySelector(`tr.reqrow[data-r="${reqOpen}"]`); reqOpen = null; if (t) { t.scrollIntoView({ block: "center" }); t.focus({ preventScroll: true }); } };
 async function myRequests(el) {                 // my requests (processing and targets), under the basket: what was sent from it, and its answers
   if (!el || !state.user) return; const all = await api("requests").catch(() => []); if (!document.body.contains(el)) return;
   const again = () => myRequests(el), hiddenN = all.filter(r => r.hidden_own).length, requests = myReqShowHidden ? all : all.filter(r => !r.hidden_own);
   el.innerHTML = `<div class="reqs"></div>`; const waiting = requests.filter(r => r.status === "new").length;
   if ($("#rcount")) $("#rcount").textContent = requests.length ? `${requests.length}${waiting ? `, ${waiting} waiting for an answer` : ""}` : "none";
-  requestTable($(".reqs", el), requests, { title: "My requests", key: "own", own: true, opened: requests.filter(r => r.unseen).map(r => r.id),
+  requestTable($(".reqs", el), requests, { title: "My requests", key: "own", own: true, opened: [...requests.filter(r => r.unseen).map(r => r.id), ...(reqOpen ? [reqOpen] : [])],
     head: hideBar(requests, hiddenN, myReqShowHidden, "hidden_own"),
     actions: r => { const more = editButton(r) + (r.status === "new" ? `<button type="button" data-withdraw="${r.id}">Withdraw</button>` : "") + hideButton(r, "hidden_own"); return r.direct ? startActions(r, more) : more ? `<div class="row startrow">${more}</div>` : ""; }, wire: (t, r) => { if (r.direct) wireStart(t, r, again); const b = $("[data-withdraw]", t); if (b) b.onclick = async () => { await api("requests/withdraw", { id: +b.dataset.withdraw }); again(); }; wireHide(t, r, false, again); } });
   wireHideBar(el, requests, false, again, () => { myReqShowHidden = !myReqShowHidden; again(); });
+  showReqOpen(el);
   if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
   const f = $("details.reqs", el); if (f) f.open = true;
   if (location.hash.endsWith("?requests")) { const d = el.closest("details"); if (d) d.open = true; (d || el).scrollIntoView(); }
@@ -320,7 +324,7 @@ function showBasket() {
       ${state.scripts ? `<div class="precopy"><pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre><button type="button" class="small" id="copycmd" ${chosen.length ? "" : "disabled"} title="Copy the whole script, with its download key">Copy</button></div>` : ""}</section>` : ""}
     ${todo.length ? `<section class="card basketpart"><div class="boxhead"><h2>Process ${todo.length} capture${todo.length === 1 ? "" : "s"}</h2></div>
       <p class="mute small">${est.process}</p>${setupChoice(procChoice.choice, procChoice.priority)}${todo.some(c => c.satellite === "HYPSO-1") ? `<p class="mute small">HYPSO-1: atmospheric correction is not developed yet; it may only give Level 1.</p>` : ""}
-      <div class="fieldgrid"><label class="wide">What it is for, and anything special${direct ? " (needed for a request)" : ""}<textarea id="breason" rows="3" maxlength="2000">${esc(reason)}</textarea></label></div><label class="check" title="After the processing, the portal's analysis pages of the captures it processed, made one request at a time when the machine has room; the Inbox tells you"><input type="checkbox" id="bpages"> Also make the analysis pages of these captures afterwards</label><p class="problem" id="processbad" role="alert"></p>
+      <div class="fieldgrid"><label class="wide">What it is for, and anything special${direct ? " (needed for a request)" : ""}<textarea id="breason" rows="3" maxlength="2000">${esc(reason)}</textarea></label></div><label class="check" title="After the processing, the portal's analysis pages of the captures it processed, made one request at a time when the machine has room; the Inbox tells you"><input type="checkbox" id="bpages" checked> Also make the analysis pages of these captures afterwards</label><p class="problem" id="processbad" role="alert"></p>
       <div class="row formbtns">${direct ? `<button class="primary" data-run="queue">Process: queue</button>${mayNow() ? `<button data-run="now">Process now in the background</button>` : ""}<button data-run="request">Send as a request</button>` : `<button class="primary" data-run="request">Send request</button>`}</div></section>` : ""}</div></div>` : `<p class="mute">Nothing in it yet. Choose captures in Explore (Add to basket), or open a saved order below.</p>`;
   const bc = $("#bcount"); if (bc) bc.textContent = caps.length ? `${caps.length} capture${caps.length === 1 ? "" : "s"}: ${done.length} to download, ${todo.length} to process` : "none";
   if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); okText(note, "Saved under Datasets."); } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); okText(note, "Saved."); savedOrders(); } } catch (err) { note.classList.remove("ok"); note.textContent = err.message; } };
@@ -2640,12 +2644,12 @@ async function capturePage(name, dataset, tab = "overview") {
   const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
   if (location.hash !== at) return;
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
-  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><button type="button" class="drawerbtn" data-drawer aria-expanded="false" title="The parts of this capture">☰ Parts</button><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<p class="hidnote small" data-hidnote="${esc(c.name)}" ${hideOf(c.name) ? "" : "hidden"}>${hideNote(c)}</p></div><div class="row"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label>${favButton(c)}${rateMenu(c)}${hideMenu(c)}<a class="button" href="#/captures?${new URLSearchParams({ at: c.name })}" title="Where it is on the map, among the other captures">Show in Explore</a>${elsewhereMenu(c)}${datasetMenu([c.name])}${orderButton(c)}</div></div></div>
+  page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><button type="button" class="drawerbtn" data-drawer aria-expanded="false" title="The parts of this capture">☰ Parts</button><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<p class="hidnote small" data-hidnote="${esc(c.name)}" ${hideOf(c.name) ? "" : "hidden"}>${hideNote(c)}</p><p class="capreqs small" id="capreqs" data-cap="${esc(c.name)}" hidden></p></div><div class="row"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label>${favButton(c)}${rateMenu(c)}${hideMenu(c)}<a class="button" href="#/captures?${new URLSearchParams({ at: c.name })}" title="Where it is on the map, among the other captures">Show in Explore</a>${elsewhereMenu(c)}${datasetMenu([c.name])}${orderButton(c)}</div></div></div>
     <nav class="side" aria-label="Parts of this capture"><a class="backto" href="${esc(state.lastExplore || (dataset ? "#/datasets/" + encodeURIComponent(dataset) : "#/captures"))}">‹ ${state.lastExplore ? "Back to the captures" : dataset ? esc(state.datasets.find(d => d.name === dataset)?.title || dataset) : "All captures"}</a>${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
   document.title = `${title(c)} - ${c.name}`;
   $("#same").onchange = e => { try { localStorage.setItem("hypso.sameTarget", JSON.stringify(e.target.checked)); } catch { /* */ } route(); };
-  wirePanel($(".capture-head"), c); wireSetMenu($(".capture-head"), [c.name]);
+  wirePanel($(".capture-head"), c); wireSetMenu($(".capture-head"), [c.name]); captureRequests(c.name);
   const el = $("#tab"), sec = id => made && made.sections.find(x => x.id === id);
   if (now.id === "overview") return overview(el, c, dataset, made, from, base(c));
   if (now.id === "cite") { el.innerHTML = `<div class="info">${captureCite(c, dataset)}</div>`; return wireCopy(el); }
@@ -2654,6 +2658,14 @@ async function capturePage(name, dataset, tab = "overview") {
   const method = made && made.sections.find(x => new RegExp(`^${x.id}_(indices|comparison)$`).test(now.id));
   if (method) return showSection(el, { figures: method.figures.filter(f => `${method.id}_${figureProduct(f, method.id)}` === now.id) }, from);
   productPage(el, c, dataset, now, files, sec, from);
+}
+/* under a capture's name, for who is signed in: the processing requests it was in (one's own; all of them for who approves,
+   starts or queues processing), each linked to the list that opens it */
+async function captureRequests(name) {
+  if (!state.user) return; let d; try { d = await api(`requests/of/${encodeURIComponent(name)}`); } catch { return; }
+  const p = $("#capreqs"); if (!p || p.dataset.cap !== name || !d.requests.length) return;   /* another capture's page by now */
+  p.innerHTML = `Processing requests with this capture: ${d.requests.map(r => `<a href="${r.own ? "#/basket?requests" : "#/account/answer"}" data-openreq="${r.id}" title="${esc(r.methods.map(m => METHODS[m] || m).join(", "))}">request ${r.id}</a> <span class="mute">(${esc(r.status)}${r.own ? ", yours" : r.user ? `, ${esc(r.user)}` : ""})</span>`).join(", ")}`;
+  p.hidden = false; p.onclick = e => { const a = e.target.closest("[data-openreq]"); if (a) reqOpen = +a.dataset.openreq; };
 }
 let lastPage = {};                           // the page.json in use: going from part to part reads it once
 async function pageOf(from) {
@@ -3306,7 +3318,7 @@ async function requestProcessing(first, edit) {
     <div class="procorder"><div class="procbar"><button type="button" id="back">‹ Back to the selection</button><h1>Order processing <span class="mute" id="nchosen"></span></h1></div>
       <div class="ordergrid"><section class="card"><div class="row"><h2>Chosen captures</h2><span class="grow"></span><button type="button" id="none2" class="small">Remove all</button></div><div class="proctable sheet short"><table><thead id="ohead"></thead><tbody id="chosen"></tbody></table></div></section>
       <form id="reqform" class="card"><h2>${direct ? "Setup, and process" : "Setup, and send"}</h2><div id="setupslot">${setupChoice(choiceOf(edit?.data), edit?.data.priority)}</div><p class="mute small" id="h1note"></p>
-    <label for="reason">What it is for, and anything special${direct ? " (needed for a request)" : ""}</label><textarea id="reason" name="reason" rows="4" maxlength="2000" ${direct ? "" : "required"}>${esc(edit?.data.reason)}</textarea><label class="check" id="notifyrow"><input type="checkbox" name="notify" value="1" ${edit && !edit.data.notify ? "" : "checked"}> E-mail me when the processing has ended, with links to the captures</label><p class="mute small" id="notifynote" hidden></p><label class="check" title="After the processing, the portal's analysis pages (maps, spectra, quick facts) of the captures it processed. They need much memory, so they are made one request at a time when the machine has room; the Inbox tells you when they are there."><input type="checkbox" name="pages" value="1" ${edit?.data.pages ? "checked" : ""}> Also make the analysis pages of these captures afterwards</label><p class="problem" role="alert"></p><div class="row formbtns">${direct ? `<button class="primary" value="queue">Process: queue</button>${mayNow() ? `<button value="now">Process now in the background</button>` : ""}<button value="request">Send as a request</button>` : `<button class="primary">${edit ? "Save changes" : "Send request"}</button>`}<a class="button" href="#/basket?requests">Cancel</a></div></form></div></div></div>`;
+    <label for="reason">What it is for, and anything special${direct ? " (needed for a request)" : ""}</label><textarea id="reason" name="reason" rows="4" maxlength="2000" ${direct ? "" : "required"}>${esc(edit?.data.reason)}</textarea><label class="check" id="notifyrow"><input type="checkbox" name="notify" value="1" ${edit && !edit.data.notify ? "" : "checked"}> E-mail me when the processing has ended, with links to the captures</label><p class="mute small" id="notifynote" hidden></p><label class="check" title="After the processing, the portal's analysis pages (maps, spectra, quick facts) of the captures it processed. They need much memory, so they are made one request at a time when the machine has room; the Inbox tells you when they are there."><input type="checkbox" name="pages" value="1" ${edit && !edit.data.pages ? "" : "checked"}> Also make the analysis pages of these captures afterwards</label><p class="problem" role="alert"></p><div class="row formbtns">${direct ? `<button class="primary" value="queue">Process: queue</button>${mayNow() ? `<button value="now">Process now in the background</button>` : ""}<button value="request">Send as a request</button>` : `<button class="primary">${edit ? "Save changes" : "Send request"}</button>`}<a class="button" href="#/basket?requests">Cancel</a></div></form></div></div></div>`;
   let srt = { k: "time", down: true }, room = 300, lastK = null;
   let quiet = false, viewHits = [], hits = [], pm = read("pickAs", "list"), fpath = [], folderHits = null, mapHits = null, pv = null, pvTimer = 0, unplaced = 0;
   const spot = c => { const k = serverPlaces?.[c.sat]?.[c.name]; if (k) return [k[1], k[0]]; const x = here(c); return x && x.lon != null ? [x.lon, x.lat] : null; };
@@ -4481,9 +4493,11 @@ function progressBlock(r) {
   const all = Object.entries(r.progress || {}); if (!all.length) return "";
   const n = k => all.filter(x => x[1] === k).length, share = k => 100 * n(k) / all.length;
   const sw = (k, t) => `<span class="runkey"><i class="part-${k}"></i>${t}</span>`;
-  return `<p class="small runhead"><b>Progress</b> of the captures of this request</p><div class="compo run" role="img" aria-label="${n("done")} of ${all.length} done"><i class="part-done" style="width:${share("done")}%"></i><i class="part-started" style="width:${share("started")}%"></i><i class="part-failed" style="width:${share("failed")}%"></i></div><p class="small">${n("done")} of ${all.length} done: ${sw("done", `done ${n("done")}`)}${sw("started", `being processed ${n("started")}`)}${n("failed") ? sw("failed", `a step failed ${n("failed")}`) : ""}${sw("waiting", `waiting ${all.length - n("done") - n("started") - n("failed")}`)}</p>
-    <details class="sub" ${all.length <= 12 && n("done") ? "open" : ""}><summary class="small">Its captures <span class="mute">(${all.length})</span></summary><div class="scroll"><table class="caplist small"><thead><tr><th>Capture</th><th>Processing</th><th>In the portal</th></tr></thead><tbody>${all.map(([c, k]) => { const x = state.byName.get(c); return `<tr><td>${esc(c)}</td><td><span class="badge st-${k === "failed" ? "rejected" : k === "started" ? "running" : k === "waiting" ? "new" : k}">${k === "started" ? "being processed" : k === "failed" ? "a step failed" : k}</span></td><td>${x ? `<a href="#/captures/${encodeURIComponent(c)}">Open the capture</a>` : `<span class="mute">${k === "done" ? "after the next catalog update" : "not yet"}</span>`}</td></tr>`; }).join("")}</tbody></table></div></details>`;
+  return `<div class="reqprog"><p class="small runhead"><b>Progress</b> ${n("done")} of ${all.length} done</p><div class="compo run" role="img" aria-label="${n("done")} of ${all.length} done"><i class="part-done" style="width:${share("done")}%"></i><i class="part-started" style="width:${share("started")}%"></i><i class="part-failed" style="width:${share("failed")}%"></i></div><p class="small">${sw("done", `done ${n("done")}`)}${sw("started", `being processed ${n("started")}`)}${n("failed") ? sw("failed", `a step failed ${n("failed")}`) : ""}${sw("waiting", `waiting ${all.length - n("done") - n("started") - n("failed")}`)}</p></div>`;
 }
+/* a request's captures with what became of each (its progress once it runs); the name links to the capture once it is in the catalog */
+const REQ_CAP_STATES = { done: ["done", "st-done"], started: ["being processed", "st-running"], failed: ["a step failed", "st-rejected"], waiting: ["waiting", "st-waiting"], asked: ["asked for", "st-new"], none: ["no record", "st-new"] };
+const requestCaptures = r => capFold((r.data.captures || []).map(c => { const n = String(c).split(" ")[0]; return [n, r.progress ? r.progress[n] || (REQ_FINISHED.includes(r.status) ? "none" : "waiting") : "asked"]; }), REQ_CAP_STATES);
 const STARTS = [["wait", "approve only, start later"], ["queue", "and queue it"], ["now", "and run it now in the background"]];
 const canStart = r => r.kind === "processing" && (r.direct && r.user === state.user?.name ? mayProcess() : state.user?.starts && (state.user.role === "admin" || state.user.approves.includes("processing")));
 /* who approves or starts processing: its place in the queue (Urgent needs the permission process_now), until it runs */
@@ -4502,7 +4516,7 @@ function wireStart(t, r, after) {
   const p = $("[data-priority]", t); if (p) p.onchange = () => go("requests/priority", { id: r.id, priority: p.value });
 }
 /* the log of a request's processing (run.log), read when opened; its person and who runs the queue or starts processing */
-const runLogFold = (id, status) => ["queued", "running", "done", "failed"].includes(status) ? `<details class="runlog" data-runlog="${id}"><summary class="small">Log of the processing</summary><div class="row small"><button type="button" class="small" data-logagain>Read again</button><span class="mute" data-logwhen></span></div><pre class="logtext">Reading...</pre></details>` : "";
+const runLogFold = (id, status) => ["queued", "running", "done", "failed"].includes(status) ? `<details class="sub runlog" data-runlog="${id}"><summary>Log of the processing</summary><div class="row small"><button type="button" class="small" data-logagain>Read again</button><span class="mute" data-logwhen></span></div><pre class="logtext">Reading...</pre></details>` : "";
 async function readRunLog(d) {
   const pre = $(".logtext", d), when = $("[data-logwhen]", d);
   try { const x = await api(`requests/${d.dataset.runlog}/log`); pre.textContent = x.log || "Nothing written yet: it starts when the queue reaches it."; pre.scrollTop = pre.scrollHeight; when.textContent = `read ${new Date().toTimeString().slice(0, 8)}${x.status === "running" ? "; it is running, read again for more" : ""}`; }
@@ -4510,7 +4524,13 @@ async function readRunLog(d) {
 }
 document.addEventListener("toggle", e => { const d = e.target; if (d instanceof HTMLDetailsElement && d.dataset.runlog && d.open) readRunLog(d); }, true);   /* toggle does not bubble: caught on the way down */
 document.addEventListener("click", e => { const b = e.target.closest?.("[data-logagain]"); if (b) readRunLog(b.closest("[data-runlog]")); });
-const requestDetail = r => `${progressBlock(r)}${personLine(r)}${r.kind === "processing" ? `<p><b>Captures</b> (capture list lines):</p><pre>${esc(r.data.captures.join("\n"))}</pre><p>Methods: ${esc(r.data.methods.map(m => METHODS[m]).join(", "))}; ${r.data.mask ? "masked" : "not masked"}. Setup: ${r.data.setup ? "its own" : r.data.profile ? `the profile ${esc(r.data.profile)}` : "standard"}. Priority: ${esc(r.data.priority || "normal")}.${r.data.notify ? " E-mail when it has ended." : ""}${r.data.pages ? " Analysis pages of the captures afterwards." : ""}</p>${r.data.setup ? `<details><summary class="small">Its setup (YAML)</summary><pre>${esc(r.data.setup)}</pre></details>` : ""}${runLogFold(r.id, r.status)}` : `<p>${esc(r.data.lat)}, ${esc(r.data.lon)}; cloud at most ${esc(r.data.cloud)}%</p>`}<p><b>Reason:</b> ${esc(r.data.reason)}</p>${r.edited_by ? `<p class="mute small">Changed by ${esc(r.edited_by)}, ${esc(ago(r.edited))}</p>` : ""}${r.status !== "new" || r.note ? `<p class="mute">${esc(r.status)}${r.decided_by ? ` by ${esc(r.decided_by)}` : ""}${r.note ? `: ${esc(r.note)}` : ""}</p>` : ""}`;
+/* a request opened in a list: on the left what was asked and what became of it, on the right (below on phones) its progress,
+   its captures and the log of its processing */
+const requestDetail = r => { const d = r.data, answer = r.status !== "new" || r.note ? `${r.status}${r.decided_by ? `; answered by ${r.decided_by}` : ""}${r.note ? `: ${r.note}` : ""}` : "";
+  const facts = r.kind === "processing" ? [["Methods", `${d.methods.map(m => METHODS[m]).join(", ")}; ${d.mask ? "masked" : "not masked"}`], ["Setup", d.setup ? "its own (below)" : d.profile ? `the profile ${d.profile}` : "standard"], ["Priority", d.priority || "normal"], ["Afterwards", [d.notify ? "an e-mail" : "", d.pages ? "the analysis pages of its captures" : ""].filter(Boolean).join(" and ") || "nothing more"]]
+    : [["Place", `${d.lat}, ${d.lon}`], ["Cloud", `at most ${d.cloud}%`]];
+  const left = `${personLine(r)}${table([...facts, ["Reason", d.reason || ""], ...(answer ? [["State", answer]] : []), ...(r.edited_by ? [["Changed", `by ${r.edited_by}, ${ago(r.edited)}`]] : [])])}${d.setup ? `<details class="sub"><summary>Its setup (YAML)</summary><pre class="logtail">${esc(d.setup)}</pre></details>` : ""}`;
+  return r.kind === "processing" ? `<div class="reqgrid"><div>${left}</div><div>${progressBlock(r)}${requestCaptures(r)}${runLogFold(r.id, r.status)}</div></div>` : left; };
 const requestHead = r => `<summary><span class="badge st-${esc(r.status)}">${esc(r.status)}</span> <b>${r.kind === "target" ? "Target" : "Processing"}</b> ${esc(requestText(r))} <span class="mute">${esc(r.user)}, ${esc(ago(r.created))}</span></summary>`;
 // Requests as a table: sorted by a click on a column, found by words, status and kind; a click on a row opens its details
 const REQUEST_COLUMNS = [["id", "No.", r => r.id], ["status", "Status", r => r.status], ["kind", "Kind", r => r.kind], ["what", "What", r => requestText(r)], ["user", "From", r => r.user], ["created", "Date", r => r.created], ["reason", "Reason", r => r.data.reason], ["by", "Answered by", r => r.decided_by], ["note", "Note", r => r.note]];
@@ -4701,24 +4721,6 @@ async function adminPage(tab = "overview", sub) {
   else await logTab(el, d.options, sub);
 }
 // Management, Status: the mail (settings from HYPSO_MAIL_CONFIG on the server), a test message, the newest mails and what became of them
-let admAllRuns = false;                         /* Processing queue: the cleared dataset runs shown too */
-/* the newest run of each dataset (run_dataset.sh's run.status), on the Processing queue page for who manages the queue */
-function runsTable(el, s, redraw) {
-  const cleared = s.runs_cleared || {}, runs = s.runs || [], shown = runs.filter(r => !(cleared[r.dataset] >= r.changed)), hidden = runs.length - shown.length, showAll = admAllRuns;
-  const clear = async (body) => { try { await api("queue", { action: "runs_clear", ...body }); redraw(); } catch (e) { fail(e.message); } };
-  const clearRuns = list => clear({ runs: Object.fromEntries(list.map(r => [r.dataset, r.changed])) });
-  const steps = r => r.steps.map(x => `<span class="stepchip ${x.rc == null ? "now" : x.rc ? "bad" : "ok"}" title="${esc(x.start)}${x.end ? " to " + esc(x.end) : ""}">${esc(x.step)}${x.rc ? ` <b>rc=${x.rc}</b>` : x.rc == null ? " …" : ""}</span>`).join(" ");
-  const rows = (showAll ? runs : shown).map((r, i) => ({ ...r, id: i + 1, status: r.state, gone: cleared[r.dataset] >= r.changed }));
-  requestTable(el, rows, { title: "Dataset runs", key: "queue-runs", kinds: false, sort: "dataset", csv: "hypso_dataset_runs", find: "Find a dataset run", badges: RUN_BADGES,
-    head: `<p class="mute small">The newest run of each dataset (hypso-prod run_dataset.sh logs). Clearing only takes a run out of this list until the dataset runs again; the files stay.${hidden ? ` ${hidden} cleared.` : ""}</p><div class="row formbtns"><button type="button" id="runsclear" ${shown.some(r => r.state !== "running") ? "" : "disabled"}>Clear all but running</button>${hidden ? `<button type="button" id="runsall">${showAll ? "Hide cleared" : `Show ${hidden} cleared`}</button><button type="button" id="runsback">Restore all</button>` : ""}</div>`,
-    columns: [["dataset", "Dataset", r => r.dataset + (r.gone ? " (cleared)" : "")], ["status", "State", r => r.status], ["started", "Started", r => r.started], ["ended", "Ended", r => r.ended || (r.state === "running" ? "" : localStamp(r.changed) + " (last line)")], ["host", "Host", r => r.host], ["steps", "Steps", r => r.steps.map(x => x.step + (x.rc == null ? " …" : x.rc ? ` rc=${x.rc}` : "")).join(", ")], ["runs", "Runs in log", r => r.runs]],
-    detail: r => `<p class="runs"><span class="steps">${steps(r)}</span></p><pre class="logtail">${esc(r.tail.join("\n"))}</pre>`,
-    actions: r => r.state === "running" ? "" : `<div class="row formbtns"><button type="button" class="small" data-runclear title="Out of this list until its next run">Clear this run</button></div>`,
-    wire: (t, r) => { const b = $("[data-runclear]", t); if (b) b.onclick = () => clearRuns([r]); } });
-  if ($("#runsclear", el)) $("#runsclear", el).onclick = () => clearRuns(shown.filter(r => r.state !== "running"));
-  if ($("#runsall", el)) $("#runsall", el).onclick = () => { admAllRuns = !showAll; redraw(); };
-  if ($("#runsback", el)) $("#runsback", el).onclick = () => clear({ restore: true });
-}
 function mailBox(el, m, act) {
   if (!m) return; const st = { sent: "st-done", saved: "st-waiting", waiting: "st-waiting", failed: "st-failed", dropped: "st-failed" }, recent = m.recent || [];
   const fold = (key, title, body, note = "") => `<details class="fold admfold" data-fold="${key}" ${read("fold." + key, true) ? "open" : ""}><summary><h2>${title}</h2>${note ? `<span class="mute">${note}</span>` : ""}</summary>${body}</details>`;
@@ -4733,35 +4735,71 @@ function mailBox(el, m, act) {
   wireFolds(el);
   onForm($("#mailtest", el), async f => { const r = await api("admin/mail_test", f); $("#mailtestsaid", el).textContent = `Queued for ${r.mailed}: ${m.on ? "sent within a few seconds" : "saved as a file (no mail server)"}.`; setTimeout(() => { if (document.body.contains($("#mailtest"))) adminPage("mail"); }, 8000); });
 }
-// hypso-prod's queue (queue.sh), in Management, Status and on the Processing queue page: its state and buttons (queueBox),
-// then one sheet of its jobs (QUEUE_LAYOUT, filled by wireQueue) with tabs (in the queue, done, taken out, all), and the
-// chosen job's details and buttons in a panel beside it
 const RUN_BADGES = { running: "st-running", finished: "st-done", "finished with errors": "st-failed", stopped: "st-waiting" };
 const MAIL_BADGES = { sent: "st-done", saved: "st-waiting", waiting: "st-waiting", failed: "st-failed", dropped: "st-failed" };
-const QUEUE_LAYOUT = `<div class="pair qtabs" id="qtabs" role="tablist"></div><div class="qlayout"><div class="admsheet" id="qsheet"></div><aside class="card qpanel" id="qpanel" aria-live="polite"></aside></div>`;
-/* who and what of a job: the request's person and who put it in the queue, its captures (linked), a download of its files */
-const jobWho = j => j.request ? `${esc(j.asked_by)}${j.queued_by && j.queued_by !== j.asked_by ? `, queued by ${esc(j.queued_by)}` : ""}` : esc(j.queued_by || "");
-const jobCaptures = j => { const list = j.captures_list || []; if (!list.length) return "";
-  return `<details class="sub"><summary>Captures <span class="mute">(${list.length})</span></summary><div class="scroll"><table class="caplist"><tbody>${list.map(c => { const n = String(c).split(" ")[0], x = state.byName.get(n); return `<tr><td>${x ? `<a href="#/captures/${encodeURIComponent(n)}">${esc(n)}</a>` : esc(n)}</td><td class="mute">${x ? (x.processed ? "processed" : "not processed yet") : "not in the catalog yet"}</td></tr>`; }).join("")}</tbody></table></div></details>`; };
+/* captures of a job or a request, which may be hundreds: counts in the heading, one line each (the name, linked once it is in
+   the catalog, and its state) in a box that scrolls, a find box from 10 on. list: [[name, state key]]; states: key -> [text, badge] */
+function capFold(list, states, open = list.length <= 5) {
+  if (!list.length) return "";
+  const counts = Object.keys(states).map(k => [k, list.filter(c => c[1] === k).length]).filter(c => c[1]).map(([k, v]) => `${v} ${states[k][0]}`).join(", ");
+  return `<details class="sub capfold" ${open ? "open" : ""}><summary>Captures <span class="mute">(${list.length}${list.length > 1 ? `: ${counts}` : ""})</span></summary>${list.length >= 10 ? `<input type="search" class="capfind" data-capfind placeholder="Find a capture" aria-label="Find a capture">` : ""}<ul class="caplines">${list.map(([n, k]) => { const there = state.byName.has(n); return `<li data-cap="${esc(n.toLowerCase())}">${there ? `<a href="#/captures/${encodeURIComponent(n)}" title="${esc(n)}">${esc(n)}</a>` : `<span title="${esc(n)}: not in the portal's catalog yet">${esc(n)}</span>`}<span class="badge ${states[k][1]}">${states[k][0]}</span></li>`; }).join("")}</ul></details>`;
+}
+const CAP_STATES = { processed: ["processed", "st-done"], waiting: ["not yet", "st-waiting"], missing: ["not listed", "st-new"] };   /* not listed: not in the portal's catalog (yet) */
+const jobCaptures = j => capFold((j.captures_list || []).map(c => { const n = String(c).split(" ")[0], x = state.byName.get(n); return [n, x ? (x.processed ? "processed" : "waiting") : "missing"]; }), CAP_STATES);
+document.addEventListener("input", e => { const f = e.target.closest?.("[data-capfind]"); if (!f) return; const q = f.value.trim().toLowerCase(); f.nextElementSibling.querySelectorAll("li").forEach(li => li.hidden = !!q && !li.dataset.cap.includes(q)); });
 const jobFiles = (j, where) => `<a class="button small" href="api/queue/file/${where}/${encodeURIComponent(j.file)}" download title="The job file, the workflow.yaml it runs and, for a request, its setup and captures, as one text file">Download job files</a>`;
 /* the columns of the three job lists of the queue page (waiting, done, taken out), the same in each; extra: more after Added */
 const JOB_HIDDEN = ["limit", "listed", "pace"];
 const jobColumns = (...extra) => [["id", "#", r => r.id], ["dataset", "Dataset", r => r.dataset], ["status", "State", r => r.status], ["who", "Asked / added by", r => r.request ? r.asked_by + (r.queued_by && r.queued_by !== r.asked_by ? ` (queued by ${r.queued_by})` : "") : r.queued_by || ""], ["ncap", "Captures", r => (r.captures_list || []).length || (r.captures ?? "")], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added], ...extra, ["limit", "Captures this job", r => r.limit || "all"], ["listed", "Captures listed", r => r.captures ?? ""], ["pace", "Pace", r => r.pace || ""], ["file", "Job file", r => r.file]];
 const jobMore = (j, where = "waiting", ended = null) => { const r = j.last_run;
-  return `<div class="jobmore">${table([...(j.request ? [["Request", `${j.request} (${j.request_status})`], ["Asked by", j.asked_by], ["Queued by", `${j.queued_by || "not recorded"}${j.queued ? `, ${j.queued}` : ""}`], ["Setup", j.setup]] : [["Added by", j.queued_by || ""]]), ["Dataset", j.dataset], ["Captures listed", j.captures == null ? "unknown" : String(j.captures)], ["Captures this job", j.limit ? `the first ${j.limit} not done` : "all not done yet"], ["Pace", j.pace || "as fast as possible"], ["Priority", j.priority], ["Added", j.added], ...(ended ? [ended] : []), ["Job file", j.file],
+  return `<div class="jobmore">${table([...(j.request ? [["Request", `${j.request} (${j.request_status})`], ["Asked by", j.asked_by], ["Queued by", `${j.queued_by || "not recorded"}${j.queued ? `, ${j.queued}` : ""}`], ["Setup", j.setup]] : [["Added by", j.queued_by || ""]]), ["Dataset", j.dataset], ["Captures listed", j.captures_list?.length ? String(j.captures_list.length) : j.captures == null ? "unknown" : String(j.captures)], ["Captures this job", j.limit ? `the first ${j.limit} not done` : "all not done yet"], ["Pace", j.pace || "as fast as possible"], ["Priority", j.priority], ["Added", j.added], ...(ended ? [ended] : []), ["Job file", j.file],
     ...(r || where === "waiting" ? [["Last run", r ? `${j.status === "running" ? "running" : r.state}, started ${r.started}${r.ended ? `, ended ${r.ended}` : ""} on ${r.host}; steps: ${r.steps.map(x => x.step + (x.rc == null ? " (at it)" : x.rc ? ` (rc=${x.rc})` : "")).join(", ") || "none"}` : "none"]] : [])])}
     ${jobCaptures(j)}${j.request ? runLogFold(j.request, j.request_status) : ""}${j.workflow ? `<details class="sub"><summary>workflow.yaml <span class="mute">(hypso-prod datasets/${esc(j.dataset)})</span></summary><pre class="logtail">${esc(j.workflow)}</pre></details>` : ""}<p class="row formbtns">${jobFiles(j, where)}</p></div>`; };
-const queueBox = s => { const run = s.queue_running, paused = s.queue_paused, log = s.log || [];
-  return `<section class="queuebox"><p>${run ? `<span class="badge st-running">running</span> ${s.queue_current ? esc(s.queue_current) : ""}` : `<span class="badge">not running</span>`}${s.queue_stopping ? ` <span class="badge st-waiting">stopping after the current capture</span>` : ""}${paused ? ` <span class="badge st-waiting">paused</span> <span class="mute">${esc(paused)}</span>: ${run ? "no further job is taken" : "nothing starts it until it is resumed"}` : ""}</p>
-    <div class="row formbtns"><button type="button" data-q="pause" ${paused ? "disabled" : ""} title="Take no further job: the running one finishes first">Pause after the job</button><button type="button" data-q="pause-after" ${run && !s.queue_stopping ? "" : "disabled"} title="Start no further capture: the capture being processed finishes, then the running job stops and waits in the queue with its other captures">Pause after the capture</button><button type="button" class="danger" data-q="stop" ${run ? "" : "disabled"} title="End the running job now (it goes on from where it stopped when resumed) and pause">Stop now</button><button type="button" data-q="resume" ${paused || !run ? "" : "disabled"} title="Not paused any more, and start it">${paused ? "Resume" : "Start"}</button></div>
-    <details class="sub" data-fold="adm-qlog" ${read("fold.adm-qlog", false) ? "open" : ""}><summary>Queue log <span class="mute">(last ${log.length} lines)</span></summary><pre class="logtail">${esc(log.join("\n"))}</pre></details></section>`; };
-/* the queue's buttons and sheets: the buttons are done by the worker, so the state is read again a moment later */
-function wireQueue(el, s, redraw, key) {
-  const go = async (d, b) => { b.disabled = true; try { await api("queue", d); setTimeout(redraw, 2500); } catch (e) { b.disabled = false; fail(e.message); } };
-  el.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { const k = b.dataset.q; if (k === "stop" && !confirm("Stop the queue now?\n\nThe running job is ended; the capture it is at is done again when the queue is resumed. The queue stays paused until then.")) return; go({ action: k }, b); });
-  const cur = j => s.queue_running && j.file === s.queue_current;
-  const STOP_ASK = "Stop the queue now?\n\nThe running job is ended; the capture it is at is done again when the queue is resumed. The queue stays paused until then.";
-  const forget = async (k, jobs, b) => { if (b) b.disabled = true; try { await api("queue", { action: "forget", list: k, jobs }); queuePick = null; redraw(); } catch (e) { if (b) b.disabled = false; fail(e.message); } };
+/* hypso-prod's queue (queue.sh) on the Processing queue page, laid out like Capture processing: a bar (the title, which list,
+   Columns, CSV); on the left the queue's state and buttons, Find, and tidying up old jobs and runs; one sheet in the middle;
+   on the right the chosen job or run and what can be done with it. Who may submit processing sees the waiting jobs, only
+   their own in full; who holds the permission queue sees and does everything. The worker does the buttons, so the page is
+   read again a moment later. */
+const QUEUE_TABS = [["waiting", "In the queue"], ["done", "Done"], ["taken out", "Taken out"], ["", "All jobs"], ["runs", "Dataset runs"]];
+const JOB_BADGES = { waiting: "st-waiting", running: "st-running", stopping: "st-running", done: "st-done", "taken out": "st-rejected" };
+const STOP_ASK = "Stop the queue now?\n\nThe running job is ended; the capture it is at is done again when the queue is resumed. The queue stays paused until then.";
+const RUN_COLUMNS = [["dataset", "Dataset", r => r.dataset + (r.gone ? " (cleared)" : "")], ["status", "State", r => r.status], ["started", "Started", r => r.started], ["ended", "Ended", r => r.ended || (r.state === "running" ? "" : localStamp(r.changed) + " (last line)")], ["host", "Host", r => r.host], ["steps", "Steps", r => r.steps.map(x => x.step + (x.rc == null ? " …" : x.rc ? ` rc=${x.rc}` : "")).join(", ")], ["runs", "Runs in log", r => r.runs]];
+const PUBLIC_JOB_COLUMNS = [["id", "#", r => r.id], ["what", "Job", r => r.mine ? `your request ${r.request}` : r.dataset], ["status", "State", r => r.status], ["ncap", "Captures", r => (r.captures_list || []).length || (r.captures ?? "")], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added]];
+const QUEUE_ABOUT = { waiting: "In the order they are taken: Urgent and High first, then by the time they were added.", manage: " To run another first: Stop now, move it to Next, then Resume.", done: "Jobs the queue has finished, the newest first.", "taken out": "Jobs taken out before they finished (queue/cleared/), the newest first.", "": "Every job: waiting, done and taken out.", runs: "The newest run of each dataset, from hypso-prod's run_dataset.sh logs." };
+let queuePick = null, queueTicked = new Set(), queueAllRuns = false;   /* the job or run on the right ({list, file}), ticked old jobs, cleared runs shown: kept when the page is read again */
+const stepChips = r => r.steps.map(x => `<span class="stepchip ${x.rc == null ? "now" : x.rc ? "bad" : "ok"}" title="${esc(x.start)}${x.end ? " to " + esc(x.end) : ""}">${esc(x.step)}${x.rc ? ` <b>rc=${x.rc}</b>` : x.rc == null ? " …" : ""}</span>`).join(" ");
+const queueSide = (s, manage) => { const run = s.queue_running, paused = s.queue_paused, log = s.log || [];
+  return `<h2 class="procfh">The queue</h2><p class="qstate">${run ? `<span class="badge st-running">running</span>` : `<span class="badge">not running</span>`}${s.queue_stopping ? ` <span class="badge st-waiting">stopping after the capture</span>` : ""}${paused ? ` <span class="badge st-waiting">paused</span>` : ""}</p>${manage && (run || paused) ? `<p class="small qnow">${run && s.queue_current ? `At <b>${esc(s.queue_current)}</b>. ` : ""}${paused ? `${esc(paused)}: ${run ? "no further job is taken." : "nothing starts it until it is resumed."}` : ""}</p>` : ""}
+    ${manage ? `<div class="qbtns"><button type="button" data-q="resume" ${paused || !run ? "" : "disabled"} title="Not paused any more, and start it">${paused ? "Resume" : "Start"}</button><button type="button" data-q="pause" ${paused ? "disabled" : ""} title="Take no further job: the running one finishes first">Pause after the job</button><button type="button" data-q="pause-after" ${run && !s.queue_stopping ? "" : "disabled"} title="Start no further capture: the capture being processed finishes, then the running job stops and waits in the queue with its other captures">Pause after the capture</button><button type="button" class="danger" data-q="stop" ${run ? "" : "disabled"} title="End the running job now (it goes on from where it stopped when resumed) and pause">Stop now</button></div>
+    <details class="sub" data-fold="adm-qlog" ${read("fold.adm-qlog", false) ? "open" : ""}><summary>Queue log <span class="mute">(last ${log.length} lines)</span></summary><pre class="logtail">${esc(log.join("\n"))}</pre></details>` : ""}
+    <p class="mute small">One job at a time. Finished captures are kept, so a stopped job carries on where it left off.${manage ? "" : " Your own jobs are shown in full, and you can take your own waiting requests out; managing the queue needs the permission \"manage the queue\"."}</p>`; };
+async function queuePage() {
+  if (!state.user) return signIn();
+  const at = location.hash; let s; try { s = await api("queue"); } catch (e) { page.innerHTML = `<div class="home account"><h1>Processing queue</h1><p class="problem">${esc(e.message)}</p></div>`; return; }
+  if (location.hash !== at) return;
+  document.title = `Processing queue - ${SITE}`;
+  const manage = !!s.manage, again = () => queuePage(), cur = j => s.queue_running && j.file === s.queue_current;
+  let n = 0;
+  const jobs = [...(s.jobs || []).map(j => ({ ...j, id: ++n, list: "waiting", where: "waiting", status: cur(j) ? (s.queue_stopping ? "stopping" : "running") : "waiting" })),
+    ...(s.done || []).map(j => ({ ...j, id: ++n, list: "done", where: "done", status: "done" })), ...(s.cleared || []).map(j => ({ ...j, id: ++n, list: "taken out", where: "cleared", status: "taken out" }))];
+  const runsCleared = s.runs_cleared || {}, allRuns = (s.runs || []).map(r => ({ ...r, status: r.state, gone: runsCleared[r.dataset] >= r.changed, file: r.dataset, list: "runs" })), hiddenRuns = allRuns.filter(r => r.gone).length;
+  const runs = allRuns.filter(r => queueAllRuns || !r.gone), tabs = manage ? QUEUE_TABS : QUEUE_TABS.slice(0, 1);
+  let tab = read("qtab", "waiting"); if (!tabs.some(t => t[0] === tab)) tab = "waiting";
+  const rowsOf = k => k === "runs" ? runs : jobs.filter(r => !k || r.list === k), kind = () => tab === "runs" ? "runs" : manage ? "jobs" : "public";
+  const colsOf = () => kind() === "runs" ? RUN_COLUMNS : kind() === "jobs" ? jobColumns(["ended", "Ended or taken out", r => r.list !== "waiting" && r.changed ? localStamp(r.changed) : ""]) : PUBLIC_JOB_COLUMNS;
+  const hidden = () => read("qhide." + kind(), kind() === "jobs" ? JOB_HIDDEN : []), sortOf = () => read("qsort." + (tab || "all"), tab === "runs" ? ["dataset", false] : tab === "waiting" ? ["id", false] : ["ended", true]);
+  const keep = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
+  const tickable = r => manage && (r.list === "done" || r.list === "taken out");
+  page.innerHTML = `<div class="procpage qpage"><div class="procbar"><h1>Processing queue</h1>${tabs.length > 1 ? `<span class="pair" role="tablist" aria-label="Which list" id="qtabs"></span>` : ""}<span id="qhits" class="mute small"></span><span class="grow"></span><details class="cols" id="qcols"><summary title="Which columns">Columns</summary><div></div></details><button type="button" id="qcsv" title="The rows shown, as a CSV file">CSV</button></div>
+    <div class="procgrid"><aside class="procfilters qside">${queueSide(s, manage)}<h2 class="procfh">Find</h2><div class="findgrid qfind"><label>Words<input type="search" id="qword" placeholder="request-8, venice"></label><label>State<select id="qstate"></select></label><label id="qprio">Priority<select><option value="">any</option>${PRIORITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label></div><div id="qtidy"></div></aside>
+    <section class="proccenter"><p class="mute small qabout" id="qabout"></p><div class="proctable sheet"><table id="qtable"></table></div></section>
+    <aside class="procside"><section class="card qpanel" id="qpanel" aria-live="polite"></section></aside></div></div>`;
+  wireFolds(page);
+  const panel = $("#qpanel"), tableEl = $("#qtable");
+  const go = async (d, b) => { if (b) b.disabled = true; try { await api("queue", d); setTimeout(again, 2500); } catch (e) { if (b) b.disabled = false; fail(e.message); } };
+  const forget = async (body, b) => { if (b) b.disabled = true; try { const lists = body.lists || [body.list]; let gone = 0; for (const list of lists) gone += (await api("queue", { action: "forget", ...body, list, lists: undefined })).removed || 0; queuePick = null; queueTicked.clear(); inform(`${gone} job${gone === 1 ? "" : "s"} taken out of the lists (kept in queue/forgotten/).`); again(); } catch (e) { if (b) b.disabled = false; fail(e.message); } };
+  const clearRuns = async (body, b) => { if (b) b.disabled = true; try { await api("queue", { action: "runs_clear", ...body }); queuePick = null; again(); } catch (e) { if (b) b.disabled = false; fail(e.message); } };
+  page.querySelectorAll(".qside [data-q]").forEach(b => b.onclick = () => { if (b.dataset.q === "stop" && !confirm(STOP_ASK)) return; go({ action: b.dataset.q }, b); });
   const actionsOf = j => j.list === "waiting" ? (cur(j) ? `<div class="row formbtns"><button type="button" class="small" data-q="pause-after" ${s.queue_stopping ? "disabled" : ""} title="The capture being processed finishes, then the job stops and waits in the queue with its other captures">Pause after the capture</button><button type="button" class="small" data-q="pause" ${s.queue_paused ? "disabled" : ""} title="Let this job finish, then take no further job">Pause after the job</button><button type="button" class="small danger" data-q="stop" title="End it now; it goes on from where it stopped when the queue is resumed (the capture it is at is done again)">Stop now</button><button type="button" class="small danger" data-qremove title="End it now and take it out of the queue (kept in queue/cleared/); the queue goes on with the next job unless it was paused">Stop and take out</button>${s.queue_paused ? `<button type="button" class="small" data-q="resume">Resume</button>` : ""}</div>`
       : `<div class="row formbtns"><span class="mute small">Move:</span><button type="button" class="small" data-qmove="next" title="Next after the running job">Next</button><button type="button" class="small" data-qmove="up" title="One place earlier">▲ Up</button><button type="button" class="small" data-qmove="down" title="One place later">▼ Down</button><button type="button" class="small" data-qmove="last" title="After all others">Last</button></div><div class="row formbtns"><button type="button" class="small danger" data-qclear title="Take it out of the queue (kept in queue/cleared/)">Take out of the queue</button></div>`)
     : `<div class="row formbtns"><button type="button" class="small" data-qforget title="Only out of this list: the file is kept in queue/forgotten/">Remove from the list</button></div>`;
@@ -4769,39 +4807,71 @@ function wireQueue(el, s, redraw, key) {
     const b = $("[data-qclear]", t); if (b) b.onclick = () => { if (!confirm(`Take ${j.file} out of the queue?\n\nIt is kept in queue/cleared/.`)) return; go({ action: "clear", job: j.file }, b); };
     t.querySelectorAll("[data-q]").forEach(q => q.onclick = () => { const k = q.dataset.q; if (k === "stop" && !confirm(STOP_ASK)) return; go({ action: k }, q); });
     const rm = $("[data-qremove]", t); if (rm) rm.onclick = () => { if (!confirm(`Stop ${j.file} now and take it out of the queue?\n\nIt is kept in queue/cleared/; finished captures stay done. ${s.queue_paused ? "The queue stays paused." : "The queue goes on with the next job."}`)) return; go({ action: "remove", job: j.file }, rm); };
-    t.querySelectorAll("[data-qmove]").forEach(m => m.onclick = async () => { m.disabled = true; try { await api("queue", { action: "move", job: j.file, where: m.dataset.qmove }); redraw(); } catch (e) { m.disabled = false; fail(e.message); } });
-    const f = $("[data-qforget]", t); if (f) f.onclick = () => forget(j.where, [j.file], f);
+    t.querySelectorAll("[data-qmove]").forEach(m => m.onclick = async () => { m.disabled = true; try { await api("queue", { action: "move", job: j.file, where: m.dataset.qmove }); again(); } catch (e) { m.disabled = false; fail(e.message); } });
+    const f = $("[data-qforget]", t); if (f) f.onclick = () => forget({ list: j.where, jobs: [j.file] }, f);
+    const c = $("[data-runclear]", t); if (c) c.onclick = () => clearRuns({ runs: { [j.dataset]: j.changed } }, c);
+    const m = $("[data-mycancel]", t); if (m) m.onclick = async () => { if (!confirm(`Take your request ${j.request} out of the queue?\n\nIt is not processed; you can start or ask for it again later.`)) return; try { await api("requests/cancel", { id: j.request }); queuePick = null; again(); } catch (e) { fail(e.message); } };
   };
-  let n = 0;
-  const rows = [...(s.jobs || []).map(j => ({ ...j, id: ++n, list: "waiting", where: "waiting", status: cur(j) ? (s.queue_stopping ? "stopping" : "running") : "waiting" })),
-    ...(s.done || []).map(j => ({ ...j, id: ++n, list: "done", where: "done", status: "done" })), ...(s.cleared || []).map(j => ({ ...j, id: ++n, list: "taken out", where: "cleared", status: "taken out" }))];
-  const panel = $("#qpanel", el), ended = j => j.list === "waiting" ? null : [j.list === "done" ? "Ended" : "Taken out", j.changed ? localStamp(j.changed) : ""];
+  const ended = j => j.list === "waiting" ? null : [j.list === "done" ? "Ended" : "Taken out", j.changed ? localStamp(j.changed) : ""];
+  const head = (title, j) => `<div class="qphead"><h2>${title}</h2><span class="badge ${(j.list === "runs" ? RUN_BADGES : JOB_BADGES)[j.status] || ""}">${esc(j.status)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div>`;
   const show = j => {
     queuePick = j ? { file: j.file, list: j.list } : null;
-    if (!j) { panel.innerHTML = `<p class="mute">Click a job for its details and what can be done with it.</p>`; return; }
-    panel.innerHTML = `<div class="qphead"><h2>${esc(j.dataset)}</h2><span class="badge ${JOB_BADGES[j.status] || ""}">${esc(j.status)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div>${actionsOf(j)}${jobMore(j, j.where, ended(j))}`;
+    if (!j) { panel.innerHTML = `<p class="mute">Click a ${tab === "runs" ? "run" : manage ? "job" : "job of yours"} for its details and what can be done with it.</p>`; return; }
+    panel.innerHTML = j.list === "runs" ? head(esc(j.dataset), j) + (j.state === "running" || !manage ? "" : `<div class="row formbtns"><button type="button" class="small" data-runclear title="Out of this list until its next run">Clear this run</button></div>`) + `<p class="runs"><span class="steps">${stepChips(j)}</span></p>${table([["Started", j.started], ["Ended", RUN_COLUMNS[3][2](j)], ["Host", j.host], ["Runs in log", String(j.runs)]])}<details class="sub" open><summary>End of its log</summary><pre class="logtail">${esc((j.tail || []).join("\n"))}</pre></details>`
+      : manage ? head(esc(j.dataset), j) + actionsOf(j) + jobMore(j, j.where, ended(j))
+      : head(j.mine ? `Your request ${j.request}` : "Another job", j) + (j.mine ? (cur(j) ? "" : `<div class="row formbtns"><button type="button" class="small danger" data-mycancel>Take my request out of the queue</button></div>`) + table([["Request", `${j.request} (${j.request_status})`], ["Queued by", `${j.queued_by || "not recorded"}${j.queued ? `, ${j.queued}` : ""}`], ["Setup", j.setup], ["Priority", j.priority], ["Added", j.added]]) + jobCaptures(j) + runLogFold(j.request, j.request_status) : `<p class="mute small">Its details are seen by those who manage the queue.</p>`);
     $("[data-qclose]", panel).onclick = () => { show(null); draw(); };
     wirePanel(panel, j);
-    if (window.innerWidth < 1000) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (window.innerWidth < 900) panel.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-  let tab = read("qtab", "waiting"); if (!QUEUE_TABS.some(t => t[0] === tab)) tab = "waiting";
+  const tidy = () => {
+    const el = $("#qtidy"); if (!manage) { el.innerHTML = ""; return; }
+    if (tab === "runs") { el.innerHTML = `<h2 class="procfh">Old runs</h2><p class="mute small">Clearing takes a run out of this list until the dataset runs again; the files stay.${hiddenRuns ? ` ${hiddenRuns} cleared.` : ""}</p><div class="qbtns"><button type="button" id="runsclear" ${runs.some(r => r.state !== "running" && !r.gone) ? "" : "disabled"}>Clear all but running</button>${hiddenRuns ? `<button type="button" id="runsall">${queueAllRuns ? "Hide the cleared" : `Show ${hiddenRuns} cleared`}</button><button type="button" id="runsback">Restore all</button>` : ""}</div>`;
+      $("#runsclear").onclick = e => clearRuns({ runs: Object.fromEntries(runs.filter(r => r.state !== "running" && !r.gone).map(r => [r.dataset, r.changed])) }, e.target);
+      if ($("#runsall")) { $("#runsall").onclick = () => { queueAllRuns = !queueAllRuns; again(); }; $("#runsback").onclick = e => clearRuns({ restore: true }, e.target); }
+      return; }
+    if (tab === "waiting") { el.innerHTML = ""; return; }
+    const lists = tab === "done" ? ["done"] : tab === "taken out" ? ["cleared"] : ["done", "cleared"], name = { done: "Done", cleared: "Taken out" };
+    const total = { done: s.done_total ?? (s.done || []).length, cleared: s.cleared_total ?? (s.cleared || []).length }, listed = { done: (s.done || []).length, cleared: (s.cleared || []).length };
+    const ticked = jobs.filter(r => tickable(r) && queueTicked.has(r.where + "/" + r.file));
+    el.innerHTML = `<h2 class="procfh">Old jobs</h2><p class="mute small">${lists.map(k => `${total[k]} in ${name[k]}${total[k] > listed[k] ? ` (the newest ${listed[k]} listed)` : ""}`).join(", ")}. Removing takes jobs out of these lists only: their files move to queue/forgotten/, nothing is deleted.</p>
+      <div class="qbtns"><button type="button" id="qticked" ${ticked.length ? "" : "disabled"}>Remove the ${ticked.length || ""} ticked</button></div>
+      <div class="qolder"><label for="qdays" class="small">Those that ended more than</label><select id="qdays"><option value="7">7 days ago</option><option value="30" selected>30 days ago</option><option value="90">90 days ago</option><option value="365">a year ago</option></select><button type="button" id="qolder">Remove</button></div>
+      <div class="qbtns"><button type="button" class="danger" id="qall" ${lists.some(k => total[k]) ? "" : "disabled"}>${lists.length > 1 ? "Clear both lists" : `Clear all of ${name[lists[0]]}`}</button></div>`;
+    $("#qticked").onclick = e => { const by = {}; for (const r of ticked) (by[r.where] ||= []).push(r.file); (async () => { e.target.disabled = true; try { let gone = 0; for (const [list, files] of Object.entries(by)) gone += (await api("queue", { action: "forget", list, jobs: files })).removed || 0; queueTicked.clear(); queuePick = null; inform(`${gone} job${gone === 1 ? "" : "s"} taken out of the lists (kept in queue/forgotten/).`); again(); } catch (x) { e.target.disabled = false; fail(x.message); } })(); };
+    $("#qolder").onclick = e => { const d = +$("#qdays").value; if (confirm(`Remove the jobs that ended more than ${d} days ago from ${lists.map(k => name[k]).join(" and ")}?\n\nAlso those older than listed. Their files move to queue/forgotten/; nothing is deleted.`)) forget({ lists, older_days: d }, e.target); };
+    $("#qall").onclick = e => { if (confirm(`Clear ${lists.map(k => `"${name[k]}"`).join(" and ")}?\n\nAll ${lists.reduce((a, k) => a + total[k], 0)} job files (also those older than listed) move to queue/forgotten/; nothing is deleted.`)) forget({ lists }, e.target); };
+  };
+  let lastTab = null;
   const draw = () => {
-    $("#qtabs", el).innerHTML = QUEUE_TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}" data-qtab="${k}">${t} <span class="qn">${rows.filter(r => !k || r.list === k).length}</span></button>`).join("");
-    $("#qtabs", el).querySelectorAll("[data-qtab]").forEach(b => b.onclick = () => { tab = b.dataset.qtab; try { localStorage.setItem("hypso.qtab", JSON.stringify(tab)); } catch { /* */ } draw(); });
-    const list = rows.filter(r => !tab || r.list === tab), chosen = queuePick && rows.find(r => r.file === queuePick.file && r.list === queuePick.list);
-    const head = tab === "waiting" ? `<p class="mute small">In the order they are taken: Urgent and High first, then by the time they were added. Click a job to move it (it takes the priority of the place it moves to) or take it out. To run another first: Stop now, move it to Next, then Resume.</p>`
-      : tab ? `<p class="mute small">${tab === "done" ? "Jobs the queue has finished" : "Jobs taken out before they finished (queue/cleared/)"}, the newest first. Removing only takes them out of this list (kept in queue/forgotten/).</p>${list.length ? `<div class="row formbtns"><button type="button" class="small" data-qforgetall="${tab === "done" ? "done" : "cleared"}">Clear the list</button></div>` : ""}` : "";
-    requestTable($("#qsheet", el), list, { title: QUEUE_TABS.find(t => t[0] === tab)[1], key: `${key}-q-${tab || "all"}`, kinds: false, sort: tab === "waiting" ? "id" : "ended", down: !!tab && tab !== "waiting", csv: "hypso_queue", find: "Find a job",
-      badges: JOB_BADGES, filters: [["priority", "Priority", r => r.priority]], head, columns: jobColumns(["ended", "Ended or taken out", r => r.list !== "waiting" && r.changed ? localStamp(r.changed) : ""]), hide: JOB_HIDDEN,
-      pick: show, picked: chosen?.id });
-    const all = $("[data-qforgetall]", el); if (all) all.onclick = () => { const k = all.dataset.qforgetall; if (confirm(`Clear the list "${k === "done" ? "Done" : "Taken out"}"?\n\nAll of its job files (also those older than shown) move to queue/forgotten/; nothing is deleted.`)) forget(k, null, all); };
-    show(chosen || null);
+    if ($("#qtabs")) $("#qtabs").innerHTML = tabs.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}" data-qtab="${k}">${t} <span class="qn">${rowsOf(k).length}</span></button>`).join("");
+    const all = rowsOf(tab), cols = colsOf(), hide = hidden(), vis = cols.filter((c, i) => !i || !hide.includes(c[0])), [sk, down] = sortOf(), get = (cols.find(c => c[0] === sk) || cols[0])[2], cmp = new Intl.Collator("en", { numeric: true }).compare;
+    if (tab !== lastTab) { lastTab = tab; $("#qstate").innerHTML = `<option value="">any</option>${[...new Set(all.map(r => r.status))].sort().map(v => `<option>${esc(v)}</option>`).join("")}`; $("#qprio").hidden = tab === "runs"; $("#qabout").textContent = (QUEUE_ABOUT[tab] || "") + (tab === "waiting" && manage ? QUEUE_ABOUT.manage : ""); tidy(); }
+    const words = $("#qword").value.toLowerCase().split(/\s+/).filter(Boolean), st = $("#qstate").value, pr = tab === "runs" ? "" : $("#qprio select").value;
+    const list = all.filter(r => (!st || r.status === st) && (!pr || r.priority === pr) && words.every(w => (cols.map(c => c[2](r)).join(" ") + " " + (r.captures_list || []).join(" ")).toLowerCase().includes(w)))
+      .sort((a, b) => { const x = get(a) ?? "", y = get(b) ?? ""; return (typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y))) * (down ? -1 : 1); });
+    $("#qhits").textContent = list.length === all.length ? `${all.length} ${tab === "runs" ? "runs" : "jobs"}` : `${list.length} of ${all.length}`;
+    const ticks = list.some(tickable), sel = queuePick && list.find(r => r.list === queuePick.list && r.file === queuePick.file);
+    tableEl.innerHTML = `<thead><tr>${ticks ? `<th class="pickcol"><input type="checkbox" data-tickall aria-label="Tick all shown" ${list.filter(tickable).every(r => queueTicked.has(r.where + "/" + r.file)) ? "checked" : ""}></th>` : ""}${vis.map(([k, t]) => `<th aria-sort="${k === sk ? (down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k}">${esc(t)}<i>${k === sk ? (down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead>
+      <tbody>${list.map((r, i) => `<tr class="reqrow${r === sel ? " picked" : ""}" data-i="${i}" tabindex="0" aria-selected="${r === sel}">${ticks ? `<td class="pickcol">${tickable(r) ? `<input type="checkbox" data-tick="${i}" aria-label="Tick" ${queueTicked.has(r.where + "/" + r.file) ? "checked" : ""}>` : ""}</td>` : ""}${vis.map(([k, , g]) => { const v = g(r); return `<td class="${typeof v === "number" ? "n" : ""}" title="${esc(String(v ?? ""))}">${k === "status" ? `<span class="badge ${(tab === "runs" ? RUN_BADGES : JOB_BADGES)[v] || ""}">${esc(v)}</span>` : esc(v ?? "")}</td>`; }).join("")}</tr>`).join("") || `<tr><td colspan="${vis.length + (ticks ? 1 : 0)}" class="mute">${all.length ? "None found." : "None."}</td></tr>`}</tbody>`;
+    colResize(tableEl, "q:" + kind());
+    $("#qcols > div").innerHTML = cols.slice(1).map(([k, t]) => `<label class="check"><input type="checkbox" data-col="${k}" ${hide.includes(k) ? "" : "checked"}> ${esc(t)}</label>`).join("");
+    tableEl.onclick = e => {
+      const s2 = e.target.closest("[data-sort]"); if (s2) { const k = s2.dataset.sort; keep("qsort." + (tab || "all"), [k, k === sk ? !down : false]); return draw(); }
+      if (e.target.matches("[data-tickall]")) { list.filter(tickable).forEach(r => e.target.checked ? queueTicked.add(r.where + "/" + r.file) : queueTicked.delete(r.where + "/" + r.file)); draw(); return tidy(); }
+      if (e.target.matches("[data-tick]")) { const r = list[+e.target.dataset.tick], k = r.where + "/" + r.file; e.target.checked ? queueTicked.add(k) : queueTicked.delete(k); return tidy(); }
+      const t = e.target.closest("tr.reqrow"); if (t && !e.target.closest("a")) { show(list[+t.dataset.i]); draw(); $(`tr[data-i="${t.dataset.i}"]`, tableEl)?.focus({ preventScroll: true }); }
+    };
+    tableEl.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.reqrow")) { e.preventDefault(); e.target.click(); } };
+    $("#qcsv").onclick = () => saveText(`hypso_queue_${tab || "all"}_${new Date().toISOString().slice(0, 10)}.csv`, csvText([vis.map(c => c[1]), ...list.map(r => vis.map(c => c[2](r)))]));
+    if (!sel && queuePick) show(null);
   };
+  page.querySelector(".procbar").onclick = e => { const b = e.target.closest("[data-qtab]"); if (!b) return; tab = b.dataset.qtab; keep("qtab", tab); queuePick = null; draw(); show(null); };
+  $("#qcols").onchange = e => { const k = e.target.dataset.col; if (!k) return; const h = hidden(); keep("qhide." + kind(), e.target.checked ? h.filter(x => x !== k) : [...h, k]); draw(); };
+  $(".qfind").oninput = () => draw();
   draw();
+  const first = queuePick && rowsOf(tab).find(r => r.list === queuePick.list && r.file === queuePick.file); show(first || null); if (first) draw();
 }
-const QUEUE_TABS = [["waiting", "In the queue"], ["done", "Done"], ["taken out", "Taken out"], ["", "All"]];
-const JOB_BADGES = { waiting: "st-waiting", running: "st-running", stopping: "st-running", done: "st-done", "taken out": "st-rejected" };
-let queuePick = null;          /* the job shown beside the sheet (its file and list), kept when the page is drawn again */
 /* Processing setups: every profile, what it runs and what uses it; with the permission setups: new (the Processing setup
    page), change the text of one nothing uses, delete one nothing uses (the old text is kept in profiles/.old/) */
 async function setupsPage() {
@@ -4818,36 +4888,6 @@ async function setupsPage() {
     wire: (t, r) => { const f = $("form[data-prof]", t); if (!f) return;
       onForm(f, async v => { await api("setup/change", { name: r.name, text: v.text, about: v.about }); setupsPage(); });
       const del = $("[data-profdel]", f); if (del) del.onclick = async () => { if (!confirm(`Delete the profile ${r.name}?\n\nIts text is kept in profiles/.old/.`)) return; try { await api("setup/delete", { name: r.name }); setupsPage(); } catch (e) { $(".problem", f).textContent = e.message; } }; } });
-}
-/* Processing queue: the one page about it. Who may submit processing sees the order and their own jobs (and takes their
-   own waiting requests out); who holds the permission queue also pauses, stops, moves, takes out, and sees done jobs and
-   the datasets' runs. Management, Status only links here. */
-async function queuePage() {
-  if (!state.user) return signIn();
-  const at = location.hash; let s; try { s = await api("queue"); } catch (e) { page.innerHTML = `<div class="home account"><h1>Processing queue</h1><p class="problem">${esc(e.message)}</p></div>`; return; }
-  if (location.hash !== at) return;
-  document.title = `Processing queue - ${SITE}`;
-  const state_ = s.queue_running ? `<span class="badge st-running">running</span>` : `<span class="badge">not running</span>`;
-  page.innerHTML = `<div class="home account wideinfo queuepage"><h1>Processing queue</h1><p class="mute">The queue runs datasets and processing requests one job at a time, Urgent and High first. Finished captures are kept, so a stopped job carries on where it left off.${s.manage ? "" : " Your own jobs are shown in full; you can take your own waiting requests out. Managing the queue needs the permission \"manage the queue\"."}</p>
-    ${s.manage ? `<section class="card">${queueBox(s)}</section>${QUEUE_LAYOUT}<div class="admsheet" id="queueruns"></div>` : `<p>${state_}${s.queue_paused ? ` <span class="badge st-waiting">paused</span>` : ""}${s.queue_stopping ? ` <span class="badge st-waiting">stopping after the current capture</span>` : ""}</p>${QUEUE_LAYOUT.replace('<div class="pair qtabs" id="qtabs" role="tablist"></div>', "")}`}</div>`;
-  wireFolds(page);
-  if (s.manage) { wireQueue(page, s, queuePage, "queue"); runsTable($("#queueruns"), s, queuePage); return; }
-  const cur = j => s.queue_running && j.file === s.queue_current;
-  const jobs = (s.jobs || []).map((j, i) => ({ ...j, id: i + 1, status: cur(j) ? (s.queue_stopping ? "stopping" : "running") : "waiting" })), panel = $("#qpanel");
-  const show = j => {
-    queuePick = j ? { file: j.file, list: "waiting" } : null;
-    if (!j) { panel.innerHTML = `<p class="mute">Click one of your jobs for its captures, and to take it out while it waits.</p>`; return; }
-    panel.innerHTML = `<div class="qphead"><h2>${j.mine ? `Your request ${j.request}` : "Another job"}</h2><span class="badge ${JOB_BADGES[j.status] || ""}">${esc(j.status)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div>`
-      + (j.mine ? (cur(j) ? "" : `<div class="row formbtns"><button type="button" class="small danger" data-mycancel>Take my request out of the queue</button></div>`) + table([["Request", `${j.request} (${j.request_status})`], ["Queued by", `${j.queued_by || "not recorded"}${j.queued ? `, ${j.queued}` : ""}`], ["Setup", j.setup], ["Priority", j.priority], ["Added", j.added]]) + jobCaptures(j) + runLogFold(j.request, j.request_status) : `<p class="mute small">Its details are seen by those who manage the queue.</p>`);
-    $("[data-qclose]", panel).onclick = () => show(null);
-    const b = $("[data-mycancel]", panel); if (b) b.onclick = async () => { if (!confirm(`Take your request ${j.request} out of the queue?\n\nIt is not processed; you can start or ask for it again later.`)) return; try { await api("requests/cancel", { id: j.request }); queuePick = null; queuePage(); } catch (e) { fail(e.message); } };
-  };
-  const chosen = queuePick && jobs.find(j => j.file === queuePick.file);
-  requestTable($("#qsheet"), jobs, { title: "Jobs in the queue", key: "queue-public", kinds: false, sort: "id", find: "Find a job", badges: JOB_BADGES,
-    head: `<p class="mute small">In the order they are taken. Yours say "your request"; click one for its captures and to take it out while it waits.</p>`,
-    columns: [["id", "#", r => r.id], ["what", "Job", r => r.mine ? `your request ${r.request}` : r.dataset], ["status", "State", r => r.status], ["ncap", "Captures", r => (r.captures_list || []).length || (r.captures ?? "")], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added]],
-    pick: show, picked: chosen?.id });
-  show(chosen || null);
 }
 // The first page of management: numbers of captures, processing, accounts and requests at a glance
 async function adminOverview(el, d, at) {
@@ -4942,7 +4982,7 @@ function manageTable(el, list, kind) {
   const answer = r => `<form data-answer="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${priorityMenu(r)}${canStart(r) ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: somebody with that right starts it.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>`;
   const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
   const every = list.filter(r => r.kind === kind), hiddenN = every.filter(r => r.hidden_staff).length, mine = staffShowHidden ? every : every.filter(r => !r.hidden_staff), fresh = mine.filter(r => r.status === "new");
-  requestTable(el, mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, opened: approver ? fresh.filter(r => r.user !== u.name).slice(0, 1).map(r => r.id) : [], fresh: fresh.length, kinds: false,
+  requestTable(el, mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, opened: [...(approver ? fresh.filter(r => r.user !== u.name).slice(0, 1).map(r => r.id) : []), ...(reqOpen && kind === "processing" ? [reqOpen] : [])], fresh: fresh.length, kinds: false,
     head: hideBar(mine, hiddenN, staffShowHidden, "hidden_staff"),
     actions: r => { const remove = (["queued", "running"].includes(r.status) ? "" : `<button type="button" class="danger" data-remove="${r.id}" title="Delete it for good, for everyone">Delete</button>`) + hideButton(r, "hidden_staff");
       return (r.status === "new" && approver && r.user !== u.name ? answer(r) + `<div class="row startrow">${editButton(r)}${remove}</div>` : startActions(r, editButton(r) + remove)) + (admin ? status(r) : ""); },
@@ -4953,6 +4993,7 @@ function manageTable(el, list, kind) {
       const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
     } });
   wireHideBar(el, mine, true, again, () => { staffShowHidden = !staffShowHidden; again(); });
+  if (kind === "processing") showReqOpen(el);
 }
 // all one's pins and regions of interest: a map to draw and change them, two tables, import and export (Account, Pins and
 // regions; also without an account)

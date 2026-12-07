@@ -256,6 +256,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             self.send_json({"id": request["id"], "status": request["status"], "log": self.runs.log_tail(request["id"])}, body)
             return
+        if parts[:3] == ["api", "requests", "of"] and len(parts) == 4:   # the processing requests a capture was in (its page links them)
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", parts[3]):
+                self.send_json({"error": "no such capture"}, body, 400)
+                return
+            staff = user["role"] == "admin" or bool({"queue", "start_processing", "approve_processing"} & set(user["permissions"]))
+            mine = [{"id": r["id"], "status": r["status"], "created": r["created"], "methods": r["data"].get("methods", []), "pages": bool(r["data"].get("pages")),
+                     **({"user": r["user"]} if staff else {}), "own": r["user"] == user["name"]}
+                    for r in self.accounts.requests(None if staff else user)
+                    if r["kind"] == "processing" and any(str(c).split(" ")[0] == parts[3] for c in r["data"].get("captures", []))]
+            self.send_json({"capture": parts[3], "requests": mine[:50]}, body)
+            return
         if parts[:3] == ["api", "queue", "file"] and len(parts) == 5:   # one job's files, as one text file to download
             user = self.user()
             if not (user and "queue" in user["permissions"]):
@@ -593,8 +608,8 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                     return
                 if word("action") == "forget":                        # done or taken-out jobs out of their list
-                    n = self.runs.queue_forget(word("list"), data.get("jobs"))
-                    a.note(user["name"], "queue forget", f"{word('list')}: {n}")
+                    n = self.runs.queue_forget(word("list"), data.get("jobs"), data.get("older_days"))
+                    a.note(user["name"], "queue forget", f"{word('list')}: {n}{' older than ' + str(data['older_days']) + ' days' if data.get('older_days') else ''}")
                     self.send_json({"ok": True, "removed": n}, True)
                     return
                 if word("action") == "move":                          # a waiting job up, down, next or last (renamed here)

@@ -468,7 +468,7 @@ keeping only a link.
     (approvers with start_processing still have it); without reprocess Capture processing lists only captures not processed here.
   - Live accounts moved once (option perm_split), as the user chose ("keep behaviour"): process gives process, process_now and
     choose_setup; urgent becomes process_now; request also gives choose_setup. Backup of the accounts before it.
-- [ ] 125. **Phase 3, following and linking the runs:**
+- [x] 125. **Phase 3, following and linking the runs** (done 2026-12-07):
   - [x] Logs of processing (2026-12-07): "Log of the processing" in each processing request (My requests, Processing
     requests) and in request jobs on the queue page, read when opened, "Read again" while it runs. `GET
     /api/requests/N/log`: its person, or who has queue or start_processing; the end of `requests/N/run.log` (64 KB), lines
@@ -476,14 +476,24 @@ keeping only a link.
   - [x] Pause after the current capture (2026-12-07): hypso-workflow 8b5e6eb (HYPSO_STOP_FILE checked before each capture in
     fetch, process and discover update; exit 4), hypso-prod ed715a0 (`queue.sh pause-after`; the job stays in the queue, a
     request is "waiting" again, matchups and tables are left for the next run), the portal's "Pause after the capture".
-  - [x] The queue page as one sheet (the user, 2026-12-07): tabs In the queue, Done, Taken out, All; a click on a job shows
-    its details and buttons in a panel beside the sheet (below it on phones), nothing opens inside the sheet.
+  - [x] The queue page laid out like Capture processing (the user, 2026-12-07): a bar (title, tabs In the queue, Done, Taken
+    out, All jobs, Dataset runs; Columns, CSV), on the left the queue's state and buttons, its log, Find, and tidying up; one
+    full-height sheet in the middle; on the right the chosen job or run with its buttons (below each other on phones).
+  - [x] Old jobs (2026-12-07): ticks in Done and Taken out with "Remove the ticked", "Those that ended more than 7/30/90/365
+    days ago" (`forget` with `older_days`, also jobs older than listed), "Clear all of"; the totals are shown and the newest
+    500 of each listed (was 15). Files move to queue/forgotten/, nothing is deleted. A job name with an impossible time no
+    longer breaks the whole queue view.
+  - [x] A job's or a request's captures as a list that scales (hundreds): counts per state in the heading, one line each in
+    a box that scrolls, a find box from 10 on. Request details: a facts table (methods, setup, priority, afterwards, reason,
+    state) beside progress, captures and log; the doubled raw capture list is gone. Analysis pages on by default.
   - [x] Analysis pages on request (2026-12-07): "Also make the analysis pages of these captures afterwards" in Capture
     processing and the basket (data pages). When the request has ended, the worker runs `portal.reports --capture` for
     the captures it processed, one request at a time, only when no pages are being made and 26 GB are free; marked in
     `requests/N/pages` (log `pages.log`), and the person is told.
   - [x] Requests linked to their captures (2026-12-07): "Its captures" in a request is a table (capture, processing state,
-    a link to the capture once it is in the catalog). Open: the way back (a capture page naming the requests that made it).
+    a link to the capture once it is in the catalog). The way back (2026-12-07): under a capture's name "Processing requests
+    with this capture: request N (state, yours / whose)", from `GET /api/requests/of/<capture>` (one's own; all for admins,
+    queue, start_processing, approve_processing); the link opens that request in My requests or Processing requests.
 - [ ] 126. **Docs:** the hypso-architecture pages and SVGs for the one queue page, the setups page, the permissions and pause after capture.
 - [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
   (check the quota: the last build was 6.5 GB).

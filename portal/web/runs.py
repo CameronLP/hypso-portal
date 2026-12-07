@@ -222,13 +222,19 @@ class Runs:
                         (q / (old + ".moving")).rename(q / name)
             return new
 
-    def queue_forget(self, where: str, jobs=None) -> int:
-        """Done or taken-out jobs out of their list (Management, Status): moved to queue/forgotten/<where>/, not deleted.
-        jobs: their file names, or None for the whole list. How many were moved."""
+    def queue_forget(self, where: str, jobs=None, older_days=None) -> int:
+        """Done or taken-out jobs out of their list (the Processing queue page): moved to queue/forgotten/<where>/, not deleted.
+        jobs: their file names, or None for the whole list; older_days: instead, those ended more than so many days ago.
+        How many were moved."""
         if where not in ("done", "cleared"):
             raise AccountError("the list: done or cleared")
         folder = self.root / "queue" / where
-        if jobs is None:
+        if older_days is not None:
+            if not isinstance(older_days, int) or isinstance(older_days, bool) or not 1 <= older_days <= 3650:
+                raise AccountError("older than: 1 to 3650 days")
+            limit = time.time() - older_days * 86400
+            names = [p.name for p in folder.glob("*.job") if p.stat().st_mtime < limit]
+        elif jobs is None:
             names = [p.name for p in folder.glob("*.job")]
         elif isinstance(jobs, list) and len(jobs) <= 1000 and all(isinstance(j, str) and re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", j) for j in jobs):
             names = jobs

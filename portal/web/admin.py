@@ -223,14 +223,17 @@ def job_info(job: Path) -> dict | None:
     except OSError:                                      # taken up meanwhile
         return None
     m = JOB_NAME.match(job.name)
-    added = time.strftime("%Y-%m-%d %H:%M:%S", time.strptime(m[2], "%Y%m%dT%H%M%S")) if m else ""
+    try:                                                    # a name with an impossible time: no Added, the job still listed
+        added = time.strftime("%Y-%m-%d %H:%M:%S", time.strptime(m[2], "%Y%m%dT%H%M%S")) if m else ""
+    except ValueError:
+        added = ""
     return {"file": job.name, "what": " ".join(x for x in lines if x and x != "0"), "dataset": lines[0], "limit": int(lines[1]) if lines[1].isdigit() else 0,
             "pace": lines[2], "priority": PRIORITY.get(m[1] if m else "", "normal"), "added": added, "changed": st.st_mtime}
 
 
-def queue_info(root: Path, done: int = 15, log: int = 40) -> dict:
-    """The queue's state, its jobs, the last done and cleared ones and the end of its log: {queue: [what], jobs: [job_info],
-    done, cleared, log, queue_running, queue_paused, queue_current}."""
+def queue_info(root: Path, done: int = 500, log: int = 40) -> dict:
+    """The queue's state, its jobs, the newest done and cleared ones (and how many there are) and the end of its log:
+    {queue: [what], jobs: [job_info], done, cleared, done_total, cleared_total, log, queue_running, queue_paused, queue_current}."""
     q = root / "queue"
     jobs = [j for j in map(job_info, sorted(q.glob("*.job"))) if j]
     newest = lambda folder: [j for j in map(job_info, sorted(folder.glob("*.job"), key=lambda p: p.stat().st_mtime, reverse=True)[:done]) if j]   # noqa: E731
@@ -240,7 +243,8 @@ def queue_info(root: Path, done: int = 15, log: int = 40) -> dict:
         tail = []
     for j in jobs:
         j.update(job_detail(root, j))
-    return {"queue": [j["what"] for j in jobs], "jobs": jobs, "done": newest(q / "done"), "cleared": newest(q / "cleared"), "log": tail, **queue_state(root)}
+    return {"queue": [j["what"] for j in jobs], "jobs": jobs, "done": newest(q / "done"), "cleared": newest(q / "cleared"),
+            "done_total": sum(1 for _ in (q / "done").glob("*.job")), "cleared_total": sum(1 for _ in (q / "cleared").glob("*.job")), "log": tail, **queue_state(root)}
 
 
 SECRETISH = re.compile(r"key|token|password|secret|credential", re.I)

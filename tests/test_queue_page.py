@@ -102,3 +102,39 @@ def test_run_log_for_its_person_and_who_runs_the_queue(site):
     assert get(port, f"/api/requests/{request}/log", cookies["boss"])[0] == 200
     assert get(port, f"/api/requests/{request}/log", cookies["pat"])[0] == 404 and get(port, f"/api/requests/{request}/log")[0] == 401
     assert get(port, "/api/requests/999/log", cookies["boss"])[0] == 404
+
+
+def test_old_jobs_by_age_and_totals(site, tmp_path):
+    import os
+    import time
+    port, cookies, _, _ = site
+    done = tmp_path / "queue/done"
+    for i, days in enumerate((1, 40, 400)):
+        f = done / f"2025010{i + 1}T100000_{i + 5}_old{i}.job"
+        f.write_text("korea\n0\n\n")
+        then = time.time() - days * 86400
+        os.utime(f, (then, then))
+    (done / "20251399T999999_x.job").write_text("odd\n0\n\n")              # an impossible time in the name: still listed
+    q = json.loads(get(port, "/api/queue", cookies["boss"])[1])
+    assert any(j["file"] == "20251399T999999_x.job" for j in q["done"])
+    (done / "20251399T999999_x.job").unlink()
+    assert q["done_total"] == 5 and q["cleared_total"] == 0
+    from portal.web.runs import Runs
+    runs = Runs(tmp_path / "tree", tmp_path, None)
+    assert runs.queue_forget("done", older_days=30) == 2
+    assert sorted(p.name for p in (tmp_path / "queue/forgotten/done").glob("*.job")) == ["20250102T100000_6_old1.job", "20250103T100000_7_old2.job"]
+    for bad in (0, -1, 4000, "30", True, 2.5):
+        with pytest.raises(Exception):
+            runs.queue_forget("done", older_days=bad)
+
+
+def test_capture_page_names_its_requests(site):
+    port, cookies, _, request = site
+    path = "/api/requests/of/venice_2025-03-04T10-38-05Z"
+    ann = json.loads(get(port, path, cookies["ann"])[1])["requests"]
+    assert [(r["id"], r["own"], "user" in r) for r in ann] == [(request, True, False)]
+    assert json.loads(get(port, path, cookies["pat"])[1])["requests"] == []
+    boss = json.loads(get(port, path, cookies["boss"])[1])["requests"]
+    assert boss[0]["user"] == "ann" and boss[0]["methods"] == ["dps"] and not boss[0]["own"]
+    assert json.loads(get(port, "/api/requests/of/elsewhere_2025-01-01T00-00-00Z", cookies["ann"])[1])["requests"] == []
+    assert get(port, path)[0] == 401 and get(port, "/api/requests/of/a%20b", cookies["ann"])[0] == 400

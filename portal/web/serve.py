@@ -34,7 +34,7 @@ from portal.web.accounts import CAPTURE, PERMISSIONS, PRESETS, AccountError, Acc
 from portal.web.own_places import OwnPlaces
 from portal.web.hides import Hides
 from portal.web.ratings import Ratings
-from portal.web.featured import Featured
+from portal.web.featured import Featured, may_feature
 from portal.web.popular import Popular
 from portal.web.usage import KINDS, SETTINGS, OverAllocation, Usage
 from portal.common import config, mail, security
@@ -147,7 +147,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parts == ["api", "me"]:
             user = self.user()
-            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "level": user["level"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
                             "required": self.require_login, "needs_email": self.accounts.needs_email(user), "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited(),
                             "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent()}, body)
             return
@@ -189,7 +189,7 @@ class Handler(SimpleHTTPRequestHandler):
             if self.require_login and not user:
                 self.send_json({"error": "sign in first"}, body, 401)
             else:
-                self.send_json({"featured": self.featured.list(user, self.gone_for(user)), "may": bool(user and user.get("role") in ("admin", "member"))}, body)
+                self.send_json({"featured": self.featured.list(user, self.gone_for(user)), "may": may_feature(user)}, body)
             return
         if parts == ["api", "popular"]:                                  # the front page's Popular: counts only, never who
             user = self.user()

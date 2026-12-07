@@ -425,7 +425,7 @@ def test_forced_password_resets(accounts):
         a.login("bob", "a long password")                                               # the old password is gone
     a.login("cat", "a long password")                                                   # another role: untouched
     (m,) = queued(a, "reset")
-    assert m["address"] == "ann@example.org" and a.user(a.join(link(m["body"], "join"), "another long password"))["role"] == "member"
+    assert m["address"] == "ann@example.org" and a.user(a.join(link(m["body"], "join"), "another long password"))["level"] == "member"
     out = a.manage(boss, "force_reset", {"scope": "all"})
     assert "boss" not in out["reset"] and "cat" in out["reset"] and not out["mailed"]
     a.login("boss", "a long password")                                                  # never the admin's own

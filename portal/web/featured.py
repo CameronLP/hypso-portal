@@ -16,11 +16,9 @@ CREATE TABLE IF NOT EXISTS featured (capture TEXT PRIMARY KEY, note TEXT NOT NUL
     by INTEGER REFERENCES users(id) ON DELETE SET NULL, time REAL NOT NULL);
 """
 NOTE = 300
-KEEPERS = ("admin", "member")
-
-
 def may_feature(user: dict | None) -> bool:
-    return bool(user and user.get("role") in KEEPERS)
+    """With the permission feature (admins have every permission)."""
+    return bool(user and "feature" in user.get("permissions", ()))
 
 
 class Featured:

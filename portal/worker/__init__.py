@@ -13,6 +13,7 @@ import fcntl
 import os
 import signal
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -22,12 +23,12 @@ from portal.common import config, mail, outbox
 from portal.common.catalog import catalog_datasets, footprints, hidden_captures
 from portal.web import logs
 from portal.web.accounts import Accounts
-from portal.web.admin import Jobs
+from portal.web.admin import PAGE_MEMORY_GB, Jobs, free_gb, reports_running
 from portal.web.own_places import OwnPlaces
 from portal.web.runs import Runs
 from portal.web.usage import Usage
 
-EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "due": 300, "places": 300, "clean": 3600}   # seconds
+EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "clean": 3600}   # seconds
 
 
 class Worker:
@@ -109,6 +110,33 @@ class Worker:
                 print(f"{time.strftime('%F %T')} mail {m['id']} to {m['address']}: {error}{' (given up)' if last else ''}", flush=True)
         return done
 
+    def request_pages(self) -> None:
+        """The analysis pages of the captures of an ended request that asked for them (pages), one request at a time, when no
+        pages are being made and the memory is there (as the rescan pages); told to its person when made."""
+        if reports_running() or free_gb() < PAGE_MEMORY_GB:
+            return
+        due = self.runs.pages_due()
+        if not due:
+            return
+        r, captures = due[0]
+        folder = self.runs.folder(r["id"])
+        (folder / "pages").write_text(f"started {time.strftime('%F %T')}\n")
+        cmd = [self.jobs.python, "-m", "portal.reports", "--catalog", str(self.catalog), "--reports", str(self.reports), "--capture", *captures]
+
+        def run() -> None:
+            with open(folder / "pages.log", "w") as log:
+                try:
+                    rc = subprocess.run(cmd, cwd=config.CODE, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=6 * 3600,
+                                        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}).returncode
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    log.write(f"{error}\n")
+                    rc = -1
+            (folder / "pages").write_text(f"{'done' if rc == 0 else f'failed (rc={rc})'} {time.strftime('%F %T')}\n")
+            self.people.tell_owner(r["id"], f"The analysis pages of your request {r['id']} ({len(captures)} capture{'s' if len(captures) > 1 else ''}) "
+                                   + ("are made: open a capture and its analysis pages." if rc == 0 else "could not all be made: the admins can see why in its folder (pages.log)."))
+            print(f"{time.strftime('%F %T')} pages of request {r['id']}: rc={rc}", flush=True)
+        threading.Thread(target=run, daemon=True, name=f"pages {r['id']}").start()
+
     def clean(self) -> None:
         self.people.purge()
         self.people.expiry_notices()                                   # accounts that expire within two weeks: told once
@@ -118,7 +146,7 @@ class Worker:
         """One round: what is due of the work above. One part that fails does not stop the others."""
         now = time.time() if now is None else now
         parts = {"beat": lambda: outbox.beat(self.root, running=[n for n, j in self.jobs.jobs.items() if j.get("state") == "running"]),
-                 "outbox": self.take_outbox, "mail": self.send_mail, "follow": self.runs.follow, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
+                 "outbox": self.take_outbox, "mail": self.send_mail, "follow": self.runs.follow, "pages": self.request_pages, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
                  "places": self.watch_places, "clean": self.clean}
         for name, do in parts.items():
             if now - self.last.get(name, 0) < EVERY[name]:

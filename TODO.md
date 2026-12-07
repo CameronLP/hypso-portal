@@ -469,11 +469,18 @@ keeping only a link.
   - Live accounts moved once (option perm_split), as the user chose ("keep behaviour"): process gives process, process_now and
     choose_setup; urgent becomes process_now; request also gives choose_setup. Backup of the accounts before it.
 - [ ] 125. **Phase 3, following and linking the runs:**
-  - Logs of running processing: each person their own (`~/HYPSO/requests/N/run.log`), who holds queue all of them.
-  - Pause after the current capture (a stop between captures): needs hypso-workflow and the run scripts, changed only
+  - [x] Logs of processing (2026-12-07): "Log of the processing" in each processing request (My requests, Processing
+    requests) and in request jobs on the queue page, read when opened, "Read again" while it runs. `GET
+    /api/requests/N/log`: its person, or who has queue or start_processing; the end of `requests/N/run.log` (64 KB), lines
+    that look like credentials left out, the home folder as ~.
+  - [ ] Pause after the current capture (a stop between captures): needs hypso-workflow and the run scripts, changed only
     while the queue is idle.
-  - On a request, the option to also make the portal's analysis pages for the newly processed captures.
-  - Requests linked to the captures they processed, in a table (from the request to its captures and back).
+  - [x] Analysis pages on request (2026-12-07): "Also make the analysis pages of these captures afterwards" in Capture
+    processing and the basket (data pages). When the request has ended, the worker runs `portal.reports --capture` for
+    the captures it processed, one request at a time, only when no pages are being made and 26 GB are free; marked in
+    `requests/N/pages` (log `pages.log`), and the person is told.
+  - [x] Requests linked to their captures (2026-12-07): "Its captures" in a request is a table (capture, processing state,
+    a link to the capture once it is in the catalog). Open: the way back (a capture page naming the requests that made it).
 - [ ] 126. **Docs:** the hypso-architecture pages and SVGs for the one queue page, the setups page and the permissions.
 - [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
   (check the quota: the last build was 6.5 GB).

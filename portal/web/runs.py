@@ -51,6 +51,23 @@ class Runs:
         except OSError:
             return ""
 
+    def log_tail(self, request: int, most: int = 65536) -> str:
+        """The end of a request's run log (run.log), for its person and who runs the queue: lines that look like
+        credentials left out, this machine's home folder shown as ~."""
+        from portal.web.admin import SECRETISH
+        path = self.folder(request) / "run.log"
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - most))
+                text = f.read().decode(errors="replace")
+        except OSError:
+            return ""
+        lines = text.split("\n")[1:] if size > most else text.split("\n")       # from the first whole line
+        home = str(Path.home())
+        return "\n".join(line.replace(home, "~") for line in lines if not SECRETISH.search(line))
+
     def progress(self, request: int) -> dict:
         """{capture: "done" | "failed" | "started" | "waiting"}."""
         out = {}
@@ -369,6 +386,20 @@ class Runs:
                 self.accounts.run_status(r["id"], "accepted", why)
                 if self.usage is not None:
                     self.usage.refund_process(r["user"], None, f"request {r['id']}", "taken out of the queue")
+
+    def pages_due(self) -> list[tuple[dict, list[str]]]:
+        """Requests that asked for analysis pages (pages), ended, and whose pages are not made yet: (request, its captures
+        that were processed). Marked in the request's folder (pages: started, done or failed) so each is made once."""
+        out = []
+        for r in self.accounts.requests():
+            if r["kind"] != "processing" or r["status"] not in ("done", "failed") or not r["data"].get("pages") or (self.folder(r["id"]) / "pages").exists():
+                continue
+            done = sorted(c for c, k in self.progress(r["id"]).items() if k == "done")
+            if done:
+                out.append((r, done))
+            else:
+                (self.folder(r["id"]) / "pages").write_text("none: no capture was processed\n")
+        return out
 
     def with_progress(self, requests: list[dict]) -> list[dict]:
         return [{**r, "progress": self.progress(r["id"])} if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "failed") else r for r in requests]

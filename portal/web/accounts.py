@@ -1520,6 +1520,13 @@ class Accounts:
         with self._db() as db:
             db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, number))
 
+    def tell_owner(self, request: int, text: str, link: str = "#/basket?requests") -> None:
+        """Tell the person of one request something about it (its analysis pages made)."""
+        with self._db() as db:
+            row = db.execute("SELECT user FROM requests WHERE id = ?", (request,)).fetchone()
+            if row:
+                self._tell(db, [row["user"]], text, link)
+
     def tell_requests(self, numbers, what: str) -> None:
         """Tell the people of these requests news of the queue they are in (paused, stopped, resumed): what, a whole sentence."""
         with self._db() as db:
@@ -1654,7 +1661,7 @@ def check_request(kind, data, known=None) -> dict:
         if priority not in ("low", "normal", "high", "urgent"):
             raise AccountError("priority: low, normal, high or urgent")
         return {**out, **({"setup": setup} if setup is not None else {}), **({"profile": profile} if profile is not None else {}),
-                **({"priority": priority} if priority != "normal" else {}), **({"notify": True} if data.get("notify") else {})}
+                **({"priority": priority} if priority != "normal" else {}), **({"notify": True} if data.get("notify") else {}), **({"pages": True} if data.get("pages") else {})}
     if kind == "target":
         name, lat, lon = text("name", 80), data.get("lat"), data.get("lon")
         number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v  # noqa: E731

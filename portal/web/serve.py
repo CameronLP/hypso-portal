@@ -245,6 +245,17 @@ class Handler(SimpleHTTPRequestHandler):
             else:
                 self.send_json({"error": "You do not have permission to see the processing queue: it needs a permission to request or run processing." if user else "sign in first"}, body, 403 if user else 401)
             return
+        if parts[:2] == ["api", "requests"] and len(parts) == 4 and parts[3] == "log" and parts[2].isdigit():   # a request's run log
+            user = self.user()
+            try:
+                request = self.accounts.request(int(parts[2])) if user else None
+            except AccountError:
+                request = None
+            if not user or request is None or not (request["user"] == user["name"] or {"queue", "start_processing"} & set(user["permissions"])):
+                self.send_json({"error": "no such request of yours" if user else "sign in first"}, body, 404 if user else 401)
+                return
+            self.send_json({"id": request["id"], "status": request["status"], "log": self.runs.log_tail(request["id"])}, body)
+            return
         if parts[:3] == ["api", "queue", "file"] and len(parts) == 5:   # one job's files, as one text file to download
             user = self.user()
             if not (user and "queue" in user["permissions"]):

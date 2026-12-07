@@ -285,3 +285,40 @@ def test_the_default_setup_for_who_may_not_choose(tmp_path):
     before = {"data": {"profile": "full"}}                                       # someone else's request, changed: its setup stays
     assert Handler.with_setup(me, {"permissions": ["approve_processing"]}, {**ask, "setup": None, "profile": "x"}, before)["profile"] == "full"
     assert Handler.with_setup(me, {"permissions": ["request", "choose_setup"]}, {**ask, "setup": None, "profile": "x"})["profile"] == "x"   # chosen
+
+
+def test_analysis_pages_after_a_request_that_asked(made, monkeypatch):
+    import portal.worker as worker_module
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", {**ASK, "pages": True})
+    plain = accounts.add_request(who("ann"), "processing", ASK)
+    assert accounts.request(r)["data"]["pages"] is True and "pages" not in accounts.request(plain)["data"]
+    for n in (r, plain):
+        accounts.decide(who("pat"), n, True, "")
+        request, _ = accounts.claim_start(who("boss"), n, "queue")
+        runs.start(request, "queue")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
+    assert runs.pages_due() == []                                                # not ended yet
+    for n in (r, plain):
+        (root / f"requests/{n}/state").write_text("failed\n")
+    runs.follow()
+    due = runs.pages_due()
+    assert [(x["id"], c) for x, c in due] == [(r, ["venice_2025-03-04T10-38-05Z"])]  # only what was processed, only who asked
+    # the worker makes them (here a stand-in for portal.reports), once, and tells the person
+    w = worker_module.Worker.__new__(worker_module.Worker)
+    w.runs, w.people, w.catalog, w.reports = runs, accounts, root / "catalog", root / "reports"
+    w.jobs = type("J", (), {"python": "true"})()
+    monkeypatch.setattr(worker_module, "reports_running", lambda: False)
+    monkeypatch.setattr(worker_module, "free_gb", lambda: 10)
+    w.request_pages()
+    assert not (root / f"requests/{r}/pages").exists()                          # not enough memory: later
+    monkeypatch.setattr(worker_module, "free_gb", lambda: 100)
+    monkeypatch.setattr(worker_module.subprocess, "run", lambda cmd, **k: type("R", (), {"returncode": 0})())
+    w.request_pages()
+    for _ in range(100):
+        if (root / f"requests/{r}/pages").read_text().startswith("done"):
+            break
+        time.sleep(0.02)
+    assert (root / f"requests/{r}/pages").read_text().startswith("done") and runs.pages_due() == []
+    assert any(m["text"].startswith(f"The analysis pages of your request {r}") for m in accounts.inbox(who("ann")))

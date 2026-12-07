@@ -89,3 +89,16 @@ def test_hide_finished_requests(site):
     for bad in ("1", [True], ["1"], list(range(5001))):
         with pytest.raises(Exception):
             people.hide_requests(ann, bad)
+
+
+def test_run_log_for_its_person_and_who_runs_the_queue(site):
+    from pathlib import Path
+    port, cookies, people, request = site
+    folder = Path(people.path).parent / "requests" / str(request)
+    (folder / "run.log").write_text(f"12:00 started\n12:01 password=hunter2\n12:02 wrote {Path.home()}/HYPSO/x.nc\n")
+    status, body = get(port, f"/api/requests/{request}/log", cookies["ann"])
+    log = json.loads(body)["log"]
+    assert status == 200 and "12:00 started" in log and "hunter2" not in log and "~/HYPSO/x.nc" in log and str(Path.home()) not in log
+    assert get(port, f"/api/requests/{request}/log", cookies["boss"])[0] == 200
+    assert get(port, f"/api/requests/{request}/log", cookies["pat"])[0] == 404 and get(port, f"/api/requests/{request}/log")[0] == 401
+    assert get(port, "/api/requests/999/log", cookies["boss"])[0] == 404

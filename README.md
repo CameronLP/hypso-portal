@@ -202,6 +202,11 @@ waiting jobs, one's own requests in full and others' without who or which captur
 taken out. Finished requests can be hidden from My requests (each person) and from Processing requests (who answers them),
 and shown again; nothing is deleted by hiding.
 
+A processing request shows its progress (done, being processed, a step failed, waiting), a table of its captures with links
+once they are in the catalog, and the log of its run (`GET /api/requests/N/log`: its person, or who has queue or
+start_processing). It may ask for the analysis pages of its captures afterwards (pages): the worker makes them when the
+request has ended, one request at a time and only with enough free memory, and tells the person.
+
 Permissions are edited as grouped chips (Data, Processing, Approving, Datasets and front page, Running the portal) and
 saved with a Save button; admin includes everything.
 

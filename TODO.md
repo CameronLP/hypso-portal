@@ -586,6 +586,19 @@ keeping only a link.
     approval, within the allocation), Approver, Operator, as buttons above the chips in an account's permissions and in
     Invite; each sets the data, processing, approving and running groups, the datasets group stays; the matching one is
     marked. The chips now say "order downloads", "request (approved by a person)", "queue processing without approval".
+- [ ] 133. **Indirect georeferencing on the capture servers, as a filter** (the user, 2026-12-07). When the captures of
+  the HYPSO servers are indexed (`portal.server_captures` lists the folders, `portal.server_places` keeps each capture's
+  meta file), also find out whether a capture has indirect georeferencing there, and offer it as a filter in Capture
+  processing (and a column; Explore later).
+  - The meta file's `georeferencing` field does not tell: in `reports/server_places.json` (2026-12-07) it is "direct" for
+    all 5700 captures that have it (HYPSO-2 3034, HYPSO-1 2666) and missing for 488. The indirect result lives in the
+    capture's `processing-temp/` on the server (the same files hypso-workflow fetches with the L1A; without them stage 2
+    falls back to direct georeferencing, which is km off: see the memory note on processing-temp).
+  - Find which file(s) mark it (GCP/indirect georef output in `processing-temp/`), and check them with a folder listing
+    only (no downloads), at the polite rate of the existing rescans (`fetch_rate_1/2`); record `ig: true/false` beside the
+    other facts, rechecked for recent captures since it can appear later.
+  - Capture processing: a "Georeferencing" filter (any, indirect available, direct only) and the column showing it; the
+    portal's own processed captures already carry `georeferencing` in the catalog (which one was used).
 
 ## Public repository
 

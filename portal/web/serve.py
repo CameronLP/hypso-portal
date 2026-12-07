@@ -642,7 +642,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.record(action, user, data)
         except AccountError as error:
             if action == "login":
-                self.record("failed sign-in", next(({"name": u["name"]} for u in a.users() if u["name"] == word("name").strip().lower()), {"name": "(unknown name)"}), {})
+                self.record("failed sign-in", next(({"name": u["name"]} for u in a.users() if u["name"].lower() == word("name").strip().lower()), {"name": "(unknown name)"}), {})
             self.send_json({"error": str(error), **({"over": True} if isinstance(error, OverAllocation) else {})}, True, 400)
 
     def record(self, action: str, user, data: dict) -> None:
@@ -656,7 +656,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "sets/share": ("dataset no longer shared" if data.get("off") else "dataset shared", f"{data.get('id')} with {data.get('user')}"), "sets/delete": ("dataset deleted", str(data.get("id"))),
                 "profile": ("profile changed", ""), "settings": ("settings changed", "")}.get(action)
         if what:
-            name = data["name"].strip().lower()[:32] if action == "login" else user["name"] if user else "(visitor)"
+            name = data["name"].strip()[:32] if action == "login" else user["name"] if user else "(visitor)"
             try:
                 self.accounts.act(name, *what)
             except sqlite3.Error as error:                             # the action itself is done

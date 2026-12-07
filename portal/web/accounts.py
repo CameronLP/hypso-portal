@@ -76,7 +76,7 @@ def check_permissions(permissions) -> set:
         raise AccountError("permissions: " + ", ".join(PERMISSIONS))
     return set(permissions)
 
-NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,31}")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,31}")         # kept as given; the same name in other capitals is the same account
 SESSION_DAYS, INVITE_DAYS, MIN_PASSWORD, MAX_PASSWORD = 30, 7, 10, 200
 SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
 SCHEMA = """
@@ -172,6 +172,7 @@ class Accounts:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self._db() as db:
             db.executescript(SCHEMA)
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_name_nocase ON users (name COLLATE NOCASE)")   # AnnaK and annak: one account
             for table, columns in COLUMNS.items():
                 have = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
                 for column, kind in columns.items():
@@ -195,17 +196,24 @@ class Accounts:
     # ---- management
     def invite(self, name: str, role: str = "member") -> str:
         """A new account, or a new password for an existing one: the one-time token. Ends the account's sessions."""
-        name = name.strip().lower()
+        name = self.canon(name)                                  # an existing account keeps its capitals
         if not NAME.fullmatch(name) or role not in ROLES:
-            raise AccountError("names: 2 to 32 of a-z 0-9 . _ -, starting with a letter or digit; roles: " + ", ".join(ROLES))
+            raise AccountError("names: 2 to 32 of A-Z a-z 0-9 . _ -, starting with a letter or digit; roles: " + ", ".join(ROLES))
         token = secrets.token_urlsafe(32)
         with self._db() as db:
             db.execute("INSERT OR IGNORE INTO users (name, role, permissions, created, expires) VALUES (?, ?, ?, ?, ?)", (name, role, " ".join(sorted(PRESETS[role])), self.clock(), self._lifetime(db, role)))
-            user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+            user = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()["id"]
             db.execute("DELETE FROM invites WHERE user = ?", (user,))
             db.execute("DELETE FROM sessions WHERE user = ?", (user,))
             db.execute("INSERT INTO invites VALUES (?, ?, ?)", (digest(token), user, self.clock() + INVITE_DAYS * 86400))
         return token
+
+    def canon(self, name: str) -> str:
+        """The account's name as kept (its capitals), for a name in any capitals; else the name as given."""
+        name = name.strip() if isinstance(name, str) else ""
+        with self._db() as db:
+            row = db.execute("SELECT name FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        return row["name"] if row else name
 
     def _lifetime(self, db, role: str) -> float | None:
         """When a new account expires: after the set days, never for an admin's (nor when the days are 0)."""
@@ -226,7 +234,7 @@ class Accounts:
 
     def permissions(self, name: str) -> set:
         with self._db() as db:
-            row = db.execute("SELECT permissions FROM users WHERE name = ?", (name.lower(),)).fetchone()
+            row = db.execute("SELECT permissions FROM users WHERE name = ? COLLATE NOCASE", (name.strip(),)).fetchone()
         if row is None:
             raise AccountError(f"no account {name}")
         return set((row["permissions"] or "").split())
@@ -237,9 +245,9 @@ class Accounts:
         if "admin" in given:
             given |= set(PRESETS["admin"])
         with self._db() as db:
-            if not db.execute("UPDATE users SET permissions = ?, role = ?, approves = ?, publishes = ?, starts = ? WHERE name = ?",
+            if not db.execute("UPDATE users SET permissions = ?, role = ?, approves = ?, publishes = ?, starts = ? WHERE name = ? COLLATE NOCASE",
                               (" ".join(sorted(given, key=list(PERMISSIONS).index)), preset_of(given), " ".join(k for k in KINDS if f"approve_{k}" in given),
-                               int("publish" in given), int("start_processing" in given), name.lower())).rowcount:
+                               int("publish" in given), int("start_processing" in given), name.strip())).rowcount:
                 raise AccountError(f"no account {name}")
 
     def set_approver(self, name: str, kinds) -> None:
@@ -255,15 +263,15 @@ class Accounts:
         if "role" in what:
             self.set_permissions(name, set(PRESETS[what["role"]]) | (self.permissions(name) & set(EXTRAS)))
         with self._db() as db:
-            if "enabled" in what and not db.execute("UPDATE users SET enabled = ? WHERE name = ?", (what["enabled"], name.lower())).rowcount:
+            if "enabled" in what and not db.execute("UPDATE users SET enabled = ? WHERE name = ? COLLATE NOCASE", (what["enabled"], name.strip())).rowcount:
                 raise AccountError(f"no account {name}")
             if what.get("enabled") == 0:
-                db.execute("DELETE FROM sessions WHERE user = (SELECT id FROM users WHERE name = ?)", (name.lower(),))
+                db.execute("DELETE FROM sessions WHERE user = (SELECT id FROM users WHERE name = ? COLLATE NOCASE)", (name.strip(),))
 
     def remove(self, name: str) -> None:
         """The account and all of its data."""
         with self._db() as db:
-            row = db.execute("SELECT id FROM users WHERE name = ?", (name.lower(),)).fetchone()
+            row = db.execute("SELECT id, name FROM users WHERE name = ? COLLATE NOCASE", (name.strip(),)).fetchone()
             if row is None:
                 raise AccountError(f"no account {name}")
             for (mine,) in db.execute("SELECT id FROM sets WHERE owner = ?", (row["id"],)).fetchall():
@@ -273,7 +281,7 @@ class Accounts:
             for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "own_places", "usage_limits", "ratings", "tokens", "mails"):
                 if table in tables:
                     db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
-            db.execute("DELETE FROM audit WHERE admin = ? AND kind = 'user'", (name.lower(),))
+            db.execute("DELETE FROM audit WHERE admin = ? AND kind = 'user'", (row["name"],))
             db.execute("DELETE FROM users WHERE id = ?", (row["id"],))
 
     def admins(self) -> int:
@@ -366,7 +374,7 @@ class Accounts:
     def person(self, name: str) -> dict | None:
         """An account by name, as user() gives it (for limits of someone who is not signed in), else None."""
         with self._db() as db:
-            row = db.execute("SELECT id, name, role, permissions FROM users WHERE name = ?", (name,)).fetchone()
+            row = db.execute("SELECT id, name, role, permissions FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
         if row is None:
             return None
         given = set((row["permissions"] or "").split())
@@ -392,7 +400,7 @@ class Accounts:
         """What the admin page does to accounts and requests. An admin cannot lock themself or the last admin out."""
         if admin["role"] != "admin":
             raise AccountError("only admins may do this")
-        name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
+        name = self.canon(data["name"]) if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
         if action in ("reset", "role", "permissions", "enabled", "remove", "approver", "publisher", "starter", "user_limits", "user_info", "expiry") and name not in known:
@@ -453,16 +461,16 @@ class Accounts:
             if name == admin["name"] and ends is not None and ends <= self.clock():
                 raise AccountError("not your own account into the past")
             with self._db() as db:
-                db.execute("UPDATE users SET expires = ?, expiry_warned = NULL WHERE name = ?", (ends, name))
+                db.execute("UPDATE users SET expires = ?, expiry_warned = NULL WHERE name = ? COLLATE NOCASE", (ends, name))
                 if ends is not None and ends <= self.clock():
-                    db.execute("DELETE FROM sessions WHERE user = (SELECT id FROM users WHERE name = ?)", (name,))
+                    db.execute("DELETE FROM sessions WHERE user = (SELECT id FROM users WHERE name = ? COLLATE NOCASE)", (name,))
             name = f"{name}: {time.strftime('%Y-%m-%d', time.gmtime(ends)) if ends else 'never'}"
         elif action == "force_reset":                                  # passwords cleared: one account, a role, or all (not the admin's own)
             out |= self._force_reset(admin, data)
             name = f"{out['scope']}: {len(out['reset'])} reset, {len(out['mailed'])} mailed"
         elif action == "user_info":                                    # Management, Accounts: an admin corrects someone's details
             with self._db() as db:
-                target = {"id": db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"], "name": name,
+                target = {"id": db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()["id"], "name": name,
                           "role": "admin" if known[name]["role"] == "admin" or "admin" in known[name]["permissions"] else known[name]["role"]}
             if isinstance(data.get("profile"), dict):
                 self.set_profile(target, data["profile"])
@@ -505,7 +513,7 @@ class Accounts:
         elif action == "user_limits":
             values = {k: self._limit(k, data.get(k)) for k in ORDER_LIMITS}
             with self._db() as db:
-                db.execute("UPDATE users SET order_max = ?, order_wait = ? WHERE name = ?", (values["order_max"], values["order_wait"], name))
+                db.execute("UPDATE users SET order_max = ?, order_wait = ? WHERE name = ? COLLATE NOCASE", (values["order_max"], values["order_wait"], name))
         elif action == "remove":
             self.remove(name)
         elif action == "decide":
@@ -536,9 +544,9 @@ class Accounts:
         if user is None:
             if data.get("website"):                                      # a field that people do not see: filled in by programs
                 return
-            name, clean = text("name", 32).lower(), {k: text(k, PROFILE[k]) for k in ("full_name", "affiliation", "contact_email")}
+            name, clean = text("name", 32), {k: text(k, PROFILE[k]) for k in ("full_name", "affiliation", "contact_email")}
             if not NAME.fullmatch(name):
-                raise AccountError("name: 2 to 32 of a-z 0-9 . _ -, starting with a letter or digit")
+                raise AccountError("name: 2 to 32 of A-Z a-z 0-9 . _ -, starting with a letter or digit")
             if not clean["full_name"] or not EMAIL.fullmatch(clean["contact_email"]):
                 raise AccountError("please give your full name and an e-mail address, so that an admin can answer")
             now = self.clock()
@@ -583,12 +591,12 @@ class Accounts:
                     raise AccountError("this is an admin now")
                 self.change(row["name"], role=role)
             else:
-                name = (data["name"] if isinstance(data.get("name"), str) and data["name"].strip() else row["name"]).strip().lower()
-                if name in {u["name"] for u in self.users()}:
+                name = (data["name"] if isinstance(data.get("name"), str) and data["name"].strip() else row["name"]).strip()
+                if name.lower() in {u["name"].lower() for u in self.users()}:
                     raise AccountError(f"the name {name} is taken: give another")
                 out["token"], out["name"] = self.invite(name, role), name
                 with self._db() as db:
-                    new = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+                    new = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()["id"]
                     db.execute("INSERT OR IGNORE INTO profiles (user, profile) VALUES (?, ?)", (new, json.dumps({k: row[k] for k in ("full_name", "affiliation", "contact_email") if row.get(k)}, ensure_ascii=False)))
                     if row.get("contact_email") and EMAIL.fullmatch(row["contact_email"]):       # the link goes to them directly; the admin still sees it
                         db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({"email": row["contact_email"], "email_verified": False, "email_notices": False}), new))
@@ -602,7 +610,7 @@ class Accounts:
         with self._db() as db:
             db.execute("DELETE FROM account_requests WHERE id = ?", (row["id"],))
             if row["has"]:
-                person = db.execute("SELECT id FROM users WHERE name = ?", (row["name"],)).fetchone()
+                person = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (row["name"],)).fetchone()
                 self._tell(db, [person["id"]], (f"You are {data.get('role', row['role'])} now" if data.get("approve") else f"Your wish to become {row['role']} was denied") + (f". {note}" if note else ""), "#/account")
         return out
 
@@ -649,8 +657,8 @@ class Accounts:
 
     def login(self, name: str, password: str, address: str = "") -> str:
         """The session's token. After 5 failures of a name or an address: 15 minutes of pause."""
-        name, now = name.strip().lower()[:64], self.clock()
-        keys = [k for k in (f"n:{name}", f"a:{address}" if address else None) if k]
+        name, now = name.strip()[:64], self.clock()
+        keys = [k for k in (f"n:{name.lower()}", f"a:{address}" if address else None) if k]
         with self.lock:
             for k in list(self.failures):
                 self.failures[k] = [t for t in self.failures[k] if now - t < 900]
@@ -661,7 +669,7 @@ class Accounts:
             for k in keys:                               # counted before the check, so parallel attempts count too
                 self.failures.setdefault(k, []).append(now)
         with self._db() as db:
-            row = db.execute("SELECT id, password FROM users WHERE name = ? AND enabled = 1", (name,)).fetchone()
+            row = db.execute("SELECT id, password FROM users WHERE name = ? COLLATE NOCASE AND enabled = 1", (name,)).fetchone()
             if not check_password(password[:MAX_PASSWORD], row["password"] if row else None):
                 raise AccountError("wrong name or password")
             with self.lock:
@@ -809,9 +817,9 @@ class Accounts:
     def share_set(self, user: dict, data: dict) -> None:
         """With one person: to look, to edit, or (off) no longer."""
         found = self._my_set(user, data.get("id"))
-        name = data["user"].strip().lower() if isinstance(data.get("user"), str) else ""
+        name = data["user"].strip() if isinstance(data.get("user"), str) else ""
         with self._db() as db:
-            person = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()
+            person = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
             if person is None or person["id"] == user["id"]:
                 raise AccountError("no such person")
             had = db.execute("SELECT 1 FROM set_people WHERE collection = ? AND user = ?", (found["id"], person["id"])).fetchone()
@@ -959,7 +967,7 @@ class Accounts:
         new one at their confirmed address. Who was reset, who was mailed, who has no confirmed address."""
         scope, users = data.get("scope"), self.users()
         if scope == "account":
-            chosen = [u for u in users if u["name"] == str(data.get("name", "")).strip().lower()]
+            chosen = [u for u in users if u["name"].lower() == str(data.get("name", "")).strip().lower()]
             if not chosen:
                 raise AccountError("no such account")
         elif scope == "role":
@@ -976,7 +984,7 @@ class Accounts:
         reset, mailed, unmailed = [], [], []
         for u in chosen:
             with self._db() as db:
-                row = db.execute("SELECT id, email_login FROM users WHERE name = ?", (u["name"],)).fetchone()
+                row = db.execute("SELECT id, email_login FROM users WHERE name = ? COLLATE NOCASE", (u["name"],)).fetchone()
                 if row["email_login"]:
                     continue
                 db.execute("UPDATE users SET password = NULL WHERE id = ?", (row["id"],))
@@ -1054,7 +1062,7 @@ class Accounts:
         """The one-time link of an invitation (new) or a reset, mailed by the admin's choice: to ``address``, or for a reset
         without one to the account's own address. A new account keeps the address (not confirmed yet). The address, if queued."""
         with self._db() as db:
-            user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+            user = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()["id"]
             settings = self._settings(db, user)
             if not address:
                 address = settings.get("email", "") if not new else ""
@@ -1130,7 +1138,7 @@ class Accounts:
         with self._db() as db:
             for r in db.execute("SELECT u.id, u.name, p.settings FROM users u JOIN profiles p ON p.user = u.id WHERE u.enabled = 1 AND u.password IS NOT NULL").fetchall():
                 settings = json.loads(r["settings"])
-                if settings.get("email_verified") and who in (r["name"], settings.get("email", "").lower()):
+                if settings.get("email_verified") and who in (r["name"].lower(), settings.get("email", "").lower()):
                     token = self._token(db, "reset", r["id"], settings["email"])
                     self._mail(db, settings["email"], "reset", "Choose a new password", self._letter(
                         f"Hello {r['name']},\n\nsomebody, probably you, asked for a new password for your account {r['name']} at the HYPSO Data Portal. "
@@ -1175,7 +1183,7 @@ class Accounts:
             if found is None:
                 name, role = self._free_name(db, email), self.signin_role
                 db.execute("INSERT INTO users (name, role, permissions, created, email_login, expires) VALUES (?, ?, ?, ?, ?, ?)", (name, role, " ".join(sorted(PRESETS[role])), self.clock(), email, self._lifetime(db, role)))
-                user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+                user = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()["id"]
                 db.execute("INSERT OR IGNORE INTO profiles (user, profile, settings) VALUES (?, ?, ?)", (user, json.dumps({"contact_email": email}),
                            json.dumps({"email": email, "email_verified": True, "email_notices": True})))
                 db.execute("INSERT INTO audit (time, admin, action, detail) VALUES (?, ?, ?, ?)", (self.clock(), name, "first sign-in by e-mail", f"{email}, {role}"))
@@ -1571,7 +1579,7 @@ def main(argv=None) -> int:
     accounts = Accounts(args.accounts)
     try:
         if args.command in ("invite", "reset"):
-            known = args.name.strip().lower() in [u["name"] for u in accounts.users()]
+            known = args.name.strip().lower() in [u["name"].lower() for u in accounts.users()]
             if known != (args.command == "reset"):
                 raise AccountError("this account exists: use reset" if known else f"no account {args.name}")
             token = accounts.invite(args.name, getattr(args, "role", "member"))

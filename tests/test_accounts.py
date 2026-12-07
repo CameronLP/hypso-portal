@@ -25,7 +25,7 @@ def test_invitation_password_session(accounts):
     with pytest.raises(AccountError):
         accounts.join(token, "short")
     session = accounts.join(token, "a long password")
-    assert accounts.user(session)["name"] == "ann" and accounts.user("x") is None and accounts.user(None) is None
+    assert accounts.user(session)["name"] == "Ann" and accounts.user("x") is None and accounts.user(None) is None
     with pytest.raises(AccountError):
         accounts.join(token, "another password")                # once only
     assert accounts.user(accounts.login("ANN ", "a long password"))
@@ -420,7 +420,7 @@ def test_asking_for_an_account(tmp_path):
         with pytest.raises(AccountError, match="already"):
             a.ask_account(done, {"reason": "x"})
     asks = a.account_requests()
-    assert [(r["name"], r["role"], r["has"]) for r in asks] == [("new.one", "viewer", False)] * 3 + [("other", "viewer", False), ("vic", "downloader", True)]
+    assert [(r["name"], r["role"], r["has"]) for r in asks] == [("New.One", "viewer", False)] * 3 + [("other", "viewer", False), ("vic", "downloader", True)]
     assert len(a.inbox(boss)) == 6 and a.users()[0]["name"] == "boss" and len(a.users()) == 2    # asking makes no account
     out = a.manage(boss, "account_answer", {"id": asks[0]["id"], "approve": True, "role": "downloader", "name": ""})
     person = a.user(a.join(out["token"], "a long password"))
@@ -499,3 +499,22 @@ def test_permissions_on_the_command_line(accounts, capsys):
     assert capsys.readouterr().out.strip() == "ann: downloader: view download publish"
     main(["--accounts", str(accounts.path), "permissions", "ann", "view"])
     assert capsys.readouterr().out.strip() == "ann: viewer: view"
+
+
+def test_names_with_capitals(tmp_path):
+    from portal.web.accounts import Accounts, AccountError
+    a = Accounts(tmp_path / "a.sqlite")
+    a.invite("boss", "admin")
+    admin = {"name": "boss", "role": "admin"}
+    token = a.invite("AnnaK", "member")
+    a.join(token, "a long enough password")
+    assert [u["name"] for u in a.users() if u["name"] != "boss"] == ["AnnaK"]          # kept as given
+    assert a.login("annak", "a long enough password") and a.login("ANNAK", "a long enough password")   # signed in in any capitals
+    with pytest.raises(AccountError):
+        a.login("annak", "wrong password")
+    a.invite("annak", "member")                                                         # the same account: a new link, not a second account
+    assert [u["name"] for u in a.users()].count("AnnaK") == 1 and len(a.users()) == 2
+    assert a.permissions("ANNAK") == a.permissions("AnnaK")
+    a.manage(admin, "expiry", {"name": "annak", "expires": None})
+    a.remove("aNNak")
+    assert [u["name"] for u in a.users()] == ["boss"]

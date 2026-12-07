@@ -509,6 +509,12 @@ keeping only a link.
     swath as recorded is 1.3 of the 2.1 GB of swaths). New `portal.demo --lossy Q --map-only`, and `--slim` to apply them to a
     finished copy: run `--slim --lossy 80 --map-only` on `hypso-viewer.new` before the swap; expected about 3.3 GB. Not
     chosen, if still too big: datasets only (without library-only captures, about 2 GB less), fewer analysis pages.
+  - Stopped here 2026-12-07 evening. Left running: the build, and after it (a background shell waiting for the build's
+    process) `portal.demo ~/demo_build/hypso-viewer.new --slim --lossy 80 --map-only`, only if the build log has no
+    traceback. To resume: (1) check the end of `~/demo_build/viewer-20261207b-build.log` (the build's summary line) and
+    that `hypso-viewer.new/reports/lossy.json` exists and `index.html` has `name="hypso-swaths"`, else run the slim
+    command by hand; (2) copy the current `site/app.js`, `site/style.css`, `site/theme.js` into `hypso-viewer.new` (the
+    build copied the site before `mapOnly` was added; keep its `index.html`); (3) `du -sh`, then the swap and the upload below.
   - When it has ended without a traceback: swap in two steps, never `mv .new` onto an existing folder:
     `mv hypso-viewer hypso-viewer.old && mv hypso-viewer.new hypso-viewer`; delete `hypso-viewer.old` (about 13 GB) only
     after asking the user.

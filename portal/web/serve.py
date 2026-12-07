@@ -149,7 +149,7 @@ class Handler(SimpleHTTPRequestHandler):
             user = self.user()
             self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
                             "required": self.require_login, "needs_email": self.accounts.needs_email(user), "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited(),
-                            "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent()}, body)
+                            "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent(), "banner": self.accounts.banner()}, body)
             return
         if parts[:2] == ["api", "admin"]:
             user = self.user()
@@ -158,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif parts == ["api", "admin"]:
                 a = self.accounts
                 self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "permissions": PERMISSIONS, "askable": ASKABLE, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
-                                "system": system(self.root, self.catalog, self.reports), "mail": self.mail_state(user), "runs_cleared": a.runs_cleared()}, body)
+                                "system": system(self.root, self.catalog, self.reports), "mail": self.mail_state(user), "runs_cleared": a.runs_cleared(), "banner": a.banner()}, body)
             elif parts == ["api", "admin", "usage"]:
                 u = self.usage
                 self.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS}, body)
@@ -493,6 +493,10 @@ class Handler(SimpleHTTPRequestHandler):
                         detail = f"{word('name')}: {data.get('quota_process_units')} units, {data.get('quota_download_gb')} GB"
                     a.note(user["name"], what.replace("_", " "), detail)
                     self.send_json({"ok": True}, True)
+                elif action == "admin/banner":                      # the message at the top of every page; empty: none
+                    text = a.set_banner(data.get("text") if isinstance(data.get("text"), str) else "")
+                    a.note(user["name"], "banner", text or "removed")
+                    self.send_json({"banner": text}, True)
                 elif action == "admin/run":
                     reason = self.jobs.start(word("job"))
                     if reason:

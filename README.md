@@ -184,6 +184,10 @@ all admins, or everyone); rescans (library, server lists, sites, places, facts, 
 a few analysis pages) and the state of the processing. Rescans only read and describe; they never start processing. What admins
 do is logged.
 
+A banner for everyone at the top of every page (Management, Status, Banner; plain text, at most 500 characters; empty: none),
+for example where a temporary server runs. It is kept in `banner.txt` beside the accounts database, not in the code, and
+changes without a restart.
+
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
 
 ## Security

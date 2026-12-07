@@ -516,3 +516,12 @@ def test_names_with_capitals(tmp_path):
     a.manage(admin, "expiry", {"name": "annak", "expires": None})
     a.remove("aNNak")
     assert [u["name"] for u in a.users()] == ["boss"]
+
+
+def test_banner(accounts):
+    assert accounts.banner() == ""
+    assert accounts.set_banner("  Runs on a test machine;\n the address   may change. ") == "Runs on a test machine; the address may change."
+    assert accounts.banner() == "Runs on a test machine; the address may change."
+    with pytest.raises(AccountError):
+        accounts.set_banner("x" * 501)
+    assert accounts.set_banner("") == "" and accounts.banner() == ""

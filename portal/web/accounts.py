@@ -534,6 +534,34 @@ class Accounts:
         self.note(admin["name"], action, f"{name} {data.get('role') or ''} {' '.join(data['kinds']) if action == 'approver' else ''}".strip())
         return out
 
+    # ---- a message shown to everyone at the top of every page (e.g. where the server runs now), set by admins; a file
+    # beside the database, so that it lives with this installation and not in the code
+    BANNER_MAX = 500
+
+    def banner(self) -> str:
+        path = self.path.parent / "banner.txt"
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError:
+            return ""
+        if getattr(self, "_banner", (None, ""))[0] != stamp:
+            self._banner = (stamp, path.read_text(errors="replace").strip()[:self.BANNER_MAX])
+        return self._banner[1]
+
+    def set_banner(self, text: str) -> str:
+        text = " ".join(str(text or "").split())
+        if len(text) > self.BANNER_MAX:
+            raise AccountError(f"at most {self.BANNER_MAX} characters")
+        path = self.path.parent / "banner.txt"
+        if text:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(text + "\n")
+            tmp.chmod(0o644)
+            tmp.replace(path)
+        else:
+            path.unlink(missing_ok=True)
+        return text
+
     # ---- asking for an account (anybody), or for more permissions (signed in); admins answer
     def asking(self) -> bool:
         return bool(self.option("account_requests"))

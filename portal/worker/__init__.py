@@ -111,6 +111,7 @@ class Worker:
 
     def clean(self) -> None:
         self.people.purge()
+        self.people.expiry_notices()                                   # accounts that expire within two weeks: told once
         logs.purge(self.root, self.people.option("log_job_days"))
 
     def tick(self, now: float | None = None) -> None:

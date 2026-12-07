@@ -371,3 +371,65 @@ def test_admin_edits_details(accounts):
             a.manage(boss, "user_info", {"name": "ann", **bad})
     with pytest.raises(AccountError, match="only admins"):
         a.manage(ann, "user_info", {"name": "boss", "profile": {}})
+
+
+def test_accounts_expire(accounts):
+    a, day = accounts, 86400
+    member(a, "boss")
+    a.change("boss", role="admin")
+    boss = a.user(a.login("boss", "a long password"))
+    ann = member(a)                                                                     # made now: a year (the default)
+    expires = {u["name"]: u["expires"] for u in a.users()}
+    assert expires["ann"] == a.clock() + 365 * day
+    a.manage(boss, "options", {"account_days": 30})
+    token = a.manage(boss, "invite", {"name": "chief", "role": "admin"})["token"]
+    assert a.user(a.join(token, "a long password"))["role"] == "admin"
+    a.manage(boss, "invite", {"name": "dan", "role": "viewer", "email": "dan@example.org"})
+    expires = {u["name"]: u["expires"] for u in a.users()}
+    assert expires["chief"] is None and expires["dan"] == a.clock() + 30 * day       # an admin's never, unless set
+    a.set_settings(ann, {"email": "ann@example.org"})
+    with a._db() as db:
+        db.execute("UPDATE profiles SET settings = json_set(settings, '$.email_verified', json('true')) WHERE user = ?", (ann["id"],))
+    a.manage(boss, "expiry", {"name": "ann", "expires": a.clock() + 10 * day})
+    assert a.expiry_notices() == 1 and a.expiry_notices() == 0                          # told once
+    (m,) = queued(a, "expiry")
+    assert m["address"] == "ann@example.org" and "expires on" in m["subject"] and "expires on" in a.inbox(ann)[0]["text"]
+    session = a.login("ann", "a long password")
+    a.clock.now += 11 * day
+    assert a.user(session) is None                                                       # expired: signed out
+    with pytest.raises(AccountError, match="expired on"):
+        a.login("ann", "a long password")
+    a.manage(boss, "expiry", {"name": "ann", "expires": None})                          # extended: never
+    assert a.user(a.login("ann", "a long password"))["name"] == "ann"
+    with pytest.raises(AccountError, match="a time"):
+        a.manage(boss, "expiry", {"name": "ann", "expires": "soon"})
+
+
+def test_forced_password_resets(accounts):
+    a = accounts
+    member(a, "boss")
+    a.change("boss", role="admin")
+    boss = a.user(a.login("boss", "a long password"))
+    for n in ("ann", "bob", "cat"):
+        member(a, n)
+    a.change("cat", role="viewer")
+    ann = a.user(a.login("ann", "a long password"))
+    a.set_settings(ann, {"email": "ann@example.org"})
+    with a._db() as db:
+        db.execute("UPDATE profiles SET settings = json_set(settings, '$.email_verified', json('true')) WHERE user = ?", (ann["id"],))
+    session = a.login("bob", "a long password")
+    out = a.manage(boss, "force_reset", {"scope": "role", "role": "member", "mail": True})
+    assert sorted(out["reset"]) == ["ann", "bob"] and out["mailed"] == ["ann"] and out["unmailed"] == ["bob"]
+    assert a.user(session) is None
+    with pytest.raises(AccountError):
+        a.login("bob", "a long password")                                               # the old password is gone
+    a.login("cat", "a long password")                                                   # another role: untouched
+    (m,) = queued(a, "reset")
+    assert m["address"] == "ann@example.org" and a.user(a.join(link(m["body"], "join"), "another long password"))["role"] == "member"
+    out = a.manage(boss, "force_reset", {"scope": "all"})
+    assert "boss" not in out["reset"] and "cat" in out["reset"] and not out["mailed"]
+    a.login("boss", "a long password")                                                  # never the admin's own
+    with pytest.raises(AccountError, match="own"):
+        a.manage(boss, "force_reset", {"scope": "account", "name": "boss"})
+    with pytest.raises(AccountError, match="scope"):
+        a.manage(boss, "force_reset", {"scope": "everyone"})

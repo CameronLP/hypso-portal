@@ -108,13 +108,14 @@ CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, kind TEXT NOT NULL, u
 """
 KINDS = ("processing", "target")
 OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
-           "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720)}   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
+           "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720), "account_days": (365, 3650)}   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
 KEY_DAYS, KEYS = 7, 200                                                # a download key of a script: valid for days, at most per person
 ASK_ROLES, ASK_DAYS, ASK_OPEN, ASK_HOUR = ("viewer", "downloader", "member"), 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
+EXPIRY_WARN_DAYS = 14                                                  # the warning before an account expires
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
                      "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''", "last_seen": "REAL",
-                     "email_login": "TEXT"},                                       # signs in with a link mailed to this address (no password)                  # added to databases made before
+                     "email_login": "TEXT", "expires": "REAL", "expiry_warned": "REAL"},     # expires: the account stops (NULL: never)                                       # signs in with a link mailed to this address (no password)                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL",
                         "direct": "INTEGER NOT NULL DEFAULT 0"},          # processed directly by its person (permission process), not approved by another
            "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"}}
@@ -176,6 +177,11 @@ class Accounts:
                 for column, kind in columns.items():
                     if column not in have:
                         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            if not db.execute("SELECT 1 FROM options WHERE name = 'expiry_seeded'").fetchone():     # once: accounts made before expiry start their time now
+                days = (db.execute("SELECT value FROM options WHERE name = 'account_days'").fetchone() or [OPTIONS["account_days"][0]])[0]
+                if days:
+                    db.execute("UPDATE users SET expires = ? WHERE expires IS NULL AND role != 'admin' AND ' ' || coalesce(permissions, '') || ' ' NOT LIKE '% admin %'", (self.clock() + days * 86400,))
+                db.execute("INSERT INTO options (name, value) VALUES ('expiry_seeded', 1)")
             for r in db.execute("SELECT id, role, approves, publishes, starts FROM users WHERE permissions IS NULL").fetchall():   # once: role and flags to permissions
                 db.execute("UPDATE users SET permissions = ? WHERE id = ?", (" ".join(sorted(from_role(r["role"], r["approves"], r["publishes"], r["starts"]))), r["id"]))
         os.chmod(self.path, 0o600)
@@ -194,17 +200,22 @@ class Accounts:
             raise AccountError("names: 2 to 32 of a-z 0-9 . _ -, starting with a letter or digit; roles: " + ", ".join(ROLES))
         token = secrets.token_urlsafe(32)
         with self._db() as db:
-            db.execute("INSERT OR IGNORE INTO users (name, role, permissions, created) VALUES (?, ?, ?, ?)", (name, role, " ".join(sorted(PRESETS[role])), self.clock()))
+            db.execute("INSERT OR IGNORE INTO users (name, role, permissions, created, expires) VALUES (?, ?, ?, ?, ?)", (name, role, " ".join(sorted(PRESETS[role])), self.clock(), self._lifetime(db, role)))
             user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
             db.execute("DELETE FROM invites WHERE user = ?", (user,))
             db.execute("DELETE FROM sessions WHERE user = ?", (user,))
             db.execute("INSERT INTO invites VALUES (?, ?, ?)", (digest(token), user, self.clock() + INVITE_DAYS * 86400))
         return token
 
+    def _lifetime(self, db, role: str) -> float | None:
+        """When a new account expires: after the set days, never for an admin's (nor when the days are 0)."""
+        days = (db.execute("SELECT value FROM options WHERE name = 'account_days'").fetchone() or [OPTIONS["account_days"][0]])[0]
+        return None if role == "admin" or not days else self.clock() + days * 86400
+
     def users(self) -> list[dict]:
         with self._db() as db:
             rows = [dict(r) for r in db.execute("SELECT u.name, u.role, u.permissions, u.enabled, u.approves, u.publishes, u.starts, u.order_max, u.order_wait, u.password IS NOT NULL AS joined, u.last_login, u.last_seen, u.created, "
-                    "u.last_order, p.profile, p.settings, (SELECT count(*) FROM orders WHERE user = u.id) AS orders, (SELECT count(*) FROM requests WHERE user = u.id) AS requests, (SELECT count(*) FROM sets WHERE owner = u.id) AS sets, "
+                    "u.last_order, u.expires, p.profile, p.settings, (SELECT count(*) FROM orders WHERE user = u.id) AS orders, (SELECT count(*) FROM requests WHERE user = u.id) AS requests, (SELECT count(*) FROM sets WHERE owner = u.id) AS sets, "
                     "(SELECT count(*) FROM sessions WHERE user = u.id AND expires > ?) AS sessions FROM users u LEFT JOIN profiles p ON p.user = u.id ORDER BY u.name", (self.clock(),))]
         for r in rows:
             r["permissions"] = sorted((r["permissions"] or "").split(), key=list(PERMISSIONS).index)
@@ -384,7 +395,7 @@ class Accounts:
         name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
-        if action in ("reset", "role", "permissions", "enabled", "remove", "approver", "publisher", "starter", "user_limits", "user_info") and name not in known:
+        if action in ("reset", "role", "permissions", "enabled", "remove", "approver", "publisher", "starter", "user_limits", "user_info", "expiry") and name not in known:
             raise AccountError("no such account")
         if action in ("role", "permissions", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
@@ -435,6 +446,20 @@ class Accounts:
         elif action == "reset":
             out["token"] = self.invite(name, known[name]["role"] if known[name]["role"] in ROLES else "viewer")   # an existing account keeps its permissions
             out["mailed"] = self._mail_link(name, out["token"], email, new=False)                               # to the address given, else the account's own
+        elif action == "expiry":                                       # when the account stops: a time (UTC seconds), or None for never
+            ends = data.get("expires")
+            if ends is not None and (isinstance(ends, bool) or not isinstance(ends, (int, float))):
+                raise AccountError("expires: a time, or none for never")
+            if name == admin["name"] and ends is not None and ends <= self.clock():
+                raise AccountError("not your own account into the past")
+            with self._db() as db:
+                db.execute("UPDATE users SET expires = ?, expiry_warned = NULL WHERE name = ?", (ends, name))
+                if ends is not None and ends <= self.clock():
+                    db.execute("DELETE FROM sessions WHERE user = (SELECT id FROM users WHERE name = ?)", (name,))
+            name = f"{name}: {time.strftime('%Y-%m-%d', time.gmtime(ends)) if ends else 'never'}"
+        elif action == "force_reset":                                  # passwords cleared: one account, a role, or all (not the admin's own)
+            out |= self._force_reset(admin, data)
+            name = f"{out['scope']}: {len(out['reset'])} reset, {len(out['mailed'])} mailed"
         elif action == "user_info":                                    # Management, Accounts: an admin corrects someone's details
             with self._db() as db:
                 target = {"id": db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"], "name": name,
@@ -443,7 +468,6 @@ class Accounts:
                 self.set_profile(target, data["profile"])
             if isinstance(data.get("email"), str):
                 out["sent"] = self._set_address(target, data["email"], by=admin["name"])
-            self.note(admin["name"], "edit account", name)
         elif action == "role":
             if data.get("role") not in ROLES:
                 raise AccountError("roles: " + ", ".join(ROLES))
@@ -590,6 +614,9 @@ class Accounts:
         db.execute("DELETE FROM sessions WHERE user = ?", (user,))
 
     def _session(self, db, user: int) -> str:
+        ends = db.execute("SELECT expires FROM users WHERE id = ?", (user,)).fetchone()["expires"]
+        if ends is not None and ends <= self.clock():
+            raise AccountError(f"this account expired on {time.strftime('%Y-%m-%d', time.gmtime(ends))}: ask an admin of the portal to extend it")
         token = secrets.token_urlsafe(32)
         db.execute("DELETE FROM sessions WHERE expires < ?", (self.clock(),))
         db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (digest(token), user, self.clock(), self.clock() + SESSION_DAYS * 86400))
@@ -647,7 +674,7 @@ class Accounts:
             return None
         with self._db() as db:
             row = db.execute("SELECT u.id, u.name, u.role, u.permissions, u.last_seen FROM sessions s JOIN users u ON u.id = s.user "
-                             "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1", (digest(token), self.clock())).fetchone()
+                             "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1 AND (u.expires IS NULL OR u.expires > ?)", (digest(token), self.clock(), self.clock())).fetchone()
             if row and (row["last_seen"] or 0) < self.clock() - 300:             # to five minutes
                 db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (self.clock(), row["id"]))
         if not row:
@@ -926,6 +953,65 @@ class Accounts:
                 f"Hello {user['name']},\n\n{by}, an admin of the HYPSO Data Portal, set this as the e-mail address of your account. Please confirm it:\n\n"
                 f"{self.link('#/verify/' + token)}\n\nThe link works once, for two days. If this is not your account, you can ignore this message."), user["id"])
 
+    def _force_reset(self, admin: dict, data: dict) -> dict:
+        """The passwords of one account, of everyone with a role, or of all are cleared (not the admin's own; accounts that
+        sign in with a mailed link have none); their sessions and links end. With ``mail``, each gets a link to choose a
+        new one at their confirmed address. Who was reset, who was mailed, who has no confirmed address."""
+        scope, users = data.get("scope"), self.users()
+        if scope == "account":
+            chosen = [u for u in users if u["name"] == str(data.get("name", "")).strip().lower()]
+            if not chosen:
+                raise AccountError("no such account")
+        elif scope == "role":
+            if data.get("role") not in ROLES + ("custom",):
+                raise AccountError("roles: " + ", ".join(ROLES + ("custom",)))
+            chosen = [u for u in users if u["role"] == data["role"]]
+        elif scope == "all":
+            chosen = users
+        else:
+            raise AccountError("scope: account, role or all")
+        chosen = [u for u in chosen if u["name"] != admin["name"]]
+        if scope == "account" and not chosen:
+            raise AccountError("not your own account here (use your account page)")
+        reset, mailed, unmailed = [], [], []
+        for u in chosen:
+            with self._db() as db:
+                row = db.execute("SELECT id, email_login FROM users WHERE name = ?", (u["name"],)).fetchone()
+                if row["email_login"]:
+                    continue
+                db.execute("UPDATE users SET password = NULL WHERE id = ?", (row["id"],))
+                for table in ("sessions", "invites"):
+                    db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
+            reset.append(u["name"])
+            if data.get("mail"):
+                if u["email"] and u["email_verified"]:
+                    token = self.invite(u["name"], u["role"] if u["role"] in ROLES else "viewer")       # the existing account keeps its role and permissions
+                    with self._db() as db:
+                        self._mail(db, u["email"], "reset", "Choose a new password for the HYPSO Data Portal", self._letter(
+                            f"Hello,\n\nan admin of the HYPSO Data Portal has reset the password of your account {u['name']}; the old one no longer works. "
+                            f"Choose a new one here:\n\n{self.link('#/join/' + token)}\n\nThe link works once, for {INVITE_DAYS} days. "
+                            "After that, use \"Forgot your password?\" on the sign-in page."), row["id"])
+                    mailed.append(u["name"])
+                else:
+                    unmailed.append(u["name"])
+        return {"scope": f"{scope} {data.get('name') or data.get('role') or ''}".strip(), "reset": reset, "mailed": mailed, "unmailed": unmailed}
+
+    def expiry_notices(self) -> int:
+        """(the worker, hourly) Once, EXPIRY_WARN_DAYS before: the Inbox, and a mail to the confirmed address. How many."""
+        now, told = self.clock(), 0
+        with self._db() as db:
+            rows = db.execute("SELECT id, name, expires FROM users WHERE enabled = 1 AND expires IS NOT NULL AND expires > ? AND expires <= ? AND expiry_warned IS NULL",
+                              (now, now + EXPIRY_WARN_DAYS * 86400)).fetchall()
+            for r in rows:
+                day, settings = time.strftime("%Y-%m-%d", time.gmtime(r["expires"])), self._settings(db, r["id"])
+                text = f"Your account {r['name']} expires on {day} (UTC). To keep it, ask an admin of the portal to extend it."
+                mailed = bool(settings.get("email") and settings.get("email_verified")) and self._mail(db, settings["email"], "expiry", f"HYPSO Data Portal: your account expires on {day}", self._letter(
+                    f"Hello,\n\n{text} You can reach them through Contact: {self.link('#/contact')}\n\nAfter that day you cannot sign in; what is yours is kept until an admin removes the account."), r["id"])
+                self._tell(db, [r["id"]], text, "#/account", mail=not mailed)
+                db.execute("UPDATE users SET expiry_warned = ? WHERE id = ?", (now, r["id"]))
+                told += 1
+        return told
+
     def needs_email(self, user: dict | None) -> bool:
         """An account other than an admin's without an e-mail address (made before addresses were needed): asked to add one."""
         if not user or user["role"] == "admin":
@@ -1088,7 +1174,7 @@ class Accounts:
             found = db.execute("SELECT id, enabled FROM users WHERE email_login = ?", (email,)).fetchone()
             if found is None:
                 name, role = self._free_name(db, email), self.signin_role
-                db.execute("INSERT INTO users (name, role, permissions, created, email_login) VALUES (?, ?, ?, ?, ?)", (name, role, " ".join(sorted(PRESETS[role])), self.clock(), email))
+                db.execute("INSERT INTO users (name, role, permissions, created, email_login, expires) VALUES (?, ?, ?, ?, ?, ?)", (name, role, " ".join(sorted(PRESETS[role])), self.clock(), email, self._lifetime(db, role)))
                 user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
                 db.execute("INSERT OR IGNORE INTO profiles (user, profile, settings) VALUES (?, ?, ?)", (user, json.dumps({"contact_email": email}),
                            json.dumps({"email": email, "email_verified": True, "email_notices": True})))

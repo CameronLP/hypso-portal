@@ -161,9 +161,19 @@ def test_the_server(made, tmp_path):
     assert post("pat", "requests/priority", {"id": number, "priority": "low"})[0] == 200        # who approves sets it
     assert post("boss", "requests/priority", {"id": number, "priority": "urgent"})[0] == 200
     assert accounts.request(number)["data"]["priority"] == "urgent"
-    assert post("ann", "setup/save", {"name": "mine", "text": "methods: [machi]"})[1] == {"error": "only admins save profiles"}
+    assert "permission setups" in post("ann", "setup/save", {"name": "mine", "text": "methods: [machi]"})[1]["error"]
     assert post("boss", "setup/save", {"name": "mine", "text": "methods: [machi]", "about": "Mine."}) == (200, {"ok": True})
     assert (runs.tree / "profiles/mine.yaml").is_file() and any(a["action"] == "save profile" for a in accounts.audit())
+    assert post("boss", "setup/change", {"name": "mine", "text": "methods: [dps]", "about": "Now DPS."}) == (200, {"ok": True})
+    assert "dps" in (runs.tree / "profiles/mine.yaml").read_text() and list((runs.tree / "profiles/.old").glob("mine.*.changed.yaml"))
+    (runs.tree / "datasets/uses").mkdir(parents=True)
+    (runs.tree / "datasets/uses/workflow.yaml").write_text("profile: ../../profiles/mine.yaml\n")
+    assert "in use (dataset uses)" in post("boss", "setup/delete", {"name": "mine"})[1]["error"]
+    (runs.tree / "datasets/uses/workflow.yaml").unlink()
+    assert post("boss", "setup/delete", {"name": "mine"}) == (200, {"ok": True}) and not (runs.tree / "profiles/mine.yaml").exists()
+    assert "cannot be deleted" in post("boss", "setup/delete", {"name": "standard"})[1]["error"]
+    accounts.set_permissions("ann", accounts.user(session["ann"])["permissions"] + ["setups"])
+    assert post("ann", "setup/save", {"name": "anns", "text": "methods: [machi]"}) == (200, {"ok": True})
     s.shutdown()
 
 

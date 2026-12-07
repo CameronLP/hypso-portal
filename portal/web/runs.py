@@ -204,6 +204,30 @@ class Runs:
                         (q / (old + ".moving")).rename(q / name)
             return new
 
+    def queue_forget(self, where: str, jobs=None) -> int:
+        """Done or taken-out jobs out of their list (Management, Status): moved to queue/forgotten/<where>/, not deleted.
+        jobs: their file names, or None for the whole list. How many were moved."""
+        if where not in ("done", "cleared"):
+            raise AccountError("the list: done or cleared")
+        folder = self.root / "queue" / where
+        if jobs is None:
+            names = [p.name for p in folder.glob("*.job")]
+        elif isinstance(jobs, list) and len(jobs) <= 1000 and all(isinstance(j, str) and re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", j) for j in jobs):
+            names = jobs
+        else:
+            raise AccountError("job files, as the list shows them")
+        out = self.root / "queue" / "forgotten" / where
+        out.mkdir(parents=True, exist_ok=True)
+        n = 0
+        with self.lock:
+            for name in names:
+                try:
+                    (folder / name).rename(out / name)
+                    n += 1
+                except FileNotFoundError:
+                    pass
+        return n
+
     def set_priority(self, request: int, priority: str) -> None:
         """Its job moved in the queue (renamed: the queue goes by name), while it waits."""
         with self.lock:

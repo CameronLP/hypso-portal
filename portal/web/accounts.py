@@ -36,6 +36,7 @@ PERMISSIONS = {"view": "look at captures", "download": "download files", "order"
                "experimental": "make and remove experimental L2 slots (exp-<name>) to compare processing",
                "urgent": "give processing the Urgent priority",
                "queue": "manage the processing queue: pause, stop, resume, take jobs out",
+               "setups": "add, change and delete processing setups (the profiles of datasets and requests)",
                "admin": "everything: accounts, all requests, logs, settings"}
 NEW_PERMISSIONS = ("view", "download")      # a new account's, unless others are given (invitations, approved requests)
 SIGNIN_PERMISSIONS = ("view", "download", "order", "request", "datasets", "feature")   # the first sign-in by an institution's mailed link

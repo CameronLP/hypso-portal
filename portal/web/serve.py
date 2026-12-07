@@ -250,7 +250,14 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": str(error)}, body, 503)
                 return
             perms = user["permissions"]
-            self.send_json({"options": options, "may": {"save": user["role"] == "admin", **{k: k in perms for k in ("urgent", "reprocess", "experimental", "request", "process")}}}, body)
+            self.send_json({"options": options, "may": {"save": "setups" in perms, **{k: k in perms for k in ("urgent", "reprocess", "experimental", "request", "process")}}}, body)
+            return
+        if parts == ["api", "setups"]:                                   # the processing setups (profiles), for everyone signed in
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            self.send_json({"profiles": self.runs.setup.profiles(), "may": "setups" in user["permissions"]}, body)
             return
         if parts == ["api", "decide"]:
             user = self.user()
@@ -514,7 +521,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": True}, True)
                 else:
                     self.send_json(a.manage(user, action.removeprefix("admin/"), data), True)
-            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set", "hidden/set", "featured/set", "featured/order", "setup/check", "setup/save", "requests/priority", "queue"):
+            elif action not in ("password", "orders", "orders/delete", "orders/place", "orders/key", "requests", "requests/withdraw", "requests/delete", "seen", "decide", "inbox/read", "inbox/delete", "profile", "settings", "delete_me", "sets/add", "sets/change", "sets/items", "sets/share", "sets/delete", "requests/start", "requests/cancel", "requests/edit", "process", "places/add", "places/change", "places/delete", "ratings/set", "favourites/set", "hidden/set", "featured/set", "featured/order", "setup/check", "setup/save", "setup/change", "setup/delete", "requests/priority", "queue"):
                 self.send_json({"error": "no such action"}, True, 404)
             elif user is None:
                 self.send_json({"error": "sign in first"}, True, 401)
@@ -544,6 +551,11 @@ class Handler(SimpleHTTPRequestHandler):
             elif action == "queue":                                   # hypso-prod's queue: pause, stop, resume, clear a job
                 if "queue" not in user["permissions"]:
                     raise AccountError("managing the queue needs the permission queue")
+                if word("action") == "forget":                        # done or taken-out jobs out of their list
+                    n = self.runs.queue_forget(word("list"), data.get("jobs"))
+                    a.note(user["name"], "queue forget", f"{word('list')}: {n}")
+                    self.send_json({"ok": True, "removed": n}, True)
+                    return
                 if word("action") == "move":                          # a waiting job up, down, next or last (renamed here)
                     order = self.runs.queue_move(word("job"), word("where"))
                     a.note(user["name"], "queue move", f"{word('job')} {word('where')}")
@@ -557,11 +569,17 @@ class Handler(SimpleHTTPRequestHandler):
                 if told:                                          # the people whose processing waits or runs in it
                     a.tell_requests(self.runs.in_queue(), f"{told} (by {user['name']})")
                 self.send_json({"ok": True}, True)
-            elif action == "setup/save":
-                if user["role"] != "admin":
-                    raise AccountError("only admins save profiles")
-                self.runs.setup.save(data.get("name"), data.get("text"), data.get("about", ""), user["name"])
-                a.note(user["name"], "save profile", str(data.get("name")))
+            elif action in ("setup/save", "setup/change", "setup/delete"):   # processing setups (profiles): permission setups
+                if "setups" not in user["permissions"]:
+                    raise AccountError("adding, changing and deleting processing setups needs the permission setups")
+                st, name = self.runs.setup, data.get("name")
+                if action == "setup/save":
+                    st.save(name, data.get("text"), data.get("about", ""), user["name"])
+                elif action == "setup/change":
+                    st.change(name, data.get("text"), data.get("about", ""), user["name"])
+                else:
+                    st.delete(name, user["name"])
+                a.note(user["name"], action.replace("setup/", "") + " profile", str(name))
                 self.send_json({"ok": True}, True)
             elif action == "requests/priority":                       # who starts it (approvers, admins): also while it waits in the queue
                 request = a.request(data.get("id"))

@@ -136,3 +136,19 @@ def test_move_waiting_jobs_never_the_running_one(made):
         runs.queue_move("1_20261206T110000_3_request-4.job", "down")
     runs.set_priority(4, "urgent")                                            # the running request is not renamed
     assert "1_20261206T110000_3_request-4.job" in names()
+
+
+def test_forget_done_and_cleared_jobs(made):
+    runs, root = made
+    done = root / "queue" / "done"
+    done.mkdir()
+    for n in ("20261201T000000_1_a.job", "20261202T000000_2_b.job"):
+        (done / n).write_text("a\n0\n\n")
+    assert runs.queue_forget("done", ["20261201T000000_1_a.job"]) == 1
+    assert [p.name for p in done.glob("*.job")] == ["20261202T000000_2_b.job"]
+    assert runs.queue_forget("done") == 1 and not list(done.glob("*.job"))
+    assert len(list((root / "queue/forgotten/done").glob("*.job"))) == 2       # kept, not deleted
+    with pytest.raises(AccountError):
+        runs.queue_forget("waiting")
+    with pytest.raises(AccountError):
+        runs.queue_forget("done", ["../x.job"])

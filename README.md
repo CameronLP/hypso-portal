@@ -114,7 +114,7 @@ The site says on its About page and in the footer that it was created using an L
 By invitation; looking needs none unless the server runs with `--require-login`. There are two kinds of account, user and
 admin; what a user may do is only its permissions: view, download, order, request, datasets (make them), feature (choose the
 front page's featured captures), publish (datasets for everyone), approve_processing, approve_target, start_processing, process
-(directly, see below), reprocess, experimental, urgent, queue, and admin (everything, including managing accounts; an account with
+(directly, see below), reprocess, experimental, urgent, queue, setups (add, change and delete processing profiles), and admin (everything, including managing accounts; an account with
 it is an admin). There are no roles or templates: each permission is ticked on its own. A new account gets view and download
 unless others are given. Signed-in users see their own permissions on their account page, and may ask for more there; an admin
 answers by ticking the ones to give (admin itself cannot be asked for). Names may have capitals and are kept as given; the same
@@ -187,6 +187,14 @@ do is logged.
 A banner for everyone at the top of every page (Management, Status, Banner; plain text, at most 500 characters; empty: none),
 for example where a temporary server runs. It is kept in `banner.txt` beside the accounts database, not in the code, and
 changes without a restart.
+
+Processing queue (`#/queue`, permission queue): pause, stop, resume; a waiting job moves Next, Up, Down or Last (the job files
+swap the start of their names, which queue.sh goes by; the running job is never renamed) or is taken out; done and taken-out
+jobs can be removed from their lists (moved to `queue/forgotten/`). Management, Status only links to it.
+
+Processing setups (`#/setups`): every profile with its methods and what uses it (datasets, unfinished requests). With the
+permission setups: new ones (Processing setup page), and changing or deleting those nothing uses; the old text goes to
+`profiles/.old/`, and standard is never deleted.
 
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
 

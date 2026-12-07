@@ -110,6 +110,79 @@ class Setup:
         except (yaml.YAMLError, AttributeError):
             return 1
 
+    # ---- the profiles themselves (Processing setups page): who uses each, and changing or deleting the unused ones
+    KEEP = ("standard",)                                 # the default of requests: never deleted
+
+    def users_of(self, name: str) -> list[str]:
+        """What would run with the profile: datasets of the tree (their workflow.yaml names it) and processing requests
+        not finished yet (their workflow.yaml in <root>/requests/<id>/)."""
+        target = f"profiles/{name}.yaml"
+        out = []
+        for wf in sorted((self.tree / "datasets").glob("*/workflow.yaml")):
+            try:
+                if target in wf.read_text():
+                    out.append(f"dataset {wf.parent.name}")
+            except OSError:
+                pass
+        for wf in sorted((self.root / "requests").glob("*/workflow.yaml")):
+            try:
+                state = (wf.parent / "state").read_text().strip() if (wf.parent / "state").exists() else ""
+                if state not in ("done", "failed", "cancelled") and target in wf.read_text():
+                    out.append(f"request {wf.parent.name}")
+            except OSError:
+                pass
+        return out
+
+    def profiles(self) -> list[dict]:
+        """Every profile: name, its text, its description (the header comments), the methods, and what uses it."""
+        out = []
+        for path in sorted((self.tree / "profiles").glob("*.yaml")):
+            try:
+                text = path.read_text()
+                data = yaml.safe_load(text) or {}
+            except (OSError, yaml.YAMLError):
+                continue
+            about = " ".join(line.lstrip("# ").strip() for line in text.splitlines() if line.startswith("#"))
+            methods = [m["method"] if isinstance(m, dict) else str(m) for m in (data.get("methods") or [])]
+            out.append({"name": path.stem, "text": text, "about": about, "methods": methods, "changed": path.stat().st_mtime,
+                        "used_by": self.users_of(path.stem), "kept": path.stem in self.KEEP})
+        return out
+
+    def _unused(self, name) -> Path:
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise AccountError("no such profile")
+        path = self.tree / "profiles" / f"{name}.yaml"
+        if not path.is_file():
+            raise AccountError(f"no profile {name}")
+        users = self.users_of(name)
+        if users:
+            raise AccountError(f"{name} is in use ({', '.join(users)}): save the change as a new profile instead")
+        return path
+
+    def _keep_old(self, path: Path, why: str) -> None:
+        old = self.tree / "profiles" / ".old"
+        old.mkdir(exist_ok=True)
+        path.rename(old / f"{path.stem}.{time.strftime('%Y%m%dT%H%M%S')}.{why}.yaml")
+
+    def change(self, name, text, about, by: str) -> None:
+        """A new text for a profile that nothing uses; the old one is kept in profiles/.old/."""
+        path = self._unused(name)
+        checked = self.check(text)
+        if not checked.get("ok"):
+            raise AccountError(f"the processing setup: {checked.get('error')}")
+        if not isinstance(about, str) or len(about) > 500:
+            raise AccountError("the description: at most 500 characters")
+        self._keep_old(path, "changed")
+        self.save(name, text, about, by)
+
+    def delete(self, name, by: str) -> None:
+        """A profile that nothing uses, moved to profiles/.old/ (never standard)."""
+        if name in self.KEEP:
+            raise AccountError(f"{name} is the default of requests and cannot be deleted")
+        self._keep_old(self._unused(name), "deleted")
+        with self.lock:
+            self.cached = (0.0, None)
+
     def save(self, name, text, about, by: str) -> None:
         """A new profile in the tree's profiles/ (never one there already: datasets and queued jobs use them)."""
         if not isinstance(name, str) or not NAME.fullmatch(name):

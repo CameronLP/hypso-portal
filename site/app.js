@@ -3217,7 +3217,7 @@ const serverPlace = new Map(); let serverPlaces = null;   // {satellite: {name: 
 function placeOf(c) {
   const known = serverPlaces?.[c.sat]?.[c.name]; if (known) return Promise.resolve([known[1], known[0]]);
   const x = state.byName.get(c.name); if (x && x.lon != null && (!x.satellite || x.satellite === c.sat)) return Promise.resolve([x.lon, x.lat]);
-  const k = `${c.sat} ${c.name}`; if (!serverPlace.has(k)) serverPlace.set(k, fetch(`api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/meta`).then(r => r.ok ? r.json() : null).then(m => m && m.target_longitude != null ? [m.target_longitude, m.target_latitude] : null).catch(() => null));
+  const k = `${c.sat} ${c.name}`; if (!serverPlace.has(k)) serverPlace.set(k, fetch(`api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/meta`).then(r => r.ok ? r.json() : null).then(m => { const q = m ? [Number(m.target_longitude), Number(m.target_latitude)] : []; return m && m.target_longitude !== "" && m.target_longitude != null && q.every(Number.isFinite) && Math.abs(q[1]) <= 90 ? q : null; }).catch(() => null));
   return serverPlace.get(k);
 }
 const serverPicture = c => { const x = state.byName.get(c.name); return x && x.hasImages && (!x.satellite || x.satellite === c.sat) ? url(x, "images/thumb.webp") : `api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/picture`; };
@@ -3271,9 +3271,13 @@ async function requestProcessing(first, edit) {
     if (pm === "folders") {                     // target, year, then the captures: choose a whole folder at once
       const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)], inside = hits.filter(c => fpath.every((v, i) => level[i](c) === v)); folderHits = inside;
       $("#pcrumbs").hidden = false; $("#pcrumbs").innerHTML = ["All", ...fpath].map((x, i) => i < fpath.length ? `<a href="#" data-up="${i}">${esc(x)}</a>` : `<b>${esc(x)}</b>`).join(" / ");
-      $("#hits").textContent = `${inside.length.toLocaleString("en")} captures`; $("#all").textContent = `Select all ${inside.length}`; $("#all").disabled = !inside.length || inside.length > 500;
+      $("#hits").textContent = `${inside.length.toLocaleString("en")} capture${inside.length === 1 ? "" : "s"}`; $("#all").textContent = `Select all ${inside.length}`; $("#all").disabled = !inside.length || inside.length > 500;
       if (fpath.length < 2) { const g = new Map(); for (const c of inside) { const k = level[fpath.length](c); if (!g.has(k)) g.set(k, []); g.get(k).push(c); }
-        $("#hitlist").innerHTML = [...g].sort((a, b) => fpath.length ? b[0].localeCompare(a[0]) : a[0].localeCompare(b[0])).map(([k, l]) => { const n = l.filter(c => chosen.has(key(c))).length; return `<tr class="folderrow"><td colspan="${PROC_COLUMNS.length + 1}"><button type="button" class="folder" data-into="${esc(k)}"><span><svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg><b>${esc(k)}</b></span><span class="mute">${l.length}${n ? `, ${n} chosen` : ""}</span></button></td></tr>`; }).join("") || note("Nothing found.");
+        const rows = [...g].map(([k, l]) => { const t = l.map(c => c.time).sort(), firstPlace = l.find(c => spot(c)); return { k, l, n: l.filter(c => chosen.has(key(c))).length, newest: t[t.length - 1], oldest: t[0], sats: [...new Set(l.map(c => c.sat))].sort(), done: l.filter(c => here(c)?.processed).length, place: firstPlace ? placeText(firstPlace) : "" }; });
+        const fget = { target: r => r.k, time: r => r.newest, sat: r => r.sats.join(" "), here: r => String(r.done).padStart(6, "0"), place: r => r.place }[srt.k] || (r => r.k), cmp = new Intl.Collator("en", { numeric: true }).compare;
+        rows.sort((a, b) => cmp(fget(a), fget(b)) * (srt.down ? -1 : 1) || cmp(a.k, b.k));
+        $("#hitlist").innerHTML = rows.map(r => `<tr class="folderrow" data-into="${esc(r.k)}" title="Open ${esc(r.k)}"><td class="pickcol"><input type="checkbox" data-fk="${esc(r.k)}" ${r.n === r.l.length ? "checked" : ""} ${r.n && r.n < r.l.length ? "data-part" : ""} ${r.l.length > 500 && !r.n ? "disabled" : ""} aria-label="Select all of ${esc(r.k)}" title="${r.l.length > 500 ? "More than 500 captures: open the folder and select there" : `Select all ${r.l.length} of ${esc(r.k)}`}"></td><td class="nowrap"><svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg><b>${esc(r.k)}</b> <span class="mute small">${r.l.length.toLocaleString("en")}${r.n ? `, ${r.n === r.l.length && r.n > 1 ? "all" : r.n} chosen` : ""}</span></td><td class="nowrap">${r.l.length === 1 ? esc(r.newest) : r.oldest.slice(0, 10) === r.newest.slice(0, 10) ? esc(r.newest.slice(0, 10)) : `${esc(r.oldest.slice(0, 10))} to ${esc(r.newest.slice(0, 10))}`}</td><td>${r.sats.map(x => `<span class="tag">${esc(x)}</span>`).join(" ")}</td><td>${r.done ? `<span class="tag" title="${r.done} of ${r.l.length} processed here">${r.done === r.l.length ? "all" : `${r.done} of ${r.l.length}`}</span>` : ""}</td><td class="mute nowrap">${esc(r.place)}</td></tr>`).join("") || note("Nothing found.");
+        $("#hitlist").querySelectorAll("[data-part]").forEach(x => x.indeterminate = true);
       } else $("#hitlist").innerHTML = sortHits(inside).map(c => item(c, chosen.has(key(c)))).join("");
       return side();
     }
@@ -3291,12 +3295,12 @@ async function requestProcessing(first, edit) {
   function side() {
     pvButton(); const n = chosen.size; $("#nchosen").textContent = n ? `(${n.toLocaleString("en")} capture${n === 1 ? "" : "s"})` : ""; $("#none").disabled = !n; $("#none2").disabled = !n; const list = [...chosen].map(k => byKey.get(k)).sort((a, b) => a.time < b.time ? 1 : -1);
     const tb = $("#toorder"); tb.disabled = !n; tb.textContent = n ? `Order processing (${n.toLocaleString("en")})` : "Order processing"; tb.title = n ? "" : "Select captures in the table first";
-    const shown = $("#hitlist").querySelectorAll("[data-k]"), all2 = $("#pickall"); all2.checked = shown.length > 0 && [...shown].every(x => x.checked); all2.indeterminate = !all2.checked && [...shown].some(x => x.checked);
+    const shown = $("#hitlist").querySelectorAll("[data-k], [data-fk]"), all2 = $("#pickall"); all2.checked = shown.length > 0 && [...shown].every(x => x.checked); all2.indeterminate = !all2.checked && [...shown].some(x => x.checked || x.indeterminate);
     $("#chosen").innerHTML = list.slice(0, 500).map(c => item(c, true)).join("") || note("None yet: select captures in the table.");
     dotsOf(list);
     $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: atmospheric correction is not developed yet. The request is kept, but may only give Level 1." : "";
   }
-  const toggle = e => { const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; };
+  const toggle = e => { const fk = e.target.dataset.fk; if (fk != null && folderHits) { const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)][fpath.length], l = folderHits.filter(c => level(c) === fk); l.forEach(c => e.target.checked ? chosen.add(key(c)) : chosen.delete(key(c))); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; return; } const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; };
   $("#find").oninput = e => { draw(); if (e.target.name === "mine") { const p = mineOf(e.target.value); if (p) isPin(p) ? pmap.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, pmap.getZoom()) }) : pmap.fitBounds(placeBounds(p), { padding: 50, maxZoom: 9 }); } };
   const fillMine = () => { const sel = $("#find [name=mine]"), now = sel.value; sel.innerHTML = `<option value="">any place</option>` + [["Pins", mine.list.filter(isPin)], ["Regions of interest", mine.list.filter(p => !isPin(p))]].filter(([, l]) => l.length).map(([t, l]) => `<optgroup label="${t}">${l.map(p => `<option value="${esc(String(p.id))}">over ${esc(p.name)}</option>`).join("")}</optgroup>`).join(""); sel.value = mineOf(now) ? now : ""; $("#find .minefilter").hidden = !mine.list.length; };
   await loadMine(); if (location.hash !== at) return; fillMine(); mine.after = () => { fillMine(); draw(); }; $("#hitlist").onchange = toggle; $("#chosen").onchange = toggle;
@@ -3306,7 +3310,7 @@ async function requestProcessing(first, edit) {
     for (const k of pr.keys) if (byKey.has(k)) chosen.add(k); if (!$("#reason").value) $("#reason").value = pr.reason; draw();
   }
   document.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => { pm = b.dataset.pm; fpath = []; try { localStorage.setItem("hypso.pickAs", JSON.stringify(pm)); } catch { /* */ } draw(); });
-  $("#hitlist").addEventListener("click", e => { const f = e.target.closest("[data-into]"); if (f) { fpath.push(f.dataset.into); draw(); } });
+  $("#hitlist").addEventListener("click", e => { const f = e.target.closest("[data-into]"); if (f && !e.target.closest("input")) { fpath.push(f.dataset.into); draw(); } });
   $("#addpasted").onclick = () => {                          // a server's port tells the satellite; else the name, if only one satellite has it
     const text = $("#pasted").value, ports = { 8008: "HYPSO-1", 8009: "HYPSO-2" }, found = [], missing = [];
     for (const m of text.matchAll(/(?:https?:\/\/[^\s/]+:(\d+)[^\s]*?)?([A-Za-z0-9_-]+?_\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ)/g)) {
@@ -3322,7 +3326,7 @@ async function requestProcessing(first, edit) {
   $("#toorder").onclick = () => { if (chosen.size > 500) return fail("500 captures at most in one order"); step("order"); }; $("#back").onclick = () => step("pick");
   $("#none2").onclick = () => { chosen.clear(); draw(); };
   $(".proctable thead").onclick = e => { const b = e.target.closest("[data-psort]"); if (!b) return; const k = b.dataset.psort; srt = { k, down: k === srt.k ? !srt.down : k === "time" }; room = 300; draw(); };
-  $("#pickall").onchange = e => { $("#hitlist").querySelectorAll("[data-k]").forEach(x => e.target.checked ? chosen.add(x.dataset.k) : chosen.delete(x.dataset.k)); draw(); };
+  $("#pickall").onchange = e => { if (folderHits && fpath.length < 2) { folderHits.slice(0, 500).forEach(c => e.target.checked ? chosen.add(key(c)) : chosen.delete(key(c))); return draw(); } $("#hitlist").querySelectorAll("[data-k]").forEach(x => e.target.checked ? chosen.add(x.dataset.k) : chosen.delete(x.dataset.k)); draw(); };
   $("#hitlist").addEventListener("click", e => {          // a row: its preview; shift with a box: all between it and the one before
     if (e.target.id === "more") { room += 500; return draw(); }
     const box = e.target.closest("[data-k]");

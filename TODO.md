@@ -613,6 +613,23 @@ keeping only a link.
   - A product level filter in Explore (Filters panel), Capture processing, Browse and a dataset's page: "has at least"
     L1A / L1B / L1C / L2A / L2B, and per AC method for L2 (dps, machi, ocsmart, ...); the levels as a column in the
     tables. Follows the L1 levels merge names (L1_LEVELS_PLAN.md).
+- [ ] 135. **Capture processing: the preview picture and the map at fixed heights** (the user, 2026-12-07). Pointing at
+  rows changes the picture's size (a wide swath, a tall one, "No picture on the server", loading) and the map card below
+  moves with it. The picture box gets a fixed height (the picture fitted inside, `object-fit: contain`, the note under it
+  in a line of its own) and the map card the rest, at 1920, 1366 and on phones (there a fixed height for each).
+- [ ] 136. **Inbox (messages) as a sheet** (the user, 2026-12-07: "more like a spreadsheet"). The messages in a table like
+  the other lists: columns date, kind (request, account, new captures at a place, processing ended, ...), subject, from,
+  read; sorting by a click on a column, Find, a filter per kind and read/unread, ticks with Mark read and Delete for the
+  ticked, and the message opened on the right (the queue page's layout) instead of in the list.
+- [ ] 137. **hypso-workflow fetches captures from the wrong folder when the folder is not the name's target**
+  (found 2026-12-07). On the servers 175 captures sit in a target folder that is not their name's target (HYPSO-2:
+  airglow_minusZ/plusZ_... in `airglow/` (133), and one each in andaman, congo, hooghly, tanzania; HYPSO-1:
+  bodyglow_... in `bodyglow/` (32), 6 in `aurora/`). `hypso_workflow.captures.capture_url` builds
+  `<server>/<name's target>/<name>/`, so a request or dataset with one of them fails at the fetch (no L1A). The portal
+  now records the real folder (`dirs` in reports/server_captures.json, from the listing) and uses it for links and
+  previews; hypso-workflow should do the same: use the URL `crawl` found, or look the folder up when it is not where the
+  name says (`locate` with a listing of the server). Change it in a worktree and deploy when no queue job runs (the
+  queue imports hypso-workflow).
 
 ## Public repository
 

@@ -29,8 +29,28 @@ def _get(url: str, most: int) -> bytes:
     return data
 
 
-def _folder(satellite: str, name: str) -> str:
-    return f"{SERVERS[satellite]}/{name.rsplit('_', 1)[0]}/{name}/"
+_DIRS: dict = {}
+
+
+def target_dir(reports: Path | None, satellite: str, name: str) -> str:
+    """The capture's target folder on its server: its name's target, except where the server's listing says otherwise
+    (``dirs`` of server_captures.json: airglow_minusZ_... in airglow/, bodyglow_... in bodyglow/)."""
+    if reports is not None:
+        path = Path(reports) / "server_captures.json"
+        try:
+            stamp = path.stat().st_mtime_ns
+            if _DIRS.get("stamp") != (path, stamp):
+                _DIRS.update(stamp=(path, stamp), dirs=json.loads(path.read_text()).get("dirs", {}))
+            found = _DIRS["dirs"].get(satellite, {}).get(name)
+            if found:
+                return found
+        except (OSError, ValueError, AttributeError):
+            pass
+    return name.rsplit("_", 1)[0]
+
+
+def _folder(satellite: str, name: str, reports: Path | None = None) -> str:
+    return f"{SERVERS[satellite]}/{target_dir(reports, satellite, name)}/{name}/"
 
 
 def _keep(path: Path, data: bytes) -> None:
@@ -53,11 +73,11 @@ def preview(reports: Path, satellite: str, name: str, what: str, known, get=_get
         return None
     try:
         if what == "picture":
-            data = get(_folder(satellite, name) + f"{name}.png", MOST)
+            data = get(_folder(satellite, name, reports) + f"{name}.png", MOST)
             if not data.startswith(b"\x89PNG"):
                 raise OSError("not a PNG")
         else:
-            meta = json.loads(get(_folder(satellite, name) + f"{name}-meta.json", 200_000))
+            meta = json.loads(get(_folder(satellite, name, reports) + f"{name}-meta.json", 200_000))
             data = json.dumps({k: meta.get(k) for k in META}).encode()
     except (OSError, ValueError):
         if again and path.is_file():

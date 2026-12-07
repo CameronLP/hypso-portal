@@ -504,6 +504,11 @@ keeping only a link.
   - Running since 2026-12-07 afternoon: a fresh build, log `~/demo_build/viewer-20261207b-build.log`:
     `nice -n 10 python3 -m portal.demo ~/demo_build/hypso-viewer.new --view-only --name hypso-viewer --analysis 999
     --accounts ~/HYPSO/portal/accounts.sqlite --moved-from hypso-portal-view` (the ac env's python3).
+  - Over the folk.ntnu.no quota at 6.5 GB (the user, 2026-12-07; the quota itself not known). The user chose: analysis
+    figures as lossy WebP (quality 80, about half; the portal keeps lossless) and only the north-up product pictures (the
+    swath as recorded is 1.3 of the 2.1 GB of swaths). New `portal.demo --lossy Q --map-only`, and `--slim` to apply them to a
+    finished copy: run `--slim --lossy 80 --map-only` on `hypso-viewer.new` before the swap; expected about 3.3 GB. Not
+    chosen, if still too big: datasets only (without library-only captures, about 2 GB less), fewer analysis pages.
   - When it has ended without a traceback: swap in two steps, never `mv .new` onto an existing folder:
     `mv hypso-viewer hypso-viewer.old && mv hypso-viewer.new hypso-viewer`; delete `hypso-viewer.old` (about 13 GB) only
     after asking the user.

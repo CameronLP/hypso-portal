@@ -5,6 +5,10 @@ downloads), for example for a university web space. ``--newest N``: only the N n
 ``--name NAME``: the folder's name in the address, when it is built under another (e.g. OUT.new, renamed when done).
 ``--moved-from OLD``: also a folder OLD-redirect beside it, to be uploaded as OLD: its page sends visitors (and bookmarks, with the
 place in the page) on to NAME.
+Smaller, for a web space with a quota: ``--lossy Q`` writes the analysis figures as lossy WebP of quality Q (80: about half the
+size, hard to tell apart on screen; the portal keeps them lossless), ``--map-only`` keeps only the north-up picture of each
+product (not the swath as recorded, about 40% of the swath pictures; the copy then offers only north up). ``--slim`` applies
+them to a copy made before instead of making one.
 
 Copied: the site, the catalog (processed captures only, without folders and checksums), the RGB pictures, the swath pictures, and
 the analysis (figures as WebP) of the N newest captures that have one. Not copied: products (NetCDF), CSV files, accounts, orders,
@@ -109,6 +113,50 @@ requests or downloads. Open index.html through a web server (not by double-click
 """
 
 
+MAP_ONLY = '<meta name="hypso-swaths" content="map">\n'                   # the copy has only the north-up product pictures
+
+
+def slim(out: Path, lossy: int = 0, map_only: bool = False) -> dict:
+    """A copy made smaller: the analysis figures as lossy WebP of quality ``lossy`` (a figure that would not get smaller is kept),
+    and with ``map_only`` the swath pictures as recorded removed (the north-up ``*_map.webp`` kept, and the page told). Run again
+    it changes nothing more (lossy figures are marked by a list in reports/lossy.json)."""
+    from PIL import Image
+    told = {"figures": 0, "swaths": 0, "saved_mb": 0.0}
+    saved = 0
+    if map_only:
+        index = out / "index.html"
+        text = index.read_text()
+        if MAP_ONLY not in text:
+            index.write_text(text.replace("<title>", MAP_ONLY + "<title>", 1))
+        for f in (out / "swaths").rglob("*.webp"):
+            if not f.stem.endswith("_map"):
+                saved += f.stat().st_size
+                f.unlink()
+                told["swaths"] += 1
+    if lossy:
+        mark = out / "reports/lossy.json"
+        done = set(json.loads(mark.read_text())) if mark.is_file() else set()
+        for f in sorted((out / "reports").rglob("*.webp")):
+            key = str(f.relative_to(out))
+            if key in done:
+                continue
+            part = f.with_name("." + f.name + ".part")
+            with Image.open(f) as image:
+                image.convert("RGBA" if image.mode in ("RGBA", "LA", "P") else "RGB").save(part, "WEBP", quality=lossy, method=6)
+            if part.stat().st_size < f.stat().st_size:
+                saved += f.stat().st_size - part.stat().st_size
+                part.chmod(0o644)
+                part.replace(f)
+                told["figures"] += 1
+            else:
+                part.unlink()
+            done.add(key)
+        write(mark, sorted(done))
+        mark.chmod(0o644)
+    told["saved_mb"] = round(saved / 1e6)
+    return told
+
+
 def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "") -> dict:
     shutil.copytree(SITE, out)
     index = (out / "index.html").read_text()
@@ -209,8 +257,20 @@ def main() -> None:
     parser.add_argument("--name", default="", help="the folder's name in the address (default: OUT's name); for building under another name")
     parser.add_argument("--moved-from", action="append", default=[], metavar="OLD", help="also OLD-redirect/index.html beside OUT, to upload as OLD: it sends visitors on to NAME (may be given more than once)")
     parser.add_argument("--unprocessed", action="store_true", help="also the captures not processed yet, as the portal lists them (without pictures)")
+    parser.add_argument("--lossy", type=int, default=0, metavar="Q", help="the analysis figures as lossy WebP of quality Q (1-100; 80 about halves them)")
+    parser.add_argument("--map-only", action="store_true", help="only the north-up picture of each product, not the swath as recorded")
+    parser.add_argument("--slim", action="store_true", help="apply --lossy and --map-only to OUT, a copy made before, instead of making one")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
+    if not 0 <= args.lossy <= 100:
+        sys.exit("--lossy: a quality from 1 to 100")
+    if args.slim:
+        if not (out / "catalog/captures.json").is_file():
+            sys.exit(f"{out} is not a finished copy")
+        told = slim(out, args.lossy, args.map_only)
+        size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+        print(f"{told['figures']} figures made lossy, {told['swaths']} swath pictures removed, {told['saved_mb']} MB saved; {size / 1e6:.0f} MB in {out}")
+        return
     if out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
     name, title = args.name or out.name, "HYPSO Viewer" if args.view_only else "HYPSO Data Portal demo"
@@ -219,6 +279,8 @@ def main() -> None:
         if old == name or (folder.exists() and [p.name for p in folder.iterdir()] != ["index.html"]):
             sys.exit(f"--moved-from {old}: {folder} holds other files, or it is the new name itself")
     counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name)
+    if args.lossy or args.map_only:
+        print(slim(out, args.lossy, args.map_only), flush=True)
     for old in args.moved_from:
         print(f"{moved(out.parent / f'{old}-redirect', name, title)}  (upload this folder as {old})")
     found = leaks(out)

@@ -98,7 +98,7 @@ can be downloaded. Everything is bundled; only the base maps of others (OpenStre
 
 ## Demo without a server
 
-`python -m portal.demo OUT [--analysis N] [--zip]` writes a static copy for any web server that only serves files: the site, the
+`python -m portal.demo OUT [--analysis N] [--zip] [--lossy Q] [--map-only]` writes a static copy for any web server that only serves files: the site, the
 catalog of processed captures, the pictures, and the analysis of the N newest captures that have one. No NetCDF or CSV files,
 accounts or server lists; paths are taken out, and it refuses to finish when any are found. What is copied becomes public where it is put.
 

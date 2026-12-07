@@ -352,3 +352,22 @@ def test_mail_when_a_request_has_ended(accounts):
     a.run_status(first + 1, "done", "")                                                 # not asked for
     a.run_status(first + 2, "failed", "")                                               # asked, but no confirmed address: the Inbox only
     assert len(queued(a, "request ended")) == 1 and not queued(a, "notice") and a.inbox(bob)
+
+
+def test_admin_edits_details(accounts):
+    a = accounts
+    member(a, "boss")
+    a.change("boss", role="admin")
+    boss, ann = a.user(a.login("boss", "a long password")), member(a)
+    out = a.manage(boss, "user_info", {"name": "ann", "email": "ann@example.org", "profile": {"full_name": "Ann Example", "affiliation": "NTNU"}})
+    assert out["sent"] and a.profile(ann)["profile"] == {"full_name": "Ann Example", "affiliation": "NTNU"}
+    s = a.profile(ann)["settings"]
+    assert s["email"] == "ann@example.org" and not s["email_verified"]                  # confirmed by ann, with the mailed link
+    (m,) = queued(a, "verify")
+    assert m["address"] == "ann@example.org" and "boss" in m["body"]
+    assert not a.manage(boss, "user_info", {"name": "ann", "email": "ann@example.org"})["sent"]       # the same: nothing mailed
+    for bad, why in (({"email": ""}, "needs an e-mail"), ({"email": "nope"}, "does not look right"), ({"profile": {"website": "x"}}, "website"), ({"name": "nobody"}, "no such")):
+        with pytest.raises(AccountError, match=why):
+            a.manage(boss, "user_info", {"name": "ann", **bad})
+    with pytest.raises(AccountError, match="only admins"):
+        a.manage(ann, "user_info", {"name": "boss", "profile": {}})

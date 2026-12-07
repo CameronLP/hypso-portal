@@ -209,7 +209,7 @@ class Accounts:
         for r in rows:
             r["permissions"] = sorted((r["permissions"] or "").split(), key=list(PERMISSIONS).index)
             profile, settings = json.loads(r.pop("profile") or "{}"), json.loads(r.pop("settings") or "{}")
-            r |= {"email": settings.get("email", ""), "email_verified": bool(settings.get("email_verified"))}
+            r |= {"email": settings.get("email", ""), "email_verified": bool(settings.get("email_verified")), "profile": profile}
             r |= {"full_name": profile.get("full_name", ""), "affiliation": profile.get("affiliation", ""), "contact_email": profile.get("contact_email", "")}
         return rows
 
@@ -384,7 +384,7 @@ class Accounts:
         name = data["name"].strip().lower() if isinstance(data.get("name"), str) else ""
         known = {u["name"]: u for u in self.users()}
         out: dict = {"ok": True}
-        if action in ("reset", "role", "permissions", "enabled", "remove", "approver", "publisher", "starter", "user_limits") and name not in known:
+        if action in ("reset", "role", "permissions", "enabled", "remove", "approver", "publisher", "starter", "user_limits", "user_info") and name not in known:
             raise AccountError("no such account")
         if action in ("role", "permissions", "enabled", "remove", "reset") and name == admin["name"] and not (action == "enabled" and data.get("enabled") == 1):
             raise AccountError("not for your own account here (use your account page)")
@@ -435,6 +435,15 @@ class Accounts:
         elif action == "reset":
             out["token"] = self.invite(name, known[name]["role"] if known[name]["role"] in ROLES else "viewer")   # an existing account keeps its permissions
             out["mailed"] = self._mail_link(name, out["token"], email, new=False)                               # to the address given, else the account's own
+        elif action == "user_info":                                    # Management, Accounts: an admin corrects someone's details
+            with self._db() as db:
+                target = {"id": db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"], "name": name,
+                          "role": "admin" if known[name]["role"] == "admin" or "admin" in known[name]["permissions"] else known[name]["role"]}
+            if isinstance(data.get("profile"), dict):
+                self.set_profile(target, data["profile"])
+            if isinstance(data.get("email"), str):
+                out["sent"] = self._set_address(target, data["email"], by=admin["name"])
+            self.note(admin["name"], "edit account", name)
         elif action == "role":
             if data.get("role") not in ROLES:
                 raise AccountError("roles: " + ", ".join(ROLES))
@@ -893,6 +902,29 @@ class Accounts:
         if "website" in clean and not re.fullmatch(r"https?://[^\s<>\"']+", clean["website"]):
             raise AccountError("the website must start with http:// or https://")
         self._keep(user, "profile", clean)
+
+    def _set_address(self, user: dict, email: str, by: str) -> bool:
+        """An admin sets someone's e-mail address: kept unconfirmed, and a link to confirm it goes to the new address.
+        Whether it was sent; nothing when it is the same."""
+        email = email.strip()
+        if email and (len(email) > 254 or not EMAIL.fullmatch(email)):
+            raise AccountError("the e-mail address does not look right")
+        if not email and user["role"] != "admin":
+            raise AccountError(f"{user['name']} needs an e-mail address (only an admin's may be empty)")
+        with self._db() as db:
+            old, login = self._settings(db, user["id"]), db.execute("SELECT email_login FROM users WHERE id = ?", (user["id"],)).fetchone()["email_login"]
+            if email.lower() == old.get("email", "").lower():
+                return False
+            if login:
+                raise AccountError(f"{user['name']} signs in with the address {login}, which stays as it is")
+            db.execute("INSERT INTO profiles (user) VALUES (?) ON CONFLICT (user) DO NOTHING", (user["id"],))
+            db.execute("UPDATE profiles SET settings = ? WHERE user = ?", (json.dumps({**old, "email": email, "email_verified": False}, ensure_ascii=False), user["id"]))
+            if not email:
+                return False
+            token = self._token(db, "verify", user["id"], email)
+            return self._mail(db, email, "verify", "Confirm your e-mail address", self._letter(
+                f"Hello {user['name']},\n\n{by}, an admin of the HYPSO Data Portal, set this as the e-mail address of your account. Please confirm it:\n\n"
+                f"{self.link('#/verify/' + token)}\n\nThe link works once, for two days. If this is not your account, you can ignore this message."), user["id"])
 
     def needs_email(self, user: dict | None) -> bool:
         """An account other than an admin's without an e-mail address (made before addresses were needed): asked to add one."""

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -26,8 +27,30 @@ def known(reports: Path) -> dict[str, list[str]]:
         return {}
 
 
+# more of a capture, for the columns of Capture processing: short key in server_places.json, key of the meta file, decimals
+FACTS = (("sza", "solar_zenith_angle", 1), ("vza", "sat_zenith_angle", 1), ("off", "off_nadir", 1), ("exp", "exposure", 2), ("fps", "framerate", 2),
+         ("lines", "lines", 0), ("samples", "samples", 0), ("bands", "bands", 0), ("bin", "binningfactor", 0), ("over", "overexposed_spectra_percentage", 1),
+         ("gal", "gsd_along", 0), ("gac", "gsd_across", 0), ("area", "area", 0), ("down", "timestamp_downlinked", 0), ("mb", "byte_size_compressed_cube", 0))
+
+
+def facts(m: dict) -> dict:
+    """The numbers of FACTS that a meta file has (finite), and its georeferencing."""
+    out = {}
+    for short, key, nd in FACTS:
+        try:
+            v = float(m.get(key))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(v):
+            v = v / 1e6 if short == "mb" else v
+            out[short] = int(round(v)) if nd == 0 else round(v, nd)
+    if isinstance(m.get("georeferencing"), str) and m["georeferencing"]:
+        out["geo"] = m["georeferencing"][:20]
+    return out
+
+
 def write(reports: Path) -> int:
-    """server_places.json from the kept meta files of every satellite: {satellite: {name: [lat, lon, "YYYY-MM-DDTHH:MM:SSZ"]}}."""
+    """server_places.json from the kept meta files of every satellite: {satellite: {name: [lat, lon, "YYYY-MM-DDTHH:MM:SSZ", {facts}]}}."""
     out, n = {}, 0
     for satellite in SERVERS:
         for p in sorted((Path(reports) / "server_previews" / satellite).glob("*.json")):
@@ -39,7 +62,9 @@ def write(reports: Path) -> int:
             if not (-90 <= lat <= 90 and -360 <= lon <= 360):
                 continue
             when = str(m.get("timestamp_acquired_string") or "")[:19].replace(" ", "T")
-            out.setdefault(satellite, {})[p.stem] = [round(lat, 4), round(((lon + 540) % 360) - 180, 4), when + "Z" if when else ""]
+            row = [round(lat, 4), round(((lon + 540) % 360) - 180, 4), when + "Z" if when else ""]
+            more = facts(m)
+            out.setdefault(satellite, {})[p.stem] = row + [more] if more else row
             n += 1
     path = Path(reports) / FILE
     new = path.with_name(f".{FILE}.{os.getpid()}")
@@ -48,19 +73,27 @@ def write(reports: Path) -> int:
     return n
 
 
+def old(path: Path) -> bool:
+    """A kept meta file from before more of its keys were kept."""
+    try:
+        return "solar_zenith_angle" not in json.loads(path.read_text())
+    except (OSError, ValueError):
+        return False
+
+
 def fetch(reports: Path, satellite: str, per_minute: int, most: int | None = None, get=None, sleep=time.sleep) -> tuple[int, int]:
     """Ask for the meta files not kept yet; (asked, had)."""
     lists = known(reports)
     names = lists.get(satellite, [])
     folder = Path(reports) / "server_previews" / satellite
-    todo = [n for n in names if not (folder / f"{n}.json").is_file() and not (folder / f"{n}.json.missing").is_file()][:most]
+    todo = [n for n in names if not (folder / f"{n}.json.missing").is_file() and (not (folder / f"{n}.json").is_file() or old(folder / f"{n}.json"))][:most]
     pause, asked, had = 60.0 / max(1, per_minute), 0, 0
     allowed = lambda s, n: n in names  # noqa: E731
     for i, name in enumerate(todo):
         if i:
             sleep(pause)
         asked += 1
-        had += preview(reports, satellite, name, "meta", allowed, **({"get": get} if get else {})) is not None
+        had += preview(reports, satellite, name, "meta", allowed, again=(folder / f"{name}.json").is_file(), **({"get": get} if get else {})) is not None
         if asked % 100 == 0:
             print(f"{satellite}: {asked} of {len(todo)} asked, {had} places", flush=True)
             write(reports)

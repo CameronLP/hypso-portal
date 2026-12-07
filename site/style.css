@@ -456,7 +456,7 @@ th[draggable=true] { cursor:grab; } th.dragging { opacity:.45; } th.dropon { box
 .boxhead h2 { margin:0; font-size:1.05rem; display:flex; align-items:center; gap:.45rem; }
 span.step { display:inline-grid; place-items:center; width:1.45rem; height:1.45rem; border-radius:50%; background:var(--accent); color:#fff; font-size:.76rem; font-weight:700; }
 .pickpage #find.findgrid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:.5rem .7rem; align-items:end; margin-bottom:.7rem; }
-.findgrid > label, .minefilter > label { display:grid; gap:.2rem; font-size:.76rem; color:var(--mute); margin:0; }
+.findgrid > label, .minefilter > label, .nearfilter label { display:grid; gap:.2rem; font-size:.76rem; color:var(--mute); margin:0; }
 .findgrid input, .findgrid select { width:100%; color:var(--ink); font-size:.9rem; }
 .findgrid .wide { grid-column:1 / -1; } .findgrid .check { display:flex; flex-direction:row; align-items:center; gap:.4rem; color:var(--ink); font-size:.85rem; }
 .findgrid .check input { width:auto; }
@@ -989,3 +989,6 @@ pre.logtail { max-height:22rem; overflow:auto; font-size:.78rem; margin:.3rem 0;
 .procpage .proctable th { padding:.4rem .55rem; text-align:left; } .procpage .proctable th:has(> button) { padding:0; } .procpage .proctable th button { display:block; padding:.4rem .55rem; }
 .elsewhere > div { min-width:300px; display:grid; gap:.15rem; padding:.6rem .8rem; } .elsewhere > div b { margin-top:.35rem; } .elsewhere > div a { padding:.2rem 0; text-decoration:none; } .elsewhere > div a:hover { text-decoration:underline; } .elsewhere > div p { margin:.4rem 0 0; max-width:300px; }
 .proccenter > #pcrumbs { flex:none; margin:0; font-size:.95rem; } .proctable tr.folderrow { cursor:pointer; } .proctable tr.folderrow:hover { background:color-mix(in srgb, var(--accent) 7%, transparent); } .proctable tr.folderrow .ficon { width:1.05em; height:1.05em; vertical-align:-.15em; margin-right:.35rem; fill:none; stroke:var(--accent); stroke-width:1.8; }
+#pcols > div { left:auto; right:0; } .procbar #pcols { padding:0; border:0; background:none; box-shadow:none; } .procbar #pcols > summary { padding:.25rem .6rem; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); cursor:pointer; list-style:none; font-size:.8rem; } .procbar #pcols > summary::-webkit-details-marker { display:none; } .proctable td.n { text-align:right; font-variant-numeric:tabular-nums; }
+.procfilters .nearfilter { display:grid; gap:.35rem; } .procfilters .nearfilter .row { gap:.5rem; align-items:end; justify-content:flex-start; } .procfilters .nearfilter #nearpick { flex:none; height:2.2rem; } .procfilters .nearfilter .row label { flex:1; } .procfilters #nearnote:empty { display:none; } #nearpick.on { border-color:var(--accent); color:var(--accent); }
+.procfilters .nearfilter .row label { text-align:left; justify-items:stretch; }

@@ -62,3 +62,23 @@ def test_without_hidden():
     assert [c["name"] for c in out["captures"]] == ["a", "b"] and out["captures"][1]["datasets"] == [{"dataset": "x"}]
     assert without_hidden("facts.json", {"captures": {"a": 1, "c": 2}}, {"h"}, {"c"}) == {"captures": {"a": 1}}
     assert without_hidden("available.json", ["x/a", "h/c"], {"h"}, {"c"}) == ["x/a"]
+
+
+def test_more_facts_and_old_files_asked_again(tmp_path):
+    names = ["a_2025-01-01T00-00-00Z", "b_2025-02-01T00-00-00Z"]
+    (tmp_path / "server_captures.json").write_text(json.dumps({"captures": {"HYPSO-2": names}}))
+    kept = tmp_path / "server_previews" / "HYPSO-2"; kept.mkdir(parents=True)
+    for n in names:                                               # kept before the more keys
+        (kept / f"{n}.json").write_text(json.dumps({"target_latitude": 1.0, "target_longitude": 2.0, "timestamp_acquired_string": "2025-01-01 10:00:00+0000"}))
+    def get(url, most):
+        if "/b/" in url:
+            raise OSError("down")
+        return json.dumps({"target_latitude": 1.0, "target_longitude": 2.0, "timestamp_acquired_string": "2025-01-01 10:00:00+0000", "solar_zenith_angle": 45.53,
+                           "exposure": 20.154, "lines": 598, "byte_size_compressed_cube": 66839552, "gsd_along": "nan", "georeferencing": "direct"}).encode()
+    assert server_places.fetch(tmp_path, "HYPSO-2", 600, get=get, sleep=lambda s: None) == (2, 2)   # b failed but its old file stays
+    assert not (kept / "b_2025-02-01T00-00-00Z.json.missing").exists()
+    assert server_places.fetch(tmp_path, "HYPSO-2", 600, get=get, sleep=lambda s: None) == (1, 1)   # only b again
+    server_places.write(tmp_path)
+    places = json.loads((tmp_path / "server_places.json").read_text())["captures"]["HYPSO-2"]
+    assert places[names[0]] == [1.0, 2.0, "2025-01-01T10:00:00Z", {"sza": 45.5, "exp": 20.15, "lines": 598, "mb": 67, "geo": "direct"}]
+    assert places[names[1]] == [1.0, 2.0, "2025-01-01T10:00:00Z"]

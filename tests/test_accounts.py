@@ -451,9 +451,9 @@ def test_old_roles_and_flags_become_permissions(tmp_path):
     db.close()
     a = Accounts(tmp_path / "a.sqlite")
     got = {u["name"]: (u["role"], u["permissions"]) for u in a.users()}               # user or admin; the old roles become their permissions
-    assert got == {"vv": ("user", ["view"]), "dd": ("user", ["view", "download"]), "mm": ("user", ["view", "download", "order", "request", "datasets", "feature"]),
+    assert got == {"vv": ("user", ["view"]), "dd": ("user", ["view", "download"]), "mm": ("user", ["view", "download", "order", "request", "datasets", "feature", "choose_setup"]),
                    "aa": ("admin", ["admin"]),
-                   "pp": ("user", ["view", "download", "order", "request", "datasets", "feature", "publish", "approve_processing", "approve_target", "start_processing"])}
+                   "pp": ("user", ["view", "download", "order", "request", "datasets", "feature", "publish", "approve_processing", "approve_target", "start_processing", "choose_setup"])}
     p = a.user(a.join(a.invite("pp"), "a long password"))
     assert p["approves"] == ["processing", "target"] and p["publishes"] and p["starts"]
     boss = a.user(a.join(a.invite("aa"), "a long password"))

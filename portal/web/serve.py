@@ -47,7 +47,7 @@ from portal.web.runs import Runs
 from portal.web.setup import check_priority
 
 SITE = config.CODE / "site"
-SEES_QUEUE = {"request", "process", "start_processing", "approve_processing", "admin"}    # who sees the Processing queue page
+SEES_QUEUE = {"request", "process", "process_now", "start_processing", "approve_processing", "admin"}    # who sees the Processing queue page
 
 
 def site_version() -> str:
@@ -168,7 +168,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif parts == ["api", "admin"]:
                 a = self.accounts
                 self.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(self.catalog)), "users": a.users(), "permissions": PERMISSIONS, "askable": ASKABLE, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": self.jobs.view(), "audit": a.audit(),
-                                "system": system(self.root, self.catalog, self.reports), "mail": self.mail_state(user), "runs_cleared": a.runs_cleared(), "banner": a.banner()}, body)
+                                "system": system(self.root, self.catalog, self.reports), "mail": self.mail_state(user), "runs_cleared": a.runs_cleared(), "banner": a.banner(), "default_setup": a.default_setup()}, body)
             elif parts == ["api", "admin", "usage"]:
                 u = self.usage
                 self.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS}, body)
@@ -268,7 +268,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json({"error": str(error)}, body, 503)
                 return
             perms = user["permissions"]
-            self.send_json({"options": options, "may": {"save": "setups" in perms, **{k: k in perms for k in ("urgent", "reprocess", "experimental", "request", "process")}}}, body)
+            self.send_json({"options": options, "default_setup": self.accounts.default_setup(),
+                            "may": {"save": "setups" in perms, "urgent": "process_now" in perms,
+                                    **{k: k in perms for k in ("reprocess", "experimental", "request", "process", "process_now", "choose_setup")}}}, body)
             return
         if parts == ["api", "setups"]:                                   # the processing setups (profiles), for everyone signed in
             user = self.user()
@@ -527,6 +529,12 @@ class Handler(SimpleHTTPRequestHandler):
                         detail = f"{word('name')}: {data.get('quota_process_units')} units, {data.get('quota_download_gb')} GB"
                     a.note(user["name"], what.replace("_", " "), detail)
                     self.send_json({"ok": True}, True)
+                elif action == "admin/default_setup":               # the setup of who may not choose one (permission choose_setup)
+                    name = word("name")
+                    self.runs.setup.profile_text(name)                 # an existing profile, else AccountError
+                    a.set_default_setup(name)
+                    a.note(user["name"], "default setup", name)
+                    self.send_json({"default_setup": name}, True)
                 elif action == "admin/banner":                      # the message at the top of every page; empty: none
                     text = a.set_banner(data.get("text") if isinstance(data.get("text"), str) else "")
                     a.note(user["name"], "banner", text or "removed")
@@ -799,6 +807,8 @@ class Handler(SimpleHTTPRequestHandler):
         """over: who approves starts it although it is over its person's allocation (they were asked); never one's own."""
         if mode not in ("now", "queue"):
             raise AccountError("start: now or queue")
+        if mode == "now" and not {"process_now", "start_processing"} & set(user["permissions"]):
+            raise AccountError("starting at once needs the permission process_now: queue it instead")
         request, before = self.accounts.claim_start(user, number, mode)
         units, captures = self.runs.units(request)
         asker, forced = self.accounts.person(request["user"]), False
@@ -826,6 +836,15 @@ class Handler(SimpleHTTPRequestHandler):
         out = dict(data)
         if (before or {}).get("data", {}).get("priority") != "urgent" or out.get("priority") != "urgent":
             check_priority(user, out.get("priority"))
+        if "choose_setup" not in user["permissions"]:                  # the default setup; kept when someone else's request is changed
+            kept = (before or {}).get("data", {})
+            out.pop("setup", None)
+            if kept.get("setup") is not None:
+                out["setup"] = kept["setup"]
+            else:
+                out["profile"] = kept.get("profile") or self.accounts.default_setup()
+            if out.get("profile") == "standard" and not setup.available():   # nothing to check it with here: no profile is standard
+                out.pop("profile")
         if out.get("setup") is not None or out.get("profile") is not None:
             if out.get("setup") is not None and out.get("profile") is not None:
                 raise AccountError("a processing setup or a profile, not both")
@@ -854,6 +873,8 @@ class Handler(SimpleHTTPRequestHandler):
             raise AccountError("start: now or queue")
         if "process" not in user["permissions"]:
             raise AccountError("your account cannot process directly: send a request")
+        if mode == "now" and "process_now" not in user["permissions"]:
+            raise AccountError("processing at once needs the permission process_now: queue it instead")
         if not isinstance(wanted, dict):
             raise AccountError("not a request")
         known = known_captures(self.reports)

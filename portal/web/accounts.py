@@ -31,15 +31,16 @@ ROLES = ("user", "admin")       # two kinds of account (2026-12-07); what a user
 PERMISSIONS = {"view": "look at captures", "download": "download files", "order": "order captures", "request": "request targets and processing",
                "datasets": "make datasets", "feature": "choose the captures featured on the main page", "publish": "show own datasets to everyone", "approve_processing": "approve processing requests",
                "approve_target": "approve target requests", "start_processing": "start approved processing",
-               "process": "process captures directly, within one's allocation",
+               "process": "process captures directly, within one's allocation, through the queue",
+               "process_now": "process directly at once, beside the queue, and give processing the Urgent priority",
+               "choose_setup": "choose the processing setup (otherwise the default setup, set in Management)",
                "reprocess": "reprocess captures already processed (the same release and methods)",
                "experimental": "make and remove experimental L2 slots (exp-<name>) to compare processing",
-               "urgent": "give processing the Urgent priority",
                "queue": "manage the processing queue: pause, stop, resume, take jobs out",
                "setups": "add, change and delete processing setups (the profiles of datasets and requests)",
                "admin": "everything: accounts, all requests, logs, settings"}
 NEW_PERMISSIONS = ("view", "download")      # a new account's, unless others are given (invitations, approved requests)
-SIGNIN_PERMISSIONS = ("view", "download", "order", "request", "datasets", "feature")   # the first sign-in by an institution's mailed link
+SIGNIN_PERMISSIONS = ("view", "download", "order", "request", "choose_setup", "datasets", "feature")   # the first sign-in by an institution's mailed link
 ASKABLE = tuple(k for k in PERMISSIONS if k != "admin")                     # what may be asked for in the portal
 _OLD_ROLES = {"viewer": ("view",), "downloader": ("view", "download"), "member": ("view", "download", "order", "request", "datasets", "feature"),
               "admin": ("admin",)}                                            # only to read accounts and requests from before
@@ -56,9 +57,18 @@ def role_of(permissions) -> str:
     return "admin" if "admin" in set(permissions) else "user"
 
 
+RENAMED = {"urgent": "process_now"}         # 2026-12-07: the permission urgent went into process_now
+
+
+def renamed(permissions) -> list:
+    """Permissions with the old names as the new ones (an account request or invitation from before)."""
+    return list(dict.fromkeys(RENAMED.get(p, p) for p in permissions))
+
+
 def permission_list(value) -> list:
     """Permissions from a list or a space-separated text, checked, in their order."""
     given = value.split() if isinstance(value, str) else value
+    given = renamed(given) if isinstance(given, (list, tuple, set)) else given
     if not isinstance(given, (list, tuple, set)) or any(p not in PERMISSIONS for p in given):
         raise AccountError("permissions: " + ", ".join(PERMISSIONS))
     return sorted(set(given), key=list(PERMISSIONS).index)
@@ -68,6 +78,20 @@ def from_role(role: str, approves: str = "", publishes=0, starts=0) -> set:
     """The permissions of an account made before them (role and flags): nobody gains or loses anything."""
     return (set(_OLD_ROLES.get(role, _OLD_ROLES["viewer"])) | {f"approve_{k}" for k in (approves or "").split()}
             | ({"publish"} if publishes else set()) | ({"start_processing"} if starts else set()))
+
+
+def split_permissions(permissions) -> list:
+    """Old permissions as the split of 2026-12-07, keeping what each account could do: process (then also at once, and
+    choosing the setup) gives process, process_now and choose_setup; urgent becomes process_now; request also gives
+    choose_setup (one chose the setup of a request before)."""
+    given = set(permissions)
+    if "urgent" in given:
+        given = (given - {"urgent"}) | {"process_now"}
+    if "process" in given:
+        given |= {"process_now", "choose_setup"}
+    if "request" in given:
+        given |= {"choose_setup"}
+    return sorted(given, key=lambda p: list(PERMISSIONS).index(p) if p in PERMISSIONS else len(PERMISSIONS))
 
 
 def level(permissions) -> str:
@@ -201,6 +225,10 @@ class Accounts:
             if not db.execute("SELECT 1 FROM options WHERE name = 'roles_two'").fetchone():          # once: everyone who could make datasets may feature captures
                 db.execute("UPDATE users SET permissions = permissions || ' feature' WHERE ' ' || permissions || ' ' LIKE '% datasets %' AND ' ' || permissions || ' ' NOT LIKE '% feature %'")
                 db.execute("INSERT INTO options (name, value) VALUES ('roles_two', 1)")
+            if not db.execute("SELECT 1 FROM options WHERE name = 'perm_split'").fetchone():         # once (2026-12-07): nobody loses what they could do
+                for r in db.execute("SELECT id, permissions FROM users WHERE permissions IS NOT NULL").fetchall():
+                    db.execute("UPDATE users SET permissions = ? WHERE id = ?", (" ".join(split_permissions(r["permissions"].split())), r["id"]))
+                db.execute("INSERT INTO options (name, value) VALUES ('perm_split', 1)")
             db.execute("UPDATE users SET role = CASE WHEN ' ' || coalesce(permissions, '') || ' ' LIKE '% admin %' THEN 'admin' ELSE 'user' END WHERE role NOT IN ('user', 'admin') "
                        "OR role != CASE WHEN ' ' || coalesce(permissions, '') || ' ' LIKE '% admin %' THEN 'admin' ELSE 'user' END")   # viewer, downloader, member, custom: user
         os.chmod(self.path, 0o600)
@@ -355,6 +383,18 @@ class Accounts:
 
     def option(self, name: str) -> int:
         return self.options()[name]
+
+    def default_setup(self) -> str:
+        """The processing setup (profile) of who may not choose one (without the permission choose_setup): standard at first."""
+        with self._db() as db:
+            row = db.execute("SELECT value FROM options WHERE name = 'default_setup'").fetchone()
+        return str(row["value"]) if row and row["value"] else "standard"
+
+    def set_default_setup(self, name: str) -> None:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+            raise AccountError("a setup's name")
+        with self._db() as db:
+            db.execute("INSERT INTO options (name, value) VALUES ('default_setup', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", (name,))
 
     # ---- datasets of the catalog: shown to everyone, or to admins only until an admin shows them
     def datasets_shown(self, catalog) -> dict:
@@ -630,7 +670,7 @@ class Accounts:
         with self._db() as db:
             db.execute("DELETE FROM account_requests WHERE created < ?", (self.clock() - ASK_DAYS * 86400,))
             rows = db.execute("SELECT a.id, a.name, a.role, a.data, a.created, a.user IS NOT NULL AS has, u.permissions AS now FROM account_requests a LEFT JOIN users u ON u.id = a.user ORDER BY a.id").fetchall()
-        return [{**json.loads(r["data"]), "id": r["id"], "name": r["name"], "permissions": list(_OLD_ROLES.get(r["role"], r["role"].split())), "created": r["created"],
+        return [{**json.loads(r["data"]), "id": r["id"], "name": r["name"], "permissions": renamed(_OLD_ROLES.get(r["role"], r["role"].split())), "created": r["created"],
                  "has": bool(r["has"]), "now": (r["now"] or "").split()} for r in rows]
 
     def _answer_account(self, admin: dict, data: dict) -> dict:

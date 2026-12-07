@@ -210,6 +210,6 @@ def check_priority(user: dict, priority) -> str:
         return "normal"
     if priority not in PRIORITIES:
         raise AccountError("priority: " + ", ".join(PRIORITIES))
-    if priority == "urgent" and "urgent" not in user["permissions"]:
-        raise AccountError("the priority urgent needs the permission urgent: choose high")
+    if priority == "urgent" and "process_now" not in user["permissions"]:
+        raise AccountError("the priority urgent needs the permission process_now: choose high")
     return priority

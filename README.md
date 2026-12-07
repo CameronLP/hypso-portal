@@ -114,8 +114,12 @@ The site says on its About page and in the footer that it was created using an L
 By invitation; looking needs none unless the server runs with `--require-login`. There are two kinds of account, user and
 admin; what a user may do is only its permissions: view, download, order, request, datasets (make them), feature (choose the
 front page's featured captures), publish (datasets for everyone), approve_processing, approve_target, start_processing, process
-(directly, see below), reprocess, experimental, urgent, queue, setups (add, change and delete processing profiles), and admin (everything, including managing accounts; an account with
-it is an admin). There are no roles or templates: each permission is ticked on its own. A new account gets view and download
+(directly, without approval, through the queue; see below), process_now (also at once beside the queue, and the Urgent priority),
+choose_setup (choose the processing setup; without it the default setup of Management, Overview is used), reprocess (without it,
+processed captures are not offered in Capture processing), experimental, queue, setups (add, change and delete processing
+profiles), and admin (everything, including managing accounts; an account with it is an admin). On 2026-12-07 urgent became
+process_now and the accounts were moved once so nobody lost anything: process also gave process_now and choose_setup, request also
+choose_setup (the option perm_split in the accounts database marks it as done). There are no roles or templates: each permission is ticked on its own. A new account gets view and download
 unless others are given. Signed-in users see their own permissions on their account page, and may ask for more there; an admin
 answers by ticking the ones to give (admin itself cannot be asked for). Names may have capitals and are kept as given; the same
 name in other capitals is the same account. Visitors without an account may download unless the server runs with `--visitors view`

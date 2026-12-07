@@ -458,14 +458,16 @@ keeping only a link.
   - Capture processing: the buttons at the top right all the same height and size.
   - The green bar in My requests is the progress of the request's captures: now headed "Progress" with a key (done,
     being processed, a step failed, waiting).
-- [ ] 124. **Phase 2, permissions for processing:**
-  - The split: request (a request that needs approval), process (approved at once, queued), process_now (approved at once,
-    runs next; takes in urgent), queue (manages the whole queue), choose_setup (otherwise the default setup), setups,
-    reprocess, approve_processing.
-  - A default setup chosen in Management, used when the person may not choose one.
-  - Without the permissions, no processing or queue buttons and menus; processed captures without reprocess offer no
-    reprocessing.
-  - Moving the live accounts to the new permissions: show the user the mapping from the old ones first.
+- [x] 124. **Phase 2, permissions for processing** (done 2026-12-07):
+  - request (needs approval), process (without approval, queued), process_now (also at once beside the queue, and Urgent;
+    urgent is gone), choose_setup (otherwise the default setup), plus setups, reprocess, approve_processing as before.
+  - Default setup in Management, Overview (`admin/default_setup`, option default_setup; standard at first). Without
+    choose_setup the Setup menu shows it fixed and the server puts it into the request (`with_setup`); a request changed by
+    someone else keeps its setup.
+  - Without request or process: no Capture processing links or home cards; without process_now no "Process now" or "Run now"
+    (approvers with start_processing still have it); without reprocess Capture processing lists only captures not processed here.
+  - Live accounts moved once (option perm_split), as the user chose ("keep behaviour"): process gives process, process_now and
+    choose_setup; urgent becomes process_now; request also gives choose_setup. Backup of the accounts before it.
 - [ ] 125. **Phase 3, following and linking the runs:**
   - Logs of running processing: each person their own (`~/HYPSO/requests/N/run.log`), who holds queue all of them.
   - Pause after the current capture (a stop between captures): needs hypso-workflow and the run scripts, changed only

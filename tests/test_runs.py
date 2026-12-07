@@ -177,8 +177,9 @@ def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
     want = {"captures": ASK["captures"], "methods": ["dps", "machi", "ocsmart"], "mask": True}
     assert post("ann", "process", {"data": want}) == (400, {"error": "your account cannot process directly: send a request"})
     accounts.set_permissions("ann", accounts.permissions("ann") | {"process"})
+    assert "process_now" in post("ann", "process", {"data": want, "mode": "now"})[1]["error"]       # at once: its own permission
     status, out = post("ann", "process", {"data": want, "mode": "queue"})
-    assert status == 200 and out["started"] == "queue"
+    assert status == 200 and out["started"] == "queue", out
     r = accounts.request(out["id"])
     assert (r["status"], r["direct"], r["decided_by"], r["data"]["reason"]) == ("queued", 1, "ann", "processed directly") and called(root, "queue.sh") == ["run"]
     assert Usage(accounts).used("ann", 0)["units"] == 6 and any(a["action"] == "process directly" for a in accounts.audit())
@@ -196,6 +197,8 @@ def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
     assert status == 400 and err["over"] is True and accounts.request(out["id"])["status"] == "accepted"
     assert post("pat", "requests/start", {"id": out["id"], "mode": "queue", "over": True})[0] == 200       # asked, and started anyway
     assert Usage(accounts).used("ann", 0)["units"] == 12 and accounts.request(out["id"])["status"] == "queued"
+    assert post("boss", "admin/default_setup", {"name": "standard"}) == (200, {"default_setup": "standard"}) and accounts.default_setup() == "standard"
+    assert post("boss", "admin/default_setup", {"name": "nothing"})[0] == 400 and post("ann", "admin/default_setup", {"name": "standard"})[0] == 403
     s.shutdown()
 
 
@@ -264,3 +267,21 @@ def test_told_about_the_queue(made):
     accounts.tell_requests(runs.in_queue(), "The processing queue was paused by boss.")
     assert any(m["text"].startswith("The processing queue was paused by boss. Your request") and f"request {r} " in m["text"] for m in accounts.inbox(who("ann")))
     accounts.tell_requests([], "nothing")                            # none: no error
+
+
+def test_the_default_setup_for_who_may_not_choose(tmp_path):
+    from types import SimpleNamespace
+
+    from portal.web.serve import Handler
+    accounts = Accounts(tmp_path / "a.sqlite")
+    setup = SimpleNamespace(available=lambda: False, profile_text=lambda name: name,
+                            check=lambda text: {"ok": True, "settings": {"methods": [{"method": "polymer" if text == "paper" else "dps", "masked": True}]}})
+    me = SimpleNamespace(runs=SimpleNamespace(setup=setup), accounts=accounts)
+    ask = {"captures": ASK["captures"], "methods": ["dps"], "setup": "methods: [polymer]", "reason": "x"}
+    assert Handler.with_setup(me, {"permissions": ["request"]}, dict(ask)).get("setup") is None          # standard (no profile)
+    accounts.set_default_setup("paper")
+    out = Handler.with_setup(me, {"permissions": ["request"]}, {**ask, "setup": None, "profile": "full"})
+    assert out["profile"] == "paper" and out["methods"] == ["polymer"] and "setup" not in out
+    before = {"data": {"profile": "full"}}                                       # someone else's request, changed: its setup stays
+    assert Handler.with_setup(me, {"permissions": ["approve_processing"]}, {**ask, "setup": None, "profile": "x"}, before)["profile"] == "full"
+    assert Handler.with_setup(me, {"permissions": ["request", "choose_setup"]}, {**ask, "setup": None, "profile": "x"})["profile"] == "x"   # chosen

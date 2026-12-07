@@ -85,7 +85,7 @@ def test_priority():
     assert check_priority(who, None) == "normal" and check_priority(who, "high") == "high"
     with pytest.raises(AccountError, match="urgent"):
         check_priority(who, "urgent")
-    assert check_priority({"permissions": ["urgent"]}, "urgent") == "urgent"
+    assert check_priority({"permissions": ["process_now"]}, "urgent") == "urgent"
     with pytest.raises(AccountError):
         check_priority(who, "asap")
 
@@ -95,7 +95,7 @@ def made(tree, tmp_path, monkeypatch):
     root = tmp_path / "root"
     root.mkdir()
     accounts = Accounts(tmp_path / "a.sqlite")
-    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("pat", "view download order request datasets feature"))}
+    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request choose_setup datasets feature"), ("pat", "view download order request datasets feature"))}
     accounts.set_approver("pat", ["processing"])
     accounts.manage(accounts.user(people["boss"]), "starter", {"name": "pat", "on": True})
     monkeypatch.setattr(runs_module, "free_gb", lambda: 40)
@@ -140,7 +140,7 @@ def test_the_server(made, tmp_path):
     assert get(None)[0] == 401
     status, out = get("ann")
     assert status == 200 and out["options"]["methods"] == [{"name": "machi"}] and out["may"]["save"] is False and out["may"]["urgent"] is False
-    assert get("boss")[1]["may"] == {"save": True, "urgent": True, "reprocess": True, "experimental": True, "request": True, "process": True}
+    assert get("boss")[1]["may"] == {"save": True, "urgent": True, "reprocess": True, "experimental": True, "request": True, "process": True, "process_now": True, "choose_setup": True}
     status, out = post("ann", "setup/check", {"text": "methods: [polymer]", "captures": [VENICE, OSLO]})
     assert status == 200 and out["ok"] and out["processed"] == [VENICE]
     assert post("ann", "setup/check", {"text": "methods: [nope]"})[1]["ok"] is False

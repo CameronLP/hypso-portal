@@ -38,6 +38,7 @@ from portal.web.featured import Featured, may_feature
 from portal.web.popular import Popular
 from portal.web.usage import KINDS, SETTINGS, OverAllocation, Usage
 from portal.common import config, mail, security
+from portal.common.servers import SERVERS
 from portal.web import logs
 from portal.web.admin import Jobs, queue_info, system
 from portal.common.previews import preview
@@ -157,7 +158,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parts == ["api", "me"]:
             user = self.user()
-            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user)},
+            self.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **self.accounts.counts(user),
+                                             **({"servers": SERVERS} if user["role"] == "admin" or "servers" in user["permissions"] else {})},
                             "required": self.require_login, "needs_email": self.accounts.needs_email(user), "may": self.may(user), "limits": self.accounts.order_limits(user), "asking": self.accounts.asking(), "scripts": bool(self.accounts.option("scripts")), "metered": self.usage.limited(),
                             "email_signin": list(self.accounts.signin_domains), "mail": self.mail_sent(), "banner": self.accounts.banner(), "site": site_version()}, body)
             return
@@ -270,6 +272,26 @@ class Handler(SimpleHTTPRequestHandler):
                     for r in self.accounts.requests(None if staff else user)
                     if r["kind"] == "processing" and any(str(c).split(" ")[0] == parts[3] for c in r["data"].get("captures", []))]
             self.send_json({"capture": parts[3], "requests": mine[:50]}, body)
+            return
+        if parts == ["api", "requests", "open"]:                  # the captures in open processing requests (Capture processing marks them)
+            user = self.user()
+            if not user:
+                self.send_json({"error": "sign in first"}, body, 401)
+                return
+            staff = user["role"] == "admin" or bool({"queue", "start_processing", "approve_processing"} & set(user["permissions"]))
+            out: dict[str, dict] = {}
+            for r in self.accounts.requests():
+                if r["kind"] != "processing" or r["status"] not in ("new", "accepted", "queued", "running"):
+                    continue
+                own = r["user"] == user["name"]
+                progress = self.runs.progress(r["id"]) if r["status"] in ("queued", "running") else {}
+                for c in r["data"].get("captures", []):
+                    name = str(c).split(" ")[0]
+                    state = progress.get(name) or ("waiting" if r["status"] in ("queued", "running") else r["status"])
+                    if state == "done" or (name in out and out[name].get("own") and not own):
+                        continue
+                    out[name] = {"status": r["status"], "state": state, "own": own, **({"id": r["id"]} if own or staff else {})}
+            self.send_json({"captures": out}, body)
             return
         if parts[:3] == ["api", "queue", "file"] and len(parts) == 5:   # one job's files, as one text file to download
             user = self.user()

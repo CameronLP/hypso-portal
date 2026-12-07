@@ -138,3 +138,21 @@ def test_capture_page_names_its_requests(site):
     assert boss[0]["user"] == "ann" and boss[0]["methods"] == ["dps"] and not boss[0]["own"]
     assert json.loads(get(port, "/api/requests/of/elsewhere_2025-01-01T00-00-00Z", cookies["ann"])[1])["requests"] == []
     assert get(port, path)[0] == 401 and get(port, "/api/requests/of/a%20b", cookies["ann"])[0] == 400
+
+
+def test_open_requests_mark_their_captures(site):
+    port, cookies, _, request = site
+    name = "venice_2025-03-04T10-38-05Z"
+    ann = json.loads(get(port, "/api/requests/open", cookies["ann"])[1])["captures"]
+    assert ann == {name: {"status": "queued", "state": "waiting", "own": True, "id": request}}
+    pat = json.loads(get(port, "/api/requests/open", cookies["pat"])[1])["captures"]
+    assert pat == {name: {"status": "queued", "state": "waiting", "own": False}}        # another's request: not which one
+    assert json.loads(get(port, "/api/requests/open", cookies["boss"])[1])["captures"][name]["id"] == request
+    assert get(port, "/api/requests/open")[0] == 401
+
+
+def test_capture_server_addresses_only_with_the_permission(site):
+    port, cookies, _, _ = site
+    me = lambda who: json.loads(get(port, "/api/me", cookies[who])[1])["user"]  # noqa: E731
+    assert set(me("boss")["servers"]) == {"HYPSO-1", "HYPSO-2"}
+    assert "servers" not in me("ann")

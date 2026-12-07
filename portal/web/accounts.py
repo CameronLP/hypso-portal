@@ -28,7 +28,7 @@ ROLES = ("user", "admin")       # two kinds of account (2026-12-07); what a user
 # What a person may do: named permissions, given one by one, and nothing else (2026-12-07: no roles or templates). The
 # permission admin gives everything, the management too; an account with it is an admin, any other a user. Stored in
 # users.permissions; role (user or admin), approves, publishes and starts are kept in step for older code.
-PERMISSIONS = {"view": "look at captures", "download": "download files", "order": "order captures", "request": "request targets and processing",
+PERMISSIONS = {"view": "look at captures", "download": "download files", "order": "order captures", "servers": "open captures on the HYPSO capture servers (links to their folders)", "request": "request targets and processing",
                "datasets": "make datasets", "feature": "choose the captures featured on the main page", "publish": "show own datasets to everyone", "approve_processing": "approve processing requests",
                "approve_target": "approve target requests", "start_processing": "start approved processing",
                "process": "put processing straight into the queue without approval, within one's allocation",

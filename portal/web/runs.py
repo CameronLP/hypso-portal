@@ -269,7 +269,8 @@ class Runs:
                     except FileNotFoundError:            # taken up by the queue meanwhile
                         pass
 
-    QUEUE_ACTIONS = ("pause", "stop", "resume", "clear", "remove")     # remove: the running job (stop, clear it, resume)
+    QUEUE_ACTIONS = ("pause", "pause-after", "stop", "resume", "clear", "remove")   # remove: the running job (stop, clear it, resume);
+    # pause-after: no further capture (hypso-workflow stops between captures), the running job stays in the queue
 
     def queue_control(self, action, job=None) -> None:
         """(the server, admins) hypso-prod's queue: pause (the running job finishes), stop (now), resume, or clear a waiting
@@ -378,6 +379,8 @@ class Runs:
                 lost = total - n["done"]
                 if lost > 0 and self.usage is not None:             # the captures that were not processed: given back
                     self.usage.refund_process(r["user"], lost, f"request {r['id']}", f"{lost} of {total} captures not processed")
+            elif state == "waiting" and r["status"] == "running":     # stopped between captures (queue.sh pause-after)
+                self.accounts.run_status(r["id"], "queued", "paused between captures: it goes on with the others when the queue is resumed")
             elif state == "cancelled":
                 try:
                     why = (self.folder(r["id"]) / "cancel").read_text().strip() or "taken out of the queue"

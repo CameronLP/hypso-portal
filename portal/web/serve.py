@@ -605,6 +605,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.runs.queue_control(word("action"), data.get("job"))
                 a.note(user["name"], "queue " + word("action"), str(data.get("job") or ""))
                 told = {"pause": "was paused by {}: the job running now finishes, and the waiting jobs start when the queue is resumed.",
+                        "pause-after": "is pausing after the current capture, by {}: the capture being processed finishes, then the job waits in the queue with its other captures until the queue is resumed.",
                         "stop": "was stopped by {}: it carries on from where it stopped when the queue is resumed (finished captures are kept).",
                         "resume": "was resumed by {}: the jobs in it run again in their order."}.get(word("action"))
                 if told:                                          # the people whose processing waits or runs in it
@@ -792,7 +793,7 @@ class Handler(SimpleHTTPRequestHandler):
                 jobs.append({k: j.get(k) for k in ("file", "dataset", "priority", "added", "limit", "pace", "captures")}
                             | {"dataset": "a request of another person" if j.get("request") else j.get("dataset"), "captures": len(j.get("captures_list") or []) or j.get("captures"),
                                "captures_list": [], "asked_by": "", "queued_by": "", "mine": False})
-        return {"jobs": jobs, "queue_running": full.get("queue_running"), "queue_paused": bool(full.get("queue_paused")), "queue_current": full.get("queue_current"),
+        return {"jobs": jobs, "queue_running": full.get("queue_running"), "queue_paused": bool(full.get("queue_paused")), "queue_current": full.get("queue_current"), "queue_stopping": bool(full.get("queue_stopping")),
                 "done": [], "cleared": [], "log": [], "runs": [], "manage": False}
 
     def queue_view(self) -> dict:

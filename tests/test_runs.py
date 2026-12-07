@@ -322,3 +322,16 @@ def test_analysis_pages_after_a_request_that_asked(made, monkeypatch):
         time.sleep(0.02)
     assert (root / f"requests/{r}/pages").read_text().startswith("done") and runs.pages_due() == []
     assert any(m["text"].startswith(f"The analysis pages of your request {r}") for m in accounts.inbox(who("ann")))
+
+
+def test_paused_between_captures_is_queued_again(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    accounts.run_status(r, "running", "")
+    (root / f"requests/{r}/state").write_text("waiting\n")                    # run_request.sh after queue.sh pause-after
+    runs.follow()
+    assert accounts.request(r)["status"] == "queued"
+    assert any("paused between captures" in m["text"] for m in accounts.inbox(who("ann")))

@@ -1020,3 +1020,9 @@ details.sub > summary { display:list-item; cursor:pointer; font-weight:600; padd
 .runhead { margin:.6rem 0 .25rem; } .runkey { display:inline-flex; align-items:center; gap:.3rem; margin-left:.8rem; } .runkey i { display:inline-block; width:.75em; height:.75em; border-radius:2px; } .runkey .part-waiting, .compo.run { background:var(--line); }
 .jobabout { margin:.1rem 0 .15rem; max-width:62rem; }
 .runlog .logtext { max-height:360px; overflow:auto; font-size:.75rem; white-space:pre-wrap; overflow-wrap:anywhere; margin:.3rem 0; } .runlog > .row { justify-content:start; gap:.6rem; align-items:center; margin:.3rem 0; }
+.qtabs { margin:.8rem 0 .4rem; } .qtabs .qn { display:inline-block; min-width:1.4em; margin-left:.25rem; padding:0 .35rem; border-radius:99px; background:var(--line); font-size:.75rem; } .qtabs button.on .qn { background:#fff3; }
+.qlayout { display:grid; grid-template-columns:minmax(0,1fr) minmax(320px,400px); gap:1rem; align-items:start; } .qlayout > .admsheet { min-width:0; margin:0; }
+.qpanel { position:sticky; top:.8rem; max-height:calc(100vh - 1.6rem); overflow:auto; padding:.9rem 1rem; margin:0; } .qpanel .qphead { display:flex; align-items:center; gap:.5rem; margin-bottom:.5rem; } .qpanel .qphead h2 { margin:0; font-size:1.1rem; overflow-wrap:anywhere; } .qpanel .grow { flex:1; } .qpanel .formbtns { justify-content:start; flex-wrap:wrap; gap:.35rem; margin:.3rem 0; } .qpanel table { width:100%; }
+tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transparent); } tr.reqrow.picked > td:first-child { box-shadow:inset 3px 0 0 var(--accent); }
+@media (max-width:1000px) { .qlayout { grid-template-columns:minmax(0,1fr); } .qpanel { position:static; max-height:none; } }
+.wideinfo.queuepage { max-width:min(1600px, 100%); } .queuepage .queuebox > p:first-child { margin-top:0; }

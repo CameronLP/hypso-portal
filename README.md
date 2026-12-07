@@ -192,7 +192,7 @@ A banner for everyone at the top of every page (Management, Status, Banner; plai
 for example where a temporary server runs. It is kept in `banner.txt` beside the accounts database, not in the code, and
 changes without a restart.
 
-Processing queue (`#/queue`, permission queue): pause, stop, resume; a waiting job moves Next, Up, Down or Last (the job files
+Processing queue (`#/queue`, permission queue): pause after the job, pause after the capture (`queue.sh pause-after`: hypso-workflow starts no further capture, the job stays in the queue with its other captures), stop, resume; one sheet of jobs with tabs (in the queue, done, taken out, all) and the chosen job's details and buttons in a panel beside it; a waiting job moves Next, Up, Down or Last (the job files
 swap the start of their names, which queue.sh goes by; the running job is never renamed) or is taken out; done and taken-out
 jobs can be removed from their lists (moved to `queue/forgotten/`). Management, Status only links to it. One page for
 everyone who may submit processing: with the permission queue it shows who asked for and who queued each job (kept in

@@ -473,8 +473,11 @@ keeping only a link.
     requests) and in request jobs on the queue page, read when opened, "Read again" while it runs. `GET
     /api/requests/N/log`: its person, or who has queue or start_processing; the end of `requests/N/run.log` (64 KB), lines
     that look like credentials left out, the home folder as ~.
-  - [ ] Pause after the current capture (a stop between captures): needs hypso-workflow and the run scripts, changed only
-    while the queue is idle.
+  - [x] Pause after the current capture (2026-12-07): hypso-workflow 8b5e6eb (HYPSO_STOP_FILE checked before each capture in
+    fetch, process and discover update; exit 4), hypso-prod ed715a0 (`queue.sh pause-after`; the job stays in the queue, a
+    request is "waiting" again, matchups and tables are left for the next run), the portal's "Pause after the capture".
+  - [x] The queue page as one sheet (the user, 2026-12-07): tabs In the queue, Done, Taken out, All; a click on a job shows
+    its details and buttons in a panel beside the sheet (below it on phones), nothing opens inside the sheet.
   - [x] Analysis pages on request (2026-12-07): "Also make the analysis pages of these captures afterwards" in Capture
     processing and the basket (data pages). When the request has ended, the worker runs `portal.reports --capture` for
     the captures it processed, one request at a time, only when no pages are being made and 26 GB are free; marked in

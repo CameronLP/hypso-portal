@@ -208,7 +208,7 @@ def queue_state(root: Path) -> dict:
         current = (q / ".current").read_text().strip() if running else ""
     except OSError:
         current = ""
-    return {"queue_running": running, "queue_paused": paused, "queue_current": current}
+    return {"queue_running": running, "queue_paused": paused, "queue_current": current, "queue_stopping": (q / "stop-after-capture").exists()}
 
 
 PRIORITY = {"0": "urgent", "1": "high", "9": "low"}

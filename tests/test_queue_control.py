@@ -49,6 +49,11 @@ def test_checked_then_done_by_the_worker(made):
     runs.queue_control("clear", "20261205T164629_1_hypso2_random.job")
     assert launched(runs, root) == ["clear 20261205T164629_1_hypso2_random.job"]
     (root / "queue.sh.called").unlink()
+    runs.queue_control("pause-after", "ignored.job")               # stop between captures (hypso-workflow's HYPSO_STOP_FILE)
+    assert launched(runs, root) == ["pause-after"]
+    (root / "queue.sh.called").unlink()
+    (root / "queue/stop-after-capture").touch()
+    assert queue_state(root)["queue_stopping"] is True
     runs.queue_launch("rm", None)                                  # the worker checks again
     runs.queue_launch("clear", "x y.job")
     time.sleep(0.2)
@@ -77,11 +82,11 @@ def test_runs_and_jobs(tmp_path):
 def test_state(tmp_path):
     q = tmp_path / "queue"
     q.mkdir()
-    assert queue_state(tmp_path) == {"queue_running": False, "queue_paused": "", "queue_current": ""}
+    assert queue_state(tmp_path) == {"queue_running": False, "queue_paused": "", "queue_current": "", "queue_stopping": False}
     (q / "paused").write_text("2026-12-06 16:01:11 paused by someone\n")
     (q / ".running").write_text(f"{socket.gethostname()} {os.getpid()}\n")         # this process stands in for the queue
     (q / ".current").write_text("x.job\n")
-    assert queue_state(tmp_path) == {"queue_running": True, "queue_paused": "2026-12-06 16:01:11 paused by someone", "queue_current": "x.job"}
+    assert queue_state(tmp_path) == {"queue_running": True, "queue_paused": "2026-12-06 16:01:11 paused by someone", "queue_current": "x.job", "queue_stopping": False}
     (q / ".running").write_text("otherhost 1\n")
     assert queue_state(tmp_path)["queue_running"] is False
 

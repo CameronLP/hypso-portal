@@ -31,7 +31,7 @@ ROLES = ("user", "admin")       # two kinds of account (2026-12-07); what a user
 PERMISSIONS = {"view": "look at captures", "download": "download files", "order": "order captures", "request": "request targets and processing",
                "datasets": "make datasets", "feature": "choose the captures featured on the main page", "publish": "show own datasets to everyone", "approve_processing": "approve processing requests",
                "approve_target": "approve target requests", "start_processing": "start approved processing",
-               "process": "process captures directly, within one's allocation, through the queue",
+               "process": "put processing straight into the queue without approval, within one's allocation",
                "process_now": "process directly at once, beside the queue, and give processing the Urgent priority",
                "choose_setup": "choose the processing setup (otherwise the default setup, set in Administration)",
                "reprocess": "reprocess captures already processed (the same release and methods)",

@@ -582,8 +582,10 @@ keeping only a link.
     the portal), ticks, changes saved together, filter by "who may X";
   - the same panel for an invite and for answering an account request (what is asked for pre-ticked and marked), so
     permissions are chosen one way everywhere;
-  - ask the user whether presets ("viewer", "processor", "approver") are wanted now: on 2026-12-07 the decision was no
-    roles or templates.
+  - presets: done 2026-12-07 (the user: "yes, add presets"): Data user, Requester, Processor (queue processing without
+    approval, within the allocation), Approver, Operator, as buttons above the chips in an account's permissions and in
+    Invite; each sets the data, processing, approving and running groups, the datasets group stays; the matching one is
+    marked. The chips now say "order downloads", "request (approved by a person)", "queue processing without approval".
 
 ## Public repository
 

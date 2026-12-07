@@ -245,7 +245,7 @@ def test_approvers(accounts):
     with pytest.raises(AccountError, match="already"):
         accounts.decide(pru(), r, False, "no")
     assert accounts.counts(ann()) == {"decide": 0, "answers": 1, "inbox": 2}
-    assert texts(ann) == [f"Your request {r} (target Oslofjord): approved by pat. pass on Friday", f"Your request {r} was received: target Oslofjord"]
+    assert texts(ann) == [f"Your request {r} (target Oslofjord) was approved by pat. pass on Friday.", f"Your request {r} was received: target Oslofjord"]
     assert texts(pru)[-1] == f"New request {r} from ann: target Oslofjord" and len(texts(boss)) == 2
     accounts.read_messages(ann(), accounts.inbox(ann())[0]["id"])
     assert accounts.counts(ann())["inbox"] == 1

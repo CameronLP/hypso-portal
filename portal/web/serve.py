@@ -585,11 +585,11 @@ class Handler(SimpleHTTPRequestHandler):
                     return
                 self.runs.queue_control(word("action"), data.get("job"))
                 a.note(user["name"], "queue " + word("action"), str(data.get("job") or ""))
-                told = {"pause": "the processing queue was paused: what runs now finishes, what waits starts when the queue is resumed",
-                        "stop": "the processing queue was stopped: it goes on from where it stopped when the queue is resumed",
-                        "resume": "the processing queue goes on again"}.get(word("action"))
+                told = {"pause": "was paused by {}: the job running now finishes, and the waiting jobs start when the queue is resumed.",
+                        "stop": "was stopped by {}: it carries on from where it stopped when the queue is resumed (finished captures are kept).",
+                        "resume": "was resumed by {}: the jobs in it run again in their order."}.get(word("action"))
                 if told:                                          # the people whose processing waits or runs in it
-                    a.tell_requests(self.runs.in_queue(), f"{told} (by {user['name']})")
+                    a.tell_requests(self.runs.in_queue(), "The processing queue " + told.format(user["name"]))
                 self.send_json({"ok": True}, True)
             elif action in ("setup/save", "setup/change", "setup/delete"):   # processing setups (profiles): permission setups
                 if "setups" not in user["permissions"]:

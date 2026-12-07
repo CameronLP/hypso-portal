@@ -261,6 +261,6 @@ def test_told_about_the_queue(made):
     (runs.folder(r) / "mode").write_text("now")                     # run beside the queue: not concerned
     assert runs.in_queue() == []
     (runs.folder(r) / "mode").write_text("queue")
-    accounts.tell_requests(runs.in_queue(), "the processing queue was paused (by boss)")
-    assert any(f"Your request {r}" in m["text"] and "paused (by boss)" in m["text"] for m in accounts.inbox(who("ann")))
+    accounts.tell_requests(runs.in_queue(), "The processing queue was paused by boss.")
+    assert any(m["text"].startswith("The processing queue was paused by boss. Your request") and f"request {r} " in m["text"] for m in accounts.inbox(who("ann")))
     accounts.tell_requests([], "nothing")                            # none: no error

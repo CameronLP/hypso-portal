@@ -348,7 +348,7 @@ def test_mail_when_a_request_has_ended(accounts):
     (m,) = queued(a, "request ended")
     assert m["kind"] == "request ended" and m["address"] == "ann@example.org" and m["subject"] == f"HYPSO Data Portal: request {first} done"
     assert "https://portal.example.org/#/captures/venice_1" in m["body"] and "https://portal.example.org/#/captures/oslo_2" in m["body"] and "ocsmart" in m["body"]
-    assert a.inbox(ann)[0]["text"].endswith(": done")                                  # the Inbox too
+    assert a.inbox(ann)[0]["text"].endswith("is done: its captures are processed.")                                  # the Inbox too
     a.run_status(first + 1, "done", "")                                                 # not asked for
     a.run_status(first + 2, "failed", "")                                               # asked, but no confirmed address: the Inbox only
     assert len(queued(a, "request ended")) == 1 and not queued(a, "notice") and a.inbox(bob)

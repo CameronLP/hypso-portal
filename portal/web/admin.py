@@ -21,6 +21,21 @@ PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a 
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
           "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed",
           "pages": "Make analysis pages (at most 10)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server"}
+DESCRIPTIONS = {   # what each rescan does, under its title on Management, Rescan
+    "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures and how captures were processed.",
+    "index": "Reads the library for captures processed or changed since the last scan and adds them to the catalog. Fast; refresh.sh does it while the queue runs.",
+    "reindex": "Reads every capture of the library again and builds the catalog anew. Slow and heavy on the disk; the old catalog is shown until it is done. Only when the catalog is wrong.",
+    "servers": "Asks the HYPSO servers which captures they have, for Capture processing (names and times only; quick).",
+    "sites": "Matchup sites and their tags from hypso-calval's sites list, for filters and the map.",
+    "places": "Names of new places (towns, seas) from OpenStreetMap's Nominatim, at most one a second; places already named are kept.",
+    "facts": "Counts of water, land, cloud and usable pixels of each processed capture; only captures whose products changed are read.",
+    "swaths": "The RGB pictures of each product as recorded and on the map; only new or changed products.",
+    "renders": "Pictures of products (chlorophyll-a, Rrs and others) with fixed colour scales; only new or changed products.",
+    "provenance": "How each capture was processed (calibration, package and method versions, masking), for the filters.",
+    "pages": "Builds the analysis pages of up to 10 captures that have none. Needs much memory and slows processing down.",
+    "places_1": "Asks the HYPSO-1 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
+    "places_2": "Asks the HYPSO-2 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
+}
 FETCHES = {"places_1": ("HYPSO-1", "fetch_rate_1", "fetch_every_1"), "places_2": ("HYPSO-2", "fetch_rate_2", "fetch_every_2")}   # not in "all": they ask the capture servers
 ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")          # "all": one after another
 
@@ -170,7 +185,7 @@ class Jobs:
     def view(self) -> list[dict]:
         """(the server) Every job with its last run and its state."""
         states = self.states()
-        return [{"name": n, "title": t, "last": self.last(n), **{k: v for k, v in states.get(n, {"state": "", "started": None, "ended": None, "now": "", "text": ""}).items()}}
+        return [{"name": n, "title": t, "about": DESCRIPTIONS.get(n, ""), "last": self.last(n), **{k: v for k, v in states.get(n, {"state": "", "started": None, "ended": None, "now": "", "text": ""}).items()}}
                 for n, t in {"all": "Rescan everything (all below except pages, rebuild and the places from the servers)", **TITLES}.items()]
 
 

@@ -447,13 +447,17 @@ keeping only a link.
   - Processing setups page with its own permission setups; Saved in green; reload offer when the site changes; the stop
     and take-out of a running job (needed a worker restart).
   - Not known for requests queued before 2026-12-07 who queued them: the approver is shown instead.
-- [ ] 123. **Phase 1, rest:**
-  - Colours site-wide: red only for warnings and errors, green for good news and information (for example `fail(x.told)`
-    shows information as an error).
-  - Clearer inbox messages about the queue (the texts of `tell_requests` in `portal/web/serve.py`).
-  - Descriptions in the rescan dropdown.
-  - Capture processing page: the buttons at the top right the same size.
-  - Find out what the green bar in My requests is (probably a progress meter) and label it.
+- [x] 123. **Phase 1, rest** (done 2026-12-07):
+  - Colours: news in green (the message box gets class info through `inform()`, a form's line through `okText()`:
+    Saved, Deleted, Sent as request, queued or started), problems and warnings stay red ("Approved, but not started" too).
+  - Inbox texts as whole sentences per status (`Accounts._said`): approved, declined, in the processing queue (who put it
+    there), being processed, done, failed, not being processed (stays approved); queue news (paused, stopped, resumed by
+    whom) start with what happened to the queue. Queued and running ones link to the Processing queue page.
+  - Management, Rescan: a line under each rescan saying what it does (`DESCRIPTIONS` in `portal/web/admin.py`); there was
+    no dropdown, this list is what was meant.
+  - Capture processing: the buttons at the top right all the same height and size.
+  - The green bar in My requests is the progress of the request's captures: now headed "Progress" with a key (done,
+    being processed, a step failed, waiting).
 - [ ] 124. **Phase 2, permissions for processing:**
   - The split: request (a request that needs approval), process (approved at once, queued), process_now (approved at once,
     runs next; takes in urgent), queue (manages the whole queue), choose_setup (otherwise the default setup), setups,

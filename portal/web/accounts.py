@@ -1481,10 +1481,10 @@ class Accounts:
             db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, number))
 
     def tell_requests(self, numbers, what: str) -> None:
-        """Tell the people of these requests something about them (the queue paused, stopped, resumed)."""
+        """Tell the people of these requests news of the queue they are in (paused, stopped, resumed): what, a whole sentence."""
         with self._db() as db:
             for row in db.execute(f"SELECT id, user, kind, data FROM requests WHERE id IN ({','.join('?' * len(numbers))})", list(numbers)).fetchall():
-                self._tell(db, [row["user"]], f"Your request {row['id']} ({self._what(row['kind'], json.loads(row['data']))}): {what}", "#/basket?requests")
+                self._tell(db, [row["user"]], f"{what} Your request {row['id']} ({self._what(row['kind'], json.loads(row['data']))}) is in it.", "#/queue")
 
     def run_status(self, number: int, status: str, note: str) -> None:
         """What became of the run; the person is told."""
@@ -1537,12 +1537,26 @@ class Accounts:
 
     def _answered(self, db, request: int, status: str, note: str, by: str) -> None:
         row = db.execute("SELECT user, kind, data FROM requests WHERE id = ?", (request,)).fetchone()
-        data, text = json.loads(row["data"]), f"Your request {request} ({self._what(row['kind'], json.loads(row['data']))}): {status}" + (f" by {by}" if by else "") + (f". {note}" if note else "")
+        data = json.loads(row["data"])
+        text = f"Your request {request} ({self._what(row['kind'], data)}) {self._said(status, note, by)}"
         mailed = status in ("done", "failed") and data.get("notify") and self._ended_mail(db, row["user"], request, status, note, data)
-        self._tell(db, [row["user"]], text, "#/basket?requests", mail=not mailed)
+        self._tell(db, [row["user"]], text, "#/queue" if status in ("queued", "running") else "#/basket?requests", mail=not mailed)
+
         if status == "failed":                                         # the admins too: something to look at
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || permissions || ' ' LIKE '% admin %') AND id != ?", (row["user"],))]
             self._tell(db, admins, f"Request {request} failed ({self._what(row['kind'], json.loads(row['data']))})" + (f": {note}" if note else ""), "#/account/answer", "failures")
+
+    @staticmethod
+    def _said(status: str, note: str, by: str) -> str:
+        """What became of a request, as the end of a sentence about it, for its person's inbox."""
+        by, note = f" by {by}" if by else "", note.strip().rstrip(".")
+        if status == "approved, not started":                        # back from the queue or a run that did not start
+            return f"is not being processed{': ' + note if note else ''}. It stays approved: you can start it again from My requests."
+        said = {"approved": f"was approved{by}", "accepted": f"was approved{by}", "denied": f"was declined{by}", "rejected": f"was declined{by}",
+                "queued": f"is in the processing queue{' (put there' + by + ')' if by else ''}: it starts when the jobs before it are done. The Processing queue page shows where it is",
+                "running": "is being processed now", "done": "is done: its captures are processed", "failed": "failed",
+                "new": "is waiting for an approver", "cancelled": f"was cancelled{by}"}.get(status, f"is now {status}{by}")
+        return said + (f". {note}." if note else ".")
 
     def _ended_mail(self, db, user: int, request: int, status: str, note: str, data: dict) -> bool:
         """The mail asked for with a processing request (notify): it has ended, with a link to each capture. Sent to the

@@ -1014,3 +1014,8 @@ details.sub > summary { display:list-item; cursor:pointer; font-weight:600; padd
 .pchip input:checked + span { background:color-mix(in srgb, var(--accent) 22%, transparent); border-color:var(--accent); color:var(--ink); font-weight:600; } .pchip input:focus-visible + span { outline:2px solid var(--accent); outline-offset:1px; } .pchip input:disabled + span { opacity:.45; cursor:default; }
 .permpick .padmin { padding-bottom:.35rem; border-bottom:1px solid var(--line); margin-bottom:.1rem; } .permpick .padmin .pchip input:checked + span { background:color-mix(in srgb, #c92a2a 22%, transparent); border-color:#c92a2a; }
 .permedit { flex:1 1 36rem; } .permedit .formbtns { margin-top:.4rem; }
+.problem.ok { color:#2b8a3e; } [data-theme=dark] .problem.ok { color:#69db7c; } @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .problem.ok { color:#69db7c; } }
+#error.info { background:#2b6a3e; }
+.procbar > button, .procbar .pair button, .procbar #pcols > summary, .procbar #toorder { box-sizing:border-box; height:2.2rem; min-height:2.2rem; padding:0 .85rem; font-size:.88rem; display:inline-flex; align-items:center; justify-content:center; line-height:1; margin:0; vertical-align:middle; } .procbar #toorder { font-weight:600; }
+.runhead { margin:.6rem 0 .25rem; } .runkey { display:inline-flex; align-items:center; gap:.3rem; margin-left:.8rem; } .runkey i { display:inline-block; width:.75em; height:.75em; border-radius:2px; } .runkey .part-waiting, .compo.run { background:var(--line); }
+.jobabout { margin:.1rem 0 .15rem; max-width:62rem; }

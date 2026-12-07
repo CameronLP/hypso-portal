@@ -41,6 +41,8 @@ class Runs:
         self.tree, self.root, self.accounts, self.usage = Path(tree), Path(root), accounts, usage
         self.lock = threading.Lock()
         self.setup = Setup(tree, root)
+        self.done_seen: dict[int, int] = {}                     # captures done per request, as follow last saw them
+        self.new_done = False                                     # one more was done since: the catalog is indexed again
 
     def folder(self, request: int) -> Path:
         return self.root / "requests" / str(int(request))
@@ -376,6 +378,9 @@ class Runs:
                 (self.folder(r["id"]) / "state").write_text("cancelled\n")
             state, done = self.state(r["id"]), self.progress(r["id"])
             n = {k: sum(v == k for v in done.values()) for k in ("done", "failed")}
+            if n["done"] > self.done_seen.get(r["id"], 0):
+                self.new_done = True
+                self.done_seen[r["id"]] = n["done"]
             if state == "running" and r["status"] == "queued":
                 self.accounts.run_status(r["id"], "running", "")
             elif state in ("done", "failed"):

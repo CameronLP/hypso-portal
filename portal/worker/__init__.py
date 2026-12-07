@@ -28,7 +28,7 @@ from portal.web.own_places import OwnPlaces
 from portal.web.runs import Runs
 from portal.web.usage import Usage
 
-EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "clean": 3600}   # seconds
+EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "index": 60, "clean": 3600}   # seconds
 
 
 class Worker:
@@ -137,6 +137,16 @@ class Worker:
             print(f"{time.strftime('%F %T')} pages of request {r['id']}: rc={rc}", flush=True)
         threading.Thread(target=run, daemon=True, name=f"pages {r['id']}").start()
 
+    def index(self) -> None:
+        """When a request has more captures done: the catalog indexed again (a few seconds), so that they are in Explore and
+        linked at once, also when refresh.sh is not running. The page shows them when it is opened again."""
+        if not self.runs.new_done:
+            return
+        self.runs.new_done = False
+        cmd = self.jobs.commands()["index"]
+        rc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=600).returncode
+        print(f"{time.strftime('%F %T')} catalog indexed after processed captures: rc={rc}", flush=True)
+
     def clean(self) -> None:
         self.people.purge()
         self.people.expiry_notices()                                   # accounts that expire within two weeks: told once
@@ -147,14 +157,14 @@ class Worker:
         now = time.time() if now is None else now
         parts = {"beat": lambda: outbox.beat(self.root, running=[n for n, j in self.jobs.jobs.items() if j.get("state") == "running"]),
                  "outbox": self.take_outbox, "mail": self.send_mail, "follow": self.runs.follow, "pages": self.request_pages, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
-                 "places": self.watch_places, "clean": self.clean}
+                 "places": self.watch_places, "index": self.index, "clean": self.clean}
         for name, do in parts.items():
             if now - self.last.get(name, 0) < EVERY[name]:
                 continue
             self.last[name] = now
             try:
                 do()
-            except (OSError, sqlite3.Error, ValueError, KeyError) as error:
+            except (OSError, sqlite3.Error, ValueError, KeyError, subprocess.SubprocessError) as error:
                 print(f"{time.strftime('%F %T')} {name}: {type(error).__name__}: {error}", flush=True)
 
     def forever(self, stop: threading.Event) -> None:

@@ -546,6 +546,24 @@ keeping only a link.
     (switch and opacity), a thumbnail on the capture page, the file in the capture's downloads; "no camera image" or
     "registration failed" said plainly. Pictures made by `portal.reports` like the other quicklooks.
   - Later: the camera image for cloud and glint checks of matchups; fusion (4g) only after a tighter registration.
+- [ ] 130. **Why a capture failed, told to its person** (the user, 2026-12-07). Today a request's capture only shows "a step
+  failed"; the reason is somewhere in run.log (the person can read and copy it since 2026-12-07) or in the capture's
+  capture.log. Wanted: for each failed capture, the step and a short reason in plain words (no space on the disk, no
+  ancillary data for the date, L1A unreadable, an AC method crashed, HYPSO-1 has no AC yet ...), as:
+  - a reason column in the request's progress (runs.progress reads the step and the last error line of the capture's log);
+  - a short table of known failures with a plain text and whether trying again can help (then "Again for the not
+    processed" is offered, see below), the raw line kept under it for admins;
+  - the person told: the ended mail and the Inbox line of a failed or partial request list the failed captures with their
+    reasons; the admins get the same, with the log's path.
+  - Done on 2026-12-07 beside it: "Copy" on the log of the processing; "Again for the N not processed" in My requests
+    (tick the failed or not done captures of a failed or partial request, even out of a bundle; sent as a new request
+    with the same methods and setup: queued at once for who may process, else for an approver).
+- [x] 131. **Basket and My requests laid out like the queue page** (2026-12-07): tabs Basket / My requests in the bar;
+  the basket's summary, Find, Keep these captures and Saved orders on the left, its captures in the middle (target, time,
+  place, files), downloading and processing on the right; the requests with Find on the left and the clicked one on the
+  right (requestTable got a side option for this). Register no longer asks which permissions (view and download are
+  asked for; the admin decides when approving). The worker indexes the catalog within a minute of a request's capture
+  being processed (refresh.sh's 5-minute index stops when the queue was idle, and its last report run holds its lock).
 
 ## Public repository
 

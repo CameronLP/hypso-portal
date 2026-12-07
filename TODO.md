@@ -494,7 +494,7 @@ keeping only a link.
     a link to the capture once it is in the catalog). The way back (2026-12-07): under a capture's name "Processing requests
     with this capture: request N (state, yours / whose)", from `GET /api/requests/of/<capture>` (one's own; all for admins,
     queue, start_processing, approve_processing); the link opens that request in My requests or Processing requests.
-- [ ] 126. **Docs:** the hypso-architecture pages and SVGs for the one queue page, the setups page, the permissions and pause after capture.
+- [x] 126. **Docs** (done 2026-12-07): the hypso-architecture pages and SVGs for the queue page, setups, the permissions and pause after capture; a new sequence diagram of a processing request (06-portal, first picture).
 - [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
   (check the quota: the last build was 6.5 GB).
 

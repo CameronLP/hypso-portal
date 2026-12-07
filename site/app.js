@@ -226,7 +226,7 @@ let allowNow = null;                             // the person's allocation (Acc
 function basketPage() {
   document.title = `Basket and requests - ${SITE}`;
   const fold = (key, title, id, count) => `<details class="card pickfold" data-fold="${key}" ${read("fold." + key, true) ? "open" : ""}><summary class="boxhead"><h2>${title}</h2><span class="mute" id="${count}"></span></summary><div id="${id}"></div></details>`;
-  const frame = withBasket => { page.innerHTML = `<div class="home account wideinfo orderpage"><div class="row"><h1>Basket and requests</h1><span class="grow"></span><a class="button" href="#/captures">Choose in Explore</a>${mayRequest() || mayProcess() ? `<a class="button" href="#/request/processing">${mayProcess() ? "Process captures" : "Capture processing"}</a>` : ""}${mayRequest() ? `<a class="button" href="#/request/target">Request a target</a>` : ""}</div>
+  const frame = withBasket => { page.innerHTML = `<div class="home account wideinfo orderpage"><div class="row"><h1>Basket and requests</h1><span class="grow"></span><a class="button" href="#/captures">Choose in Explore</a>${mayRequest() || mayProcess() ? `<a class="button" href="#/request/processing">${"Capture processing"}</a>` : ""}${mayRequest() ? `<a class="button" href="#/request/target">Request a target</a>` : ""}</div>
     <p class="mute">${withBasket ? `Processed captures in the basket can be downloaded: as an order, by a script or as a list of links. The others can be processed: ${mayProcess() ? "directly within your allowance, and beyond it by a request that a person approves" : "by a request that a person approves"}. ` : ""}Your requests (processing and targets) and their answers are below.</p>
     <div class="basketfolds">${withBasket ? fold("b-basket", "Basket", "basket", "bcount") : ""}${fold("b-requests", "My requests", "myreqs", "rcount")}${withBasket && state.user ? fold("b-orders", "Saved orders", "savedorders", "ocount") : ""}</div></div>`; wireFolds(page); };
   if (state.may !== "order" && state.user && (mayRequest() || mayProcess())) { frame(false); myRequests($("#myreqs")); return; }
@@ -3201,7 +3201,7 @@ function placeOf(c) {
 const serverPicture = c => { const x = state.byName.get(c.name); return x && x.hasImages && (!x.satellite || x.satellite === c.sat) ? url(x, "images/thumb.webp") : `api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/picture`; };
 async function requestProcessing(first, edit) {
   if (!mayRequest() && !mayProcess() && !edit) return needAccount("Capture processing");
-  const direct = !edit && mayProcess(), title = edit ? `Edit request ${edit.id}` : direct ? "Process captures" : "Capture processing";
+  const direct = !edit && mayProcess(), title = edit ? `Edit request ${edit.id}` : "Capture processing";
   const at = location.hash; let all; try { all = await serverCaptures(); } catch (e) { page.innerHTML = `<div class="home account"><h1>Capture processing</h1><p>${esc(e.message)}</p></div>`; return; }
   if (location.hash !== at) return;
   const key = c => `${c.name} ${c.sat}`, byKey = new Map(all.map(c => [key(c), c])), chosen = new Set();

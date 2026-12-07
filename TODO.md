@@ -515,6 +515,12 @@ keeping only a link.
     that `hypso-viewer.new/reports/lossy.json` exists and `index.html` has `name="hypso-swaths"`, else run the slim
     command by hand; (2) copy the current `site/app.js`, `site/style.css`, `site/theme.js` into `hypso-viewer.new` (the
     build copied the site before `mapOnly` was added; keep its `index.html`); (3) `du -sh`, then the swap and the upload below.
+  - Later on 2026-12-07: the build ended without a traceback (1221 captures, 999 analysis, 45138 figures, 8258 MB before
+    slimming). Two waiting shells both started the slim; the second was stopped after a few seconds (figures are replaced
+    atomically, so at worst a few were re-encoded twice). The slim was still running at the end of the day. Also check for
+    stray `.*.webp.part` files under `hypso-viewer.new/reports` (delete them) and that no slim process is left; a slim that
+    crashed (a swath deleted under it) is simply run again (it skips what `reports/lossy.json` lists). Step (2) is needed
+    again: the site files were copied while `app.js` was half edited.
   - When it has ended without a traceback: swap in two steps, never `mv .new` onto an existing folder:
     `mv hypso-viewer hypso-viewer.old && mv hypso-viewer.new hypso-viewer`; delete `hypso-viewer.old` (about 13 GB) only
     after asking the user.

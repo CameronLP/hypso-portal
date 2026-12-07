@@ -29,7 +29,7 @@ def launched(runs, root):
     for path, job in outbox.waiting(root):
         path.unlink()
         assert job["kind"] == "queue"
-        runs.queue_launch(job["action"], job.get("job"))
+        runs.queue_launch(job["action"], job.get("job"), bool(job.get("resume")))
     for _ in range(100):
         if (root / "queue.sh.called").is_file():
             return (root / "queue.sh.called").read_text().split("\n")[:-1]
@@ -152,3 +152,22 @@ def test_forget_done_and_cleared_jobs(made):
         runs.queue_forget("waiting")
     with pytest.raises(AccountError):
         runs.queue_forget("done", ["../x.job"])
+
+
+def test_remove_the_running_job(made):
+    runs, root = made
+    job = "20261205T164629_1_hypso2_random.job"
+    runs.queue_control("remove", job)
+    launched(runs, root)
+    for _ in range(100):
+        lines = (root / "queue.sh.called").read_text().split("\n")[:-1]
+        if len(lines) == 3:
+            break
+        time.sleep(0.02)
+    assert lines == ["stop", f"clear {job}", "resume"]                          # not paused before: goes on after
+    (root / "queue.sh.called").unlink()
+    (root / "queue/paused").write_text("paused by someone\n")
+    runs.queue_control("remove", job)
+    launched(runs, root)
+    time.sleep(0.3)
+    assert (root / "queue.sh.called").read_text().split("\n")[:-1] == ["stop", f"clear {job}"]   # paused before: stays paused

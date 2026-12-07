@@ -243,14 +243,14 @@ class Runs:
                     except FileNotFoundError:            # taken up by the queue meanwhile
                         pass
 
-    QUEUE_ACTIONS = ("pause", "stop", "resume", "clear")
+    QUEUE_ACTIONS = ("pause", "stop", "resume", "clear", "remove")     # remove: the running job (stop, clear it, resume)
 
     def queue_control(self, action, job=None) -> None:
         """(the server, admins) hypso-prod's queue: pause (the running job finishes), stop (now), resume, or clear a waiting
         job; checked here, done by the worker (``queue_launch``). Only these words and a job file there go into the command."""
         if action not in self.QUEUE_ACTIONS:
             raise AccountError("the queue: " + ", ".join(self.QUEUE_ACTIONS))
-        if action == "clear":
+        if action in ("clear", "remove"):
             if not isinstance(job, str) or not re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", job) or not (self.root / "queue" / job).is_file():
                 raise AccountError("no such job in the queue")
         else:
@@ -259,22 +259,32 @@ class Runs:
             raise AccountError("the portal's worker is not running (python -m portal.worker): nothing can be done now")
         if not (self.tree / "queue.sh").is_file():
             raise AccountError("queue.sh is missing: the portal is not in a hypso-prod tree")
-        outbox.put(self.root, "queue", action=action, **({"job": job} if job else {}))
+        extra = {}
+        if action == "remove":                           # only if paused before is it paused after
+            extra["resume"] = not (self.root / "queue" / "paused").exists()
+        outbox.put(self.root, "queue", action=action, **({"job": job} if job else {}), **extra)
 
-    def queue_launch(self, action: str, job: str | None = None) -> None:
-        """(the worker) queue.sh ACTION [JOB], in a thread of its own (stop waits for the job to end, up to a minute)."""
+    def queue_launch(self, action: str, job: str | None = None, resume: bool = False) -> None:
+        """(the worker) queue.sh ACTION [JOB], in a thread of its own (stop waits for the job to end, up to a minute).
+        remove: stop, clear JOB, and resume when the queue was not paused before."""
         if action not in self.QUEUE_ACTIONS or (job is not None and not re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", job)):
             print(f"queue: not done: {action} {job}", flush=True)
             return
         env = {**os.environ, "HYPSO_ROOT": str(self.root)}
 
+        steps = [("stop", None), ("clear", job)] + ([("resume", None)] if resume else []) if action == "remove" else [(action, job)]
+
         def run():
-            try:
-                done = subprocess.run([str(self.tree / "queue.sh"), action, *([job] if job else [])], stdin=subprocess.DEVNULL,
-                                      capture_output=True, text=True, timeout=180, env=env)
-                print(f"queue {action}{' ' + job if job else ''}: {(done.stdout + done.stderr).strip()}", flush=True)
-            except (OSError, subprocess.TimeoutExpired) as error:
-                print(f"queue {action}: {error}", flush=True)
+            for step, arg in steps:
+                try:
+                    done = subprocess.run([str(self.tree / "queue.sh"), step, *([arg] if arg else [])], stdin=subprocess.DEVNULL,
+                                          capture_output=True, text=True, timeout=180, env=env)
+                    print(f"queue {step}{' ' + arg if arg else ''}: {(done.stdout + done.stderr).strip()}", flush=True)
+                    if done.returncode:
+                        return
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    print(f"queue {step}: {error}", flush=True)
+                    return
         threading.Thread(target=run, daemon=True, name=f"queue {action}").start()
 
     def in_queue(self) -> list[int]:

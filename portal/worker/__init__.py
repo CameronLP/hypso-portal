@@ -66,7 +66,7 @@ class Worker:
                 elif job.get("kind") == "request" and job.get("mode") in ("now", "queue"):
                     self.runs.launch(int(job["id"]), job["mode"])
                 elif job.get("kind") == "queue":
-                    self.runs.queue_launch(str(job.get("action")), job.get("job"))
+                    self.runs.queue_launch(str(job.get("action")), job.get("job"), bool(job.get("resume")))
                 else:
                     print(f"unknown job {path.name}: {job}", flush=True)
             except (KeyError, ValueError, TypeError) as error:

@@ -645,6 +645,14 @@ keeping only a link.
   - A product level filter in Explore (Filters panel), Capture processing, Browse and a dataset's page: "has at least"
     L1A / L1B / L1C / L2A / L2B, and per AC method for L2 (dps, machi, ocsmart, ...); the levels as a column in the
     tables. Follows the L1 levels merge names (L1_LEVELS_PLAN.md).
+  - Step 1 done 2026-12-08 (hypso-workflow 9b58e8d): capture.json from the main L1C, else a georeferenced L1B, else the
+    L1A (the ground segment's indirect coordinates when processing-temp was fetched, direct georeferencing otherwise;
+    the angles at 12 frames, within 0.02 degrees of the L1C's on two captures, the same footprints), with
+    `hypso:level` and `hypso:geometry_from`. Fetching makes the record when there is none, processing makes it also
+    when the L1C failed. Catalog schema 3: `captures.level` and `geometry_from` (also in captures.json). A failed
+    request's captures keep their products (only an AC step's work/ is removed, and only after success).
+    `hypso-workflow-catalog index --missing-records` makes the missing records (368 library captures with an L1A
+    and no record, about 20 s each). Next: step 2, the portal's "processed" checks use the level.
 - [x] 135. **Capture processing: the preview picture and the map at fixed heights** (the user, 2026-12-07). Pointing at
   rows changes the picture's size (a wide swath, a tall one, "No picture on the server", loading) and the map card below
   moves with it. The picture box gets a fixed height (the picture fitted inside, `object-fit: contain`, the note under it

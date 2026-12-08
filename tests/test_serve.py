@@ -117,6 +117,7 @@ def test_a_script_downloads_with_its_key(server, tmp_path):
     assert get(port, data)[0] == 401 and get(port, data, **{"X-Download-Key": "no"})[0] == 401
     assert get(port, data, **{"X-Download-Key": key})[0] == 200
     assert get(port, "/catalog/captures.json", **{"X-Download-Key": key})[0] == 401
+    assert get(port, "/app.js")[0] == 200 and get(port, "/js/core.js")[0] == 200            # the page and its script, without signing in
     s.shutdown()
 
 

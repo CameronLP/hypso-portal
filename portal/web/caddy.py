@@ -1,6 +1,6 @@
 """Caddy in front of the portal (re-architecture step 5): ``python -m portal.caddy run`` writes the Caddyfile and starts Caddy.
 
-Caddy sends the site's own files (``site/``: the page, app.js, style.css, vendor/) itself, passes everything else to the portal
+Caddy sends the site's own files (``site/``: the page, app.js and its modules in js/, style.css, vendor/) itself, passes everything else to the portal
 server (started with ``--behind-caddy``), and sends the files that the server has checked (catalog, reports, pictures, data
 files) when the server's answer says where they are (``X-Accel-Redirect: /_internal/<folder>/<path>``): ranges, ETag, 304 and
 gzip come from Caddy's file server. Caddy only ever sends from the folders named here, never the accounts; ``/_internal/``
@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from portal.common import config, security
-from portal.web.serve import OPEN, SITE, inner_folders
+from portal.web.serve import OPEN, OPEN_FOLDERS, SITE, inner_folders
 
 HERE = Path(__file__).resolve().parents[2]
 
@@ -59,7 +59,7 @@ def caddyfile(listen: str = "127.0.0.1:8123", upstream: str = "127.0.0.1:8124", 
     lines += ["\tencode zstd gzip", "\theader {", "\t\t-Server"]
     lines += [f"\t\t>{name} {quoted(value)}" for name, value in security.HEADERS]      # deferred: also over what the server sent
     lines += ["\t}", "", "\thandle /_internal/* {", "\t\trespond 404", "\t}", ""]
-    site = " ".join(["/"] + [f"/{f}" for f in OPEN] + ["/vendor/*"])
+    site = " ".join(["/"] + [f"/{f}" for f in OPEN] + [f"/{d}/*" for d in OPEN_FOLDERS])
     lines += [f"\t@site path {site}", "\thandle @site {", f"\t\troot * {quoted(str(SITE))}",
               "\t\t@vendor path /vendor/*", "\t\theader @vendor Cache-Control max-age=3600",
               "\t\theader Cache-Control no-cache", "\t\tfile_server", "\t}", ""]

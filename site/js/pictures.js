@@ -1,0 +1,300 @@
+// HYPSO Data Portal, pictures.js: product pictures on the maps, pixel values and their filters, product values, the RGB overlay.
+import { $, RGBS, bounds, esc, hasPicture, pictureUrl, productNow, read, state, url } from "./core.js";
+import { covers, extras, ringsOf } from "./maps.js";
+import { uniq } from "./explore.js";
+import { productName } from "./capture.js";
+// The captures' reprojected RGB in their true place, on map or globe. Modes: "outline" none, "one" the chosen capture's,
+// "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
+export const fpClear = (a, b) => { const fa = state.footprints.get(a.name), fb = state.footprints.get(b.name); return !fa || !fb || !ringsOf(fb).some(r => covers(fa, { type: "Polygon", coordinates: [[...r, r[0]]] })); };   // their footprints do not overlap
+const hash01 = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };   // the same for a name every time
+const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selected", all: "Pictures: all in view" };
+export const fieldTitle = (k, f) => `${f.level || (k === "flags" ? "L1C" : /^(rrs|rhos|aod)/.test(k) ? "L2A" : "L2B")} ${f.title}`;
+// a picture made from a variant (other settings than the defaults, e.g. unmasked): its label, shown as a badge
+const variantOf = (c, k) => state.swaths[c.name]?.variants?.[k] || state.renders.captures[c.name]?.variants?.[k] || "";
+export const variantBadge = (c, k) => { const v = variantOf(c, k); return v ? ` <span class="badge variant" title="Made with other settings than the defaults (${esc(v)}): this capture has no result of this method with the defaults">${esc(v)}</span>` : ""; };
+// captures without a picture of the chosen product: greyed out (default), hidden (a filter, so also off the map and the counts), or as usual (their true colour picture)
+export const lackMode = () => { const m = read("lacking", "dim"); return ["dim", "hide", "show"].includes(m) ? m : "dim"; };
+export const lacks = c => { const k = productNow(); return k !== "l1c" && !hasPicture(c, k); };
+export const dimmed = caps => lackMode() === "dim" && caps.every(lacks);
+// in a stack: how many of its captures have a picture of the chosen product (with true colour, all of them do: nothing shown)
+export const haveCount = it => { const k = productNow(); if (it.single || k === "l1c") return ""; const n = it.caps.filter(c => !lacks(c)).length; return `<span class="havecount${n ? "" : " none"}" title="${n} of ${it.caps.length} captures here have ${esc(productName(k))}">${n} of ${it.caps.length}</span>`; };
+export const withCount = caps => { const k = productNow(); if (k === "l1c" || !caps?.length) return ""; const n = caps.filter(c => !lacks(c)).length; return `<span class="xwith" title="${n} of ${caps.length} have a picture of ${esc(productName(k))}">${n} with ${esc(productName(k))}</span>`; };
+export const lackMark = caps => dimmed(caps) ? `<span class="lackmark">No ${esc(productName(productNow()))}</span>` : "";
+// the picture of a capture for a product: that product's, or its RGB when the capture does not have it (missing: what was wanted)
+export const pictureOf = (c, k, dataset, map = true) => k !== "l1c" && hasPicture(c, k) ? { k, src: pictureUrl(c, k, dataset, map) } : c.hasImages ? { k: "l1c", src: url(c, map ? "images/map.webp" : "images/rgb.webp", dataset), missing: k !== "l1c" ? k : null } : null;
+export const productLabel = k => RGBS.find(x => x[0] === k)?.[1] || (state.renders.fields[k] ? fieldTitle(k, state.renders.fields[k]) : productName(k));   // as in the menu above the map
+export const pictureNote = (k, missing) => missing ? `No ${productLabel(missing)} for this capture: ${productLabel(k)} shown` : "";
+export function productOptions(now, list) {           // with how many captures of the list have it
+  const n = k => list.filter(c => hasPicture(c, k)).length, opt = (k, t) => { const m = n(k); return `<option value="${k}" ${k === now ? "selected" : ""} ${m || k === now ? "" : "disabled"}>${esc(t)} (${m})</option>`; }, F = Object.entries(state.renders.fields);
+  return `<optgroup label="RGB">${RGBS.map(([k, t]) => opt(k, t)).join("")}</optgroup>${uniq(F, x => [x[1].heading]).map(h => `<optgroup label="${esc(h)}">${F.filter(x => x[1].heading === h).map(([k, v]) => opt(k, fieldTitle(k, v))).join("")}</optgroup>`).join("")}`;
+}
+export function showLegend(el, key, range) {          // the colour scale of a product; none for RGBs. range: another min and max (a filter's)
+  const f = state.renders.fields[key] && { ...state.renders.fields[key], ...range }; el.hidden = !f; if (!f) return; const num = v => +v.toPrecision(3);
+  if (f.classes) { el.innerHTML = `<b>${esc(fieldTitle(key, f))}</b><div class="classes">${f.classes.map(([n, c]) => `<span><i style="background:${esc(c)}"></i>${esc(n)}</span>`).join("")}</div>`; return; }
+  const ticks = f.log ? [f.min, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100, f.max].filter((v, i, a) => v >= f.min && v <= f.max && a.indexOf(v) === i) : [0, 0.25, 0.5, 0.75, 1].map(x => f.min + x * (f.max - f.min)), at = v => 100 * (f.log ? Math.log(v / f.min) / Math.log(f.max / f.min) : (v - f.min) / (f.max - f.min));
+  /* labels that do not touch: by their width (about 6.3 px a character at this size); the ends sit inside the bar, the last one always shown */
+  const W = Math.max(120, (el.clientWidth || 270) - 30), span = (v, k, n) => { const x = at(v) / 100 * W, w = String(num(v)).length * 6.3; return k === 0 ? [x, x + w] : k === n - 1 ? [x - w, x] : [x - w / 2, x + w / 2]; };
+  const kept = []; ticks.forEach((v, k) => { const [a] = span(v, k, ticks.length), [, b] = span(v, k, ticks.length); if (k === ticks.length - 1) { while (kept.length > 1 && span(kept[kept.length - 1], 1, 3)[1] + 6 > a) kept.pop(); kept.push(v); } else if (!kept.length || span(kept[kept.length - 1], kept.length === 1 ? 0 : 1, 3)[1] + 6 <= a) kept.push(v); void b; });
+  el.innerHTML = `<b>${esc(fieldTitle(key, f))}</b>${f.units && f.units !== "1" ? ` <span class="mute">${esc(f.units)}</span>` : ""}<div class="scale" style="background:linear-gradient(90deg, ${f.stops.map(esc).join(", ")})"></div><div class="ticks">${kept.map((v, i) => `<span class="${i === 0 ? "first" : i === kept.length - 1 ? "last" : ""}" style="left:${at(v)}%">${num(v)}</span>`).join("")}</div>`;
+}
+// The values under the mouse and the filters of a product's pictures. Beside every f_<field>_map.webp the build leaves
+// f_<field>_map.v.png: red and green the value as a half float (masks and quality flags: their bits), alpha 0 without one.
+const VALUES = new Map();
+const half = h => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e === 0 ? s * m * 2 ** -24 : e === 31 ? (m ? NaN : s * Infinity) : s * (1 + m / 1024) * 2 ** (e - 15); };
+const hasValues = (c, k) => !!state.renders.captures[c.name]?.values && hasPicture(c, k);
+function valuesOf(c, k, dataset) {
+  if (!hasValues(c, k)) return Promise.resolve(null);
+  const u = pictureUrl(c, k, dataset).replace(/\.webp$/, ".v.png");
+  if (!VALUES.has(u)) {
+    if (VALUES.size >= 40) VALUES.delete(VALUES.keys().next().value);
+    VALUES.set(u, fetch(u).then(r => r.ok ? r.blob() : null).then(b => b && createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" })).then(bm => {
+      if (!bm) return null; const cv = document.createElement("canvas"); cv.width = bm.width; cv.height = bm.height; const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(bm, 0, 0);
+      return { w: bm.width, h: bm.height, d: g.getImageData(0, 0, bm.width, bm.height).data };
+    }).catch(() => null));
+  }
+  return VALUES.get(u);
+}
+const valueAt = (v, i, integer) => v.d[i * 4 + 3] ? (integer ? (v.d[i * 4] << 8) | v.d[i * 4 + 1] : half((v.d[i * 4] << 8) | v.d[i * 4 + 1])) : null;
+function cellOf(c, v, lng, lat) {              /* the cell of a capture's map picture under a place: Web Mercator between its corners */
+  const [[w, n], [e], [, s]] = c.map_corners, wrap = d => ((d + 540) % 360) - 180, y = l => Math.asinh(Math.tan(l * Math.PI / 180));
+  const fx = wrap(lng - w) / (wrap(e - w) || 360), fy = (y(n) - y(lat)) / (y(n) - y(s)), col = Math.floor(fx * v.w), row = Math.floor(fy * v.h);
+  return col >= 0 && col < v.w && row >= 0 && row < v.h ? row * v.w + col : -1;
+}
+const isBits = k => !!state.renders.fields[k]?.bits;
+const bitNames = (k, x) => (state.renders.fields[k]?.bits || []).filter(([, b]) => x & b).map(([n]) => n);
+const qualityOf = k => { const m = state.renders.fields[k]?.method, q = m && "q_" + m; return q && q !== k && state.renders.fields[q] ? q : null; };
+export const fmtValue = (x, f) => x == null ? "no value" : !isFinite(x) ? (x > 0 ? "over 65000" : "under -65000") : `${+x.toPrecision(3)}${f.units && f.units !== "1" ? " " + f.units : ""}`;
+// the colours of a field: its 17 stops, between them linearly
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function colourOf(f, lo, hi) { const stops = f.stops.map(hexRgb), n = stops.length - 1; return x => { const p = f.log ? Math.log(x / lo) / Math.log(hi / lo) : (x - lo) / (hi - lo), q = Math.max(0, Math.min(1, isFinite(p) ? p : x > 0 ? 1 : 0)) * n, i = Math.min(n - 1, Math.floor(q)), r = q - i; return stops[i].map((a, j) => a + (stops[i + 1][j] - a) * r); }; }
+// the filter of each field, kept in this browser: lo, hi (blank: the scale), out "hide" or "clip", stretch (the colours to lo..hi), hide (bit names of the L1C masks and the quality flags), only (classes shown)
+export const pixFilters = () => read("pixfilter", {}), pixFilter = k => pixFilters()[k] || null;
+const filterOn = f => !!f && (f.lo != null || f.hi != null || (f.hide || []).length > 0 || f.only != null);
+export function setPixFilter(k, f) { const all = pixFilters(); if (filterOn(f)) all[k] = f; else delete all[k]; try { localStorage.setItem("hypso.pixfilter", JSON.stringify(all)); } catch { /* */ } }
+const filterRange = (k, F) => { const f = state.renders.fields[k]; return F?.stretch && (F.lo != null || F.hi != null) ? { min: F.lo ?? f.min, max: F.hi ?? f.max } : null; };
+async function filteredPicture(c, k, dataset, F) {    /* the picture again from its values, with the filter: an object URL, or null (as it was) */
+  const f = state.renders.fields[k], q = qualityOf(k), hideNames = new Set(F.hide || []);
+  const [v, m, qq] = await Promise.all([valuesOf(c, k, dataset), [...hideNames].some(n => bitNames("flags", 65535).includes(n)) && k !== "flags" ? valuesOf(c, "flags", dataset) : null, q && [...hideNames].some(n => bitNames(q, 65535).includes(n)) ? valuesOf(c, q, dataset) : null]);
+  if (!v) return null;
+  const bitsOf = (key, names) => (state.renders.fields[key]?.bits || []).filter(([n]) => names.has(n)).reduce((a, [, b]) => a | b, 0), mHide = bitsOf("flags", hideNames), qHide = q ? bitsOf(q, hideNames) : 0;
+  const out = new ImageData(v.w, v.h), o = out.data, integer = isBits(k), r = filterRange(k, F), col = integer ? null : colourOf(f, r?.min ?? f.min, r?.max ?? f.max);
+  const classes = integer ? f.classes.map(([, h]) => hexRgb(h)) : null, only = F.only ? new Set(F.only) : null;
+  for (let i = 0; i < v.w * v.h; i++) {
+    const x = valueAt(v, i, integer); if (x == null) continue;
+    if (mHide && m && (valueAt(m, i, true) & mHide)) continue;
+    if (qHide && qq && (valueAt(qq, i, true) & qHide)) continue;
+    let rgb;
+    if (integer) { let w = 0; f.bits.forEach(([, b], j) => { if (x & b) w = j + 1; }); if (only && !only.has(f.classes[w][0])) continue; rgb = classes[w]; }
+    else { if ((F.lo != null && x < F.lo) || (F.hi != null && x > F.hi)) { if (F.out !== "clip") continue; } if (f.log && !(x > 0)) continue; rgb = col(x); }
+    o[i * 4] = rgb[0]; o[i * 4 + 1] = rgb[1]; o[i * 4 + 2] = rgb[2]; o[i * 4 + 3] = 255;
+  }
+  const cv = document.createElement("canvas"); cv.width = v.w; cv.height = v.h; cv.getContext("2d").putImageData(out, 0, 0);
+  const blob = await new Promise(res => cv.toBlob(res, "image/png")); return blob ? URL.createObjectURL(blob) : null;
+}
+// The masks and flags to hide on the map, and the classes to show of a mask or flag product: checkboxes, and reading them back
+export function pixBoxes(k, F) {
+  const f = state.renders.fields[k], q = qualityOf(k), hidden = new Set(F.hide || []), flagNames = k === "flags" ? [] : bitNames("flags", 65535), qNames = q ? bitNames(q, 65535) : [];
+  const box = (title, names) => names.length ? `<div class="pfhide"><span class="mute">${esc(title)}</span>${names.map(n => `<label class="check"><input type="checkbox" data-hide="${esc(n)}" ${hidden.has(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>` : "";
+  const only = f.bits ? `<div class="pfhide"><span class="mute">Show</span>${f.classes.map(([n]) => `<label class="check"><input type="checkbox" data-only="${esc(n)}" ${!F.only || F.only.includes(n) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div>` : "";
+  return only + box("Hide L1C masks", flagNames) + box(q ? `Hide ${state.renders.fields[q].title.replace(/^Quality flags, /, "")} flags` : "", qNames);
+}
+export function pixRead(el, k, F) {
+  const f = state.renders.fields[k], g = { ...F }, on = [...el.querySelectorAll("[data-only]")].filter(x => x.checked).map(x => x.dataset.only);
+  if (f.bits) g.only = on.length === f.classes.length ? null : on;
+  g.hide = [...el.querySelectorAll("[data-hide]")].filter(x => x.checked).map(x => x.dataset.hide); return g;
+}
+const filterWords = (k, F) => { const f = state.renders.fields[k], u = f.units && f.units !== "1" ? " " + f.units : "", out = [];
+  if (F.lo != null || F.hi != null) out.push(F.lo != null && F.hi != null ? `${F.lo} to ${F.hi}${u}` : F.lo != null ? `from ${F.lo}${u}` : `up to ${F.hi}${u}`);
+  if (F.only) out.push(`only ${F.only.join(", ") || "nothing"}`); if ((F.hide || []).length) out.push(`hidden: ${F.hide.join(", ")}`); return out.join("; "); };
+// On a map with an overlay: the value under the mouse in the legend, and the pixels filtered. Returns use(k), the product chosen, with
+// use.refresh() after the filter changed. opts.filterOf(k): the filter from elsewhere (Explore: the Filters panel, whose Edit opens it:
+// opts.edit()); without it the legend has its own.
+export function pixelTools(map, overlay, legend, dataset, opts = {}) {
+  let key = null, made = new Map(), turn = 0, at = null, queued = false, sig = "";
+  const filterOf = k => opts.filterOf ? opts.filterOf(k) : pixFilter(k) || {};
+  const forget = () => { for (const u of made.values()) if (u) URL.revokeObjectURL(u); made = new Map(); };
+  const apply = c => { const F = filterOf(key), k = key, n = turn; if (!filterOn(F) || !hasValues(c, k)) return;
+    filteredPicture(c, k, dataset, F).then(u => { const s = map.getSource("rgb " + c.name); if (!u || n !== turn || !s) { if (u) URL.revokeObjectURL(u); return; } const old = made.get(c.name); made.set(c.name, u); s.updateImage({ url: u, coordinates: c.map_corners }); if (old) setTimeout(() => URL.revokeObjectURL(old), 2000); }); };
+  overlay.after = c => { if (key) apply(c); };
+  const redraw = () => { turn++; forget(); const F = filterOf(key); for (const c of overlay.shown()) { if (filterOn(F)) apply(c); else map.getSource("rgb " + c.name)?.updateImage({ url: overlay.urlOf(c), coordinates: c.map_corners }); } };
+  const hint = () => hasAny() ? "Point at a picture for its value." : "Values under the mouse come with the next build of the pictures.";
+  function draw() {
+    const f = state.renders.fields[key]; if (!f) return; const F = filterOf(key);
+    showLegend(legend, key, filterRange(key, F));
+    legend.insertAdjacentHTML("beforeend", `<div class="probe mute" aria-live="polite">${hint()}</div>`);
+    if (opts.filterOf) {
+      legend.insertAdjacentHTML("beforeend", `<div class="pfsum">${filterOn(F) ? `<span>Filtered: ${esc(filterWords(key, F))}</span>` : `<span class="mute">Not filtered</span>`} <a href="#" class="pfedit">${filterOn(F) ? "Edit" : "Filter"}</a></div>`);
+      $(".pfedit", legend).onclick = e => { e.preventDefault(); opts.edit?.(); }; return;
+    }
+    const range = f.bits ? "" : `<div class="pfrange"><label>From <input type="number" step="any" name="lo" value="${F.lo ?? ""}" placeholder="${f.min}"></label><label>to <input type="number" step="any" name="hi" value="${F.hi ?? ""}" placeholder="${f.max}"></label><span class="mute">${esc(f.units && f.units !== "1" ? f.units : "")}</span></div><div class="pfrow"><select name="out" aria-label="Outside the range"><option value="hide">outside: hidden</option><option value="clip" ${F.out === "clip" ? "selected" : ""}>outside: end colours</option></select><label class="check"><input type="checkbox" name="stretch" ${F.stretch ? "checked" : ""}> colours to this range</label></div>`;
+    legend.insertAdjacentHTML("beforeend", `<details class="pfilter" ${filterOn(F) || legend.dataset.open === key ? "open" : ""}><summary>Filter${filterOn(F) ? " (on)" : ""}</summary>${range}${pixBoxes(key, F)}<button type="button" class="pfreset" ${filterOn(F) ? "" : "disabled"}>Reset</button></details>`);
+    const det = $(".pfilter", legend); det.ontoggle = () => { legend.dataset.open = det.open ? key : ""; };
+    const save = () => { const g = pixRead(legend, key, F), val = n => { const x = $(`[name=${n}]`, legend)?.value; return x === "" || x == null || !isFinite(+x) ? null : +x; };
+      if (!f.bits) { g.lo = val("lo"); g.hi = val("hi"); g.out = $("[name=out]", legend).value; g.stretch = $("[name=stretch]", legend).checked; }
+      setPixFilter(key, g); draw(); redraw(); };
+    legend.querySelectorAll(".pfilter input, .pfilter select").forEach(x => x.onchange = save);
+    $(".pfreset", legend).onclick = () => { setPixFilter(key, null); draw(); redraw(); };
+  }
+  const hasAny = () => Object.values(state.renders.captures).some(x => x.values && x.fields.includes(key));
+  async function probe() {
+    queued = false; const p = $(".probe", legend); if (!p || !at || !key) return; const { lng, lat } = at, f = state.renders.fields[key], here = at;
+    const order = [...new Set([overlay.peek, ...overlay.peeks, overlay.chosen, ...overlay.group, ...overlay.shown()])].filter(c => c && overlay.shown().includes(c) && hasValues(c, key));
+    for (const c of order) {
+      const v = await valuesOf(c, key, dataset); if (here !== at) return; if (!v) continue;
+      const i = cellOf(c, v, lng, lat); if (i < 0 || !v.d[i * 4 + 3]) continue;
+      const x = valueAt(v, i, isBits(key)), q = qualityOf(key), [m, qq] = await Promise.all([key !== "flags" ? valuesOf(c, "flags", dataset) : null, q ? valuesOf(c, q, dataset) : null]); if (here !== at) return;
+      const mask = m ? bitNames("flags", valueAt(m, i, true) || 0) : [], qual = q && qq ? bitNames(q, valueAt(qq, i, true) || 0) : [];
+      const what = isBits(key) ? (bitNames(key, x).join(", ") || f.classes[0][0]) : fmtValue(x, f);
+      p.classList.remove("mute"); p.innerHTML = `<b>${esc(what)}</b> <span class="mute">${esc(c.name)}</span>${mask.length ? `<br>L1C: ${esc(mask.join(", "))}` : ""}${qual.length ? `<br>${esc(state.renders.fields[q].title.replace(/^Quality flags, /, ""))}: ${esc(qual.join(", "))}` : ""}`;
+      const r = { ...f, ...filterRange(key, filterOf(key)) }, s = $(".scale", legend);
+      if (s && x != null && isFinite(x) && !isBits(key)) { const pc = 100 * Math.max(0, Math.min(1, r.log ? Math.log(x / r.min) / Math.log(r.max / r.min) : (x - r.min) / (r.max - r.min))); s.innerHTML = isFinite(pc) ? `<i class="pmark" style="left:${pc}%"></i>` : ""; } else if (s) s.innerHTML = "";
+      return;
+    }
+    p.classList.add("mute"); p.textContent = hint(); const s = $(".scale", legend); if (s) s.innerHTML = "";
+  }
+  map.on("mousemove", e => { if (!key) return; at = e.lngLat; if (!queued) { queued = true; requestAnimationFrame(probe); } });
+  map.getCanvas().addEventListener("mouseleave", () => { at = null; const p = $(".probe", legend); if (p) { p.classList.add("mute"); p.textContent = hint(); } const s = $(".scale", legend); if (s) s.innerHTML = ""; });
+  const use = k => { turn++; forget(); key = state.renders.fields[k] ? k : null; sig = key ? JSON.stringify(filterOf(key)) : ""; showLegend(legend, k); if (key) draw(); };
+  use.refresh = () => { if (!key) return; const now = JSON.stringify(filterOf(key)); if (now === sig) return; sig = now; draw(); redraw(); };
+  return use;
+}
+// Filters, Product values: conditions on the captures' statistics (reports/stats.json, loaded when a condition needs it).
+// "key,share,lo,hi,n": at least n% of the valid pixels between lo and hi; "key,median,lo,hi"; "key,flag,name,lt|gt,n": that flag on
+// at most (lt) or at least (gt) n% of the pixels. Joined by "|", in the address as pv.
+export let STATS = null, statsWait = null;
+export const loadStats = () => statsWait ||= fetch("reports/stats.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(s => { STATS = { edges: s.edges || {}, captures: s.captures || {} }; return STATS; });
+const numOf = x => x === "" || x == null || !isFinite(+x) ? null : +x;
+export const pvParts = t => (t || "").split("|").filter(Boolean).map(x => { const [k, s, a, b, n] = x.split(","); return s === "flag" ? { k, s, flag: a, op: b === "gt" ? "gt" : "lt", n: numOf(n) ?? 0 } : { k, s: s === "median" ? "median" : "share", lo: numOf(a), hi: numOf(b), n: numOf(n) ?? 0 }; }).filter(p => state.renders.fields[p.k]);
+export const pvText = list => list.map(p => (p.s === "flag" ? [p.k, "flag", p.flag, p.op, p.n] : p.s === "median" ? [p.k, "median", p.lo ?? "", p.hi ?? ""] : [p.k, "share", p.lo ?? "", p.hi ?? "", p.n]).join(",")).join("|");
+function shareIn(k, h, lo, hi) {               /* of the valid pixels, the share between lo and hi: from the histogram, evenly within a bin (on the log scale where the field's is) */
+  const e = STATS?.edges[k], f = state.renders.fields[k]; if (!e || !h) return null; const n = h.reduce((a, b) => a + b, 0); if (!n) return null;
+  const T = x => f.log ? Math.log(x) : x, L = lo ?? -Infinity, H = hi ?? Infinity; let s = 0;
+  if (L < e[0]) s += h[0]; if (H > e[e.length - 1]) s += h[h.length - 1];
+  for (let i = 0; i + 1 < e.length; i++) { const a = Math.max(e[i], L), b = Math.min(e[i + 1], H); if (b > a) s += h[i + 1] * (T(b) - T(a)) / (T(e[i + 1]) - T(e[i])); }
+  return s / n;
+}
+export function pvMatch(c, p) {
+  const s = STATS?.captures[c.name]?.[p.k]; if (!s || !s.n) return false;
+  if (p.s === "flag") { const share = 100 * (s.f?.[p.flag] ?? 0) / s.n; return p.op === "gt" ? share >= p.n : share <= p.n; }
+  if (p.s === "median") return (p.lo == null || s.p50 >= p.lo) && (p.hi == null || s.p50 <= p.hi);
+  const x = shareIn(p.k, s.h, p.lo, p.hi); return x != null && 100 * x >= p.n;
+}
+const pvWords = p => { const f = state.renders.fields[p.k], u = f.units && f.units !== "1" ? " " + f.units : "", r = p.lo != null && p.hi != null ? `${p.lo} to ${p.hi}${u}` : p.lo != null ? `≥ ${p.lo}${u}` : p.hi != null ? `≤ ${p.hi}${u}` : "";
+  return p.s === "flag" ? `${f.title}: ${p.flag} on ${p.op === "gt" ? "≥" : "≤"} ${p.n}%` : p.s === "median" ? `${f.title}: median ${r || "any"}` : `${f.title}: ${p.n}%+ of pixels ${r || "valid"}`; };
+const pvFieldOptions = now => { const F = Object.entries(state.renders.fields); return uniq(F, x => [x[1].heading]).map(h => `<optgroup label="${esc(h)}">${F.filter(x => x[1].heading === h).map(([k, v]) => `<option value="${k}" ${k === now ? "selected" : ""}>${esc(fieldTitle(k, v))}</option>`).join("")}</optgroup>`).join(""); };
+export function pvRow(p) {
+  const f = state.renders.fields[p.k], u = f.units && f.units !== "1" ? `<span class="mute">${esc(f.units)}</span>` : "", n = `<input type="number" data-pv="n" min="0" max="100" step="any" value="${p.n}" aria-label="Per cent of the pixels">`;
+  const what = f.bits ? `<select data-pv="flag" aria-label="Flag">${f.bits.map(([x]) => `<option ${x === p.flag ? "selected" : ""}>${esc(x)}</option>`).join("")}</select><span class="row nowrap"><select data-pv="op" aria-label="At most or at least"><option value="lt">on at most</option><option value="gt" ${p.op === "gt" ? "selected" : ""}>on at least</option></select>${n}<span>% of pixels</span></span>`
+    : `<span class="row nowrap"><select data-pv="s" aria-label="Statistic"><option value="share">at least</option><option value="median" ${p.s === "median" ? "selected" : ""}>median</option></select>${p.s === "median" ? "" : `${n}<span>% of pixels</span>`}</span><span class="row nowrap"><input type="number" data-pv="lo" step="any" value="${p.lo ?? ""}" placeholder="${f.min}" aria-label="From"><span>to</span><input type="number" data-pv="hi" step="any" value="${p.hi ?? ""}" placeholder="${f.max}" aria-label="To">${u}</span>`;
+  return `<div class="pvrow" data-pvrow data-k="${p.k}"><div class="row nowrap"><select data-pv="k" aria-label="Product">${pvFieldOptions(p.k)}</select><button type="button" class="pvx" title="Remove this condition" aria-label="Remove this condition">×</button></div><div class="pvwhat">${what}</div></div>`;
+}
+export const pvNew = k => state.renders.fields[k]?.bits ? { k, s: "flag", flag: state.renders.fields[k].bits[0][0], op: "lt", n: 10 } : { k, s: "share", lo: null, hi: null, n: 10 };
+export function pvReadRow(r) {
+  const g = n => r.querySelector(`[data-pv=${n}]`)?.value, k = g("k"), f = state.renders.fields[k], was = r.dataset.k;
+  if (was && was !== k && !!state.renders.fields[was]?.bits !== !!f.bits) return pvNew(k);   /* a value product for a flag one or back: start again */
+  return f.bits ? { k, s: "flag", flag: f.bits.some(([x]) => x === g("flag")) ? g("flag") : f.bits[0][0], op: g("op") === "gt" ? "gt" : "lt", n: numOf(g("n")) ?? 10 } : { k, s: g("s") === "median" ? "median" : "share", lo: numOf(g("lo")), hi: numOf(g("hi")), n: numOf(g("n")) ?? 10 };
+}
+export const pvRead = el => [...el.querySelectorAll("[data-pvrow]")].map(pvReadRow);
+export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
+  const o = { mode, opacity, picture, chosen: null, peek: null, peeks: [], group: [], list: [], trail: [], fade: 0 }, have = new Set(), leaving = new Map();   // fade: ms (the slideshow), pictures fade in and out
+  const drop = n => { if (!map.style) return; const id = "rgb " + n; if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
+  const usable = c => c && c.map_corners && c.hasImages && (!o.has || o.has(c));
+  o.urlOf = c => new URL(o.picture ? o.picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href;
+  // how far from the middle of the view (0 there, 1 in the corners); and how much of a picture is left there
+  o.radial = c => { const box = map.getContainer(), W = box.clientWidth / 2 || 1, H = box.clientHeight / 2 || 1, p = map.project([c.lon, c.lat]); return Math.hypot((p.x - W) / W, (p.y - H) / H) / Math.SQRT2; };
+  // fewer and fainter toward the sides (View, Pictures: of the pictures, the outlines or both): which are kept is chosen when the
+  // map stops (from the middle out, thinner outward, none over another if so chosen); how faint, at every frame by the distance
+  const focusOf = what => { const f = extras().focus; return f === "both" || f === what; }, fixed = c => [o.chosen, o.peek, ...o.peeks, ...o.group].includes(c);
+  const fade = c => fixed(c) ? 1 : !o.kept.has(c.name) ? 0 : Math.max(0, Math.min(1, 1 - (o.radial(c) - 0.35) / 0.45));
+  const focusK = c => o.mode !== "all" || !focusOf("pictures") ? 1 : fade(c);
+  o.kept = new Set();
+  o.plan = () => {
+    const x = extras(); o.kept = new Set(); if (x.focus === "off") return; const kept = [], most = Math.max(1, Math.min(150, +x.rgbMost || RGB_MAX));   // At once: how many are kept
+
+    const cands = o.list.filter(c => c.lon != null && !fixed(c) && o.inView(c)).map(c => [c, o.radial(c)]).sort((a, b) => a[1] - b[1]);
+    for (const c of [o.chosen, o.peek, ...o.group]) if (c) kept.push(c);
+    for (const [c, r] of cands) {
+      if (r >= 0.8 || (r >= 0.35 && hash01(c.name) >= ((0.8 - r) / 0.45) ** 1.5)) continue;
+      if (x.noOverlap && kept.some(y => !fpClear(c, y))) continue;
+      kept.push(c); o.kept.add(c.name); if (o.kept.size >= most) break;
+    }
+  };
+  o.outlineFade = () => {                     // the outlines: their feature state fk (setOutlines multiplies by it)
+    if (!map.getSource("fp")) return; const on = focusOf("outlines");
+    if (!on) { if (o.faded) { for (const c of o.list) if (state.footprints.has(c.name)) map.removeFeatureState({ source: "fp", id: c.name }, "fk"); o.faded = false; } return; }
+    o.faded = true; for (const c of o.list) if (c.lon != null && state.footprints.has(c.name)) map.setFeatureState({ source: "fp", id: c.name }, { fk: o.inView(c) ? fade(c) : 0 });
+  };
+  map.rgb = o;
+  function wanted() {
+    if (o.sat) {                              // satellite view: the nearest to the centre first, at most satMost, without overlap if asked
+      const ctr = map.getCenter(), kept = o.chosen && usable(o.chosen) ? [o.chosen] : [];
+      for (const c of o.list.filter(c => c !== o.chosen && usable(c) && o.inView(c) && o.sat(c) > 0.02).map(c => [c, ctr.distanceTo(new maplibregl.LngLat(c.lon, c.lat))]).sort((a, b) => a[1] - b[1]).map(x => x[0])) {
+        if (kept.length >= (o.satMost || 10)) break;
+        if (o.satGap && kept.some(y => !fpClear(c, y) || !fpClear(y, c))) continue;
+        kept.push(c);
+      }
+      return kept;
+    }
+    if (o.mode === "outline") return o.hoverRgb && usable(o.peek) ? [o.peek] : [];
+    if (o.alone && o.chosen) return [o.chosen, ...o.group].filter(usable);   /* Isolate: the selected capture only */      // RGB under the mouse: that one, also with outlines only
+    const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), ...o.group, o.chosen, ...o.trail])].filter(usable);
+    if (o.mode === "one" || map.getZoom() < 3) return one;
+    const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
+    const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
+    const focus = o.mode === "all" && focusOf("pictures"), most = focus ? Math.max(1, Math.min(120, +extras().rgbMost || RGB_MAX)) : RGB_MAX;   // Pictures at once: only with fewer toward the sides
+    return [...one, ...o.list.filter(c => usable(c) && !one.includes(c) && seen(c) && (!focus || o.kept.has(c.name))).sort((x, y) => d(x) - d(y)).slice(0, Math.max(0, most - one.length))];
+  }
+  o.draw = () => {
+    const key = [o.chosen, ...o.group].filter(Boolean).map(c => c.name).join();
+    if (o.fade && !o.noLines && key !== o.oneKey && o.oneData?.features.length && map.getLayer("one-line")) {   // the old outline fades out as its picture does
+      if (!map.getSource("oneout")) { map.addSource("oneout", { type: "geojson", data: { type: "FeatureCollection", features: [] } }); map.addLayer({ id: "oneout-line", type: "line", source: "oneout", paint: { "line-color": map.getPaintProperty("one-line", "line-color"), "line-width": 3, "line-opacity-transition": { duration: 0, delay: 0 } } }, "one-halo"); }
+      map.setPaintProperty("oneout-line", "line-color", map.getPaintProperty("one-line", "line-color")); map.setPaintProperty("oneout-line", "line-opacity-transition", { duration: 0, delay: 0 }); map.setPaintProperty("oneout-line", "line-opacity", 1); map.getSource("oneout").setData(o.oneData);
+      requestAnimationFrame(() => { if (map.getLayer("oneout-line")) { map.setPaintProperty("oneout-line", "line-opacity-transition", { duration: o.fade, delay: 0 }); map.setPaintProperty("oneout-line", "line-opacity", 0); } });
+    }
+    if (o.fade && !o.noLines && key && key !== o.oneKey && map.getLayer("one-line")) {      // the slideshow: the outline of the new one fades in with its picture
+      const to = [["one-halo", 0.55], ["one-line", 1]];
+      for (const [id] of to) { map.setPaintProperty(id, "line-opacity-transition", { duration: 0, delay: 0 }); map.setPaintProperty(id, "line-opacity", 0); }
+      requestAnimationFrame(() => { for (const [id, v] of to) if (map.getLayer(id)) { map.setPaintProperty(id, "line-opacity-transition", { duration: o.fade, delay: 0 }); map.setPaintProperty(id, "line-opacity", v); } });
+    }
+    o.oneKey = key; o.oneData = { type: "FeatureCollection", features: [...new Set([o.chosen, ...o.group])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) };
+    map.getSource("one").setData(o.oneData);
+    if (o.noLines) for (const id of ["one-line", "one-halo"]) { map.setPaintProperty(id, "line-opacity-transition", { duration: 0, delay: 0 }); map.setPaintProperty(id, "line-opacity", 0); }   // the gallery without outlines
+    const want = wanted(), names = new Set(want.map(c => c.name));
+    for (const n of [...have]) if (!names.has(n)) {
+      have.delete(n); if (!o.fade) { drop(n); continue; }
+      const id = "rgb " + n; map.setPaintProperty(id, "raster-opacity-transition", { duration: o.fade, delay: 0 }); map.setPaintProperty(id, "raster-opacity", 0); leaving.set(n, setTimeout(() => { leaving.delete(n); drop(n); }, o.fade + 50));
+    }
+    const front = c => c === o.peek || o.peeks.includes(c), some = o.peek || o.peeks.length, seen = c => o.sat ? o.opacity * o.sat(c) : front(c) ? 1 : (some && want.length > 1 ? o.opacity * 0.5 : o.opacity) * focusK(c);   // the one pointed at stands out
+    for (const c of want) {
+      const id = "rgb " + c.name;
+      if (leaving.has(c.name)) { clearTimeout(leaving.get(c.name)); leaving.delete(c.name); have.add(c.name); map.setPaintProperty(id, "raster-opacity", seen(c)); continue; }   // wanted again while fading out
+      if (!have.has(c.name)) {
+        map.addSource(id, { type: "image", url: new URL(o.picture ? o.picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.fade ? 0 : seen(c), "raster-opacity-transition": { duration: o.fade, delay: 0 } } }, "fp-line"); have.add(c.name); o.after?.(c);
+        if (o.fade) { const to = seen(c); requestAnimationFrame(() => { if (map.getLayer(id)) map.setPaintProperty(id, "raster-opacity", to); }); }
+      } else map.setPaintProperty(id, "raster-opacity", seen(c));
+    }
+    // below the outlines, except in front: the chosen one(s), then what is pointed at (only as long as it is)
+    const order = [...new Set([o.peek, ...o.peeks, o.chosen, ...o.group])].filter(c => c && have.has(c.name)).reverse(), top = new Set(order.map(c => c.name)); for (const n of have) if (!top.has(n)) map.moveLayer("rgb " + n, "fp-line");
+    const above = map.getLayer("tick-line") ? "tick-line" : "cluster"; for (const c of order) map.moveLayer("rgb " + c.name, above);   /* over the light fill of the selected ones, under their outlines */
+    map.getSource("peek").setData({ type: "FeatureCollection", features: [...new Set([o.peek, ...o.peeks])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
+  };
+  o.shown = () => [...have].filter(n => !leaving.has(n)).map(n => state.byName.get(n)).filter(Boolean);
+  o.set = change => { Object.assign(o, change); if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
+  o.refocus = () => { o.plan(); o.outlineFade(); o.draw(); };
+  o.reset = () => { for (const n of [...have]) { drop(n); have.delete(n); } for (const [n, t] of leaving) { clearTimeout(t); drop(n); } leaving.clear(); };   // other pictures from now on
+  o.inView = c => { const b = map.getBounds(), r = bounds([c]); return !r.isEmpty() && !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
+  let fk = 0; map.on("move", () => { if (extras().focus === "off" || fk) return; fk = requestAnimationFrame(() => { fk = 0; o.outlineFade(); if (o.mode !== "all" || !focusOf("pictures")) return; const some = o.peek || o.peeks.length; for (const n of have) { const c = state.byName.get(n), id = "rgb " + n; if (c && map.getLayer(id) && !leaving.has(n)) map.setPaintProperty(id, "raster-opacity", c === o.peek || o.peeks.includes(c) ? 1 : (some ? o.opacity * 0.5 : o.opacity) * focusK(c)); } }); });   // fading toward the sides while the map moves
+  map.on("moveend", () => { const left = o.trail.filter(o.inView), gone = left.length !== o.trail.length; o.trail = left; o.plan(); o.outlineFade(); if (o.mode === "all" || gone) o.draw(); });   // earlier ones go once wholly out of view
+  return o;
+}
+export const rgbSelect = modes => `<select id="rgb" aria-label="Captures as">${modes.map(m => `<option value="${m}">${modes.length === 2 && m === "one" ? "RGB" : modes.length === 2 ? "Outline" : RGB_NAMES[m]}</option>`).join("")}</select>`, RGB_OPACITY = `<input type="range" id="opacity" min="0" max="100" aria-label="RGB opacity">`;
+export const rgbControls = modes => `${rgbSelect(modes)}<label class="fade">opacity ${RGB_OPACITY}</label>`;
+export function wireRgb(o) {
+  const s = $("#rgb"), f = $("#opacity"), save = () => { try { localStorage.setItem("hypso.rgb", JSON.stringify({ mode: o.mode, opacity: o.opacity })); } catch { /* */ } };
+  const show = () => { s.value = o.mode; f.value = Math.round(o.opacity * 100); f.disabled = o.mode === "outline"; };
+  if (![...s.options].some(x => x.value === o.mode)) o.mode = "one";
+  s.onchange = () => { o.set({ mode: s.value }); show(); save(); };
+  f.oninput = () => o.set({ opacity: f.value / 100 }); f.onchange = save; show();
+}
+export const rgbStart = () => ({ mode: "one", opacity: 1, ...read("rgb", {}) });

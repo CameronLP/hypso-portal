@@ -529,13 +529,23 @@ keeping only a link.
     and, if the old name was ever uploaded, `rsync -a --delete-before ~/demo_build/hypso-portal-view-redirect/
     <user>@<NTNU login server>:/web/folk/<user>/hypso-portal-view/` (replaces the old copy with a page that sends visitors on).
 
-- [ ] 128. **Refactor `site/app.js`** (the user, 2026-12-07): one file of about 5,500 lines. Split it into ES modules
+- [x] 128. **Refactor `site/app.js`** (the user, 2026-12-07): one file of about 5,500 lines. Split it into ES modules
   loaded by the browser as they are (no build step, the site is served as files): the base (state, `api`, `esc`, tables,
   `requestTable`, messages), maps, Explore and the gallery and satellite view, capture pages, basket and requests, Capture
   processing and setups, the queue page, Management, accounts. Move texts that are settings (the contact address, the lab's
   name) into a small JSON the server sends, so the code holds no personal data (a privacy hook blocks reading app.js in
   shell commands because of the address). Keep the view-only and demo builds working (they copy `site/`), and check every
   page in a browser after each step; do it in steps, one area at a time, each its own commit.
+  - Done 2026-12-08 (re-architecture step 6, branch `arch-6-modules`): `app.js` (start, routing, keys, side bars, menus,
+    theme) and 13 modules in `site/js/` (core, basket, maps, pictures, explore, capture, session, tables, processing,
+    slides, requests, account, pages), split by a script along the file's sections with the imports worked out from a
+    scope analysis (acorn, eslint-scope), not by hand; the code itself unchanged. `core` imports nothing so it runs first;
+    the eleven variables several parts change became properties of `state`. The settings texts are in `js/settings.js`
+    (a module, not JSON from the server: no extra request, and the view-only copy keeps them). Checked: every page loads
+    without a script error (38 pages, signed in and out), screenshots the same as before, the view-only copy works; tests
+    that imports match exports and that no name is declared twice. Also fixed: inline event handlers on the setup form and
+    the sign-in page, which the content security policy blocked. Caddy serves `js/*` (regenerate the Caddyfile).
+  - Next, by hand where it helps: smaller modules for the biggest (explore 1,000 lines, slides, maps, requests).
 
 - [ ] 129. **RGB camera: co-registration in production and viewing on the map** (the user, 2026-12-07). HYPSO-2 captures
   can have an image from the RGB camera (about 30 m, 108 x 78 km, in `<capture id>-rgb/` and

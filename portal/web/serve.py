@@ -55,12 +55,13 @@ def site_version() -> str:
     """When the page's own files last changed: an open page that sees another value offers to reload (a single page never
     loads its script and styles again by itself)."""
     try:
-        return str(max(int((SITE / f).stat().st_mtime) for f in ("index.html", "app.js", "style.css", "theme.js")))
+        return str(max(int(p.stat().st_mtime) for p in [*(SITE / f for f in ("index.html", "app.js", "style.css", "theme.js")), *(SITE / "js").glob("*.js")]))
     except OSError:
         return ""
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
-OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/
+OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/ and js/
+OPEN_FOLDERS = ("vendor", "js")
 mimetypes.add_type("image/webp", ".webp")
 
 
@@ -336,7 +337,7 @@ class Handler(SimpleHTTPRequestHandler):
             user = self.user()
             self.send_json((self.runs.with_progress if parts[1] == "requests" else list if parts[1] != "profile" and parts[1] != "my_data" else dict)(getattr(self.accounts, parts[1])(user)) if user else {"error": "sign in first"}, body, 200 if user else 401)
             return
-        if self.require_login and parts and parts[0] != "vendor" and parts[0] not in OPEN and not self.user() and not self.key_opens(parts):
+        if self.require_login and parts and parts[0] not in OPEN_FOLDERS and parts[0] not in OPEN and not self.user() and not self.key_opens(parts):
             self.send_json({"error": "sign in first"}, body, 401)
             return
         # datasets shown to admins only (until an admin shows them): for everyone else the dataset is not in the list of

@@ -10,7 +10,7 @@ SITE = Path(__file__).resolve().parents[1] / "site"
 
 def test_tiles_match_the_base_maps():
     """Every place app.js loads base-map tiles from is allowed by the policy, and nothing more."""
-    js = (SITE / "app.js").read_text()
+    js = "\n".join(p.read_text() for p in [SITE / "app.js", *sorted((SITE / "js").glob("*.js"))])
     bases = js[js.index("const BASES = {"):js.index("};", js.index("const BASES = {"))]
     hosts = set(re.findall(r"https://([a-z0-9.\-]+)/", bases))
     hosts |= {f"{k}.{rest}" for letters, rest in re.findall(r'\[((?:"[a-z]",? ?)+)\]\.map\(k => `https://\$\{k\}\.([a-z.\-]+)/', bases)

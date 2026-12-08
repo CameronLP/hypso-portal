@@ -277,7 +277,7 @@ given by admins (`invite NAME --permissions ...`). Accounts with a password keep
 
 | | |
 |---|---|
-| `site/` | the website: `index.html`, `app.js`, `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
+| `site/` | the website: `index.html`, `app.js` (the start) and its ES modules in `js/` (no build step), `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
 | `portal/worker/` | the worker: takes the server's jobs (rescans, requests) and does the background work; `python -m portal.worker` |
 | `portal/web/` | the server and what it answers: accounts, usage, ratings, pins and regions, requests, admin jobs. Needs only `requirements-web.txt` (no numpy, matplotlib or netCDF4; `tests/test_layout.py` checks) |
 | `portal/build/` | the makers of what the site shows: analysis pages and their WebP figures, RGBs, pictures, facts, places, sites, provenance, server lists, the static copies |

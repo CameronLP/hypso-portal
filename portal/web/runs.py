@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from portal.web.accounts import CAPTURE, AccountError
-from portal.common import outbox
+from portal.common import failures, outbox
 from portal.web.admin import free_gb
 from portal.web.setup import PRIORITY_PREFIX, Setup
 
@@ -79,13 +79,25 @@ class Runs:
             return out
         return {line.split()[0]: self.status(line.split()[0]) for line in lines if line.strip()}
 
+    def capture_folder(self, name: str) -> Path:
+        # one folder per capture (hypso-workflow's one library); the folder per profile of before, until it is moved
+        return next((p for p in (self.root / "library/captures" / name, self.root / "library/standard/captures" / name) if (p / "state.json").is_file()),
+                    self.root / "library/captures" / name)
+
+    def failures(self, request: int, raw: bool = False) -> dict[str, list[dict]]:
+        """{capture: its failed steps explained (portal.common.failures)} of a request's failed captures; the raw
+        error only for who answers requests (it has the machine's paths)."""
+        out = {}
+        for name, state in self.progress(request).items():
+            if state == "failed":
+                steps = failures.of_capture(self.capture_folder(name))
+                out[name] = steps if raw else [{k: v for k, v in x.items() if k != "raw"} for x in steps]
+        return out
+
     def status(self, name: str) -> str:
         """Of one capture in the library: "done" | "failed" | "started" | "waiting"."""
         try:
-            # one folder per capture (hypso-workflow's one library); the folder per profile of before, until it is moved
-            path = next((p for p in (self.root / "library/captures" / name / "state.json",
-                                     self.root / "library/standard/captures" / name / "state.json") if p.is_file()),
-                        self.root / "library/captures" / name / "state.json")
+            path = self.capture_folder(name) / "state.json"
             steps = json.loads(path.read_text())
             statuses = {k: v.get("status") for k, v in steps.items()}
             return "failed" if "failed" in statuses.values() else "done" if statuses.get("record") == "done" else "started"
@@ -386,7 +398,10 @@ class Runs:
             elif state in ("done", "failed"):
                 good = n["done"] == len(done) and done
                 status = "done" if good else "partial" if n["done"] else "failed"       # partial: some processed, the others not
-                self.accounts.run_status(r["id"], status, "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step")
+                failed = self.failures(r["id"]) if n["failed"] else {}
+                why = failures.summary(failed)
+                reasons = {c: "; ".join(f"{x['name']}: {x['reason']}" for x in steps) for c, steps in failed.items() if steps}
+                self.accounts.run_status(r["id"], status, "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step" + (f". Why: {why}" if why else ""), reasons)
                 total = len(r["data"].get("captures", []))
                 lost = total - n["done"]
                 if lost > 0 and self.usage is not None:             # the captures that were not processed: given back
@@ -416,5 +431,13 @@ class Runs:
                 (self.folder(r["id"]) / "pages").write_text("none: no capture was processed\n")
         return out
 
-    def with_progress(self, requests: list[dict]) -> list[dict]:
-        return [{**r, "progress": self.progress(r["id"])} if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "partial", "failed") else r for r in requests]
+    def with_progress(self, requests: list[dict], raw: bool = False) -> list[dict]:
+        """The requests with what became of each capture (progress), and why the failed ones failed (failures)."""
+        out = []
+        for r in requests:
+            if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "partial", "failed"):
+                r = {**r, "progress": self.progress(r["id"])}
+                if "failed" in r["progress"].values():
+                    r["failures"] = self.failures(r["id"], raw)
+            out.append(r)
+        return out

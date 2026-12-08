@@ -1538,11 +1538,11 @@ class Accounts:
             for row in db.execute(f"SELECT id, user, kind, data FROM requests WHERE id IN ({','.join('?' * len(numbers))})", list(numbers)).fetchall():
                 self._tell(db, [row["user"]], f"{what} Your request {row['id']} ({self._what(row['kind'], json.loads(row['data']))}) is in it.", "#/queue")
 
-    def run_status(self, number: int, status: str, note: str) -> None:
-        """What became of the run; the person is told."""
+    def run_status(self, number: int, status: str, note: str, reasons: dict[str, str] | None = None) -> None:
+        """What became of the run; the person is told (reasons: why each failed capture failed, for the mail)."""
         with self._db() as db:
             if db.execute("UPDATE requests SET status = ?, changed = ?, unseen = 1 WHERE id = ? AND status != ?", (status, self.clock(), number, status)).rowcount:
-                self._answered(db, number, {"accepted": "approved, not started"}.get(status, status), note, "")
+                self._answered(db, number, {"accepted": "approved, not started"}.get(status, status), note, "", reasons)
 
     def withdraw_request(self, user: dict, request) -> None:
         with self._db() as db:
@@ -1587,11 +1587,11 @@ class Accounts:
                 raise AccountError(f"no request {request}")
             self._answered(db, request, status, note, by)
 
-    def _answered(self, db, request: int, status: str, note: str, by: str) -> None:
+    def _answered(self, db, request: int, status: str, note: str, by: str, reasons: dict[str, str] | None = None) -> None:
         row = db.execute("SELECT user, kind, data FROM requests WHERE id = ?", (request,)).fetchone()
         data = json.loads(row["data"])
         text = f"Your request {request} ({self._what(row['kind'], data)}) {self._said(status, note, by)}"
-        mailed = status in ("done", "partial", "failed") and data.get("notify") and self._ended_mail(db, row["user"], request, status, note, data)
+        mailed = status in ("done", "partial", "failed") and data.get("notify") and self._ended_mail(db, row["user"], request, status, note, data, reasons)
         self._tell(db, [row["user"]], text, "#/queue" if status in ("queued", "running") else "#/basket?requests", mail=not mailed)
 
         if status in ("failed", "partial"):                            # the admins too: something to look at
@@ -1611,7 +1611,7 @@ class Accounts:
                 "new": "is waiting for an approver", "cancelled": f"was cancelled{by}"}.get(status, f"is now {status}{by}")
         return said + (f". {note}." if note else ".")
 
-    def _ended_mail(self, db, user: int, request: int, status: str, note: str, data: dict) -> bool:
+    def _ended_mail(self, db, user: int, request: int, status: str, note: str, data: dict, reasons: dict[str, str] | None = None) -> bool:
         """The mail asked for with a processing request (notify): it has ended, with a link to each capture. Sent to the
         account's confirmed address, whatever its notice settings; False when there is none (the Inbox notice stays)."""
         settings = self._settings(db, user)
@@ -1622,7 +1622,10 @@ class Accounts:
         lines = [f"Your processing request {request} has {'ended' if status == 'done' else 'ended partly' if status == 'partial' else 'failed'}: {len(names)} capture{'s' if len(names) != 1 else ''}, "
                  f"{', '.join(data.get('methods', []))}." + (f"\n{note}" if note else ""),
                  "", "The request: " + self.link("#/basket?requests"), "", "The captures (their pages have the files to download):"]
-        lines += [f"  {n}: {self.link('#/captures/' + n)}" for n in shown]
+        for n in shown:
+            lines.append(f"  {n}: {self.link('#/captures/' + n)}")
+            if reasons and reasons.get(n):
+                lines.append(f"    not processed: {reasons[n]}")
         if len(names) > len(shown):
             lines.append(f"  and {len(names) - len(shown)} more: see the request")
         lines += ["", "You get this mail because you asked for it with the request."]

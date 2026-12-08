@@ -1,0 +1,64 @@
+import json
+
+from portal.common import failures
+from portal.web import logs
+
+from test_runs import ASK, made  # noqa: F401  (the fixture)
+
+
+def capture(folder, steps, sza=None, platform="HYPSO-2", log=""):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "state.json").write_text(json.dumps(steps))
+    if sza is not None:
+        (folder / "capture.json").write_text(json.dumps({"properties": {"platform": platform, "hypso:solar_zenith": sza}}))
+    if log:
+        (folder / "capture.log").write_text(log)
+    return folder
+
+
+def test_the_known_failures_in_plain_words(tmp_path):
+    e = failures.explain
+    assert e("fetch", "FileNotFoundError: no L1A on the server: http://x/y-l1a.nc")["again"] is True
+    x = e("l2a.polymer", "ACRunError: polymer subprocess failed (exit 1): KeyError: \"not all values found in index 'bands'\"", satellite="HYPSO-1")
+    assert x["short"] == "not for HYPSO-1 yet" and x["again"] is False and x["name"] == "POLYMER"
+    x = e("l2a.ocsmart", "ACRunError: ocsmart subprocess failed (exit 1): no structured error reported", sza=78.4)
+    assert "solar zenith 78°" in x["reason"] and x["short"] == "sun too low" and x["again"] is False
+    assert e("l2a.ocsmart", "ACRunError: ocsmart subprocess failed (exit 1): no structured error reported", sza=40)["short"] == "no usable pixel"
+    assert e("l2a.acolite", "RuntimeError: expected one ACOLITE *_L2W.nc in /a/b, found 0", sza=40)["short"] == "no clear water"
+    assert e("l2a.polymer.unmasked", "AssertionError: Error: no valid product was found for 2026-11-19 (offline=False)")["again"] is True
+    assert e("l2a.polymer.unmasked", "x")["name"] == "POLYMER (unmasked)"
+    assert e("l1c", "ValueError: no coordinates: none given and direct georeferencing failed")["short"] == "no position (no indirect georeferencing)"
+    assert e("l1c", "OSError: [Errno 28] No space left on device")["short"] == "disk full"
+    x = e("l2a.dps", "ZeroDivisionError: oops\nmore")
+    assert x["reason"] == "DPS stopped with an error." and x["again"] is None and x["raw"] == "ZeroDivisionError: oops"
+
+
+def test_a_capture_follow_on_steps_left_out(tmp_path):
+    f = capture(tmp_path / "a_2025-01-01T00-00-00Z", {"fetch": {"status": "done"}, "l1c": {"status": "failed", "error": "ValueError: no coordinates: none given and direct georeferencing failed"},
+                                                       "images": {"status": "failed", "error": "FileNotFoundError: a: no L1C to make images from"}, "record": {"status": "failed", "error": "FileNotFoundError: a: no L1C to make a record from"}})
+    assert [x["step"] for x in failures.of_capture(f)] == ["l1c"]
+    g = capture(tmp_path / "b_2025-01-01T00-00-00Z", {"l2a.ocsmart": {"status": "failed", "error": "no structured error reported"}, "l2a.polymer": {"status": "done"}}, sza=81.2)
+    (x,) = failures.of_capture(g)
+    assert x["short"] == "sun too low"
+    assert failures.of_capture(capture(tmp_path / "c_2025-01-01T00-00-00Z", {"l1c": {"status": "done"}})) == []
+    assert failures.summary({"a": failures.of_capture(f), "b": [x], "c": [x]}) == "OC-SMART: sun too low (2); L1C (calibration and georeferencing): no position (no indirect georeferencing) (1)"
+
+
+def test_request_told_why_and_raw_only_for_staff(made):  # noqa: F811
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    capture(root / "library/captures/venice_2025-03-04T10-38-05Z", {"fetch": {"status": "done"}, "record": {"status": "done"}})
+    capture(root / "library/captures/oslo_2025-03-05T10-38-05Z", {"fetch": {"status": "done"}, "l2a.ocsmart": {"status": "failed", "error": "no structured error reported"}}, sza=80, platform="HYPSO-2")
+    (root / f"requests/{r}/state").write_text("failed\n")
+    runs.follow()
+    got = accounts.request(r)
+    assert got["status"] == "partial" and "Why: OC-SMART: sun too low (1)" in accounts.inbox(who("ann"))[0]["text"]
+    (own,) = [x for x in runs.with_progress([got])]
+    (step,) = own["failures"]["oslo_2025-03-05T10-38-05Z"]
+    assert step["short"] == "sun too low" and "raw" not in step
+    assert "raw" in runs.with_progress([got], raw=True)[0]["failures"]["oslo_2025-03-05T10-38-05Z"][0]
+    rows = [x for x in logs.steps(root) if x["status"] == "failed"]
+    assert rows[0]["why"].startswith("The sun was too low") and rows[0]["again"] is False and rows[0]["profile"] == ""

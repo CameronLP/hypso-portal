@@ -552,7 +552,7 @@ keeping only a link.
     (switch and opacity), a thumbnail on the capture page, the file in the capture's downloads; "no camera image" or
     "registration failed" said plainly. Pictures made by `portal.reports` like the other quicklooks.
   - Later: the camera image for cloud and glint checks of matchups; fusion (4g) only after a tighter registration.
-- [ ] 130. **Why a capture failed, told to its person** (the user, 2026-12-07). Today a request's capture only shows "a step
+- [x] 130. **Why a capture failed, told to its person** (the user, 2026-12-07). Today a request's capture only shows "a step
   failed"; the reason is somewhere in run.log (the person can read and copy it since 2026-12-07) or in the capture's
   capture.log. Wanted: for each failed capture, the step and a short reason in plain words (no space on the disk, no
   ancillary data for the date, L1A unreadable, an AC method crashed, HYPSO-1 has no AC yet ...), as:
@@ -564,6 +564,14 @@ keeping only a link.
   - Done on 2026-12-07 beside it: "Copy" on the log of the processing; "Again for the N not processed" in My requests
     (tick the failed or not done captures of a failed or partial request, even out of a bundle; sent as a new request
     with the same methods and setup: queued at once for who may process, else for an approver).
+  - Done 2026-12-08: `portal/common/failures.py` explains each failed step of a capture's state.json (rules from the
+    library's 268 failures: HYPSO-1 without AC, OC-SMART sun too low, no position without indirect georeferencing, no L1A
+    on the server, ACOLITE no clear water, POLYMER no weather data yet, busy machine, disk, memory; else the tool and the
+    first line), with whether trying again helps. Requests carry `failures` (raw error only for who answers them); the
+    request's Captures and "Again" list say why under each failed capture, and those where trying again will not help are
+    not ticked; the ended note (Inbox, admins) adds "Why: <step>: <short reason> (n)", the ended mail one line per failed
+    capture. Administration, Log, Processing: columns "Why it failed" and "Again helps"; the Overview's failures show why.
+    Also fixed: the processing log read only library/*/captures (per profile), not the one library.
 - [x] 131. **Basket and My requests laid out like the queue page** (2026-12-07): tabs Basket / My requests in the bar;
   the basket's summary, Find, Keep these captures and Saved orders on the left, its captures in the middle (target, time,
   place, files), downloading and processing on the right; the requests with Find on the left and the clicked one on the

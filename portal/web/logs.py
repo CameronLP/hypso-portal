@@ -8,6 +8,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from portal.common import failures
+
 JOB = re.compile(r"(\d{8}T\d{6})_([A-Za-z0-9._-]+?)(?:_(\d+))?\.log")
 FOLDER, TAIL, MOST = re.compile(r"\d{4}-\d{2}|portal"), 64 * 1024, 3000
 BAD = re.compile(r" ERROR[ :]| CRITICAL[ :]|^Traceback", re.M)
@@ -44,11 +46,19 @@ def _utc(local: str) -> str:
     return local
 
 
+def _read_state(path: Path) -> tuple[dict, dict]:
+    """A capture's state.json, and its failed steps explained (portal.common.failures)."""
+    state = json.loads(path.read_text())
+    failed = any(isinstance(v, dict) and v.get("status") == "failed" for v in state.values()) if isinstance(state, dict) else False
+    return state, {x["step"]: x for x in failures.of_capture(path.parent)} if failed else {}
+
+
 def steps(root: Path) -> list[dict]:
-    """Every step of every capture, newest first."""
+    """Every step of every capture, newest first; a failed one with why, in plain words."""
     out = []
-    for path in Path(root).glob("library/*/captures/*/state.json"):
-        state = _cached(path, lambda p: json.loads(p.read_text()))
+    paths = [*Path(root).glob("library/captures/*/state.json"), *Path(root).glob("library/*/captures/*/state.json")]   # the one library; per profile, of before
+    for path in paths:
+        state, why = _cached(path, _read_state) or ({}, {})
         for step, v in (state.items() if isinstance(state, dict) else ()):
             if not isinstance(v, dict):
                 continue
@@ -57,8 +67,11 @@ def steps(root: Path) -> list[dict]:
                 note = f"{v['valid_pixels']} valid pixels"
             if v.get("corrupted_pixels"):
                 note += f"{', ' if note else ''}{v['corrupted_pixels']} corrupted pixels"
-            out.append({"time": str(v.get("time_utc", "")).replace("T", " ").rstrip("Z"), "capture": path.parent.name, "profile": path.parents[2].name, "step": step,
-                        "status": str(v.get("status", "")), "seconds": v.get("seconds"), "note": note[:500]})
+            row = {"time": str(v.get("time_utc", "")).replace("T", " ").rstrip("Z"), "capture": path.parent.name, "profile": "" if path.parents[2].name == "library" else path.parents[2].name,
+                   "step": step, "status": str(v.get("status", "")), "seconds": v.get("seconds"), "note": note[:500]}
+            if step in why:
+                row.update(why=why[step]["reason"], again=why[step]["again"])
+            out.append(row)
     return sorted(out, key=lambda r: r["time"], reverse=True)
 
 

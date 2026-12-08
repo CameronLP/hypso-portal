@@ -330,7 +330,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parts == ["api", "decide"]:
             user = self.user()
             allowed = bool(user and (user["approves"] or user["role"] == "admin"))
-            self.send_json(self.runs.with_progress(self.accounts.to_decide(user)) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
+            self.send_json(self.runs.with_progress(self.accounts.to_decide(user), raw=True) if allowed else {"error": "only approvers"}, body, 200 if allowed else 403 if user else 401)
             return
         if parts in (["api", "orders"], ["api", "requests"], ["api", "inbox"], ["api", "profile"], ["api", "my_data"]):
             user = self.user()

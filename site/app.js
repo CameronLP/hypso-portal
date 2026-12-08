@@ -5600,6 +5600,44 @@ window.addEventListener("keyup", e => { const k = e.key === "=" ? "+" : e.key ==
 window.addEventListener("blur", () => pressed.clear()); document.addEventListener("focusin", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) pressed.clear(); });
 // everything of display kept in this browser back to the usual (not the order being made, nor one's own pins)
 document.addEventListener("click", e => { if (!e.target.closest("[data-resetall]")) return; const keep = new Set(["hypso.basket", "hypso.kinds", "hypso.marks", "hypso.mine"]); for (const k of Object.keys(localStorage)) if (k.startsWith("hypso.") && !keep.has(k)) localStorage.removeItem(k); const s = $("#resetsaid"); if (s) s.textContent = "Done: the usual choices from now on."; });
+/* the left side bars of Capture processing, the queue and Basket and requests in sections that fold, as in Explore: each heading
+   and what follows it up to the next; which are folded is kept in this browser, per page and heading */
+function foldSide(aside) {
+  const heads = [...aside.querySelectorAll(":scope > .procfh, :scope > .procfrow")]; if (!heads.length) return;
+  const shut = read("sidefold", {}), where = location.hash.split("?")[0];
+  for (const h of heads) {
+    const t = ((h.matches(".procfrow") ? $(".procfh", h) : h)?.childNodes[0]?.textContent || "").trim(), key = `${where}|${t}`;
+    const d = document.createElement("details"), s = document.createElement("summary"); d.className = "psec"; d.open = !shut[key];
+    h.before(d); d.append(s); s.append(h);
+    while (d.nextSibling && !(d.nextSibling.matches?.(".procfh, .procfrow"))) d.append(d.nextSibling);
+    d.addEventListener("toggle", () => { const now = read("sidefold", {}); if (d.open) delete now[key]; else now[key] = true; try { localStorage.setItem("hypso.sidefold", JSON.stringify(now)); } catch { /* */ } });
+  }
+}
+/* on a phone the side bars of these pages are drawers: a button in the top bar for each opens it over the table; a tap beside it,
+   its × or Esc closes it. In the queue and My requests a tap on a row opens the right one, where the row's details are */
+const narrow = () => matchMedia("(max-width:900px)").matches;
+function sideDrawers(pp) {
+  const bar = $(":scope > .procbar", pp), grid = $(":scope > .procgrid", pp); if (!bar || !grid) return;
+  const left = $(":scope > .procfilters", grid), right = $(":scope > .procside", grid);
+  const lt = (left && $(".procfh", left)?.childNodes[0]?.textContent.trim()) || "Filters", rt = pp.matches(".bpage[data-tab=basket]") ? "Download or process" : pp.matches(".qpage") ? "Details" : "Preview";
+  let btns = $(":scope > .drawerbtns", bar);
+  if (!btns) { bar.querySelector("h1")?.insertAdjacentHTML("afterend", `<span class="drawerbtns"><button type="button" data-drawerside="left"></button><button type="button" data-drawerside="right"></button></span>`); btns = $(":scope > .drawerbtns", bar); }
+  if (!btns) return;
+  const [bl, br] = btns.children; if (bl.textContent !== `☰ ${lt}`) bl.textContent = `☰ ${lt}`; if (br.textContent !== `${rt} ▸`) br.textContent = `${rt} ▸`; bl.hidden = !left; br.hidden = !right;
+  if (!$(":scope > .drawerback", grid)) grid.insertAdjacentHTML("beforeend", `<div class="drawerback" data-drawershut></div><button type="button" class="x drawerx dxleft" data-drawershut title="Collapse" aria-label="Collapse this side bar">«</button><button type="button" class="x drawerx dxright" data-drawershut title="Collapse" aria-label="Collapse this side bar">»</button>`);
+}
+const drawer = (grid, side) => { grid.classList.remove("open-left", "open-right"); if (side) grid.classList.add(`open-${side}`); };
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-drawerside]"), grid = e.target.closest(".procpage")?.querySelector(":scope > .procgrid"); if (!grid) return;
+  if (b) { const s = b.dataset.drawerside; drawer(grid, grid.classList.contains(`open-${s}`) ? null : s); return; }
+  if (e.target.closest("[data-drawershut]")) return drawer(grid, null);
+});
+document.addEventListener("click", e => {                 /* before the row's own click, which may draw the table again */
+  const grid = narrow() && !e.target.closest("input, a, button") && e.target.closest(".qpage .proccenter tr.reqrow") && e.target.closest(".procpage").querySelector(":scope > .procgrid");
+  if (grid) setTimeout(() => drawer(grid, "right"), 0);
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") for (const g of page.querySelectorAll(".procgrid.open-left, .procgrid.open-right")) drawer(g, null); });
+new MutationObserver(() => { for (const a of page.querySelectorAll(".procfilters")) if (a.querySelector(":scope > .procfh, :scope > .procfrow")) foldSide(a); for (const pp of page.querySelectorAll(".procpage")) sideDrawers(pp); }).observe(page, { childList: true, subtree: true });
 // ---------------------------------------------------------------- the account menu under the name
 function userMenu() {
   const a = $("#account"), m = $("#usermenu"), u = state.user;

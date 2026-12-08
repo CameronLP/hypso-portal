@@ -1086,3 +1086,6 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .button:not(.primary) { color:var(--ink); } .button:not(.primary):hover { color:var(--accent); border-color:var(--accent); filter:none; }
 .bacts > .bsum .qbtns { margin-top:.4rem; }
 .ptools { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:0 0 .1rem; } .ptools .grow { flex:1; } .ptools > button, .ptools #pcols > summary { box-sizing:border-box; height:2rem; min-height:2rem; padding:0 .75rem; font-size:.85rem; display:inline-flex; align-items:center; line-height:1; margin:0; } .ptools #pcols { margin:0; position:relative; }
+.procside .reqgrid, .qpanel .reqgrid { display:grid; grid-template-columns:minmax(0, 1fr); gap:.4rem; } .procside .reqgrid > div { min-width:0; } .procside .reqdetail table { width:100%; }
+.procside .qpanel .startrow { justify-content:start; flex-wrap:wrap; gap:.4rem; margin:.3rem 0 .5rem; } .procside .qpanel .startrow > * { margin:0; }
+.procside .qpanel button.small:not([data-qclose]), .procside .qpanel .button.small { font-size:inherit; padding:.35rem .6rem; }

@@ -61,3 +61,28 @@ def test_the_worker_measures_the_library_when_set(tmp_path):
     (tmp_path / "library_usage.json").write_text("{}")
     assert j.due() == []                                             # measured just now
     assert j.commands()["library"][:4] == ["nice", "-n", "19", "ionice"] and "portal.library_usage" in j.commands()["library"]
+
+
+def test_checksums_find_changed_contents_and_go_oldest_first(tmp_path):
+    import hashlib
+    from portal.build import library_checksums
+    lib = tmp_path / "library"
+    a = capture(lib, "venice_2025-03-01T10-00-00Z", {"a.L1A.nc": 10, "b.L1C.nc": 20, "c.L2A.nc": 30})
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()   # noqa: E731
+    rec = {n: {"href": n, "size": (a / n).stat().st_size, "sha256": sha(a / n)} for n in ("a.L1A.nc", "b.L1C.nc", "c.L2A.nc")}
+    rec["gone.L2B.nc"] = {"href": "gone.L2B.nc", "size": 5, "sha256": "0" * 64}
+    (a / "capture.json").write_text(json.dumps({"assets": rec}))
+    (a / "b.L1C.nc").write_bytes(b"y" * 20)                         # same size, other bytes
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    t = [1000.0]
+    r = library_checksums.verify(tmp_path, reports, now=lambda: t[0])
+    assert r["done"] and r["checked"] == 4 and r["differs"] == ["venice_2025-03-01T10-00-00Z/b.L1C.nc"] and r["missing"] == ["venice_2025-03-01T10-00-00Z/gone.L2B.nc"]
+    t[0] = 2000.0
+    (a / "c.L2A.nc").touch()
+    saved = json.loads((reports / "library_checksums.json").read_text())["verified"]
+    saved["venice_2025-03-01T10-00-00Z/a.L1A.nc"][0] = 1              # a verified long ago: first of a limited run
+    out = json.loads((reports / "library_checksums.json").read_text()); out["verified"] = saved
+    (reports / "library_checksums.json").write_text(json.dumps(out))
+    r = library_checksums.verify(tmp_path, reports, most_gb=1e-8, now=lambda: t[0])
+    assert r["checked"] == 1 and json.loads((reports / "library_checksums.json").read_text())["verified"]["venice_2025-03-01T10-00-00Z/a.L1A.nc"] == [2000, "ok"]

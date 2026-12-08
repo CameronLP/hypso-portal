@@ -21,7 +21,7 @@ PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a 
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
           "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed",
           "pages": "Make analysis pages (at most 10)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server",
-          "library": "Measure the library (space, products against their records)"}
+          "library": "Measure the library (space, products against their records)", "checksums": "Verify checksums (reads every product of the library)"}
 DESCRIPTIONS = {   # what each rescan does, under its title on Management, Rescan
     "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures and how captures were processed.",
     "index": "Reads the library for captures processed or changed since the last scan and adds them to the catalog. Fast; refresh.sh does it while the queue runs.",
@@ -36,6 +36,7 @@ DESCRIPTIONS = {   # what each rescan does, under its title on Management, Resca
     "pages": "Builds the analysis pages of up to 10 captures that have none. Needs much memory and slows processing down.",
     "places_1": "Asks the HYPSO-1 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
     "places_2": "Asks the HYPSO-2 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
+    "checksums": "Reads every product of the library and compares its sha256 with the one recorded when it was made: finds files whose contents changed while their size and time did not (silent corruption). About 1 TB: hours, at the lowest priority, reading the shared disk. Only by hand for now.",
     "library": "The room the library takes (by kind, year and satellite) and each recorded product against its record (missing, another size, changed): names and sizes only, no file is read. Seconds; once a day by itself.",
 }
 FETCHES = {"places_1": ("HYPSO-1", "fetch_rate_1", "fetch_every_1"), "places_2": ("HYPSO-2", "fetch_rate_2", "fetch_every_2")}   # not in "all": they ask the capture servers
@@ -83,6 +84,7 @@ class Jobs:
                 "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog),
                 "pages": portal("reports", *catalog, "--limit", "10"),
                 "library": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_usage", "--root", str(self.root), "--reports", str(self.reports)],
+                "checksums": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_checksums", "--root", str(self.root), "--reports", str(self.reports)],
                 **{k: portal("server_places", "--satellite", sat, "--per-minute", str(max(1, int(self.setting(rate))))) for k, (sat, rate, _) in FETCHES.items()}}
 
     def states(self) -> dict:
@@ -155,7 +157,7 @@ class Jobs:
                         self._save()
                     out.write(f"== {step}\n")
                     out.flush()
-                    done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=6 * 3600)
+                    done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=(24 if step == "checksums" else 6) * 3600)
                     if done.returncode:
                         failed.append(step)
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -169,7 +171,7 @@ class Jobs:
 
     def last(self, name: str) -> float | None:
         """When this was last done, also from the command line: the time of the file it writes."""
-        file = {"index": self.catalog / "captures.json", "servers": "server_captures", "library": "library_usage", "all": None, **{k: None for k in FETCHES}}.get(name, name)
+        file = {"index": self.catalog / "captures.json", "servers": "server_captures", "library": "library_usage", "checksums": "library_checksums", "all": None, **{k: None for k in FETCHES}}.get(name, name)
         try:
             if name == "pages":
                 return max((p.stat().st_mtime for p in self.reports.glob("*/*/report.json")), default=None)
@@ -331,6 +333,10 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
             out["library"] = json.loads((reports / "library_usage.json").read_text())   # portal.library_usage, once a day
         except (OSError, ValueError):
             out["library"] = None
+        try:
+            out["checksums"] = json.loads((reports / "library_checksums.json").read_text()).get("run")   # portal.library_checksums, by hand
+        except (OSError, ValueError):
+            out["checksums"] = None
     except (OSError, ValueError, KeyError) as error:
         out["note"] = str(error)
     return out

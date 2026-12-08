@@ -630,6 +630,12 @@ keeping only a link.
   previews; hypso-workflow should do the same: use the URL `crawl` found, or look the folder up when it is not where the
   name says (`locate` with a listing of the server). Change it in a worktree and deploy when no queue job runs (the
   queue imports hypso-workflow).
+- [ ] 138. **Checksums of the library verified by themselves, a part each night** (the user, 2026-12-08: manual for now,
+  an automatic one later). The job Verify checksums (`portal.build.library_checksums`) reads every recorded product and
+  compares its sha256 (about 1.1 TB, hours at about 84 MB/s on the shared disk); it already keeps when each file was last
+  verified and takes `--most-gb` (those verified longest ago first). To do: the worker runs it with `--most-gb` every
+  night (an admin setting, e.g. 80 GB: the whole library in about two weeks), not while the queue is processing; a mismatch
+  tells the admins (inbox and mail), not only the Library section of Administration, System.
 
 ## Public repository
 

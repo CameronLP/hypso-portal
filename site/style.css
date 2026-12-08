@@ -1099,3 +1099,10 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .setsec .people { margin:.2rem 0 .5rem; } .setsec .people li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem; align-items:center; margin:0 0 .4rem; } .setsec .people li select { grid-column:1; } .setsec pre, .setsec textarea.cite { max-width:100%; box-sizing:border-box; white-space:pre-wrap; overflow-wrap:anywhere; }
 .ptools > [hidden] { display:none !important; }
 .setbox[hidden], #left-set[hidden] { display:none !important; } #detail .actions [data-setout] { grid-column:1 / -1; }
+/* the bar over an exploded view: Back, Lines, Others and Close as one kind of button, the same tint and edge as Group by's menu;
+   a toggle that is on is darker with a stronger edge (its crumbs stay plain links) */
+.explode .xbar > button, .explode .xbar > .xlines { align-self:center; min-height:34px; padding:0 .7rem; display:inline-flex; align-items:center; gap:.35rem; font-weight:600; opacity:1; background:color-mix(in srgb, var(--accent-ink) 10%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 40%, transparent); }
+.explode .xbar > button:hover:not(:disabled), .explode .xbar > button:focus-visible { background:color-mix(in srgb, var(--accent-ink) 22%, transparent); }
+.explode .xbar .xlines[aria-pressed=true] { background:color-mix(in srgb, var(--accent-ink) 28%, transparent); box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 80%, transparent); } .explode .xbar .xlines[aria-pressed=false] { opacity:1; }
+.explode .xbar .xgroup select { min-height:34px; }
+.explode .xbar .xback, .explode .xbar .xclose { font-weight:600; background:color-mix(in srgb, var(--accent-ink) 10%, transparent); }

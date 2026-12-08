@@ -1,5 +1,5 @@
 // HYPSO Data Portal, explore.js: Explore: the timeline, grouping and exploding, search and filters, the explorer itself.
-import { $, METHODS, SITE, addAllButton, api, basket, bounds, day, esc, fail, hasPicture, heading, hideOf, loadSets, netClass, page, pictureUrl, place, productNow, rateOf, rates, read, stamp, state, tags, thumb, title, url } from "./core.js";
+import { $, LEVELS, LEVEL_NAMES, METHODS, SITE, addAllButton, atLeast, api, basket, bounds, day, esc, fail, hasPicture, heading, hideOf, loadSets, netClass, page, pictureUrl, place, productNow, rateOf, rates, read, stamp, state, tags, thumb, title, url } from "./core.js";
 import { CRAFT, EXTRAS, FS_IN, FS_OUT, GOTO_FORM, MARK_PARTS, PINS, ROIS, baseControl, byTouch, capsOff, colourBox, covers, denseView, extras, fillColours, fsButton, groupsOf, isPin, layerControl, layerGate, layersOff, loadMine, makeMap, mapAway, mine, mineOf, outlinesHidden, placeBounds, ready, satNow, satNowSet, setColour, setOutlines, showColours, showExtras, showMe, showNight, showOn, showParts, showSpace, tabButton, wireBase, wireGlobe, wireGoto, wireShow, zoomButton } from "./maps.js";
 import { RGB_OPACITY, STATS, dimmed, fieldTitle, haveCount, lackMark, lackMode, lacks, loadStats, pictureOf, pixBoxes, pixFilter, pixRead, pixelTools, productOptions, pvMatch, pvNew, pvParts, pvRead, pvReadRow, pvRow, pvText, rgbOverlay, rgbSelect, rgbStart, setPixFilter, wireRgb, withCount } from "./pictures.js";
 import { datasetMenu, panel, productName, setOf, setSections, wireFolds, wirePanel, wirePicture, wireSetMenu, wireSetSections } from "./capture.js";
@@ -285,7 +285,7 @@ function parseQuery(q) {
     let m;
     const sat = sats.find(x => flat(x) === fw || flat(x).replace("hypso", "h") === fw);
     if (sat) { add(`satellite: ${sat}`, c => c.satellite === sat, used); continue; }
-    const lv = levels.find(x => x.toLowerCase() === w); if (lv) { add(`level: ${lv}`, c => c.levels.has(lv), used); continue; }
+    const lv = levels.find(x => x.toLowerCase() === w); if (lv) { add(`level: ${lv} or more`, c => atLeast(c, lv), used); continue; }
     const me = methods.find(x => flat(x) === fw || flat(METHODS[x] || "") === fw); if (me) { add(`method: ${METHODS[me] || me}`, c => c.methods.has(me), used); continue; }
     const net = nets.find(x => flat(x) === fw || (fw.length >= 5 && flat(x).startsWith(fw))); if (net) { add(`site: ${net}`, c => c.networks.includes(net), used); continue; }
     if (/^match-?ups?$/.test(w)) { add("with matchups", c => !!c.matchups, used); continue; }
@@ -323,7 +323,7 @@ function matches(c, f) {
   if (f.pfrom && !(provOf(c, "processed")[0] >= f.pfrom)) return false;
   if (f.pto && !(provOf(c, "processed")[0] <= f.pto)) return false;
   if (f.region && !f.region.split("|").some(r => inRegion(c, r))) return false;
-  if (f.level && !c.levels.has(f.level)) return false;
+  if (f.level && !atLeast(c, f.level)) return false;
   if (f.method && !c.methods.has(f.method)) return false;
   if (f.georef === "redo") { if (!(c.georeferencing === "direct" && serverFx(c).ig === 1)) return false; } else if (f.georef && c.georeferencing !== f.georef) return false;
   if (f.processed && !c.processed) return false;
@@ -375,7 +375,7 @@ export async function explorer(f, fixed, start = "map") {
       <p class="mute small">Ratings are given on a capture's page or in its details (☆ Rate); the heart keeps it in your Favourites.</p>
       </details>
       <details class="regions fsec" data-fold="flt-products" data-active="${f.level || f.method || f.georef || f.processed ? 1 : ""}"><summary>Products</summary>
-      <label for="level">Level</label><select id="level" name="level">${options(uniq(all, c => [...c.levels]), f.level)}</select>
+      <label for="level" title="Captures processed here at least to this level">Level at least</label><select id="level" name="level">${options(LEVELS, f.level, LEVEL_NAMES)}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
       <label for="georef">Georeferencing</label><select id="georef" name="georef" title="Indirect: matched to a map by the ground processing, accurate. Direct: from the satellite's position and attitude only, can be km off.">${options(["indirect", "direct", "redo"], f.georef, GEOREF_NAMES)}</select><p class="mute small" id="georefnote"></p>
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>

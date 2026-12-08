@@ -631,7 +631,7 @@ keeping only a link.
     indirect, direct, or "direct here, indirect on the server" (loads server_places.json when chosen). The fetch jobs
     may run 24 h. The first full pass (every meta asked again for the new keys, ~3 requests a capture) takes ~7 h a
     satellite at 30 a minute.
-- [ ] 134. **Partly processed captures in the library and Explore; a product level filter** (the user, 2026-12-07).
+- [x] 134. **Partly processed captures in the library and Explore; a product level filter** (the user, 2026-12-07).
   - When a capture's processing fails part way, what was made (L1A fetched, L1C, L1D / after the L1 levels merge L1B,
     L1C) should still count: the capture in the library and in Explore with the levels it has, not shown as "not
     processed". Today (hypso-workflow): `processed` in the catalog means a footprint, which comes from capture.json, which
@@ -657,7 +657,12 @@ keeping only a link.
     meaning as before, so the basket, "Only captures not processed", the request progress and the counts keep working
     and a capture that stopped at L1A or L1B can be requested again; an L1A-only capture now has its outline on the map.
     A capture's About shows the centre, georeferencing ("from the L1A") and angles whenever there is a record, and a
-    Processing line with the level; Capture processing's "Here" column says "L1A here" / "L1B here". Next: step 3.
+    Processing line with the level; Capture processing's "Here" column says "L1A here" / "L1B here".
+  - Step 3 done 2026-12-08: Explore (and the dataset pages, which are Explore) Filters, Products: "Level at least"
+    (L1A raw ... L2B water products, from the capture's level; before: has a file of exactly that level), the Search word
+    `level: L1C` the same; per AC method with the Atmospheric correction filter beside it. A Level column in the tables
+    (on at first). Capture processing: a "Here" filter (any, nothing here, a level or more). Not in Files (a folder tree)
+    nor in the front page's tables (processed captures only).
 - [x] 135. **Capture processing: the preview picture and the map at fixed heights** (the user, 2026-12-07). Pointing at
   rows changes the picture's size (a wide swath, a tall one, "No picture on the server", loading) and the map card below
   moves with it. The picture box gets a fixed height (the picture fitted inside, `object-fit: contain`, the note under it

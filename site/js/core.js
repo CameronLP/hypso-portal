@@ -240,6 +240,11 @@ export const orderSort = { key: "time", down: true };
 // the basket (TODO 45): one front door. Processed captures are downloaded (an order: files, nobody approves it); the others
 // are processed (directly with the permission process, within the allocation; else a request that a person approves).
 // Its page (#/basket) has the saved orders under it.
+/* processing levels, lowest first; c.level is the highest a capture reached here (the catalog's, else from its files) */
+export const LEVELS = ["L1A", "L1B", "L1C", "L2A", "L2B"];
+export const LEVEL_NAMES = { L1A: "L1A (raw)", L1B: "L1B (radiance)", L1C: "L1C (reflectance)", L2A: "L2A (corrected)", L2B: "L2B (water products)" };
+export const levelOf = c => c?.level || (c?.levels ? LEVELS.filter(l => c.levels.has(l)).at(-1) : null) || null;
+export const atLeast = (c, lv) => LEVELS.indexOf(levelOf(c)) >= LEVELS.indexOf(lv);
 export const basketable = c => c.processed ? state.may === "order" : !!(mayRequest() || mayProcess());
 export function bounds(list) {
   const b = new maplibregl.LngLatBounds();

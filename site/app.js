@@ -813,7 +813,7 @@ function wireWide(holder, map, refit) {
 const FOLD = `<button type="button" id="viewfold" aria-expanded="true"></button>`;
 // the side bars' tabs: a symbol and a word; where the side bar is narrow only the symbol (the word stays as its title)
 const TAB_ICONS = { sel: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.5l3 3 5-6"/>', gset: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>', filters: '<path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/>', view: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', sites: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
-  many: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>', radio: '<rect x="3" y="9" width="18" height="11" rx="2"/><circle cx="8" cy="14.5" r="2.5"/><path d="M14 13h4M14 16h4M6 9l11-5"/>', one: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/>' };
+  many: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>', radio: '<rect x="3" y="9" width="18" height="11" rx="2"/><circle cx="8" cy="14.5" r="2.5"/><path d="M14 13h4M14 16h4M6 9l11-5"/>', one: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/>', dataset: '<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>' };
 const tabButton = (id, key, word) => `<button type="button" role="tab" id="${id}" title="${word}" aria-label="${word}"><svg class="icon tabicon" viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[key]}</svg><span class="tl">${word}</span><span class="tn"></span></button>`;
 // full screen: corners out to go in, corners in to come back
 const FS_IN = `<svg class="icon fsicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>`, FS_OUT = `<svg class="icon fsicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>`;
@@ -1919,8 +1919,8 @@ async function explorer(f, fixed, start = "map") {
   const D = fixed && state.datasets.find(d => d.name === fixed);
   const all = state.captures, years = all.map(c => c.ms).filter(Number.isFinite), lo = Math.min(...years), hi = Math.max(...years);
   page.innerHTML = `<div class="explorer">
-    <aside class="filters" aria-label="Filters and view"><div class="modes" role="tablist" aria-label="Left side bar">${tabButton("left-filters", "filters", "Filters")}${tabButton("left-view", "view", "View")}${tabButton("left-places", "sites", "Places")}<button type="button" class="x" data-hide="filters" title="Collapse" aria-label="Collapse this side bar">«</button></div>
-    <form class="filterform" id="filterform" aria-label="Filters"><div class="row"><b>${D ? esc(D.title) : "All captures"}</b><span class="row"><button type="button" id="fitall" title="Show all captures that were found on the map">Fit</button><button type="button" id="clear">Clear</button><button type="button" class="foldall"></button></span></div>
+    <aside class="filters" aria-label="Filters and view"><div class="modes" role="tablist" aria-label="Left side bar">${tabButton("left-set", "dataset", "Dataset")}${tabButton("left-filters", "filters", "Filters")}${tabButton("left-view", "view", "View")}${tabButton("left-places", "sites", "Places")}<button type="button" class="x" data-hide="filters" title="Collapse" aria-label="Collapse this side bar">«</button></div>
+    <div class="sidepane setbox" id="setbox" role="tabpanel" hidden><div id="setbody"></div></div><form class="filterform" id="filterform" aria-label="Filters"><div class="row"><b>${D ? esc(D.title) : "All captures"}</b><span class="row"><button type="button" id="fitall" title="Show all captures that were found on the map">Fit</button><button type="button" id="clear">Clear</button><button type="button" class="foldall"></button></span></div>
       ${D ? `<p class="mute">${esc(D.description)} Processing profile: ${esc(D.profile || "none")}. <a href="#/captures">All captures</a></p>` : ""}
       <details class="regions fsec" data-fold="flt-find" data-active="${f.q || f.dataset || f.sat ? 1 : ""}"><summary>Search</summary>
       <label for="q">Search</label><input id="q" name="q" value="${esc(f.q)}" placeholder="venice l2a polymer march 2025" title="Places, targets, names and sites; and words that filter: hypso-2, l1c, l2a, polymer, acolite, oc-smart, aeronet, matchups, processed, cloud<20, 2025, 2025-03, march 2025, 2025-03..2025-06"><div id="qchips" class="qchips" aria-live="polite"></div>
@@ -2197,8 +2197,20 @@ async function explorer(f, fixed, start = "map") {
   let fitted = null;
   const fillMinePick = () => { const s = $("#minepick"); if (!s) return; s.innerHTML = `<option value="">any</option>` + [["Pins", mine.list.filter(isPin)], ["Regions of interest", mine.list.filter(p => !isPin(p))]].filter(([, l]) => l.length).map(([t, l]) => `<optgroup label="${t}">${l.map(p => `<option value="${esc(String(p.id))}">${esc(p.name)}</option>`).join("")}</optgroup>`).join(""); s.value = f.mine && mineOf(f.mine) ? String(f.mine) : ""; s.disabled = !mine.list.length; if (!mine.list.length) s.title = "None yet: make pins and regions under Places"; };
   const dsDismissed = () => { try { return JSON.parse(sessionStorage.getItem("hypso.dsDismissed")) || []; } catch { return []; } };
+  let setShown = null, openSetTab = () => {};
+  function setBox() {                           // a dataset of users shown: its sections in the tab Dataset, left of Filters (drawn again when it changes)
+    const b = $("#setbody"), x = f.set && setOf(f.set), k = x ? JSON.stringify([x.id, x.name, x.description, x.everyone, x.people, x.captures.length, x.changed]) : "";
+    if (!b || k === setShown) return; setShown = k; b.innerHTML = x ? setSections(x) : ""; $("#left-set").hidden = !x;
+    if (x) { wireSetSections(b, x, () => update()); document.title = `${x.name} - ${SITE}`; } else if ($("#left-set").getAttribute("aria-selected") === "true") $("#left-filters").click();
+  }
   function dsBanner() {                         // a dataset shown, not all captures: said plainly over the map, with the way back
     const b = $("#dsbanner"); if (!b) return; const name = f.dataset, d = name && state.datasets.find(x => x.name === name), gone = dsDismissed();
+    const s = !name && f.set && setOf(f.set);
+    if (s) { const n = s.captures.length; b.hidden = gone.includes("set:" + s.id);
+      b.innerHTML = `<span>Showing the dataset <b>${esc(s.name)}</b>: ${found.length === n ? `its ${n} captures` : `${found.length} of its ${n} captures`}, not all captures.</span><button type="button" class="small" data-dssettings title="The tab Dataset of the left side bar: about it, managing it, citing it">Dataset settings</button><button type="button" class="small" data-dsall>Show all captures</button><button type="button" class="dsx" aria-label="Dismiss" title="Hide this note for this dataset (until the tab is closed)">×</button>`;
+      $("[data-dssettings]", b).onclick = () => openSetTab();
+      $(".dsx", b).onclick = () => { try { sessionStorage.setItem("hypso.dsDismissed", JSON.stringify([...gone, "set:" + s.id])); } catch { /* */ } b.hidden = true; };
+      $("[data-dsall]", b).onclick = () => { delete f.set; update(); }; return; }
     b.hidden = !name || gone.includes(name);   /* dismissed (×): not again for this dataset while the tab is open */
     if (!name) return; const n = all.filter(c => c.datasets.some(x => x.dataset === name)).length;
     b.innerHTML = `<span>Showing the dataset <b>${esc(d ? d.title : name)}</b>: ${found.length === n ? `its ${n} captures` : `${found.length} of its ${n} captures`}, not all captures.</span>${fixed ? "" : `<a href="#/datasets/${encodeURIComponent(name)}">Its own page</a>`}<button type="button" class="small" data-dsall>Show all captures</button><button type="button" class="dsx" aria-label="Dismiss" title="Hide this note for this dataset (until the tab is closed)">×</button>`;
@@ -2215,7 +2227,7 @@ async function explorer(f, fixed, start = "map") {
     if (f.pv && !STATS) loadStats().then(() => update());
     found = all.filter(c => matches(c, f)); qChips();
     { const n = $("#pvnote"); if (n) n.textContent = !f.pv ? "" : !STATS ? "Loading the statistics…" : `${all.filter(c => STATS.captures[c.name]).length} of ${all.length} captures have statistics so far; the others do not match.`; }
-    pixels.refresh(); dsBanner(); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
+    pixels.refresh(); dsBanner(); setBox(); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
     address();
     draw();
     const off = f.corrupt && +f.corrupt < 100 ? all.filter(c => !matches(c, f) && matches(c, { ...f, corrupt: "100" })).length : 0, note = $("#corruptnote"); note.innerHTML = off ? `${off} hidden: more than ${esc(f.corrupt)}% corrupted. <button type="button">Show them</button>` : ""; if (off) $("button", note).onclick = () => { $("#corrupt").value = "100"; update(); };
@@ -2257,13 +2269,10 @@ async function explorer(f, fixed, start = "map") {
     const acts = c && $("#detail .actions");             // the buttons two by two: open, find on the map, add to dataset, add to order
     if (acts) { if (c.lon != null) { const fig = $("#detail figure.pics"); (fig || acts).insertAdjacentHTML("afterbegin", `<button type="button" class="locatebtn${fig ? " onpic" : ""}" id="locate" title="Locate: zoom the map to this capture" aria-label="Locate on the map"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>${fig ? "" : " Locate"}</button>`); $("#locate").onclick = () => locate(c); } }
     if (c) { wirePanel($("#detail"), c, () => update(), () => isShow(view) ? detail(null) : choose(null)); wireSetMenu($("#detail"), [c.name]); }
-    { const fig = c && $("#detail figure.pics"), img = fig && $("img", fig); if (img) {      // the picture: Explore's product (its own menu too), click it (or ⤢) to look at it closely
-      const sel = $(".picprod", fig); let k = "l1c";
-      panelPicture = want => { const p = pictureOf(c, want, fixed); if (!p) return; k = p.k; img.src = p.src; img.alt = `${productLabel(k)} of ${c.name}, north up`; sel.value = k; $(".picwhat", fig).textContent = "reprojected, north up"; const m = $(".lackmark", fig); fig.classList.toggle("lacks", !!p.missing); m.hidden = !p.missing; m.textContent = p.missing ? `No ${productName(p.missing)}` : ""; fig.title = pictureNote(k, p.missing); };   /* as the tiles and the explode view: grey, "No ..." */
-      sel.onchange = () => { panelPicture(sel.value); sel.blur(); }; panelPicture(productNow());
-      const look = () => picViewer([{ title: "North up", src: pictureOf(c, k, fixed).src, note: `${productLabel(k)}: reprojected to Web Mercator, north up` }, { title: "As recorded", src: pictureOf(c, k, fixed, false).src, note: `${productLabel(k)}: the swath as the instrument recorded it, in no map projection` }], 0, heading(c));
-      fig.insertAdjacentHTML("afterbegin", `<button type="button" class="enlargebtn onpic" title="Look closely: zoom in, move around" aria-label="Enlarge the picture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>`);
-      $(".enlargebtn", fig).onclick = look; img.onclick = look; img.classList.add("canzoom"); img.title = "Click to look closely"; } }
+    { const sx = acts && f.set && setOf(f.set); if (sx && sx.edit && sx.names.has(c.name)) {       /* a dataset of users shown that one may edit: the capture out of it */
+      acts.insertAdjacentHTML("beforeend", `<button type="button" data-setout title="Take it out of the dataset ${esc(sx.name)}; the capture itself stays">Remove from this dataset</button>`);
+      $("[data-setout]", acts).onclick = async () => { try { await api("sets/items", { id: sx.id, remove: [c.name] }); await loadSets(); choose(null); update(); } catch (e) { fail(e.message); } }; } }
+    { const fig = c && $("#detail figure.pics"); if (fig && $("img", fig)) panelPicture = wirePicture(fig, c, fixed, productNow()); }
     const row = c && $("#detail .actions"); if (row) {                    // the open one in the selection or not: beside Add to basket (the actions two by two)
       const b = document.createElement("button"); b.type = "button"; b.className = "tickbtn"; const put = () => { const on = ticked.has(c.name); b.textContent = on ? "☑ Selected" : "☐ Select"; b.setAttribute("aria-pressed", String(on)); b.title = on ? "Take it out of the selection" : "Add it to the selection (with others: Only selected, Add to basket, To dataset)"; };
       put(); b.onclick = () => { ticked.has(c.name) ? ticked.delete(c.name) : ticked.add(c.name); ticks(); put(); if (view === "table") table.draw(); };
@@ -2390,10 +2399,10 @@ async function explorer(f, fixed, start = "map") {
   for (const d of document.querySelectorAll(".gsettings, .moremenu")) document.addEventListener("click", function out(e) { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target)) d.open = false; });
   $(".moremenu #csv").addEventListener("click", () => { $(".moremenu").open = false; });
   // the left side bar: Filters, or View (the view options, which were over the map); kept in this browser
-  const PANES = { filters: "#filterform", view: "#viewpane", places: "#placespane" };   // the gallery's and the radio's settings: sections of View
+  const PANES = { set: "#setbox", filters: "#filterform", view: "#viewpane", places: "#placespane" };   /* set: the dataset of users shown (its tab only then) */   // the gallery's and the radio's settings: sections of View
   // Fold all, in each tab's head row (Filters: beside Fit and Clear; the others get a head of their own): all of its sections shut
   // when any is open, else all open. Alt- or Shift-click on a section's heading does the same, as that section goes.
-  const FOLD_ICONS = { shut: '<path d="M7 4l5 5 5-5M7 20l5-5 5 5"/>', open: '<path d="M7 9l5-5 5 5M7 15l5 5 5-5"/>' }, TAB_NAMES = { view: "View", places: "Places" };
+  const FOLD_ICONS = { shut: '<path d="M7 4l5 5 5-5M7 20l5-5 5 5"/>', open: '<path d="M7 9l5-5 5 5M7 15l5 5 5-5"/>' }, TAB_NAMES = { set: "Dataset", view: "View", places: "Places" };
   const sections = pane => [...pane.querySelectorAll("details")].filter(d => !d.parentElement.closest("details") && !d.closest(".barmenu, .moremenu") && !d.hidden && !inHidden(d, pane));
   const inHidden = (d, pane) => { for (let e = d.parentElement; e && e !== pane; e = e.parentElement) if (e.hidden) return true; return false; };
   const foldIcon = pane => { const b = $(".foldall", pane); if (!b) return; const l = sections(pane), shut = l.some(d => d.open); b.hidden = l.length < 2; const w = `${shut ? "Fold" : "Unfold"} all sections (or Alt-click a heading)`; b.title = w; b.setAttribute("aria-label", w); b.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${FOLD_ICONS[shut ? "shut" : "open"]}</svg>`; };
@@ -2405,11 +2414,12 @@ async function explorer(f, fixed, start = "map") {
     pane.addEventListener("click", e => { const sum = e.target.closest("summary"), d = sum?.parentElement; if (!sum || !(e.altKey || e.shiftKey) || !sections(pane).includes(d)) return; e.preventDefault(); const open = !d.open; for (const x of sections(pane)) x.open = open; foldIcon(pane); });
     foldIcon(pane);
   }
-  const leftTab = (k, keep = true) => { for (const t in PANES) { $("#left-" + t).setAttribute("aria-selected", t === k); $(PANES[t]).hidden = t !== k; } if (keep) try { localStorage.setItem("hypso.leftTab", JSON.stringify(k)); } catch { /* */ } };
+  const leftTab = (k, keep = true) => { if (k === "set" && !(f.set && setOf(f.set))) k = "filters"; for (const t in PANES) { $("#left-" + t).setAttribute("aria-selected", t === k); $(PANES[t]).hidden = t !== k; } if (keep) try { localStorage.setItem("hypso.leftTab", JSON.stringify(k)); } catch { /* */ } };
   // View: the usual sections, and More for the rarely changed ones (terrain, the look of the captures, HYPSO now, tools)
   const vmore = on => { for (const d of document.querySelectorAll("#viewpane .vmore")) d.hidden = !on; const b = $("#vmore"); b.textContent = on ? "Fewer settings" : "More settings: terrain, HYPSO now, tools"; b.setAttribute("aria-expanded", String(on)); foldIcon($("#viewpane")); };
   $("#vmore").onclick = () => { const on = !read("viewMore", false); try { localStorage.setItem("hypso.viewMore", JSON.stringify(on)); } catch { /* */ } vmore(on); }; vmore(read("viewMore", false));
   for (const t in PANES) $("#left-" + t).onclick = () => leftTab(t); leftTab(read("leftTab", "filters") in PANES ? read("leftTab", "filters") : "filters", false);
+  $("#left-set").hidden = !(f.set && setOf(f.set)); openSetTab = () => { if (narrow()) setDrawer(true); else if ($(".explorer")?.classList.contains("no-filters")) $("#hide-filters")?.click(); leftTab("set", false); $("aside.filters").scrollTop = 0; };   /* the yellow bar's Dataset settings */
 
   // the sections of the side panes fold, and stay as they were left
   for (const d of document.querySelectorAll(".sidepane [data-fold]")) d.open = read("fold." + d.dataset.fold, !d.hasAttribute("data-shut")); wireFolds($("#viewpane")); wireFolds($("#placespane")); $("#filterform").querySelectorAll("details.fsec").forEach(d => { d.open = !!d.dataset.active || read("fold." + d.dataset.fold, true); }); wireFolds($("#filterform"));
@@ -2599,44 +2609,29 @@ function wireSetMenu(el, names) {
 }
 async function setPage(id) {
   const x = setOf(id); if (!x) { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This dataset does not exist or is not shared with you.${state.user ? "" : ' <a href="#/account">Sign in</a>'} <a href="#/datasets">Datasets</a></p></div>`; return; }
-  const caps = x.captures.map(n => state.byName.get(n) || { name: n, unknown: true }), known = caps.filter(c => !c.unknown), q = `set=${x.id}`;
-  page.innerHTML = `<div class="home info wideinfo"><p><a href="#/datasets">Datasets</a></p><h1>${esc(x.name)}</h1><p class="mute">${x.mine ? "Yours" : `By ${esc(x.owner)}`}, ${x.everyone ? "for everyone" : x.mine ? (x.people.length ? `shared with ${x.people.length}` : "private") : `shared with you${x.edit ? ", you may edit" : ""}`}; changed ${esc(ago(x.changed))}</p><p class="pre">${esc(x.description)}</p>
-    <div class="row" style="justify-content:start"><a class="button primary" href="#/captures?${q}">On the map</a><a class="button" href="#/list?${q}">Table</a><a class="button" href="#/gallery?${q}">Gallery</a><button id="toorder">Add to basket</button>${mayMakeSets() ? `<button id="copy">Copy as mine</button>` : ""}${!x.mine && x.everyone && x.name !== "Favourites" && state.user?.role === "admin" ? `<button id="del">Delete</button>` : ""}</div><p class="problem" role="alert"></p>
-    ${x.mine ? `<details class="fold"><summary><h2>Manage</h2></summary><form id="edit"><label for="sname">Name</label><input id="sname" name="name" maxlength="80" required value="${esc(x.name)}" ${x.favourites ? `readonly title="Favourites keeps its name"` : ""}><label for="sdesc">Description</label><textarea id="sdesc" name="description" rows="3" maxlength="2000">${esc(x.description)}</textarea>${state.user.publishes || x.everyone ? `<label class="check"><input type="checkbox" name="everyone" value="1" ${x.everyone ? "checked" : ""}> Visible to everyone</label>` : "<p class='mute small'>Making datasets visible to everyone needs a privilege that an admin can give.</p>"}<p class="problem" role="status"></p><button class="primary">Save</button></form>
-      <h3>Shared with</h3>${x.people.length ? `<ul class="people">${x.people.map(p => `<li><b>${esc(p.name)}</b> <select data-person="${esc(p.name)}" aria-label="Rights of ${esc(p.name)}"><option value="look" ${p.edit ? "" : "selected"}>can look</option><option value="edit" ${p.edit ? "selected" : ""}>can add and remove captures</option></select><button type="button" class="small" data-off="${esc(p.name)}">Remove</button></li>`).join("")}</ul>` : "<p class='mute'>Nobody yet.</p>"}<form id="share" class="row save"><input name="user" placeholder="Account name" maxlength="32" required><select name="edit" aria-label="Rights"><option value="">can look</option><option value="1">can add and remove captures</option></select><button>Share</button><span class="problem" role="alert"></span></form>
-      ${x.favourites ? `<p class="mute small">Favourites cannot be deleted: it holds the captures with a heart. Take the hearts off to empty it.</p>` : `<p><button id="del">Delete this dataset</button></p>`}</details>` : ""}
-    <details class="fold"><summary><h2>Cite</h2></summary>${setCite(x, known)}</details>
-    <div class="row sethead"><h2>${caps.length} capture${caps.length === 1 ? "" : "s"}</h2><span class="row"><details class="cols" id="setcols" hidden><summary>Columns</summary><div>${COLUMNS.map(k => `<label class="check"><input type="checkbox" data-setcol="${k[0]}" ${k[0] === "name" ? "disabled" : ""}> ${esc(k[1])}</label>`).join("")}</div></details><button type="button" id="setcsv">CSV</button><span class="pair" role="group" aria-label="Show as"><button type="button" data-setas="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-setas="table" title="Table" aria-label="Table">☰</button></span>${zoomButton()}</span></div><div id="setbody"></div></div>`;
-  document.title = `${x.name} - ${SITE}`;
-  wireCopy(page);
-  const bad = $(".problem"), act = async (a, d, after) => { try { const r = await api("sets/" + a, d); await loadSets(); (after || (() => setPage(id)))(r); } catch (e) { bad.textContent = e.message; } };
-  $("#toorder").onclick = e => { const n = known.filter(basketable).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in the basket`; };
-  if ($("#copy")) $("#copy").onclick = () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { location.hash = `#/sets/${r.id}`; });
-  if ($("#del")) $("#del").onclick = () => { if (confirm(`Delete the dataset ${x.name}? Captures and their files stay.`)) act("delete", { id: x.id }, () => { location.hash = "#/datasets"; }); };
-  // its captures: tiles, or a table with the columns of the list page
-  let as = read("setAs", "tiles"), sort = { key: "time", down: true }; const cols = new Set(read("columns", null) || COLUMNS.filter(k => k[4]).map(k => k[0])); cols.add("name");
-  const strangers = caps.filter(c => c.unknown), out = c => x.edit ? `<button type="button" class="x" data-out="${esc(c.name)}" aria-label="Remove ${esc(c.name)}" title="Remove from this dataset">×</button>` : "";
-  function body() {
-    const el = $("#setbody"), on = columnsInOrder().filter(k => cols.has(k[0])), list = [...sorted(known, sort.key, sort.down), ...strangers], old = $(".sheet", el), was = old && [old.scrollTop, old.scrollLeft];
-    page.querySelectorAll("[data-setas]").forEach(b => { b.classList.toggle("on", b.dataset.setas === as); b.setAttribute("aria-pressed", String(b.dataset.setas === as)); }); $("#setcols").hidden = as !== "table"; $("#setcsv").hidden = !known.length;
-    if (!caps.length) el.innerHTML = "<p class='mute'>Empty. Add captures from a capture's page, the explorer or the order.</p>";
-    else if (as === "table") el.innerHTML = `<div class="sheet ordersheet setsheet" tabindex="0" aria-label="Captures"><table><thead><tr>${on.map(k => `<th aria-sort="${k[0] === sort.key ? (sort.down ? "descending" : "ascending") : "none"}"><button type="button" data-ssort="${k[0]}">${esc(k[1])}<i>${k[0] === sort.key ? (sort.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}${x.edit ? "<th></th>" : ""}</tr></thead><tbody>${list.map(c => `<tr>${c.unknown ? `<td>${esc(c.name)}</td><td colspan="${on.length - 1}" class="mute">not in the catalog</td>` : on.map(k => { const v = k[2](c), t = blank(v) ? "" : k[3] ? k[3](v) : v; return `<td class="${typeof v === "number" ? "n" : ""}"${t !== "" && typeof v !== "number" ? ` title="${esc(t)}"` : ""}>${k[0] === "name" ? `<a href="#/captures/${encodeURIComponent(c.name)}">${esc(t)}</a>` : esc(t)}</td>`; }).join("")}${x.edit ? `<td>${out(c)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
-    else el.innerHTML = `<div class="thumbs">${list.map(c => `<div class="setitem">${c.unknown ? `<div class="thumb"><div class="pic">not in the catalog</div><span>${esc(c.name)}</span></div>` : tileLink(c)}${out(c)}</div>`).join("")}</div>`;
-    el.querySelectorAll("[data-out]").forEach(b => b.onclick = () => act("items", { id: x.id, remove: [b.dataset.out] }));
-    colResize($(".setsheet table", el), "set");
-    el.querySelectorAll("[data-ssort]").forEach(b => b.onclick = () => { const k = b.dataset.ssort; if (k === sort.key) sort.down = !sort.down; else { const v = known.map(COLUMNS.find(y => y[0] === k)[2]).find(y => !blank(y)); sort = { key: k, down: typeof v === "number" || k === "time" || k === "local" }; } body(); $(`[data-ssort="${k}"]`).focus({ preventScroll: true }); });
-    if (was && $(".sheet", el)) [$(".sheet", el).scrollTop, $(".sheet", el).scrollLeft] = was;
-  }
-  page.querySelectorAll("[data-setas]").forEach(b => b.onclick = () => { as = b.dataset.setas; try { localStorage.setItem("hypso.setAs", JSON.stringify(as)); } catch { /* */ } body(); });
-  page.querySelectorAll("[data-setcol]").forEach(i => { i.checked = cols.has(i.dataset.setcol); i.onchange = () => { i.checked ? cols.add(i.dataset.setcol) : cols.delete(i.dataset.setcol); try { localStorage.setItem("hypso.columns", JSON.stringify([...cols])); } catch { /* */ } body(); }; });
-  $("#setcsv").onclick = () => saveCsv(sorted(known, sort.key, sort.down));
-  body();
-  if (x.mine) {
-    onForm($("#edit"), async f => { await api("sets/change", { id: x.id, name: f.name, description: f.description, everyone: $("#edit [name=everyone]") ? !!f.everyone : x.everyone }); await loadSets(); await setPage(id); $(".fold").open = true; okText($("#edit .problem"), "Saved."); });
-    const again = async () => { await loadSets(); await setPage(id); $(".fold").open = true; };
-    onForm($("#share"), async f => { await api("sets/share", { id: x.id, user: f.user, edit: !!f.edit }); await again(); });
-    page.querySelectorAll("[data-person]").forEach(i => i.onchange = () => act("share", { id: x.id, user: i.dataset.person, edit: i.value === "edit" }, again)); page.querySelectorAll("[data-off]").forEach(b => b.onclick = () => act("share", { id: x.id, user: b.dataset.off, off: true }, again));
-  }
+  location.replace(`#/captures?set=${x.id}`);     /* a dataset of users is shown in Explore: its captures, and the dataset itself at the top of Filters */
+}
+/* the sections of a dataset of users in Explore's Filters, while it is shown: about it, managing it (its owner), citing it */
+function setSections(x) {
+  const known = x.captures.map(n => state.byName.get(n)).filter(Boolean);
+  return `<details class="regions fsec setsec" data-fold="flt-set" open><summary>${esc(x.name)}</summary><p class="mute small">${x.mine ? "Yours" : `By ${esc(x.owner)}`}, ${x.everyone ? "for everyone" : x.mine ? (x.people.length ? `shared with ${x.people.length}` : "private") : `shared with you${x.edit ? ", you may edit" : ""}`}; ${x.captures.length} capture${x.captures.length === 1 ? "" : "s"}, changed ${esc(ago(x.changed))}. One of the <a href="#/datasets">datasets</a>.</p>${x.description ? `<p class="pre small">${esc(x.description)}</p>` : ""}<div class="qbtns">${known.some(basketable) ? `<button type="button" data-setbasket>Add all to basket</button>` : ""}${mayMakeSets() ? `<button type="button" data-setcopy>Copy as mine</button>` : ""}${!x.mine && x.everyone && x.name !== "Favourites" && state.user?.role === "admin" ? `<button type="button" data-setdel>Delete</button>` : ""}</div>${x.captures.length > known.length ? `<p class="mute small">${x.captures.length - known.length} of its captures are not in the catalog.</p>` : ""}<p class="problem" role="alert" data-setproblem></p></details>
+    ${x.mine ? `<details class="regions fsec setsec" data-fold="flt-setmanage"><summary>Manage</summary><form data-setedit><label for="sname">Name</label><input id="sname" name="name" maxlength="80" required value="${esc(x.name)}" ${x.favourites ? `readonly title="Favourites keeps its name"` : ""}><label for="sdesc">Description</label><textarea id="sdesc" name="description" rows="3" maxlength="2000">${esc(x.description)}</textarea>${state.user.publishes || x.everyone ? `<label class="check"><input type="checkbox" name="everyone" value="1" ${x.everyone ? "checked" : ""}> Visible to everyone</label>` : "<p class='mute small'>Making datasets visible to everyone needs a privilege that an admin can give.</p>"}<p class="problem" role="status"></p><button class="primary">Save</button></form>
+      <label>Shared with</label>${x.people.length ? `<ul class="people">${x.people.map(p => `<li><b>${esc(p.name)}</b><select data-person="${esc(p.name)}" aria-label="Rights of ${esc(p.name)}"><option value="look" ${p.edit ? "" : "selected"}>can look</option><option value="edit" ${p.edit ? "selected" : ""}>can add and remove captures</option></select><button type="button" data-off="${esc(p.name)}">Remove</button></li>`).join("")}</ul>` : "<p class='mute small'>Nobody yet.</p>"}<form data-setshare><input name="user" placeholder="Account name" aria-label="Account name" maxlength="32" required><select name="edit" aria-label="Rights"><option value="">can look</option><option value="1">can add and remove captures</option></select><button>Share</button><span class="problem" role="alert"></span></form>
+      ${x.favourites ? `<p class="mute small">Favourites cannot be deleted: it holds the captures with a heart. Take the hearts off to empty it.</p>` : `<button type="button" data-setdel>Delete this dataset</button>`}</details>` : ""}
+    <details class="regions fsec setsec" data-fold="flt-setcite" data-shut><summary>Cite</summary>${setCite(x, known)}</details>`;
+}
+function wireSetSections(box, x, redo) {           // redo(): drawn again, after a change
+  const act = async (a, d, after) => { try { const r = await api("sets/" + a, d); await loadSets(); (after || redo)(r); } catch (e) { $("[data-setproblem]", box).textContent = e.message; } };
+  box.querySelectorAll("details[data-fold]").forEach(d => { d.open = read("fold." + d.dataset.fold, !d.hasAttribute("data-shut")); }); wireFolds(box); wireCopy(box);
+  const on = (s, fn) => { const b = $(s, box); if (b) b.onclick = fn; };
+  on("[data-setbasket]", e => { const n = x.captures.map(k => state.byName.get(k)).filter(c => c && basketable(c)).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in the basket`; });
+  on("[data-setcopy]", () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { location.hash = `#/captures?set=${r.id}`; }));
+  box.querySelectorAll("[data-setdel]").forEach(b => b.onclick = () => { if (confirm(`Delete the dataset ${x.name}? Captures and their files stay.`)) act("delete", { id: x.id }, () => { location.hash = "#/datasets"; }); });
+  if (!x.mine) return;
+  onForm($("[data-setedit]", box), async f => { await api("sets/change", { id: x.id, name: f.name, description: f.description, everyone: $("[data-setedit] [name=everyone]", box) ? !!f.everyone : x.everyone }); await loadSets(); redo(); okText($("[data-setedit] .problem", box), "Saved."); });
+  onForm($("[data-setshare]", box), async f => { await api("sets/share", { id: x.id, user: f.user, edit: !!f.edit }); await loadSets(); redo(); });
+  box.querySelectorAll("[data-person]").forEach(i => i.onchange = () => act("share", { id: x.id, user: i.dataset.person, edit: i.value === "edit" }));
+  box.querySelectorAll("[data-off]").forEach(b => b.onclick = () => act("share", { id: x.id, user: b.dataset.off, off: true }));
 }
 const setCard = x => `<div class="card"><h3><a href="#/sets/${x.id}">${esc(x.name)}</a></h3><p>${esc(x.description.slice(0, 200))}</p><p class="mute">${x.captures.length} captures, ${x.mine ? (x.everyone ? "yours, for everyone" : x.people.length ? `yours, shared with ${x.people.length}` : "yours, private") : `by ${esc(x.owner)}${x.edit ? ", you may edit" : ""}`}</p></div>`;
 function datasetsPage() {
@@ -2653,6 +2648,15 @@ const orderButton = c => basketable(c) ? `<button type="button" class="primary" 
 function panel(c, dataset) {
   const link = `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(c.name)}`;
   return `<div class="panel card"><div class="row nowrap"><b>${heading(c)}</b><button type="button" class="x" data-unselect aria-label="Close this capture" title="Close (Esc)">×</button></div><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<p class="hidnote small" data-hidnote="${esc(c.name)}" ${hideOf(c.name) ? "" : "hidden"}>${hideNote(c)}</p><div class="actions"><a class="button primary" href="${link}">Open capture</a>${orderButton(c)}${datasetMenu([c.name])}<div class="rateline">${favButton(c)}${rateMenu(c, true)}${hideMenu(c)}</div></div><div class="rateslot" hidden></div>${c.hasImages ? `<figure class="pics"><span class="picbox"><img alt="" src=""><span class="lackmark" hidden></span></span><figcaption><select class="picprod" aria-label="What the picture shows" title="What the picture shows (Explore's choice above the map when you open a capture)">${productOptions("l1c", [c]).replace(/ \(\d+\)<\/option>/g, "</option>")}</select><span class="picwhat"></span></figcaption></figure>` : ""}${facts(c)}</div>`;
+}
+function wirePicture(fig, c, fixed, first) {          // the picture of a capture's panel: a product (its own menu too), click it (or ⤢) to look at it closely
+  const img = $("img", fig), sel = $(".picprod", fig); let k = "l1c";
+  const show = want => { const p = pictureOf(c, want, fixed); if (!p) return; k = p.k; img.src = p.src; img.alt = `${productLabel(k)} of ${c.name}, north up`; sel.value = k; $(".picwhat", fig).textContent = "reprojected, north up"; const m = $(".lackmark", fig); fig.classList.toggle("lacks", !!p.missing); m.hidden = !p.missing; m.textContent = p.missing ? `No ${productName(p.missing)}` : ""; fig.title = pictureNote(k, p.missing); };   /* as the tiles and the explode view: grey, "No ..." */
+  sel.onchange = () => { show(sel.value); sel.blur(); }; show(first);
+  const look = () => picViewer([{ title: "North up", src: pictureOf(c, k, fixed).src, note: `${productLabel(k)}: reprojected to Web Mercator, north up` }, { title: "As recorded", src: pictureOf(c, k, fixed, false).src, note: `${productLabel(k)}: the swath as the instrument recorded it, in no map projection` }], 0, heading(c));
+  fig.insertAdjacentHTML("afterbegin", `<button type="button" class="enlargebtn onpic" title="Look closely: zoom in, move around" aria-label="Enlarge the picture"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>`);
+  $(".enlargebtn", fig).onclick = look; img.onclick = look; img.classList.add("canzoom"); img.title = "Click to look closely";
+  return show;
 }
 function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]", el); if (x) x.onclick = unselect; const b = $("[data-order]", el); if (b) b.onclick = () => { toggleBasket([c.name], !basket.items.has(c.name)); b.textContent = basket.items.has(c.name) ? "✓ In basket" : "Add to basket"; b.title = basket.items.has(c.name) ? "In the basket: click to take it out" : c.processed ? "To download it, with others" : "To have it processed, with others"; b.setAttribute("aria-pressed", String(basket.items.has(c.name))); done && done(); }; }
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
@@ -5211,17 +5215,8 @@ async function minePage(el) {
   el.querySelectorAll(".minetools [data-new]").forEach(b => b.onclick = () => drawNew(map, b.dataset.new)); fitAll();
 }
 async function favouritesPage() {               // the captures one keeps a heart on (64)
-  document.title = `Favourites - ${SITE}`; await loadRates();
-  if (favSet()) return location.replace(`#/sets/${favSet().id}`);     // signed in: the dataset itself
-  const list = state.captures.filter(c => rates.favs.has(c.name)).sort((a, b) => b.ms - a.ms), as = read("favAs", "tiles");
-  page.innerHTML = `<div class="home account wideinfo favpage"><div class="row"><h1>Favourites</h1><span class="grow"></span>${list.length ? `<a class="button" href="#/captures?fav=1">Show in Explore</a>${basketable(list[0]) || list.some(basketable) ? `<button type="button" id="favbasket">Add all to basket</button>` : ""}<button type="button" id="favclear">Take all off</button>` : ""}<span class="pair" role="group" aria-label="Show as"><button type="button" data-fas="tiles" title="Tiles" aria-label="Tiles">▦</button><button type="button" data-fas="table" title="Table" aria-label="Table">☰</button></span></div>
-    <p class="mute">${list.length} capture${list.length === 1 ? "" : "s"} with a heart (♥ Favourite on a capture's page or in Explore's details). ${state.user ? "Your first heart makes your private dataset Favourites." : "Kept in this browser only; signed in, they move into your private dataset Favourites."}</p><div id="favs"></div></div>`;
-  const draw = how => { page.querySelectorAll("[data-fas]").forEach(b => { b.classList.toggle("on", b.dataset.fas === how); b.setAttribute("aria-pressed", String(b.dataset.fas === how)); });
-    const el = $("#favs"); if (!list.length) { el.innerHTML = `<p class="mute">None yet.</p>`; return; }
-    if (how === "table") captureTable(el, list); else el.innerHTML = `<div class="thumbs">${list.map(c => `<div class="favtile">${tileWith("l1c")(c)}${favButton(c, false)}</div>`).join("")}</div>`; };
-  draw(as); page.querySelectorAll("[data-fas]").forEach(b => b.onclick = () => { try { localStorage.setItem("hypso.favAs", JSON.stringify(b.dataset.fas)); } catch { /* */ } draw(b.dataset.fas); });
-  if ($("#favbasket")) $("#favbasket").onclick = () => { const n = list.filter(basketable).map(c => c.name); toggleBasket(n, true); $("#favbasket").textContent = `${n.length} in the basket`; };
-  if ($("#favclear")) $("#favclear").onclick = async () => { if (confirm(`Take the heart off all ${list.length} favourites?`)) { await setFavourite(list.map(c => c.name), false).catch(e => fail(e.message)); favouritesPage(); } };
+  await loadRates();
+  location.replace(favSet() ? `#/captures?set=${favSet().id}` : "#/captures?fav=1");     /* in Explore: signed in, the dataset Favourites; else the hearts kept in this browser */
 }
 // the person's pages (the user menu, in this order): Basket and requests (#/basket); Pins and regions; Answer requests (who
 // approves); My account: Usage, Profile, Account settings; Administration (admins)

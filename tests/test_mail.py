@@ -192,7 +192,7 @@ def test_topics_choose_what_comes_by_mail(accounts):
     a.set_permissions("boss", "admin".split())
     boss, ann = a.user(a.login("boss", "a long password")), member(a)
     assert [x["key"] for x in a.profile(ann)["topics"]] == ["mine", "places", "shares"]
-    assert [x["key"] for x in a.profile(boss)["topics"]] == ["mine", "places", "shares", "decide", "accounts", "failures"]
+    assert [x["key"] for x in a.profile(boss)["topics"]] == ["mine", "places", "shares", "decide", "accounts", "failures", "library"]
     for who, address in ((boss, "boss@example.org"), (ann, "ann@example.org")):
         a.set_settings(who, {"email": address, "email_notices": True, "topics": {"accounts": False, "nonsense": True}})
         with a._db() as db:

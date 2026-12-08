@@ -137,7 +137,8 @@ CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, kind TEXT NOT NULL, u
 """
 KINDS = ("processing", "target")
 OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
-           "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720), "account_days": (365, 3650), "library_every": (24, 720)}   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
+           "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720), "account_days": (365, 3650), "library_every": (24, 720),
+           "checksum_gb": (80, 2000), "checksum_hour": (2, 23)}   # the library's checksums: GB verified a night (0: none), the hour it starts   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
 KEY_DAYS, KEYS = 7, 200                                                # a download key of a script: valid for days, at most per person
 ASK_DAYS, ASK_OPEN, ASK_HOUR = 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 EXPIRY_WARN_DAYS = 14                                                  # the warning before an account expires
@@ -164,13 +165,13 @@ TOKEN_MINUTES = {"verify": 48 * 60, "reset": 120, "signin": 30}            # how
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 # what notices are about, for choosing which come by e-mail too (the Inbox has them all): (key, label, who may choose it)
 MESSAGE_KINDS = {"request": "My request", "decide": "To decide", "failure": "Failed request", "account_ask": "Account wish",
-                 "account": "My account", "place": "New captures", "share": "Shared dataset"}     # the Inbox's kinds
+                 "account": "My account", "place": "New captures", "share": "Shared dataset", "library": "Library check"}     # the Inbox's kinds
 
 
 def message_kind(topic: str, link: str) -> str:
     """A message's kind, from its mail topic and its link (also for messages kept from before kinds were stored)."""
-    if topic in ("decide", "failures", "accounts", "places", "shares"):
-        return {"decide": "decide", "failures": "failure", "accounts": "account_ask", "places": "place", "shares": "share"}[topic]
+    if topic in ("decide", "failures", "accounts", "places", "shares", "library"):
+        return {"decide": "decide", "failures": "failure", "accounts": "account_ask", "places": "place", "shares": "share", "library": "library"}[topic]
     if link.startswith("#/admin/users"):
         return "account_ask"
     if link.startswith("#/account/answer"):
@@ -186,7 +187,8 @@ def message_kind(topic: str, link: str) -> str:
 
 TOPICS = (("mine", "My requests and account", "all"), ("places", "New captures at my watched places", "all"),
           ("shares", "Datasets shared with me", "all"), ("decide", "Requests waiting for my decision", "approvers"),
-          ("accounts", "Account requests", "admins"), ("failures", "Processing runs that failed", "admins"))
+          ("accounts", "Account requests", "admins"), ("failures", "Processing runs that failed", "admins"),
+          ("library", "Damaged files in the library (checksums)", "admins"))
 LINKS_IN_MAIL = 100                                           # captures linked in the mail at the end of a request
 STATUSES = ("new", "accepted", "queued", "running", "done", "partial", "failed", "rejected")   # partial: some captures processed, others not
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
@@ -1558,6 +1560,13 @@ class Accounts:
     def unclaim(self, number: int, status: str) -> None:
         with self._db() as db:
             db.execute("UPDATE requests SET status = ? WHERE id = ?", (status, number))
+
+    def tell_admins(self, text: str, link: str, topic: str) -> int:
+        """Tell every admin something (the Inbox, and mail by their settings for this topic); how many were told."""
+        with self._db() as db:
+            admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || coalesce(permissions, '') || ' ' LIKE '% admin %')")]
+            self._tell(db, admins, text, link, topic)
+        return len(admins)
 
     def tell_owner(self, request: int, text: str, link: str = "#/basket?requests") -> None:
         """Tell the person of one request something about it (its analysis pages made)."""

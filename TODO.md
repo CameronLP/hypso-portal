@@ -675,12 +675,16 @@ keeping only a link.
   `folders` lists (the target, then cut at each underscore, longest first) on the satellite's server; checked on the servers
   with airglow_plusZ and congo_basin_west captures. Some HYPSO-1 bodyglow captures have no L1A at all (only the `.bip`):
   those still fail at the fetch, as they must.
-- [ ] 138. **Checksums of the library verified by themselves, a part each night** (the user, 2026-12-08: manual for now,
+- [x] 138. **Checksums of the library verified by themselves, a part each night** (the user, 2026-12-08: manual for now,
   an automatic one later). The job Verify checksums (`portal.build.library_checksums`) reads every recorded product and
   compares its sha256 (about 1.1 TB, hours at about 84 MB/s on the shared disk); it already keeps when each file was last
   verified and takes `--most-gb` (those verified longest ago first). To do: the worker runs it with `--most-gb` every
   night (an admin setting, e.g. 80 GB: the whole library in about two weeks), not while the queue is processing; a mismatch
   tells the admins (inbox and mail), not only the Library section of Administration, System.
+  Done 2026-12-08: the job `checksums_night` (`--most-gb`), started by the worker from the hour set (`checksum_hour`, 2)
+  until 07:00 local time, at most once in 20 hours, not while the queue processes nor beside a full run; `checksum_gb` (80,
+  0: off) on Administration, Rescan. After any run, damaged, missing or unreadable products are told once to the admins
+  (Inbox kind "Library check", mail topic "Damaged files in the library").
 
 ## Public repository
 

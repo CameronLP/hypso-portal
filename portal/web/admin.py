@@ -21,7 +21,8 @@ PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a 
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
           "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed",
           "pages": "Make analysis pages (at most 10)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server",
-          "library": "Measure the library (space, products against their records)", "checksums": "Verify checksums (reads every product of the library)"}
+          "library": "Measure the library (space, products against their records)", "checksums": "Verify checksums (reads every product of the library)",
+          "checksums_night": "Verify checksums, a part (each night by itself)"}
 DESCRIPTIONS = {   # what each rescan does, under its title on Management, Rescan
     "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures and how captures were processed.",
     "index": "Reads the library for captures processed or changed since the last scan and adds them to the catalog. Fast; refresh.sh does it while the queue runs.",
@@ -37,9 +38,11 @@ DESCRIPTIONS = {   # what each rescan does, under its title on Management, Resca
     "places_1": "Asks the HYPSO-1 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
     "places_2": "Asks the HYPSO-2 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
     "checksums": "Reads every product of the library and compares its sha256 with the one recorded when it was made: finds files whose contents changed while their size and time did not (silent corruption). About 1 TB: hours, at the lowest priority, reading the shared disk. Only by hand for now.",
+    "checksums_night": "As Verify checksums, but at most the GB set below, the products verified longest ago (or never) first, so the whole library is read again every few weeks. The worker starts it each night from the hour set below, not while the queue is processing; a product that differs, is missing or cannot be read is told to the admins.",
     "library": "The room the library takes (by kind, year and satellite) and each recorded product against its record (missing, another size, changed): names and sizes only, no file is read. Seconds; once a day by itself.",
 }
 FETCHES = {"places_1": ("HYPSO-1", "fetch_rate_1", "fetch_every_1"), "places_2": ("HYPSO-2", "fetch_rate_2", "fetch_every_2")}   # not in "all": they ask the capture servers
+NIGHT_END = 7                                                     # the nightly checksums start only before 07:00 (local time)
 ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")          # "all": one after another
 
 
@@ -85,6 +88,8 @@ class Jobs:
                 "pages": portal("reports", *catalog, "--limit", "10"),
                 "library": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_usage", "--root", str(self.root), "--reports", str(self.reports)],
                 "checksums": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_checksums", "--root", str(self.root), "--reports", str(self.reports)],
+                "checksums_night": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_checksums", "--root", str(self.root), "--reports", str(self.reports),
+                                    "--most-gb", str(max(1, int(self.setting("checksum_gb"))))],
                 **{k: portal("server_places", "--satellite", sat, "--per-minute", str(max(1, int(self.setting(rate))))) for k, (sat, rate, _) in FETCHES.items()}}
 
     def states(self) -> dict:
@@ -100,7 +105,8 @@ class Jobs:
 
     def busy(self, name: str, states: dict) -> bool:
         running = lambda n: states.get(n, {}).get("state") in ("running", "waiting")  # noqa: E731
-        return running(name) or (name != "all" and name in ALL and running("all"))
+        both = {"checksums", "checksums_night"}                                  # they write the same file: one at a time
+        return running(name) or (name != "all" and name in ALL and running("all")) or (name in both and any(running(n) for n in both))
 
     def start(self, name: str) -> str | None:
         """(the server) A reason why not, or None when the worker has it."""
@@ -157,7 +163,7 @@ class Jobs:
                         self._save()
                     out.write(f"== {step}\n")
                     out.flush()
-                    done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=(24 if step in ("checksums", *FETCHES) else 6) * 3600)
+                    done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=(24 if step in ("checksums", "checksums_night", *FETCHES) else 6) * 3600)
                     if done.returncode:
                         failed.append(step)
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -175,7 +181,7 @@ class Jobs:
         try:
             if name == "pages":
                 return max((p.stat().st_mtime for p in self.reports.glob("*/*/report.json")), default=None)
-            if name in ("reindex", "all", *FETCHES) or file is None:
+            if name in ("reindex", "all", "checksums_night", *FETCHES) or file is None:
                 logs = sorted(self.logs.glob(f"*_{name}.log"))
                 return logs[-1].stat().st_mtime if logs else None
             return (file if isinstance(file, Path) else self.reports / f"{file}.json").stat().st_mtime
@@ -183,10 +189,25 @@ class Jobs:
             return None
 
     def due(self, now: float | None = None) -> list[str]:
-        """(the worker) The fetches whose hours have passed (0 hours: only by hand)."""
+        """(the worker) The fetches whose hours have passed (0 hours: only by hand); at night, a part of the checksums."""
         now = time.time() if now is None else now
         hours = {**{k: int(self.setting(every)) for k, (_, _, every) in FETCHES.items()}, "library": int(self.setting("library_every"))}   # library_every: 24 h unless an admin changes it
-        return [k for k, h in hours.items() if h > 0 and self.jobs.get(k, {}).get("state") != "running" and (self.last(k) or 0) < now - h * 3600]
+        out = [k for k, h in hours.items() if h > 0 and self.jobs.get(k, {}).get("state") != "running" and (self.last(k) or 0) < now - h * 3600]
+        if self.night_checksums(now):
+            out.append("checksums_night")
+        return out
+
+    def night_checksums(self, now: float) -> bool:
+        """A part of the checksums is due: set (GB a night above 0), from the hour set until 07:00 (local time), not run in the
+        last 20 hours, neither checksum job running, and the queue not processing (they would share the disk)."""
+        if int(self.setting("checksum_gb")) <= 0:
+            return False
+        start, hour = int(self.setting("checksum_hour")), time.localtime(now).tm_hour
+        if not (start <= hour < NIGHT_END if start < NIGHT_END else hour >= start or hour < NIGHT_END):
+            return False
+        if self.busy("checksums_night", self.jobs) or (self.last("checksums_night") or 0) > now - 20 * 3600:
+            return False
+        return not queue_state(self.root)["running"]
 
     def view(self) -> list[dict]:
         """(the server) Every job with its last run and its state."""

@@ -76,3 +76,41 @@ def test_accounts_shared_with_the_server(root, tmp_path):
     people = Accounts(tmp_path / "a.sqlite")
     worker = Worker(root / "catalog", root / "reports", tmp_path / "a.sqlite", tree=tmp_path)
     assert worker.people.path == people.path
+
+
+def test_checksums_a_part_each_night(tmp_path, monkeypatch):
+    """TODO 138: from the hour set until 07:00, once in 20 hours, not while the queue processes, never beside the full run."""
+    import portal.web.admin as admin
+    j = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs")
+    hour = lambda h: time.mktime((2026, 12, 9, h, 30, 0, 0, 0, -1))  # noqa: E731   (local time)
+    assert "checksums_night" not in j.due(hour(3))                           # 0 GB at first: off
+    j.setting = lambda k: {"checksum_gb": 80, "checksum_hour": 2}.get(k, 0)
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": False})
+    assert "checksums_night" in j.due(hour(3)) and "checksums_night" not in j.due(hour(1)) and "checksums_night" not in j.due(hour(8))
+    assert j.commands()["checksums_night"][-2:] == ["--most-gb", "80"]
+    j.setting = lambda k: {"checksum_gb": 80, "checksum_hour": 23}.get(k, 0)    # across midnight
+    assert "checksums_night" in j.due(hour(23)) and "checksums_night" in j.due(hour(4)) and "checksums_night" not in j.due(hour(12))
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": True})
+    assert "checksums_night" not in j.due(hour(4))                            # the queue is processing
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": False})
+    j.jobs["checksums"] = {"state": "running"}
+    assert "checksums_night" not in j.due(hour(4)) and j.busy("checksums_night", j.jobs)
+    j.jobs.clear()
+    (tmp_path / "logs").mkdir()
+    assert "checksums_night" in j.due(hour(4))
+    (tmp_path / "logs" / "x_checksums_night.log").write_text("")             # ran now, hours before 04:30 tomorrow
+    assert "checksums_night" not in j.due(hour(4))
+
+
+def test_damaged_files_are_told_to_the_admins_once(root, tmp_path):
+    w = Worker(root / "catalog", root / "reports", tmp_path / "a.sqlite", tree=tmp_path)
+    (root / "portal").mkdir(exist_ok=True)
+    boss = w.people.user(w.people.join(w.people.invite("boss", "admin"), "a long password"))
+    run = {"started": "2026-12-09T02:00:00Z", "done": True, "checked": 40, "differs": ["a/x.nc"], "missing": [], "unreadable": []}
+    (root / "reports" / "library_checksums.json").write_text(json.dumps({"run": run}))
+    assert w.checksum_news() is True
+    m = w.people.inbox(boss)
+    assert len(m) == 1 and m[0]["kind"] == "library" and "1 differ from their record of 40" in m[0]["text"] and m[0]["link"] == "#/admin/system"
+    assert w.checksum_news() is False and len(w.people.inbox(boss)) == 1      # the same run: not again
+    (root / "reports" / "library_checksums.json").write_text(json.dumps({"run": {**run, "started": "2026-12-10T02:00:00Z", "differs": []}}))
+    assert w.checksum_news() is False and len(w.people.inbox(boss)) == 1      # a clean run: nothing to tell

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import os
 import signal
 import sqlite3
@@ -28,7 +29,7 @@ from portal.web.own_places import OwnPlaces
 from portal.web.runs import Runs
 from portal.web.usage import Usage
 
-EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "index": 60, "clean": 3600}   # seconds
+EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "index": 60, "clean": 3600, "checks": 300}   # seconds
 
 
 class Worker:
@@ -147,6 +148,29 @@ class Worker:
         rc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=600).returncode
         print(f"{time.strftime('%F %T')} catalog indexed after processed captures: rc={rc}", flush=True)
 
+    def checksum_news(self) -> bool:
+        """The last checksum run (nightly or by hand), once it is done: files that differ from their record, are missing or
+        cannot be read are told to the admins, once per run (<root>/portal/checksums_told holds the run told last)."""
+        try:
+            run = json.loads((self.reports / "library_checksums.json").read_text()).get("run") or {}
+        except (OSError, ValueError):
+            return False
+        told = self.root / "portal" / "checksums_told"
+        try:
+            last = told.read_text().strip()
+        except OSError:
+            last = ""
+        if not run.get("done") or run.get("started", "") == last:
+            return False
+        bad = {k: run.get(k) or [] for k in ("differs", "missing", "unreadable")}
+        if any(bad.values()):
+            parts = [f"{len(v)} {k if k != 'differs' else 'differ from their record'}" for k, v in bad.items() if v]
+            first = next(v[0] for v in bad.values() if v)
+            self.people.tell_admins(f"Library checksums ({run.get('started', '')}): {', '.join(parts)} of {run.get('checked', 0)} products read, e.g. {first}. "
+                                    "See Administration, Status, Library.", "#/admin/system", "library")
+        told.write_text(run.get("started", "") + "\n")
+        return any(bad.values())
+
     def clean(self) -> None:
         self.people.purge()
         self.people.expiry_notices()                                   # accounts that expire within two weeks: told once
@@ -157,7 +181,7 @@ class Worker:
         now = time.time() if now is None else now
         parts = {"beat": lambda: outbox.beat(self.root, running=[n for n, j in self.jobs.jobs.items() if j.get("state") == "running"]),
                  "outbox": self.take_outbox, "mail": self.send_mail, "follow": self.runs.follow, "pages": self.request_pages, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
-                 "places": self.watch_places, "index": self.index, "clean": self.clean}
+                 "places": self.watch_places, "index": self.index, "clean": self.clean, "checks": self.checksum_news}
         for name, do in parts.items():
             if now - self.last.get(name, 0) < EVERY[name]:
                 continue

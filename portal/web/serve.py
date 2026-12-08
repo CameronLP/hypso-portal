@@ -1067,7 +1067,12 @@ def act_delete_me(h, data, user):
 
 
 def act_inbox(h, data, user, what):
-    (h.accounts.read_messages if what == "read" else h.accounts.delete_messages)(user, data["id"] if isinstance(data.get("id"), int) else None)
+    """Messages read (or unread again: "unread": true) or deleted: one ("id"), several ("ids"), or all (read: all; delete: the read ones)."""
+    which = data["ids"] if isinstance(data.get("ids"), list) else data["id"] if isinstance(data.get("id"), int) else None
+    if what == "read":
+        h.accounts.read_messages(user, which, data.get("unread") is True)
+    else:
+        h.accounts.delete_messages(user, which)
     return h.send_json({"ok": True})
 
 

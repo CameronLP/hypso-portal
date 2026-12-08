@@ -148,7 +148,8 @@ COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT '
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL",
                         "direct": "INTEGER NOT NULL DEFAULT 0",
                         "hidden_own": "INTEGER NOT NULL DEFAULT 0", "hidden_staff": "INTEGER NOT NULL DEFAULT 0"},   # out of My requests / Processing requests          # processed directly by its person (permission process), not approved by another
-           "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"}}
+           "audit": {"kind": "TEXT NOT NULL DEFAULT 'admin'"},
+           "messages": {"kind": "TEXT NOT NULL DEFAULT ''", "sender": "TEXT NOT NULL DEFAULT ''"}}   # the Inbox's columns Kind and From
 EMAIL = re.compile(r"[^@\s<>\"']{1,64}@[^@\s<>\"']{1,190}\.[A-Za-z]{2,24}")
 # E-mail (sent by the worker, portal.common.mail): at most so many a day in all and an hour to one address; kept for days; tries
 MAIL_DAY, MAIL_ADDRESS_HOUR, MAIL_KEEP_DAYS, MAIL_TRIES = 300, 5, 90, 5
@@ -162,6 +163,27 @@ def masked(address: str) -> str:
 TOKEN_MINUTES = {"verify": 48 * 60, "reset": 120, "signin": 30}            # how long a mailed one-time link works
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 # what notices are about, for choosing which come by e-mail too (the Inbox has them all): (key, label, who may choose it)
+MESSAGE_KINDS = {"request": "My request", "decide": "To decide", "failure": "Failed request", "account_ask": "Account wish",
+                 "account": "My account", "place": "New captures", "share": "Shared dataset"}     # the Inbox's kinds
+
+
+def message_kind(topic: str, link: str) -> str:
+    """A message's kind, from its mail topic and its link (also for messages kept from before kinds were stored)."""
+    if topic in ("decide", "failures", "accounts", "places", "shares"):
+        return {"decide": "decide", "failures": "failure", "accounts": "account_ask", "places": "place", "shares": "share"}[topic]
+    if link.startswith("#/admin/users"):
+        return "account_ask"
+    if link.startswith("#/account/answer"):
+        return "decide"
+    if link.startswith("#/account"):
+        return "account"
+    if link.startswith("#/sets/"):
+        return "share"
+    if link.startswith("#/captures"):
+        return "place"
+    return "request"
+
+
 TOPICS = (("mine", "My requests and account", "all"), ("places", "New captures at my watched places", "all"),
           ("shares", "Datasets shared with me", "all"), ("decide", "Requests waiting for my decision", "approvers"),
           ("accounts", "Account requests", "admins"), ("failures", "Processing runs that failed", "admins"))
@@ -662,7 +684,7 @@ class Accounts:
             db.execute("INSERT INTO account_requests (user, name, role, data, created) VALUES (?, ?, ?, ?, ?)",
                        (user and user["id"], name, role, json.dumps({**clean, "reason": reason}, ensure_ascii=False), self.clock()))
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE role = 'admin' AND enabled = 1")]
-            self._tell(db, admins, f"{name} asks for the permissions {role}" if user else f"{clean['full_name']} asks for an account ({role})", "#/admin/users", "accounts")
+            self._tell(db, admins, f"{name} asks for the permissions {role}" if user else f"{clean['full_name']} asks for an account ({role})", "#/admin/users", "accounts", sender=name if user else clean['full_name'])
             if user is not None:
                 self._tell(db, [user["id"]], f"Your wish for the permissions {role} was received", "#/account")
 
@@ -709,7 +731,7 @@ class Accounts:
             db.execute("DELETE FROM account_requests WHERE id = ?", (row["id"],))
             if row["has"]:
                 person = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (row["name"],)).fetchone()
-                self._tell(db, [person["id"]], (f"You have the permissions {role} now" if data.get("approve") else f"Your wish for the permissions {' '.join(row['permissions'])} was denied") + (f". {note}" if note else ""), "#/account")
+                self._tell(db, [person["id"]], (f"You have the permissions {role} now" if data.get("approve") else f"Your wish for the permissions {' '.join(row['permissions'])} was denied") + (f". {note}" if note else ""), "#/account", sender=admin["name"])
         return out
 
     # ---- signing in
@@ -926,7 +948,7 @@ class Accounts:
                 return
             db.execute("INSERT INTO set_people VALUES (?, ?, ?) ON CONFLICT (collection, user) DO UPDATE SET edit = excluded.edit", (found["id"], person["id"], 1 if data.get("edit") else 0))
             if not had:
-                self._tell(db, [person["id"]], f"{user['name']} shares the dataset {found['name']} with you", f"#/sets/{found['id']}", "shares")
+                self._tell(db, [person["id"]], f"{user['name']} shares the dataset {found['name']} with you", f"#/sets/{found['id']}", "shares", sender=user["name"])
 
     def delete_set(self, user: dict, collection) -> None:
         """One's own; admins also those for everyone."""
@@ -1346,11 +1368,13 @@ class Accounts:
         return [{**r, "profile": known.get(r["user"], {})} for r in requests]
 
     # ---- inbox: what happened to somebody's requests, and new requests for who decides on them
-    def _tell(self, db, users, text: str, link: str, topic: str = "mine", mail: bool = True) -> None:
+    def _tell(self, db, users, text: str, link: str, topic: str = "mine", mail: bool = True, sender: str = "", kind: str = "") -> None:
         """A notice in the Inbox, and by e-mail to who has notices on, a confirmed address, and this topic chosen (all at first);
-        mail=False: the Inbox only (the mail went otherwise)."""
+        mail=False: the Inbox only (the mail went otherwise). sender: who did what it tells of (empty: the portal); kind: the Inbox's
+        kind when the topic and link do not say it (MESSAGE_KINDS)."""
+        kind = kind or message_kind(topic, link)
         for user in users:
-            db.execute("INSERT INTO messages (user, time, text, link) VALUES (?, ?, ?, ?)", (user, self.clock(), text[:400], link))
+            db.execute("INSERT INTO messages (user, time, text, link, kind, sender) VALUES (?, ?, ?, ?, ?, ?)", (user, self.clock(), text[:400], link, kind, sender[:64]))
             db.execute("DELETE FROM messages WHERE user = ? AND id NOT IN (SELECT id FROM messages WHERE user = ? ORDER BY id DESC LIMIT 300)", (user, user))
             settings = self._settings(db, user)
             if mail and settings.get("email_notices") and settings.get("email_verified") and settings.get("email") and (settings.get("topics") or {}).get(topic, True):
@@ -1360,16 +1384,26 @@ class Accounts:
 
     def inbox(self, user: dict) -> list[dict]:
         with self._db() as db:
-            return [dict(r) for r in db.execute("SELECT id, time, text, link, read FROM messages WHERE user = ? ORDER BY id DESC", (user["id"],))]
+            return [{**dict(r), "kind": r["kind"] or message_kind("", r["link"])}                     # older ones: their kind from the link
+                    for r in db.execute("SELECT id, time, text, link, read, kind, sender FROM messages WHERE user = ? ORDER BY id DESC", (user["id"],))]
 
-    def read_messages(self, user: dict, message=None) -> None:
+    def read_messages(self, user: dict, message=None, unread: bool = False) -> None:
+        """One message (an id) or several (a list of ids), or all; unread: marked unread again."""
         with self._db() as db:
-            db.execute("UPDATE messages SET read = 1 WHERE user = ? AND (? IS NULL OR id = ?)", (user["id"], message, message))
+            if isinstance(message, list):
+                ids = [m for m in message if isinstance(m, int) and not isinstance(m, bool)][:1000]
+                db.execute(f"UPDATE messages SET read = ? WHERE user = ? AND id IN ({','.join('?' * len(ids))})", (0 if unread else 1, user["id"], *ids))
+            else:
+                db.execute("UPDATE messages SET read = ? WHERE user = ? AND (? IS NULL OR id = ?)", (0 if unread else 1, user["id"], message, message))
 
     def delete_messages(self, user: dict, message=None) -> None:
-        """One message, or all that were read."""
+        """One message (an id) or several (a list of ids), or all that were read."""
         with self._db() as db:
-            db.execute("DELETE FROM messages WHERE user = ? AND (id = ? OR (? IS NULL AND read = 1))", (user["id"], message, message))
+            if isinstance(message, list):
+                ids = [m for m in message if isinstance(m, int) and not isinstance(m, bool)][:1000]
+                db.execute(f"DELETE FROM messages WHERE user = ? AND id IN ({','.join('?' * len(ids))})", (user["id"], *ids))
+            else:
+                db.execute("DELETE FROM messages WHERE user = ? AND (id = ? OR (? IS NULL AND read = 1))", (user["id"], message, message))
 
     @staticmethod
     def _answer_link(kind: str) -> str:
@@ -1395,8 +1429,8 @@ class Accounts:
             approvers = [p["id"] for p in people if kind in p["approves"].split()]
             admins = [p["id"] for p in people if p["role"] == "admin" and p["id"] not in approvers]
             what = f"New request {new} from {user['name']}: {self._what(kind, clean)}" + (f" ({over})" if over else "")
-            self._tell(db, approvers, what, self._answer_link(kind), "decide")
-            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), self._answer_link(kind), "decide")
+            self._tell(db, approvers, what, self._answer_link(kind), "decide", sender=user["name"])
+            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), self._answer_link(kind), "decide", sender=user["name"])
             self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}" + (f" (not processed directly: {over})" if over else ""), "#/basket?requests")
             return new
 
@@ -1476,10 +1510,10 @@ class Accounts:
             row = db.execute("SELECT user FROM requests WHERE id = ?", (number,)).fetchone()
             changed = ", ".join(k for k in clean if clean[k] != request["data"].get(k))
             if row["user"] != user["id"]:
-                self._tell(db, [row["user"]], f"Your request {number} ({self._what(request['kind'], clean)}) was changed by {user['name']}: {changed}", "#/basket?requests")
+                self._tell(db, [row["user"]], f"Your request {number} ({self._what(request['kind'], clean)}) was changed by {user['name']}: {changed}", "#/basket?requests", sender=user["name"])
             else:
                 people = db.execute("SELECT id, approves FROM users WHERE enabled = 1 AND id != ?", (user["id"],)).fetchall()
-                self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", self._answer_link(request['kind']))
+                self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", self._answer_link(request['kind']), sender=user["name"], kind="decide")
         self.note(user["name"], "edit request", f"{number}: {changed}")
 
     def set_priority(self, number: int, priority: str, by: str) -> None:
@@ -1493,7 +1527,7 @@ class Accounts:
             db.execute("UPDATE requests SET data = ? WHERE id = ?", (json.dumps(data), number))
             row = db.execute("SELECT user FROM requests WHERE id = ?", (number,)).fetchone()
             if setter is None or row["user"] != setter["id"]:
-                self._tell(db, [row["user"]], f"Your request {number} ({self._what('processing', data)}): priority {priority}, set by {by}", "#/basket?requests")
+                self._tell(db, [row["user"]], f"Your request {number} ({self._what('processing', data)}): priority {priority}, set by {by}", "#/basket?requests", sender=by)
         self.note(by, "priority", f"{number}: {priority}")
 
     def request(self, number) -> dict:
@@ -1592,7 +1626,7 @@ class Accounts:
         data = json.loads(row["data"])
         text = f"Your request {request} ({self._what(row['kind'], data)}) {self._said(status, note, by)}"
         mailed = status in ("done", "partial", "failed") and data.get("notify") and self._ended_mail(db, row["user"], request, status, note, data, reasons)
-        self._tell(db, [row["user"]], text, "#/queue" if status in ("queued", "running") else "#/basket?requests", mail=not mailed)
+        self._tell(db, [row["user"]], text, "#/queue" if status in ("queued", "running") else "#/basket?requests", mail=not mailed, sender=by)
 
         if status in ("failed", "partial"):                            # the admins too: something to look at
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || permissions || ' ' LIKE '% admin %') AND id != ?", (row["user"],))]

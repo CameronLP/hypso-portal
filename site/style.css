@@ -1114,3 +1114,4 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .libtable td:first-child { white-space:nowrap; } .libtwo { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:0 1.2rem; } .admfold h3 { margin:1rem 0 .3rem; font-size:1rem; }
 .libtable th.n { text-align:right; }
 .caplines li:has(.capwhy) { flex-wrap:wrap; } .caplines .capwhy { flex-basis:100%; margin:.1rem 0 .2rem; font-size:.8rem; } .caplines .capwhy p { margin:.1rem 0; white-space:normal; } .caplines .capwhy code { display:block; margin-top:.1rem; font-size:.72rem; color:var(--mute); white-space:pre-wrap; overflow-wrap:anywhere; }
+.reqsheet th.tick, .reqsheet td.tick { width:2.2rem; text-align:center; padding:.3rem; } .reqsheet tr.unread > td { font-weight:600; } .inboxpage .mticked { justify-content:start; gap:.4rem; margin:.2rem 0 .6rem; } .inboxpage #mpanel > p { overflow-wrap:anywhere; }

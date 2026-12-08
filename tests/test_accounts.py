@@ -525,3 +525,27 @@ def test_banner(accounts):
     with pytest.raises(AccountError):
         accounts.set_banner("x" * 501)
     assert accounts.set_banner("") == "" and accounts.banner() == ""
+
+
+def test_inbox_kinds_senders_and_ticked(accounts):
+    """The Inbox as a sheet (TODO 136): each message's kind and who it is from; several marked read, unread again, deleted."""
+    from portal.web.accounts import message_kind
+    boss = accounts.user(accounts.join(accounts.invite("boss", "admin"), "a long password"))
+    ann = accounts.user(accounts.join(accounts.invite("ann", "view download order request datasets"), "a long password"))
+    accounts.add_request(ann, "processing", {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2"], "methods": ["dps"], "reason": "x"})
+    sid = accounts.add_set(ann, {"name": "mine", "captures": []})
+    accounts.share_set(ann, {"id": sid, "user": "boss"})
+    mine = {m["text"].split(" ")[0]: m for m in accounts.inbox(ann)}
+    assert mine["Your"]["kind"] == "request" and mine["Your"]["sender"] == ""
+    theirs = accounts.inbox(boss)
+    assert {(m["kind"], m["sender"]) for m in theirs} == {("decide", "ann"), ("share", "ann")}
+    assert message_kind("", "#/admin/users") == "account_ask" and message_kind("", "#/captures?mine=3") == "place" and message_kind("", "#/account") == "account"
+    ids = [m["id"] for m in theirs]
+    accounts.read_messages(boss, ids)
+    assert all(m["read"] for m in accounts.inbox(boss))
+    accounts.read_messages(boss, ids[:1], unread=True)
+    assert [m["read"] for m in accounts.inbox(boss) if m["id"] == ids[0]] == [0]
+    accounts.read_messages(boss, [mine["Your"]["id"]])                                   # someone else's: untouched
+    assert not next(m for m in accounts.inbox(ann) if m["id"] == mine["Your"]["id"])["read"]
+    accounts.delete_messages(boss, ids)
+    assert accounts.inbox(boss) == [] and accounts.inbox(ann)

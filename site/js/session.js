@@ -1,6 +1,6 @@
 // HYPSO Data Portal, session.js: signing in, who is signed in, the inbox, asking for an account and permissions.
 import { $, SITE, api, demo, esc, hides, loadHides, loadRates, loadSets, page, rates, read, state, viewOnly } from "./core.js";
-import { PERMISSION_HELP, PERMISSION_NAMES, ago, permsOf } from "./requests.js";
+import { PERMISSION_HELP, PERMISSION_NAMES, ago, permsOf, requestTable } from "./requests.js";
 import { route, userMenu } from "../app.js";
 let lastUnread = -1;
 async function tellBrowser() {               // a notice of the browser, when the person has switched that on (Inbox)
@@ -8,18 +8,38 @@ async function tellBrowser() {               // a notice of the browser, when th
   const m = (await api("inbox").catch(() => [])).find(x => !x.read); if (!m) return;
   const note = new Notification("HYPSO Data Portal", { body: m.text, tag: "hypso-" + m.id }); note.onclick = () => { window.focus(); location.hash = "#/inbox"; note.close(); };
 }
+/* the Inbox as a sheet, like the request lists: Find, kind and read on the left, the messages in the middle (ticks for Mark read and
+   Delete), the one clicked on the right; opening one marks it read */
+const MESSAGE_KINDS = { request: "My request", decide: "To decide", failure: "Failed request", account_ask: "Account wish", account: "My account", place: "New captures", share: "Shared dataset" };
+const MESSAGE_COLUMNS = [["created", "Date", m => m.time], ["mkind", "Kind", m => MESSAGE_KINDS[m.kind] || m.kind], ["what", "Subject", m => m.text], ["from", "From", m => m.sender || "the portal"], ["readc", "Read", m => m.read ? "read" : "unread"]];
+let inboxPick = null;
 export async function inboxPage() {
   if (!state.user) return signIn();
   const at = location.hash, list = await api("inbox"); if (location.hash !== at) return;
   const can = "Notification" in window, on = can && read("notices", false) && Notification.permission === "granted", unread = list.filter(m => !m.read).length;
-  page.innerHTML = `<div class="home info"><h1>Inbox</h1><div class="row"><span class="mute">${unread} unread of ${list.length}</span><span class="row"><button id="allread" ${unread ? "" : "disabled"}>Mark all read</button><button id="clean" ${list.some(m => m.read) ? "" : "disabled"}>Delete read</button>${can ? `<label class="check small"><input type="checkbox" id="notices" ${on ? "checked" : ""}> Notify me in this browser, while the portal is open</label>` : ""}</span></div><p class="problem" role="alert"></p>
-    ${list.length ? `<ul class="mails">${list.map(m => `<li class="${m.read ? "" : "unread"}"><a href="${esc(m.link || "#/inbox")}" data-open="${m.id}"><span>${esc(m.text)}</span><small class="mute">${esc(new Date(m.time * 1000).toISOString().slice(0, 16).replace("T", " "))} UTC, ${esc(ago(m.time))}</small></a>${m.read ? "" : `<button type="button" class="small" data-read="${m.id}">Mark read</button>`}<button type="button" class="x" data-del="${m.id}" aria-label="Delete">×</button></li>`).join("")}</ul>` : "<p class='mute'>Nothing yet. News about your requests, and new requests if you decide on them, come here.</p>"}</div>`;
   document.title = `Inbox - ${SITE}`;
-  const act = async (a, d) => { try { await api("inbox/" + a, d); await whoAmI(); inboxPage(); } catch (e) { $(".problem").textContent = e.message; } };
-  $("#allread").onclick = () => act("read", {}); $("#clean").onclick = () => act("delete", {});
-  page.querySelectorAll("[data-read]").forEach(b => b.onclick = () => act("read", { id: +b.dataset.read })); page.querySelectorAll("[data-del]").forEach(b => b.onclick = () => act("delete", { id: +b.dataset.del }));
-  page.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { api("inbox/read", { id: +b.dataset.open }).then(whoAmI).catch(() => {}); });
-  if (can) $("#notices").onchange = async e => { let ok = e.target.checked; if (ok) ok = (await Notification.requestPermission()) === "granted"; if (e.target.checked && !ok) $(".problem").textContent = "The browser does not allow notices for this site."; e.target.checked = ok; try { localStorage.setItem("hypso.notices", JSON.stringify(ok)); } catch { /* */ } };
+  page.innerHTML = `<div class="procpage qpage bpage inboxpage"><div class="procbar"><h1>Inbox</h1><span class="mute" id="mcount">${unread} unread of ${list.length}</span><span class="grow"></span><button type="button" id="allread" ${unread ? "" : "disabled"}>Mark all read</button><button type="button" id="clean" ${list.some(m => m.read) ? "" : "disabled"}>Delete read</button></div>
+    <div class="procgrid"><aside class="procfilters bside"><h2 class="procfh">Find</h2><div class="mfind"></div><h2 class="procfh">Ticked</h2><div class="row mticked"><button type="button" id="tickread" disabled>Mark read</button><button type="button" id="tickdel" disabled>Delete</button></div>
+      ${can ? `<h2 class="procfh">Notices</h2><label class="check small"><input type="checkbox" id="notices" ${on ? "checked" : ""}> Notify me in this browser, while the portal is open</label>` : ""}<p class="problem" role="alert"></p><p class="mute small">News about your requests and account, and new requests if you decide on them. Read messages are kept for 180 days, at most 300 in all.</p></aside>
+    <section class="proccenter"><div class="msheet"></div></section><aside class="procside"><section class="card qpanel" id="mpanel" aria-live="polite"></section></aside></div></div>`;
+  const panel = $("#mpanel"), act = async (a, d) => { try { await api("inbox/" + a, d); await whoAmI(); inboxPage(); } catch (e) { $(".inboxpage .problem").textContent = e.message; } };
+  let chosenIds = [];
+  const show = m => { inboxPick = m ? m.id : null;
+    if (!m) { panel.innerHTML = `<p class="mute">${list.length ? "Click a message to read it here." : "Nothing yet. News about your requests, and new requests if you decide on them, come here."}</p>`; return; }
+    const day = new Date(m.time * 1000).toISOString().slice(0, 16).replace("T", " ");
+    panel.innerHTML = `<div class="qphead"><h2>${esc(MESSAGE_KINDS[m.kind] || "Message")}</h2><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the message">×</button></div><p class="mute small">${esc(day)} UTC, ${esc(ago(m.time))}; from ${esc(m.sender || "the portal")}</p><p>${esc(m.text)}</p>
+      <div class="row startrow">${m.link ? `<a class="button primary" href="${esc(m.link)}">Open</a>` : ""}<button type="button" data-unread>Mark unread</button><button type="button" data-del>Delete</button></div>`;
+    $("[data-qclose]", panel).onclick = () => { show(null); page.querySelectorAll("tr.reqrow.picked").forEach(t => { t.classList.remove("picked"); t.setAttribute("aria-selected", "false"); }); };
+    $("[data-unread]", panel).onclick = () => act("read", { id: m.id, unread: true }); $("[data-del]", panel).onclick = () => act("delete", { id: m.id });
+    if (!m.read) { m.read = 1; api("inbox/read", { id: m.id }).then(whoAmI).catch(() => {}); const t = page.querySelector(`tr.reqrow[data-r="${m.id}"]`); t?.classList.remove("unread"); $("#mcount").textContent = `${list.filter(x => !x.read).length} unread of ${list.length}`; }
+    if (window.innerWidth < 900) panel.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  requestTable($(".msheet"), list, { title: "Inbox", key: "inbox", columns: MESSAGE_COLUMNS, kinds: false, status: false, csv: "hypso_inbox", side: $(".mfind"), pick: show, picked: inboxPick,
+    filters: [["mkind", "Kind", m => MESSAGE_KINDS[m.kind] || m.kind], ["read", "Read", m => m.read ? "read" : "unread"]], rowClass: m => m.read ? "" : "unread",
+    tick: ids => { chosenIds = ids; $("#tickread").disabled = $("#tickdel").disabled = !ids.length; $("#tickread").textContent = ids.length ? `Mark ${ids.length} read` : "Mark read"; $("#tickdel").textContent = ids.length ? `Delete ${ids.length}` : "Delete"; } });
+  $("#tickread").onclick = () => act("read", { ids: chosenIds }); $("#tickdel").onclick = () => { if (confirm(`Delete ${chosenIds.length} message${chosenIds.length === 1 ? "" : "s"}?`)) act("delete", { ids: chosenIds }); };
+  $("#allread").onclick = () => act("read", {}); $("#clean").onclick = () => { if (confirm("Delete all read messages?")) act("delete", {}); };
+  show(list.find(m => m.id === inboxPick));
+  if (can) $("#notices").onchange = async e => { let ok = e.target.checked; if (ok) ok = (await Notification.requestPermission()) === "granted"; if (e.target.checked && !ok) $(".inboxpage .problem").textContent = "The browser does not allow notices for this site."; e.target.checked = ok; try { localStorage.setItem("hypso.notices", JSON.stringify(ok)); } catch { /* */ } };
 }
 // the page's own files changed on the server since this page was loaded: offer to reload (also checked every 5 minutes)
 let siteLoaded = null;

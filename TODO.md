@@ -654,10 +654,14 @@ keeping only a link.
   contents (the side scrolls instead of the map covering its caption), the map 300 px on phones. Measured over 12 rows of
   each kind at 1920, 1366 and 400 px: the same heights. Also: the marker of the capture before is removed when a capture's
   place is not known.
-- [ ] 136. **Inbox (messages) as a sheet** (the user, 2026-12-07: "more like a spreadsheet"). The messages in a table like
+- [x] 136. **Inbox (messages) as a sheet** (the user, 2026-12-07: "more like a spreadsheet"). The messages in a table like
   the other lists: columns date, kind (request, account, new captures at a place, processing ended, ...), subject, from,
   read; sorting by a click on a column, Find, a filter per kind and read/unread, ticks with Mark read and Delete for the
   ticked, and the message opened on the right (the queue page's layout) instead of in the list.
+  Done 2026-12-08: the request lists' sheet (`requestTable`, now with a column of ticks and per-row classes): Find, Kind and
+  Read on the left with Mark read and Delete for the ticked, the message on the right (Open, Mark unread, Delete; opening
+  marks it read). Messages store their kind and who they are from (`messages.kind`, `sender`); older ones get their kind
+  from their link and are from "the portal".
 - [x] 137. **hypso-workflow fetches captures from the wrong folder when the folder is not the name's target**
   (found 2026-12-07). On the servers 175 captures sit in a target folder that is not their name's target (HYPSO-2:
   airglow_minusZ/plusZ_... in `airglow/` (133), and one each in andaman, congo, hooghly, tanzania; HYPSO-1:

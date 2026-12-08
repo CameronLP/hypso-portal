@@ -311,8 +311,8 @@ footer { flex:none; display:flex; justify-content:space-between; gap:1rem; flex-
 .where-mouse { display:flex; flex-direction:column; align-items:flex-start; gap:.15rem; pointer-events:none; } .where-mouse .maplibregl-ctrl-scale { margin:0; background:transparent; border-color:var(--ink); color:var(--ink); font-size:.7rem; line-height:1.3; padding:0 .3rem; } .where-mouse .maplibregl-ctrl-scale[hidden], .where-mouse .xy[hidden] { display:none; }
 .slabels { transition:opacity .45s; } .slabels.away { opacity:0; transition:opacity .2s; pointer-events:none; }
 .thumb .pic { position:relative; } .thumb .locate { position:absolute; right:.3rem; top:.3rem; display:grid; place-items:center; width:1.7rem; height:1.7rem; border-radius:50%; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:0 1px 4px #0005; opacity:.85; } .thumb .locate:hover { opacity:1; color:var(--accent); } /* list layout: the button sits at the row's right end, not on the small picture */ .lines .thumb { position:relative; padding-right:2.2rem; } .lines .thumb .pic { position:static; } .lines .thumb .locate { top:50%; right:.3rem; transform:translateY(-50%); width:1.5rem; height:1.5rem; box-shadow:none; } .locatebtn { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; }
-.browsepage .bbar { gap:.6rem; align-items:center; margin:.6rem 0; } .browsepage #bfind { max-width:16rem; } .crumbs { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; flex:1; font-size:1rem; } .crumbs span { color:var(--mute); }
-table.browse td:first-child { white-space:nowrap; } .ficon, table.browse .ficon { width:1.05rem; height:1.05rem; vertical-align:-.2rem; margin-right:.4rem; fill:none; stroke:var(--accent); stroke-width:1.7; stroke-linejoin:round; }
+.filespage .bbar { gap:.6rem; align-items:center; margin:.6rem 0; } .filespage #bfind { max-width:16rem; } .crumbs { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; flex:1; font-size:1rem; } .crumbs span { color:var(--mute); }
+table.folders td:first-child { white-space:nowrap; } .ficon, table.folders .ficon { width:1.05rem; height:1.05rem; vertical-align:-.2rem; margin-right:.4rem; fill:none; stroke:var(--accent); stroke-width:1.7; stroke-linejoin:round; }
 .bcap { display:flex; gap:1rem; align-items:flex-start; margin-bottom:1rem; flex-wrap:wrap; } .bcap .thumb { width:150px; flex:none; } .bcap h2 { margin:0 0 .2rem; }
 .prevcard { margin-top:1rem; } .pvbox { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:.8rem; } .pvpic { min-height:220px; display:grid; place-items:center; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow:hidden; } .pvpic img { max-width:100%; max-height:340px; object-fit:contain; } .pvmap .lmap { min-height:340px; }
 @media (max-width:700px) { .pvbox { grid-template-columns:1fr; } } .pickmap .widen, .pvmap .widen { display:none; } .pickmap .lmap { min-height:380px; }
@@ -766,16 +766,16 @@ footer nav { flex-wrap:wrap; row-gap:.2rem; } footer nav a { white-space:nowrap;
 .filters .modes > :not([role=tab]) { flex:none; }
 /* Files on a phone: the folder bar stacked, each row a card (the name on its own line, the rest as small labelled values under it) */
 @media (max-width:700px) {
-  .browsepage .bbar { flex-direction:column; align-items:stretch; } .browsepage #bfind { max-width:none; width:100%; box-sizing:border-box; }
-  .browsepage .crumbs { font-size:.95rem; row-gap:.15rem; }
-  .browsepage .scroll { overflow:visible; }
-  table.browse, table.browse tbody { display:block; width:100%; } table.browse thead { display:none; }
-  table.browse tr { display:flex; flex-wrap:wrap; gap:.15rem 1rem; padding:.6rem .2rem; border-bottom:1px solid var(--line); }
-  table.browse td { display:block; padding:0; border:0; text-align:left; font-size:.85rem; color:var(--mute); }
-  table.browse td:first-child { flex:1 0 100%; white-space:normal; overflow-wrap:anywhere; font-size:1rem; color:var(--ink); margin-bottom:.15rem; }
-  table.browse td:not(:first-child)[data-l]::before { content:attr(data-l) " "; font-size:.76rem; text-transform:uppercase; letter-spacing:.04em; opacity:.75; margin-right:.25rem; }
-  table.browse td:empty { display:none; }
-  table.browse td:first-child { display:flex; align-items:flex-start; } table.browse td:first-child .ficon { flex:none; margin-top:.2rem; } table.browse td:first-child > :not(.ficon) { min-width:0; overflow-wrap:anywhere; }
+  .filespage .bbar { flex-direction:column; align-items:stretch; } .filespage #bfind { max-width:none; width:100%; box-sizing:border-box; }
+  .filespage .crumbs { font-size:.95rem; row-gap:.15rem; }
+  .filespage .scroll { overflow:visible; }
+  table.folders, table.folders tbody { display:block; width:100%; } table.folders thead { display:none; }
+  table.folders tr { display:flex; flex-wrap:wrap; gap:.15rem 1rem; padding:.6rem .2rem; border-bottom:1px solid var(--line); }
+  table.folders td { display:block; padding:0; border:0; text-align:left; font-size:.85rem; color:var(--mute); }
+  table.folders td:first-child { flex:1 0 100%; white-space:normal; overflow-wrap:anywhere; font-size:1rem; color:var(--ink); margin-bottom:.15rem; }
+  table.folders td:not(:first-child)[data-l]::before { content:attr(data-l) " "; font-size:.76rem; text-transform:uppercase; letter-spacing:.04em; opacity:.75; margin-right:.25rem; }
+  table.folders td:empty { display:none; }
+  table.folders td:first-child { display:flex; align-items:flex-start; } table.folders td:first-child .ficon { flex:none; margin-top:.2rem; } table.folders td:first-child > :not(.ficon) { min-width:0; overflow-wrap:anywhere; }
 }
 /* Shift and a drag on the map: the box whose captures are ticked */
 .tickbox { position:absolute; z-index:5; pointer-events:none; border:1.5px dashed #38bdf8; background:#38bdf822; border-radius:2px; }

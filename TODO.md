@@ -734,3 +734,22 @@ with downloads by script switched off, the links of single files still work with
   stage: its own settings (the Camera tab becomes Satellite, the gallery-only rows hidden), its own player (− ◀◀ ❚❚ ▶▶ +), starting on
   "When they were taken". The gallery lost its Satellite look (a saved one falls back to North up). The radio moved from the gallery's
   settings to a Radio tab of the left side bar, shown only in the gallery and the satellite view.
+- [ ] 139. **Satellite view reconstructed from historical TLEs and the ADCS** (the user, 2026-12-08). "When they were taken"
+  today flies each capture on an orbit fitted through it (sun-synchronous at HYPSO's height) with a guessed slew (113). To do:
+  the real orbit at each capture's time from historical TLEs (Space-Track's archive; CelesTrak keeps only the current ones;
+  stored with the portal's data, not fetched live), and the real pointing during the capture from the capture's own ADCS
+  telemetry (`metadata/adcs` in the L1A: position and quaternions; hypso-package's `interpolate_at_frame_nc` gives the pose
+  per frame). Made by a `portal.build` step into a small file per capture (times, positions, attitude, subsampled), not by
+  loading L1As in the browser. Takes in the open parts of 112 (past orbits), 114 (the swath and length from the capture's own
+  geometry) and 115 (real attitude). Seen 2026-12-08: ADCS sampling varies (0.25 s during some captures, 30 s in others),
+  and some captures' telemetry points off the Earth (no direct georeferencing): fall back to the fitted orbit and slew.
+- [ ] 140. **Containers and a setup script** (the user, 2026-12-08). Production in containers and a new machine set up by one
+  script, so the portal and the processing can move to an IT server or VM (flatsat is a lab machine: hypso_prod PLAN.md item
+  15, on hold). The plan is hypso_prod PLAN.md item 13 (Podman, rootless; a `hypso-processing` image with the package,
+  hypso-workflow, hypso-calval, the analysis and the AC tools' conda environments; one container per job, a memory limit
+  instead of `min_free_gb`) and the portal's split kept ready for it (re-architecture, item 14). `setup.sh` /
+  `prod_setup.py` already install and check a tree (clone at the pins, .venv, AC/ac_tools.yaml, data folders, lock). To do:
+  Containerfiles for processing and for the portal (server, worker; Caddy beside them), and the setup script extended to a
+  whole machine: the images, the data root, the portal's settings (mail, Caddyfile), and the services that are started by
+  hand today (portal.serve, portal.worker, Caddy, queue.sh, refresh.sh, the cron lines) as systemd user units, with a check
+  that reports what runs.

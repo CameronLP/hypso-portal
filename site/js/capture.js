@@ -14,11 +14,16 @@ import { notFound, okText, route } from "../app.js";
 
 // ---------------------------------------------------------------- one capture
 const productStem = c => (c.files.find(p => p.level === "L1C")?.file || "").split("/").pop().replace(/\.L1C.*$/, "");
+/* how far a capture got here: c.level is the highest level of its products (catalog), processed = an L1C or more */
+const LEVEL_TEXT = { L1A: "not processed: only the L1A is here (its outline is from the L1A)", L1B: "not finished: up to L1B (radiance), no L1C",
+  L1C: "processed: up to L1C (reflectance)", L2A: "processed: up to L2A (atmospherically corrected)", L2B: "processed: up to L2B (water products)" };
+export const levelText = c => LEVEL_TEXT[c.level] || (c.processed ? "processed" : "not processed");
 function facts(c) {
   const pct = v => v == null ? "unknown" : (100 * v).toFixed(0) + "%";
   return `<table><tr><th>Granule name</th><td>${esc(c.name)}</td></tr>${productStem(c) ? `<tr><th>Product name</th><td>${esc(productStem(c))}</td></tr>` : ""}<tr><th>UTC time</th><td>${esc(stamp(c))}</td></tr>${localTime(c) ? `<tr><th>Local time</th><td>${esc(localTime(c))}</td></tr>` : ""}<tr><th>Satellite</th><td>${esc(c.satellite || "unknown")}</td></tr><tr><th>Target</th><td>${esc(c.target)}</td></tr>
-    ${c.processed ? `<tr><th>Centre</th><td>${c.lat}, ${c.lon}</td></tr><tr><th>Georeferencing</th><td>${esc(c.georeferencing)}${c.georeferencing === "direct" ? " (can be km off)" : ""}</td></tr>
-    <tr><th>Sun, sensor zenith</th><td>${c.solar_zenith?.toFixed(0)}°, ${c.sensor_zenith?.toFixed(0)}°</td></tr><tr><th>Cloud, land, saturated</th><td>${pct(c.cloud)}, ${pct(c.land)}, ${pct(c.saturated)}</td></tr>${c.corrupted ? `<tr><th>Corrupted lines</th><td>${pct(c.corrupted)} of the capture (masked)</td></tr>` : ""}` : `<tr><th>Processing</th><td>not processed</td></tr>`}
+    ${c.lat != null && c.georeferencing ? `<tr><th>Centre</th><td>${c.lat}, ${c.lon}</td></tr><tr><th>Georeferencing</th><td>${esc(c.georeferencing)}${c.georeferencing === "direct" ? " (can be km off)" : ""}${c.processed ? "" : " <span class=\"mute\">(from the L1A)</span>"}</td></tr>
+    <tr><th>Sun, sensor zenith</th><td>${c.solar_zenith?.toFixed(0)}°, ${c.sensor_zenith?.toFixed(0)}°</td></tr>` : ""}${c.processed ? `<tr><th>Cloud, land, saturated</th><td>${pct(c.cloud)}, ${pct(c.land)}, ${pct(c.saturated)}</td></tr>${c.corrupted ? `<tr><th>Corrupted lines</th><td>${pct(c.corrupted)} of the capture (masked)</td></tr>` : ""}` : ""}
+    <tr><th>Processing</th><td>${esc(levelText(c))}</td></tr>
     ${c.sites.length ? `<tr><th>Matchup sites</th><td>${c.sites.map(s => `${esc(s.network)}: ${esc(s.name.replace(/_/g, " "))} (${s.lat.toFixed(3)}, ${s.lon.toFixed(3)})`).join("<br>")}</td></tr>` : ""}${[["calibration", "Calibration"], ["package", "hypso-package"], ["processed", "Processed on"]].map(([k, t]) => provOf(c, k).length ? `<tr><th>${t}</th><td>${esc(provOf(c, k).join(", "))}</td></tr>` : "").join("")}${(sets => sets.length ? `<tr><th>Datasets</th><td>${sets.map(d => `<a href="#/datasets/${encodeURIComponent(d.dataset)}">${esc(d.dataset)}</a>${d.matchups ? ` <span class="tag">${d.matchups} matchup${d.matchups > 1 ? "s" : ""}</span>` : ""}`).join(", ")}</td></tr>` : "")(c.datasets.filter(d => state.datasets.some(x => x.name === d.dataset)))}</table>`;   /* none: only in the library */
 }
 function fileTable(c, dataset) {

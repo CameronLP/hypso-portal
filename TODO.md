@@ -652,7 +652,12 @@ keeping only a link.
     when the L1C failed. Catalog schema 3: `captures.level` and `geometry_from` (also in captures.json). A failed
     request's captures keep their products (only an AC step's work/ is removed, and only after success).
     `hypso-workflow-catalog index --missing-records` makes the missing records (368 library captures with an L1A
-    and no record, about 20 s each). Next: step 2, the portal's "processed" checks use the level.
+    and no record, about 20 s each).
+  - Step 2 done 2026-12-08: the catalog's `processed` is now `level` L1C or more (hypso-workflow f0a1144), the same
+    meaning as before, so the basket, "Only captures not processed", the request progress and the counts keep working
+    and a capture that stopped at L1A or L1B can be requested again; an L1A-only capture now has its outline on the map.
+    A capture's About shows the centre, georeferencing ("from the L1A") and angles whenever there is a record, and a
+    Processing line with the level; Capture processing's "Here" column says "L1A here" / "L1B here". Next: step 3.
 - [x] 135. **Capture processing: the preview picture and the map at fixed heights** (the user, 2026-12-07). Pointing at
   rows changes the picture's size (a wide swath, a tall one, "No picture on the server", loading) and the map card below
   moves with it. The picture box gets a fixed height (the picture fitted inside, `object-fit: contain`, the note under it

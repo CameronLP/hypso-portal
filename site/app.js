@@ -137,7 +137,7 @@ document.addEventListener("click", e => {
 document.addEventListener("toggle", e => { const d = e.target; if (!d.matches?.("details.ratemenu")) return; if (d.open) fillRate(d); else if (d.classList.contains("inline")) { const slot = d.closest(".panel")?.querySelector(".rateslot"); if (slot) { slot.hidden = true; slot.innerHTML = ""; } } }, true);
 
 // ---------------------------------------------------------------- captures hidden as bad quality (portal/web/hides.py)
-// By an admin for everyone, or by a signed-in person for themselves. Left out of the explorer and Browse by default;
+// By an admin for everyone, or by a signed-in person for themselves. Left out of the explorer and Files by default;
 // "Hidden as bad quality" in the Quality filters shows them, marked with the reason, or only them.
 const hides = { site: new Map(), mine: new Map(), ready: null, who: undefined };
 const hideOf = name => { const s = hides.site.get(name), m = hides.mine.get(name); return s ? { ...s, everyone: true, mine: m || null } : m ? { ...m, everyone: false } : null; };
@@ -190,7 +190,7 @@ function fillHide(d) {
 function hideForm(d, box) {
   const name = d.dataset.hidefor, s = hides.site.get(name), m = hides.mine.get(name), admin = state.user?.role === "admin", siteWhy = s ? esc(hideWhy({ ...s, everyone: true })) : "";
   if (!state.user) { box.innerHTML = `<p class="small">${siteWhy ? siteWhy + "<br>" : ""}<a href="#/account">Sign in</a> to hide captures of bad quality from your own views.</p>`; return; }
-  box.innerHTML = `<form class="hideform"><p class="mute small">Left out of the map, lists, table, gallery and Browse. "Hidden as bad quality" in the Quality filters shows them again.</p>
+  box.innerHTML = `<form class="hideform"><p class="mute small">Left out of the map, lists, table, gallery and Files. "Hidden as bad quality" in the Quality filters shows them again.</p>
     ${s && !admin ? `<p class="small">${siteWhy}. An admin can show it again.</p>` : ""}
     <fieldset class="hidepart"><legend>Only for you</legend><input name="mine" maxlength="200" placeholder="Why (a note for you): striping, all cloud ..." value="${esc(m?.reason || "")}" aria-label="Why, for you"><div class="hidebtns">${m ? `<button type="button" data-hide="mine-on">Save</button><button type="button" data-hide="mine-off">Show again for me</button>` : `<button type="button" data-hide="mine-on">Hide for me</button>`}</div></fieldset>
     ${admin ? `<fieldset class="hidepart"><legend>For everyone <span class="mute small">(admins; any admin can change it)</span></legend>${s ? `<p class="mute small">Hidden ${esc(hideWho(s))}.</p>` : ""}<input name="all" maxlength="200" placeholder="Why, shown to everyone: striping, all cloud ..." value="${esc(s?.reason || "")}" aria-label="Why, for everyone"><div class="hidebtns">${s ? `<button type="button" data-hide="all-on">Save the reason</button><button type="button" data-hide="all-off">Show again for everyone</button>` : `<button type="button" class="danger" data-hide="all-on">Hide for everyone</button>`}</div></fieldset>` : ""}
@@ -2878,7 +2878,7 @@ function downloads(el, c, dataset, files, made, from) {
     ${made?.downloads?.length ? group("Footprint", made.downloads.map(d => plain(d.split(".").pop() === "wkt" ? "WKT" : "GeoJSON", from + encodeURIComponent(d), "outline of the capture"))) : footprintLines(c)}
     ${group("Analysis outputs", [...(made && made.sections.some(s => s.masks) ? [plain("Mask summary", src("masks/mask_summary.csv"), "CSV: pixels of each mask")] : []), ...csvs.map(f => plain(f.title, src(f.csv), "CSV"))])}`;
   el.querySelectorAll("summary a").forEach(a => a.onclick = e => e.stopPropagation()); wireFootprints(el, c);
-  { const want = new URLSearchParams(location.hash.split("?")[1] || "").get("file"), d = want && [...el.querySelectorAll("details[data-file]")].find(x => x.dataset.file === want);   // from Browse: that file, open
+  { const want = new URLSearchParams(location.hash.split("?")[1] || "").get("file"), d = want && [...el.querySelectorAll("details[data-file]")].find(x => x.dataset.file === want);   // from Files: that file, open
     if (d) { d.open = true; d.classList.add("wanted"); requestAnimationFrame(() => d.scrollIntoView({ block: "center" })); } }
   if ($("#whole", el)) $("#whole", el).onclick = async () => { const key = state.user ? (await api("orders/key", { items: [c.name] })).key : ""; const root = new URL(".", location.href.split("#")[0]).href; const id = orderId(files.map(p => p.sha256 || p.file)); saveText(`hypso_order_${id}_${c.name}.sh`, useKey(key, `#!/bin/sh\n# HYPSO Data Portal, order ${id}\nset -e\n` + files.map(p => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${root}${url(c, p.file, dataset)}'`).join("\n") + "\n")); };
 }
@@ -5041,13 +5041,13 @@ async function adminOverview(el, d, at) {
   el.querySelectorAll("[data-ov]").forEach(x => x.ontoggle = () => { folds[x.dataset.ov] = x.open; try { localStorage.setItem("hypso.ovOpen", JSON.stringify(folds)); } catch { /* */ } });
   onForm($("#defsetup"), async f => { if (f.name !== d.default_setup && !confirm(`Make ${f.name} the default processing setup?\n\nAccounts without the permission choose_setup process with it from now on.`)) return; const r = await api("admin/default_setup", { name: f.name }); d.default_setup = r.default_setup; if (setupInfo) setupInfo.default_setup = r.default_setup; okText($("#defsetup .problem"), "Saved."); });
 }
-// ---------------------------------------------------------------- browse: the captures as folders, dataset / target / year / month / capture / files
-const BROWSE_ALL = "_all", browseName = k => k === BROWSE_ALL ? "All processed captures" : k;   // Browse: every processed capture, whichever datasets hold it, beside the datasets
+// ---------------------------------------------------------------- Files (#/files, once Browse): the captures as folders, dataset / target / year / month / capture / files
+const BROWSE_ALL = "_all", browseName = k => k === BROWSE_ALL ? "All processed captures" : k;   // Files: every processed capture, whichever datasets hold it, beside the datasets
 const BROWSE_LEVELS = [["Dataset", (c, ds) => ds], ["Target", c => c.target || "unknown"], ["Year", c => (c.time || "").slice(0, 4) || "unknown"], ["Month", c => (c.time || "").slice(0, 7) || "unknown"]];
 const FOLDER_ICON = '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>';
 function browsePage(path, word = "") {
   const showHid = read("browsehidden", false), nHid = state.captures.filter(c => hideOf(c.name)).length;
-  const ds = path[0], held = d => state.captures.filter(c => (d === BROWSE_ALL ? c.processed : c.datasets.some(x => x.dataset === d)) && (showHid || !hideOf(c.name))), crumbs = ["Browse", ...path.map((x, i) => i ? x : browseName(x))], link = n => "#/browse" + path.slice(0, n).map(x => "/" + encodeURIComponent(x)).join("");
+  const ds = path[0], held = d => state.captures.filter(c => (d === BROWSE_ALL ? c.processed : c.datasets.some(x => x.dataset === d)) && (showHid || !hideOf(c.name))), crumbs = ["Files", ...path.map((x, i) => i ? x : browseName(x))], link = n => "#/files" + path.slice(0, n).map(x => "/" + encodeURIComponent(x)).join("");
   let caps = ds ? held(ds) : []; for (let i = 1; i < Math.min(path.length, 4); i++) caps = caps.filter(c => BROWSE_LEVELS[i][1](c, ds) === path[i]);
   const one = path.length === 5 ? caps.find(c => c.name === path[4]) : null, capHref = c => ds === BROWSE_ALL ? `#/captures/${encodeURIComponent(c.name)}` : `#/datasets/${encodeURIComponent(ds)}/captures/${encodeURIComponent(c.name)}`;
   const head = `<nav class="crumbs" aria-label="Where">${crumbs.map((x, i) => i < crumbs.length - 1 ? `<a href="${link(i)}">${esc(x)}</a>` : `<b>${esc(x)}</b>`).join('<span aria-hidden="true">/</span>')}</nav>`;
@@ -5069,13 +5069,13 @@ function browsePage(path, word = "") {
     const rows = [...groups].filter(([k, l]) => match(browseName(k) + " " + (level === 1 && l[0] ? place(l[0]) : ""))).sort((a, b) => level >= 2 ? b[0].localeCompare(a[0]) : (b[0] === BROWSE_ALL) - (a[0] === BROWSE_ALL) || a[0].localeCompare(b[0]));   /* All processed captures first */
     body = `<div class="scroll"><table class="browse"><thead><tr><th>${BROWSE_LEVELS[level][0]}</th>${level === 1 ? "<th>Place</th>" : ""}<th class="n">Captures</th><th class="n">Processed</th><th>From</th><th>To</th></tr></thead><tbody>${rows.map(([k, l]) => `<tr><td>${FOLDER_ICON}<a href="${link(level)}/${encodeURIComponent(k)}">${esc(level === 3 ? `${MONTHS[+k.slice(5) - 1] || ""} ${k.slice(0, 4)}` : level ? k : browseName(k))}</a></td>${level === 1 ? `<td class="mute">${l[0] ? esc(place(l[0])) : ""}</td>` : ""}<td class="n">${l.length}</td><td class="n">${l.filter(c => c.processed).length}</td><td>${oldest(l)}</td><td>${newest(l)}</td></tr>`).join("") || `<tr><td colspan="6" class="mute">Nothing here.</td></tr>`}</tbody></table></div>`;
   }
-  page.innerHTML = `<div class="home info wideinfo browsepage"><h1>Browse</h1><p class="mute">The captures as folders: dataset, target, year, month, capture, files.</p><div class="row bbar">${head}${one ? "" : filter}</div>${nHid ? `<p class="mute small">${nHid} capture${nHid === 1 ? "" : "s"} hidden as bad quality ${showHid ? "shown (⊘)" : "left out"}. <button type="button" id="bhid" class="small">${showHid ? "Leave them out" : "Show them"}</button></p>` : ""}${top}${body}${sheet ? `<div class="bsheet"></div>` : ""}</div>`;
+  page.innerHTML = `<div class="home info wideinfo browsepage"><h1>Files</h1><p class="mute">The captures as folders: dataset, target, year, month, capture, files.</p><div class="row bbar">${head}${one ? "" : filter}</div>${nHid ? `<p class="mute small">${nHid} capture${nHid === 1 ? "" : "s"} hidden as bad quality ${showHid ? "shown (⊘)" : "left out"}. <button type="button" id="bhid" class="small">${showHid ? "Leave them out" : "Show them"}</button></p>` : ""}${top}${body}${sheet ? `<div class="bsheet"></div>` : ""}</div>`;
   if (sheet) { const [h, rows] = sheet, keep = h.map((_, k) => !k || rows.some(r => !blank(r[k])));   /* columns empty in every row left out (Release, Made before portal.provenance) */
     sheet[0] = h.filter((_, k) => keep[k]); sheet[1] = rows.map(r => [...r.slice(0, h.length).filter((_, k) => keep[k]), ...r.slice(h.length)]);
     dataSheet($(".bsheet", page), ...sheet); }
   if ($("#bhid")) $("#bhid").onclick = () => { try { localStorage.setItem("hypso.browsehidden", JSON.stringify(!showHid)); } catch { /* private window */ } browsePage(path, word); };
   for (const t of page.querySelectorAll("table.browse")) { const hs = [...(t.tHead?.rows[0]?.cells || [])].map(h => h.textContent.trim()); for (const r of t.tBodies[0]?.rows || []) [...r.cells].forEach((c, i) => { if (hs[i]) c.dataset.l = hs[i]; }); }   // the labels of a row as a card on a phone
-  document.title = `${crumbs.at(-1)} - Browse - ${SITE}`;
+  document.title = `${crumbs.at(-1)} - Files - ${SITE}`;
   if ($("#bfind")) $("#bfind").oninput = e => { const at = e.target.selectionStart; browsePage(path, e.target.value); const i = $("#bfind"); i.focus(); i.setSelectionRange(at, at); };
 }
 // when a file of a capture was made (from portal.provenance, which reads capture.json)
@@ -5615,7 +5615,8 @@ function route() {
   else if (p[0] === "reset" && p[1]) resetPage(p[1]);
   else if ((p[0] === "verify" || p[0] === "signin") && p[1]) linkPage(p[0], p[1]);
   else if (!p.length) home();
-  else if (p[0] === "browse") browsePage(p.slice(1), f.q || "");
+  else if (p[0] === "files") browsePage(p.slice(1), f.q || "");
+  else if (p[0] === "browse") location.replace("#/files" + location.hash.slice("#/browse".length));     /* the old address of Files */
   else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();

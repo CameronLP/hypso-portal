@@ -108,7 +108,7 @@ def moved(folder: Path, name: str, title: str) -> Path:
 
 VIEW_README = """HYPSO Viewer: a view-only copy of the HYPSO Data Portal
 =======================================================
-A static copy for looking at the data library: Explore, Browse, Datasets, the pictures and analysis pages. No accounts, orders,
+A static copy for looking at the data library: Explore, Files, Datasets, the pictures and analysis pages. No accounts, orders,
 requests or downloads. Open index.html through a web server (not by double-clicking the file); no PHP, database or other setup.
 """
 

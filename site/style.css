@@ -764,7 +764,7 @@ footer nav { flex-wrap:wrap; row-gap:.2rem; } footer nav a { white-space:nowrap;
 .filters .modes { display:flex; align-items:stretch; flex-wrap:nowrap; }
 .filters .modes > [role=tab] { flex:1 1 0; min-width:0; } .filters .modes > [role=tab][hidden] { display:none; }
 .filters .modes > :not([role=tab]) { flex:none; }
-/* Browse on a phone: the folder bar stacked, each row a card (the name on its own line, the rest as small labelled values under it) */
+/* Files on a phone: the folder bar stacked, each row a card (the name on its own line, the rest as small labelled values under it) */
 @media (max-width:700px) {
   .browsepage .bbar { flex-direction:column; align-items:stretch; } .browsepage #bfind { max-width:none; width:100%; box-sizing:border-box; }
   .browsepage .crumbs { font-size:.95rem; row-gap:.15rem; }

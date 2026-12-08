@@ -107,7 +107,7 @@ export async function requestProcessing(first, edit) {
     case "sat": return `<td><span class="tag">${esc(c.sat)}</span></td>`; case "here": { const q = !(x && x.processed) && state.openReqs[c.name];
       return `<td class="nowrap">${x && x.processed ? '<span class="tag">processed here</span>' : q ? (q.id ? `<a class="tag inreq" href="${q.own ? "#/basket?requests" : "#/account/answer"}" data-openreq="${q.id}" title="${esc(`Request ${q.id}${q.own ? " (yours)" : ""}: ${q.status}; this capture: ${q.state}`)}">${OPEN_STATE[q.state] || esc(q.state)}, request ${q.id}</a>` : `<span class="tag inreq" title="In another person's request (${esc(q.status)})">${OPEN_STATE[q.state] || esc(q.state)}</span>`) : ""}</td>`; }
     case "place": return `<td class="mute nowrap">${esc(placeText(c))}</td>`; case "down": case "poe": case "flags": return `<td class="nowrap">${esc(colOf[k](c))}</td>`;
-    case "geo": { const g = colOf.geo(c); return `<td class="nowrap" title="${esc(GEOREF_TIPS[g] || "Not known yet: the capture's folder on its server has not been listed yet")}">${g === "indirect" ? '<span class="tag">indirect</span>' : esc(g)}</td>`; }
+    case "geo": { const g = colOf.geo(c); return `<td class="nowrap" title="${esc(GEOREF_TIPS[g] || "Not known yet: the capture's folder on its server has not been listed yet")}">${g ? `<span class="tag">${esc(g)}</span>` : ""}</td>`; }
     case "files": return `<td class="nowrap">${SERVER_FILES.filter(f => fx(c)[f[0]]).map(f => `<span class="tag" title="${esc(f[2])}">${esc(f[1])}</span>`).join(" ")}</td>`;
     default: { const v = shown[k] ? shown[k](c) : colOf[k](c); return `<td class="n nowrap">${v == null ? "" : esc(String(v))}</td>`; } } };
   let cols = procCols();

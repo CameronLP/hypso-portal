@@ -586,7 +586,7 @@ keeping only a link.
     approval, within the allocation), Approver, Operator, as buttons above the chips in an account's permissions and in
     Invite; each sets the data, processing, approving and running groups, the datasets group stays; the matching one is
     marked. The chips now say "order downloads", "request (approved by a person)", "queue processing without approval".
-- [ ] 133. **Indirect georeferencing on the capture servers, as a filter** (the user, 2026-12-07). When the captures of
+- [x] 133. **Indirect georeferencing on the capture servers, as a filter** (the user, 2026-12-07). When the captures of
   the HYPSO servers are indexed (`portal.server_captures` lists the folders, `portal.server_places` keeps each capture's
   meta file), also find out whether a capture has indirect georeferencing there, and offer it as a filter in Capture
   processing (and a column; Explore later).
@@ -599,6 +599,17 @@ keeping only a link.
     other facts, rechecked for recent captures since it can appear later.
   - Capture processing: a "Georeferencing" filter (any, indirect available, direct only) and the column showing it; the
     portal's own processed captures already carry `georeferencing` in the catalog (which one was used).
+  - Done 2026-12-08: `processing-temp/latitudes_indirectgeoref.dat` marks it. `portal.server_places` lists each capture's
+    folder and its `processing-temp/` (kept as `server_previews/<sat>/<name>.files`; each request in its turn at
+    `fetch_rate_1/2`), lists again once a day a capture without it until 30 days old, and keeps more of the meta file
+    (cloud %, star tracker blinded %, pointing off Earth, flags, actual centre). Facts: `ig`, `slc` (labels), `gcp`,
+    `rgbc` (RGB camera picture), `l1a`, `bip`, `cl`, `stb`, `poe`, `flags`, `dc` (km of the centre from the target).
+    Capture processing: filters Georeferencing (indirect available, direct only so far, not known yet) and Cloud at most;
+    columns Georeferencing (on at first; "direct here, indirect on server" when worth processing again), Files on the
+    server, Centre from target, Star tracker blinded, Pointed off Earth, Flags. Explore, Products: Georeferencing
+    indirect, direct, or "direct here, indirect on the server" (loads server_places.json when chosen). The fetch jobs
+    may run 24 h. The first full pass (every meta asked again for the new keys, ~3 requests a capture) takes ~7 h a
+    satellite at 30 a minute.
 - [ ] 134. **Partly processed captures in the library and Explore; a product level filter** (the user, 2026-12-07).
   - When a capture's processing fails part way, what was made (L1A fetched, L1C, L1D / after the L1 levels merge L1B,
     L1C) should still count: the capture in the library and in Explore with the levels it has, not shown as "not

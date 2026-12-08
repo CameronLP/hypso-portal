@@ -1891,7 +1891,7 @@ function matches(c, f) {
   if (f.region && !f.region.split("|").some(r => inRegion(c, r))) return false;
   if (f.level && !c.levels.has(f.level)) return false;
   if (f.method && !c.methods.has(f.method)) return false;
-  if (f.georef && c.georeferencing !== f.georef) return false;
+  if (f.georef === "redo") { if (!(c.georeferencing === "direct" && serverFx(c).ig === 1)) return false; } else if (f.georef && c.georeferencing !== f.georef) return false;
   if (f.processed && !c.processed) return false;
   if (f.stars && !((rateOf(c.name)?.[0] ?? 0) >= +f.stars)) return false;
   if (f.fav && !rates.favs.has(c.name)) return false;
@@ -1943,7 +1943,7 @@ async function explorer(f, fixed, start = "map") {
       <details class="regions fsec" data-fold="flt-products" data-active="${f.level || f.method || f.georef || f.processed ? 1 : ""}"><summary>Products</summary>
       <label for="level">Level</label><select id="level" name="level">${options(uniq(all, c => [...c.levels]), f.level)}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
-      <label for="georef">Georeferencing</label><select id="georef" name="georef">${options(uniq(all, c => [c.georeferencing]), f.georef)}</select>
+      <label for="georef">Georeferencing</label><select id="georef" name="georef" title="Indirect: matched to a map by the ground processing, accurate. Direct: from the satellite's position and attitude only, can be km off.">${options(["indirect", "direct", "redo"], f.georef, GEOREF_NAMES)}</select><p class="mute small" id="georefnote"></p>
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> processed only</label>
       </details>
       ${Object.keys(state.renders.fields).length ? `<details class="regions fsec pvsec" data-fold="flt-values" data-active="${f.pv ? 1 : ""}"><summary>Product values</summary>
@@ -2225,7 +2225,9 @@ async function explorer(f, fixed, start = "map") {
   function update(fit) {
     Object.keys(f).forEach(k => !["bbox", "atsite", "set", "mine"].includes(k) && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
     if (f.pv && !STATS) loadStats().then(() => update());
+    if (f.georef === "redo" && !serverPlaces) loadServerPlaces().then(() => update());
     found = all.filter(c => matches(c, f)); qChips();
+    { const n = $("#georefnote"); if (n) n.textContent = f.georef !== "redo" ? "" : !serverPlaces ? "Loading what the capture servers have…" : "Processed here with direct georeferencing; the capture server has made the indirect one since: processing again would place them better."; }
     { const n = $("#pvnote"); if (n) n.textContent = !f.pv ? "" : !STATS ? "Loading the statistics…" : `${all.filter(c => STATS.captures[c.name]).length} of ${all.length} captures have statistics so far; the others do not match.`; }
     pixels.refresh(); dsBanner(); setBox(); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
     address();
@@ -3354,7 +3356,10 @@ async function serverCaptures() {
   return onServers;
 }
 // where a capture on the servers is, and its picture: from the catalog when it is processed here, else from its server (through the portal)
-const serverPlace = new Map(); let serverPlaces = null;   // {satellite: {name: [lat, lon, time]}} from portal.server_places
+const serverPlace = new Map(); let serverPlaces = null, serverPlacesLoad = null;   // {satellite: {name: [lat, lon, time, {facts}]}} from portal.server_places
+const loadServerPlaces = () => serverPlacesLoad ||= fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => { serverPlaces = x?.captures || {}; }).catch(() => { serverPlaces = {}; });
+const serverFx = c => (c.satellite ? serverPlaces?.[c.satellite]?.[c.name] : serverPlaces?.["HYPSO-2"]?.[c.name] || serverPlaces?.["HYPSO-1"]?.[c.name])?.[3] || {};   /* what the capture server says of a capture (portal.server_places) */
+const GEOREF_NAMES = { indirect: "indirect (accurate)", direct: "direct (can be km off)", redo: "direct here, indirect on the server" };
 function placeOf(c) {
   const known = serverPlaces?.[c.sat]?.[c.name]; if (known) return Promise.resolve([known[1], known[0]]);
   const x = state.byName.get(c.name); if (x && x.lon != null && (!x.satellite || x.satellite === c.sat)) return Promise.resolve([x.lon, x.lat]);
@@ -3370,7 +3375,10 @@ const PROC_COLUMNS = [["target", "Target", true], ["dist", "Distance (km)", fals
   ["sza", "Sun zenith (°)", false], ["vza", "Sensor zenith (°)", false], ["off", "Off-nadir (°)", false], ["cloud", "Cloud (%)", false], ["land", "Land (%)", false],
   ["exp", "Exposure (ms)", false], ["fps", "Frame rate (fps)", false], ["size", "Lines × samples", false], ["bands", "Bands", false], ["bin", "Binning", false],
   ["over", "Overexposed (%)", false], ["gsd", "Pixel size (m), along × across", false], ["area", "Area (km²)", false], ["mb", "Size (MB)", false],
-  ["down", "Downlinked (UTC)", false], ["geo", "Georeferencing", false]];
+  ["down", "Downlinked (UTC)", false], ["geo", "Georeferencing", true], ["files", "Files on the server", false], ["dc", "Centre from target (km)", false], ["stb", "Star tracker blinded (%)", false],
+  ["poe", "Pointed off Earth", false], ["flags", "Flags", false]];
+const SERVER_FILES = [["l1a", "L1A", "The raw cube as L1A (-l1a.nc)"], ["bip", "raw", "The raw cube (.bip)"], ["slc", "labels", "Sea-land-cloud labels of the ground processing"], ["gcp", "GCPs", "Ground control points of the indirect georeferencing"], ["rgbc", "RGB camera", "A picture of the RGB camera"]];
+const GEOREF_TIPS = { indirect: "Indirect georeferencing: matched to a map by the ground processing, accurate", direct: "Only direct georeferencing so far: from position and attitude, can be km off; the indirect one can come some days later", "direct here, indirect on server": "Processed here with direct georeferencing; the server has the indirect one now: processing again places it better" };
 let near = null;                                 // [lon, lat] of Near in Capture processing: the distance column shows, nearest first
 const procColOk = k => k[0] !== "server" || !!state.user?.servers;    /* the server column only for who holds the permission servers */
 const procCols = () => { const on = new Set(read("procCols", PROC_COLUMNS.filter(k => k[2]).map(k => k[0]))), o = read("procOrder", []), at = k => { const i = o.indexOf(k[0]); return i < 0 ? 1000 + PROC_COLUMNS.indexOf(k) : i; }; on.add("target"); if (near) on.add("dist"); if (!read("procServerSeen", false)) on.add("server"); return PROC_COLUMNS.filter(k => on.has(k[0]) && procColOk(k)).sort((a, b) => at(a) - at(b)); };
@@ -3388,6 +3396,7 @@ async function requestProcessing(first, edit) {
     <div class="procbar"><h1>${title}</h1><span class="pair" role="group" aria-label="Show as"><button type="button" data-pm="list">Table</button><button type="button" data-pm="folders">Folders</button><button type="button" data-pm="map">Map</button></span><span class="grow"></span><button type="button" id="toorder" class="primary">Order processing</button></div>    <div class="procgrid"><aside class="procfilters"><p class="mute small">${edit ? `From ${esc(edit.user)}. ` : ""}Captures on the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. Select them in the table, then Order processing. ${direct ? "Within your allocation (Account, Usage) they are processed directly; over it, they become a request that a person decides on." : "A person decides; you see the answer in your account."}</p>
       <div class="row procfrow"><h2 class="procfh">Filters</h2><button type="button" id="freset" class="small" title="Clear every filter, Near too" disabled>Reset filters</button></div><div id="find" class="findgrid"><label class="wide">Target, name or date<input name="q" type="search" placeholder="venice 2025-03"></label>
         <label>Satellite<select name="sat"><option value="">both</option><option>HYPSO-1</option><option>HYPSO-2</option></select></label><label>From<input type="date" name="from"></label><label>Until<input type="date" name="to"></label>
+        <label title="Indirect: matched to a map by the ground processing, accurate; it can come some days after the capture. Direct: from position and attitude, can be km off.">Georeferencing<select name="georef"><option value="">any</option><option value="indirect">indirect available</option><option value="direct">direct only so far</option><option value="unknown">not known yet</option></select></label><label title="The capture server's cloud estimate (or ours, when processed here)">Cloud at most<select name="cloud"><option value="">any</option><option value="10">10 %</option><option value="25">25 %</option><option value="50">50 %</option><option value="75">75 %</option></select></label>
         <div class="minefilter wide"><label>Over a pin or region<select name="mine" title="Captures over one of your pins or regions"><option value="">any place</option></select></label><label>Target at most<select name="km" title="How far the target may be from the pin or region (captures processed here also count when their footprint covers it)"><option value="0">at it</option><option value="25">25 km away</option><option value="50" selected>50 km away</option><option value="100">100 km away</option><option value="250">250 km away</option></select></label></div>
         <div class="nearfilter wide"><label>Near<input name="near" type="search" placeholder="63.43, 10.40 or a target" title="Latitude, longitude; or a target or place name; or Pick on map"></label><div class="row nowrap"><button type="button" id="nearpick" class="small" title="Then click the map">Pick on map</button><button type="button" id="nearoff" class="small" title="Remove the point: no distance, no Within" hidden>Remove</button><label>Within<select name="nearkm"><option value="">any distance</option><option value="25">25 km</option><option value="50">50 km</option><option value="100">100 km</option><option value="250">250 km</option><option value="500">500 km</option><option value="1000">1000 km</option></select></label></div><span class="mute small" id="nearnote"></span></div>
         ${may("reprocess") ? `<label class="check wide" title="On at first; the choice is remembered"><input type="checkbox" name="fresh" ${read("pfresh", true) ? "checked" : ""} data-keep="pfresh"> Only captures not processed</label>` : `<p class="mute small wide">Only captures not processed here are listed: processing them again needs the permission reprocess.<input type="checkbox" name="fresh" checked hidden></p>`}</div>
@@ -3411,21 +3420,25 @@ async function requestProcessing(first, edit) {
   openReqs = state.user ? await api("requests/open").then(x => x.captures || {}).catch(() => ({})) : {}; if (location.hash !== at) return;
   const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; };
   const placeText = c => { const q = spot(c); return q ? `${q[1].toFixed(2)}, ${q[0].toFixed(2)}` : ""; };
-  const fx = c => serverPlaces?.[c.sat]?.[c.name]?.[3] || {}, pct = v => v == null ? null : Math.round(v * 1000) / 10, num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const fx = c => serverPlaces?.[c.sat]?.[c.name]?.[3] || {}, georefOn = c => fx(c).ig === 1 ? "indirect" : fx(c).ig === 0 ? "direct" : "", pct = v => v == null ? null : Math.round(v * 1000) / 10, num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
   const kmTo = (a, b) => { const r = Math.PI / 180, h = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(h))); };
   const distOf = c => { if (!near) return null; const q = spot(c); return q ? Math.round(kmTo(near, q)) : null; };
   const colOf = { dist: distOf, target: c => c.target || c.name.split("_")[0], time: c => c.time, sat: c => c.sat, here: c => here(c)?.processed ? "yes" : openReqs[c.name] ? "in " + openReqs[c.name].state : "", place: placeText,   // the value, for sorting too (numbers sort as numbers)
     sza: c => num(fx(c).sza ?? (here(c)?.solar_zenith != null ? Math.round(here(c).solar_zenith * 10) / 10 : null)), vza: c => num(fx(c).vza ?? (here(c)?.sensor_zenith != null ? Math.round(here(c).sensor_zenith * 10) / 10 : null)),
-    off: c => num(fx(c).off), cloud: c => num(pct(here(c)?.cloud)), land: c => num(pct(here(c)?.land)), exp: c => num(fx(c).exp), fps: c => num(fx(c).fps),
+    off: c => num(fx(c).off), cloud: c => num(pct(here(c)?.cloud) ?? fx(c).cl), land: c => num(pct(here(c)?.land)), exp: c => num(fx(c).exp), fps: c => num(fx(c).fps),
     size: c => fx(c).lines ? fx(c).lines * (fx(c).samples || 1) : null, bands: c => num(fx(c).bands), bin: c => num(fx(c).bin), over: c => num(fx(c).over), gsd: c => num(fx(c).gal), area: c => num(fx(c).area), mb: c => num(fx(c).mb),
-    down: c => fx(c).down ? new Date(fx(c).down * 1000).toISOString().slice(0, 16).replace("T", " ") : "", geo: c => fx(c).geo || here(c)?.georeferencing || "" };
+    down: c => fx(c).down ? new Date(fx(c).down * 1000).toISOString().slice(0, 16).replace("T", " ") : "", geo: c => { const h = here(c)?.processed && here(c).georeferencing, s = georefOn(c); return h === "direct" && s === "indirect" ? "direct here, indirect on server" : h || s; },
+    files: c => SERVER_FILES.filter(k => fx(c)[k[0]]).map(k => k[1]).join(", "), dc: c => num(fx(c).dc), stb: c => num(fx(c).stb), poe: c => fx(c).poe == null ? "" : fx(c).poe ? "yes" : "no", flags: c => fx(c).flags || "" };
+  const georefOf = c => here(c)?.processed && here(c).georeferencing === "indirect" ? "indirect" : georefOn(c);   // the best there is: indirect here or on the server
   const shown = { size: c => fx(c).lines ? `${fx(c).lines} × ${fx(c).samples ?? "?"}` : "", gsd: c => fx(c).gal ? `${fx(c).gal} × ${fx(c).gac ?? "?"}` : "", area: c => fx(c).area != null ? fx(c).area.toLocaleString("en") : "" };
   const cell = (k, c) => { const x = here(c); switch (k) {
     case "target": return `<td title="${esc(c.name)}"><b>${esc(colOf.target(c))}</b></td>`;
     case "server": { const u = serverUrl(c.name, c.sat); return `<td class="nowrap">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(c.name)}: its folder on the ${esc(c.sat)} capture server (opens in the NTNU network)">Open folder</a>` : ""}</td>`; } case "time": return `<td class="nowrap">${esc(c.time)}</td>`;
     case "sat": return `<td><span class="tag">${esc(c.sat)}</span></td>`; case "here": { const q = !(x && x.processed) && openReqs[c.name];
       return `<td class="nowrap">${x && x.processed ? '<span class="tag">processed here</span>' : q ? (q.id ? `<a class="tag inreq" href="${q.own ? "#/basket?requests" : "#/account/answer"}" data-openreq="${q.id}" title="${esc(`Request ${q.id}${q.own ? " (yours)" : ""}: ${q.status}; this capture: ${q.state}`)}">${OPEN_STATE[q.state] || esc(q.state)}, request ${q.id}</a>` : `<span class="tag inreq" title="In another person's request (${esc(q.status)})">${OPEN_STATE[q.state] || esc(q.state)}</span>`) : ""}</td>`; }
-    case "place": return `<td class="mute nowrap">${esc(placeText(c))}</td>`; case "down": case "geo": return `<td class="nowrap">${esc(colOf[k](c))}</td>`;
+    case "place": return `<td class="mute nowrap">${esc(placeText(c))}</td>`; case "down": case "poe": case "flags": return `<td class="nowrap">${esc(colOf[k](c))}</td>`;
+    case "geo": { const g = colOf.geo(c); return `<td class="nowrap" title="${esc(GEOREF_TIPS[g] || "Not known yet: the capture's folder on its server has not been listed yet")}">${g === "indirect" ? '<span class="tag">indirect</span>' : esc(g)}</td>`; }
+    case "files": return `<td class="nowrap">${SERVER_FILES.filter(f => fx(c)[f[0]]).map(f => `<span class="tag" title="${esc(f[2])}">${esc(f[1])}</span>`).join(" ")}</td>`;
     default: { const v = shown[k] ? shown[k](c) : colOf[k](c); return `<td class="n nowrap">${v == null ? "" : esc(String(v))}</td>`; } } };
   let cols = procCols();
   const item = (c, on) => `<tr data-row="${esc(key(c))}" class="${on ? "picked" : ""}"><td class="pickcol"><input type="checkbox" data-k="${esc(key(c))}" ${on ? "checked" : ""} aria-label="Select ${esc(c.name)}"></td>${cols.map(k => cell(k[0], c)).join("")}</tr>`;
@@ -3461,7 +3474,8 @@ async function requestProcessing(first, edit) {
     const was = near; near = nearOf(v("near")); if (near && !was) srt = { k: "dist", down: false }; if (!near && srt.k === "dist") srt = { k: "time", down: true }; if (String(near) !== String(was)) { heads(); nearMark(); }
     $("#freset").disabled = ![...$("#find").querySelectorAll("input, select")].some(x => x.type === "checkbox" ? x.checked : x.name === "km" ? x.value !== "50" : x.value !== "");
     const within = near && +v("nearkm"); $("#find [name=nearkm]").disabled = !near;
-    hits = all.filter(c => (!within || (distOf(c) ?? Infinity) <= within) && (!fresh || !here(c)?.processed) && (!over || nearMine(c, over, km)) && (!v("sat") || c.sat === v("sat")) && (!v("from") || c.time.slice(0, 10) >= v("from")) && (!v("to") || c.time.slice(0, 10) <= v("to")) && words.every(w => (c.name + " " + c.time + " " + place(here(c) || { name: c.name, target: c.target })).toLowerCase().includes(w)));
+    const gf = v("georef"), cf = v("cloud");
+    hits = all.filter(c => (!gf || georefOf(c) === (gf === "unknown" ? "" : gf)) && (!cf || (colOf.cloud(c) ?? Infinity) <= +cf) && (!within || (distOf(c) ?? Infinity) <= within) && (!fresh || !here(c)?.processed) && (!over || nearMine(c, over, km)) && (!v("sat") || c.sat === v("sat")) && (!v("from") || c.time.slice(0, 10) >= v("from")) && (!v("to") || c.time.slice(0, 10) <= v("to")) && words.every(w => (c.name + " " + c.time + " " + place(here(c) || { name: c.name, target: c.target })).toLowerCase().includes(w)));
     document.querySelectorAll("[data-pm]").forEach(b => b.classList.toggle("on", b.dataset.pm === pm));
     if (pm === "folders") {                     // target, year, then the captures: choose a whole folder at once
       const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)], inside = hits.filter(c => fpath.every((v, i) => level[i](c) === v)); folderHits = inside;

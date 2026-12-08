@@ -157,7 +157,7 @@ class Jobs:
                         self._save()
                     out.write(f"== {step}\n")
                     out.flush()
-                    done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=(24 if step == "checksums" else 6) * 3600)
+                    done = subprocess.run(self.commands()[step], cwd=config.CODE, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=(24 if step in ("checksums", *FETCHES) else 6) * 3600)
                     if done.returncode:
                         failed.append(step)
         except (OSError, subprocess.TimeoutExpired) as error:

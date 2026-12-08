@@ -18,7 +18,9 @@ MOST = 8_000_000                                              # bytes of one pic
 META = ("target_latitude", "target_longitude", "timestamp_acquired_string", "lines", "samples", "location_description",
         # for the columns of Capture processing; a kept file without these is asked for again (portal.server_places)
         "bands", "binningfactor", "exposure", "framerate", "solar_zenith_angle", "sat_zenith_angle", "off_nadir", "gsd_along", "gsd_across",
-        "area", "overexposed_spectra_percentage", "timestamp_downlinked", "byte_size_compressed_cube", "georeferencing")
+        "area", "overexposed_spectra_percentage", "timestamp_downlinked", "byte_size_compressed_cube", "georeferencing",
+        "cloud_pixels_percentage", "star_tracker_blinded_percentage", "pointing_off_earth", "flags", "latitude", "longitude",
+        "solar_azimuth_angle", "sat_azimuth_angle", "timestamp_processed")
 
 
 def _get(url: str, most: int) -> bytes:

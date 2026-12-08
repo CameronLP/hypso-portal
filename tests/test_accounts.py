@@ -140,7 +140,7 @@ def call(server, method, path, data=None, cookie=None, origin="own", kind="appli
 
 
 def test_api(server):
-    token = server.RequestHandlerClass.accounts.invite("ann", "view download order request datasets feature")
+    token = server.portal.accounts.invite("ann", "view download order request datasets feature")
     status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
     assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     session = cookie.split(";")[0].split("=", 1)[1]
@@ -164,7 +164,7 @@ def test_required_login_hides_everything_but_the_page(server):
     for path in ("/catalog/captures.json", "/reports/available.json", "/files/d/c/f", "/reports/places.json"):
         assert call(server, "GET", path)[0] == 401 and call(server, "HEAD", path)[0] == 401
     assert call(server, "GET", "/")[0] == 200 and call(server, "GET", "/app.js")[0] == 200
-    _, _, cookie = call(server, "POST", "/api/join", {"token": server.RequestHandlerClass.accounts.invite("ann", "view download order request datasets feature"), "password": "a long password"})
+    _, _, cookie = call(server, "POST", "/api/join", {"token": server.portal.accounts.invite("ann", "view download order request datasets feature"), "password": "a long password"})
     assert call(server, "GET", "/catalog/captures.json", cookie=cookie.split(";")[0].split("=", 1)[1])[0] == 200
 
 
@@ -213,7 +213,7 @@ def test_managing_accounts(accounts):
 
 
 def test_admin_api_is_for_admins(server):
-    a = server.RequestHandlerClass.accounts
+    a = server.portal.accounts
     boss = a.join(a.invite("boss", "admin"), "a long password")
     ann = a.join(a.invite("ann"), "a long password")
     for cookie, status in ((None, 401), (ann, 403)):

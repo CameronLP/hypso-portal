@@ -310,8 +310,11 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    paths from `HYPSO_ROOT`/`HYPSO_PROD`, the sign-in limit per visitor behind a proxy (step 1; part of item 35); analysis
    figures as lossless WebP beside the PNGs (`portal.webp`, step 2b); the package in parts, `portal/web`, `portal/build`,
    `portal/common`, with the `python -m portal.<name>` commands kept (step 2); the worker, `python -m portal.worker`, which
-   starts what the site asks for and does the background work, so the server starts nothing (step 3). Next: Starlette (4),
-   Caddy in front (5), `app.js` as ES modules (6).
+   starts what the site asks for and does the background work, so the server starts nothing (step 3); Caddy in front (5,
+   2026-12-06); `app.js` as ES modules (6, 2026-12-08, item 128); Starlette under uvicorn for the server (4, 2026-12-08:
+   one function per route in `GETS`, per action in `ACTIONS`, the shared objects in `Portal`; `tests/test_old_new.py` calls
+   every route on the old server, frozen as `tests/old_serve.py`, and the new one and compares the answers; both go once the
+   new one has run a while). The server now runs with hypso-prod's `.venv` (the `ac` environment has no Starlette).
 84. **Explode view: a bar at the top of the map** (the user, 2026-12-03; done 2026-12-03): the breadcrumbs and Dismiss were
    a small pill floating near the bottom, hard to find and over the pictures on a phone. Now a bar in the accent colour
    across the top of the map while it is open: "‹ Back" (one level up, also Backspace), the path in the middle

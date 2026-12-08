@@ -26,7 +26,8 @@ By itself (Python 3.11 or newer):
 
     ssh -L 8123:localhost:8123 <machine>      # then open http://localhost:8123
 
-After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/` (any `.py`): start the server again.
+The server is a Starlette application under uvicorn (both in `requirements-web.txt`); the Python that runs it needs them
+(hypso-prod's `.venv` has them). After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/` (any `.py`): start the server again.
 
 ### In the background (keeps running after the terminal closes)
 
@@ -279,7 +280,7 @@ given by admins (`invite NAME --permissions ...`). Accounts with a password keep
 |---|---|
 | `site/` | the website: `index.html`, `app.js` (the start) and its ES modules in `js/` (no build step), `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
 | `portal/worker/` | the worker: takes the server's jobs (rescans, requests) and does the background work; `python -m portal.worker` |
-| `portal/web/` | the server and what it answers: accounts, usage, ratings, pins and regions, requests, admin jobs. Needs only `requirements-web.txt` (no numpy, matplotlib or netCDF4; `tests/test_layout.py` checks) |
+| `portal/web/` | the server (Starlette under uvicorn: `serve.py` lists its routes in `GETS` and its actions in `ACTIONS`) and what it answers: accounts, usage, ratings, pins and regions, requests, admin jobs. Needs only `requirements-web.txt` (no numpy, matplotlib or netCDF4; `tests/test_layout.py` checks) |
 | `portal/build/` | the makers of what the site shows: analysis pages and their WebP figures, RGBs, pictures, facts, places, sites, provenance, server lists, the static copies |
 | `portal/common/` | shared by both: paths from the environment (`HYPSO_ROOT`, `HYPSO_PROD`), security headers, where an analysis is, the HYPSO servers |
 | `portal/*.py` | the command names (`python -m portal.serve`, `portal.reports`, ...): each one line pointing to its module above |

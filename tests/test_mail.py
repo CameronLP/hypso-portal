@@ -313,7 +313,7 @@ def test_through_the_server(tmp_path, monkeypatch):
     (tmp_path / "catalog/captures.json").write_text("{}")
     s = make_server(tmp_path / "catalog", port=0, reports=tmp_path / "root/reports", accounts=tmp_path / "a.sqlite", visitors="download", email_signin=["ntnu.no"])
     threading.Thread(target=s.serve_forever, daemon=True).start()
-    a = s.RequestHandlerClass.accounts
+    a = s.portal.accounts
     me = json.loads(call(s, "GET", "/api/me")[1])
     assert me["email_signin"] == ["ntnu.no"] and me["mail"] is False and me["may"] == "download"
     assert call(s, "POST", "/api/signin/ask", {"email": "kari@gmail.com"})[0] == 400

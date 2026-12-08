@@ -42,7 +42,7 @@ def get(port, path, method="GET", **headers):
     c = http.client.HTTPConnection("127.0.0.1", port)
     c.request(method, path, headers=headers)
     r = c.getresponse()
-    return r.status, r.read(), dict(r.getheaders())
+    return r.status, r.read(), r.headers           # names in any case
 
 
 def test_site_and_catalog(server):

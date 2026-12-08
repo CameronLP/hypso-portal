@@ -645,10 +645,15 @@ keeping only a link.
   - A product level filter in Explore (Filters panel), Capture processing, Browse and a dataset's page: "has at least"
     L1A / L1B / L1C / L2A / L2B, and per AC method for L2 (dps, machi, ocsmart, ...); the levels as a column in the
     tables. Follows the L1 levels merge names (L1_LEVELS_PLAN.md).
-- [ ] 135. **Capture processing: the preview picture and the map at fixed heights** (the user, 2026-12-07). Pointing at
+- [x] 135. **Capture processing: the preview picture and the map at fixed heights** (the user, 2026-12-07). Pointing at
   rows changes the picture's size (a wide swath, a tall one, "No picture on the server", loading) and the map card below
   moves with it. The picture box gets a fixed height (the picture fitted inside, `object-fit: contain`, the note under it
   in a line of its own) and the map card the rest, at 1920, 1366 and on phones (there a fixed height for each).
+  Done 2026-12-08: the picture box `clamp(140px, 26vh, 320px)` high (200 px on phones), the picture fitted inside; the name
+  in two lines (cut with … and whole in its tooltip), the note on a line of its own; the map card never smaller than its
+  contents (the side scrolls instead of the map covering its caption), the map 300 px on phones. Measured over 12 rows of
+  each kind at 1920, 1366 and 400 px: the same heights. Also: the marker of the capture before is removed when a capture's
+  place is not known.
 - [ ] 136. **Inbox (messages) as a sheet** (the user, 2026-12-07: "more like a spreadsheet"). The messages in a table like
   the other lists: columns date, kind (request, account, new captures at a place, processing ended, ...), subject, from,
   read; sorting by a click on a column, Find, a filter per kind and read/unread, ticks with Mark read and Delete for the

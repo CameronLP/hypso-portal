@@ -5624,8 +5624,38 @@ function sideDrawers(pp) {
   if (!btns) { bar.querySelector("h1")?.insertAdjacentHTML("afterend", `<span class="drawerbtns"><button type="button" data-drawerside="left"></button><button type="button" data-drawerside="right"></button></span>`); btns = $(":scope > .drawerbtns", bar); }
   if (!btns) return;
   const [bl, br] = btns.children; if (bl.textContent !== `☰ ${lt}`) bl.textContent = `☰ ${lt}`; if (br.textContent !== `${rt} ▸`) br.textContent = `${rt} ▸`; bl.hidden = !left; br.hidden = !right;
+  if (!grid.dataset.pw) { grid.dataset.pw = "1"; const w = read("pwidths", {})[sideKey(pp)] || {}; for (const s of ["left", "right"]) if (w[s]) grid.style.setProperty(`--pw-${s}`, w[s] + "px"); }
+  if (!$(":scope > .pgrip", grid)) grid.insertAdjacentHTML("beforeend", ["left", "right"].map(s => `<div class="pgrip ${s}" data-pgrip="${s}" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the ${s} side bar" title="Drag to resize, double click to reset"></div>`).join(""));
+  for (const g of grid.querySelectorAll(":scope > .pgrip")) g.hidden = !$(`:scope > ${g.dataset.pgrip === "left" ? ".procfilters" : ".procside"}`, grid);
   if (!$(":scope > .drawerback", grid)) grid.insertAdjacentHTML("beforeend", `<div class="drawerback" data-drawershut></div><button type="button" class="x drawerx dxleft" data-drawershut title="Collapse" aria-label="Collapse this side bar">«</button><button type="button" class="x drawerx dxright" data-drawershut title="Collapse" aria-label="Collapse this side bar">»</button>`);
 }
+/* the widths of these side bars, dragged at their edges as in Explore; kept per page (the basket and My requests apart) */
+const sideKey = pp => location.hash.split("?")[0] + (pp.dataset.tab ? ":" + pp.dataset.tab : "");
+function sideWidth(grid, side, px, keep) {
+  const box = grid.getBoundingClientRect(), other = side === "left" ? $(":scope > .procside", grid) : $(":scope > .procfilters", grid);
+  const most = box.width - (other ? other.getBoundingClientRect().width : 0) - 320, w = Math.round(Math.max(side === "left" ? 180 : 240, Math.min(px, most)));
+  grid.style.setProperty(`--pw-${side}`, w + "px");
+  if (keep) { const all = read("pwidths", {}), k = sideKey(grid.closest(".procpage")); all[k] = { ...all[k], [side]: w }; try { localStorage.setItem("hypso.pwidths", JSON.stringify(all)); } catch { /* */ } }
+}
+let pdrag = null;
+document.addEventListener("pointerdown", e => {
+  const g = e.target.closest(".pgrip"); if (!g || e.button) return;
+  const grid = g.parentElement, side = g.dataset.pgrip, at = x => side === "left" ? x - grid.getBoundingClientRect().left : grid.getBoundingClientRect().right - x;
+  const now = $(`:scope > ${side === "left" ? ".procfilters" : ".procside"}`, grid).getBoundingClientRect().width;
+  pdrag = { g, grid, side, at, off: at(e.clientX) - now }; g.setPointerCapture(e.pointerId); g.classList.add("on"); e.preventDefault();
+});
+document.addEventListener("pointermove", e => { if (pdrag) sideWidth(pdrag.grid, pdrag.side, pdrag.at(e.clientX) - pdrag.off); });
+const pdrop = () => { if (!pdrag) return; const { g, grid, side } = pdrag; pdrag = null; g.classList.remove("on"); sideWidth(grid, side, $(`:scope > ${side === "left" ? ".procfilters" : ".procside"}`, grid).getBoundingClientRect().width, true); };
+document.addEventListener("pointerup", pdrop); document.addEventListener("pointercancel", pdrop);
+document.addEventListener("dblclick", e => {
+  const g = e.target.closest(".pgrip"); if (!g) return; const grid = g.parentElement, side = g.dataset.pgrip; grid.style.removeProperty(`--pw-${side}`);
+  const all = read("pwidths", {}), k = sideKey(grid.closest(".procpage")); if (all[k]) { delete all[k][side]; try { localStorage.setItem("hypso.pwidths", JSON.stringify(all)); } catch { /* */ } }
+});
+document.addEventListener("keydown", e => {
+  const g = e.target.closest?.(".pgrip"), d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (!g || !d) return; e.preventDefault();
+  const grid = g.parentElement, side = g.dataset.pgrip, now = $(`:scope > ${side === "left" ? ".procfilters" : ".procside"}`, grid).getBoundingClientRect().width;
+  sideWidth(grid, side, now + (side === "left" ? d : -d), true);
+});
 const drawer = (grid, side) => { grid.classList.remove("open-left", "open-right"); if (side) grid.classList.add(`open-${side}`); };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-drawerside]"), grid = e.target.closest(".procpage")?.querySelector(":scope > .procgrid"); if (!grid) return;

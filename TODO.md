@@ -598,7 +598,7 @@ keeping only a link.
   right (requestTable got a side option for this). Register no longer asks which permissions (view and download are
   asked for; the admin decides when approving). The worker indexes the catalog within a minute of a request's capture
   being processed (refresh.sh's 5-minute index stops when the queue was idle, and its last report run holds its lock).
-- [ ] 132. **Permissions in Administration, Accounts: reorganize** (the user, 2026-12-07: the current organization is
+- [x] 132. **Permissions in Administration, Accounts: reorganize** (the user, 2026-12-07: the current organization is
   unacceptable). Today a person's permissions are a truncated comma list in the Permissions column ("view, download,
   order, reques..."), changed only inside the expanded row of the sheet (grouped chips, Save); an invite chooses them in
   a separate "Permissions ▸" popover; an account request shows "Has now" and "Asks for" as two more comma lists, answered
@@ -614,6 +614,16 @@ keeping only a link.
     approval, within the allocation), Approver, Operator, as buttons above the chips in an account's permissions and in
     Invite; each sets the data, processing, approving and running groups, the datasets group stays; the matching one is
     marked. The chips now say "order downloads", "request (approved by a person)", "queue processing without approval".
+  - done 2026-12-08 (the user: "yes, please do 132", and "account permissions need to work on mobile"): `site/js/people.js`.
+    The Accounts tab is a queue-style page with four tabs: People (the sheet; the chosen person on the right with details,
+    one grouped permissions panel with Save and Undo, order limits, expiry, reset link, disable, remove), Permissions (the
+    matrix: people x permissions in groups, changed cells marked, Save changes and Undo, a name opens the person), Requests
+    (the account requests; the same panel without what the person has, the asked ones ticked and marked "asked", Approve
+    or Deny) and Settings (expiry, passwords, orders and scripts). The left side has Find, "Who may" (filters People and
+    the matrix by a permission), Invite (the same panel) and whether people may ask. Each group says what it is for, each
+    permission what it allows; a permission whose prerequisite is not ticked says so (process_now needs process or queue,
+    start_processing needs approve, ...). Adding admin or a whole group asks first. On phones the left and right sides are
+    drawers ("Find and invite", "Details"), a row opens the details.
 - [x] 133. **Indirect georeferencing on the capture servers, as a filter** (the user, 2026-12-07). When the captures of
   the HYPSO servers are indexed (`portal.server_captures` lists the folders, `portal.server_places` keeps each capture's
   meta file), also find out whether a capture has indirect georeferencing there, and offer it as a filter in Capture

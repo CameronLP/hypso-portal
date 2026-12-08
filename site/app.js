@@ -104,8 +104,8 @@ function foldSide(aside) {
 /* on a phone the side bars of these pages are drawers: a button in the top bar for each opens it over the table; a tap beside it,
    its × or Esc closes it. In the queue and My requests a tap on a row opens the right one, where the row's details are */
 export const narrow = () => matchMedia("(max-width:900px)").matches;
-const sideKind = pp => pp.matches(".ppage") ? "places" : pp.matches(".apage") ? "answer" : pp.matches(".bpage") ? (pp.dataset.tab === "basket" ? "basket" : "requests") : pp.matches(".qpage") ? "queue" : "processing";
-const SIDE_NAMES = { processing: [["Filters", "tools"], ["Preview", "show"]], queue: [["Queue", "queue"], ["Details", "info"]], basket: [["Orders", "saved"], ["Download or process", "csv"]], requests: [["Find", "find"], ["Details", "info"]], answer: [["Find", "find"], ["Answer", "info"]], places: [["Draw and find", "pin"], ["Pins and regions", "list"]] };
+const sideKind = pp => pp.matches(".acctpage") ? "accounts" : pp.matches(".ppage") ? "places" : pp.matches(".apage") ? "answer" : pp.matches(".bpage") ? (pp.dataset.tab === "basket" ? "basket" : "requests") : pp.matches(".qpage") ? "queue" : "processing";
+const SIDE_NAMES = { processing: [["Filters", "tools"], ["Preview", "show"]], queue: [["Queue", "queue"], ["Details", "info"]], basket: [["Orders", "saved"], ["Download or process", "csv"]], requests: [["Find", "find"], ["Details", "info"]], answer: [["Find", "find"], ["Answer", "info"]], places: [["Draw and find", "pin"], ["Pins and regions", "list"]], accounts: [["Find and invite", "find"], ["Details", "info"]] };
 function sideDrawers(pp) {
   const bar = $(":scope > .procbar", pp), grid = $(":scope > .procgrid", pp); if (!bar || !grid) return;
   const left = $(":scope > .procfilters", grid), right = $(":scope > .procside", grid);

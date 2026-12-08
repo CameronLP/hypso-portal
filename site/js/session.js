@@ -83,21 +83,8 @@ export function signIn() {
 export const myPermissions = u => { const have = permsOf(u); if (have.includes("admin")) return `<p>You are an <b>admin</b>: you may do everything on the portal, including managing accounts.</p>`;
   return `${have.length ? `<ul class="myperms">${have.map(k => `<li><b>${esc(PERMISSION_NAMES[k] || k)}</b>${PERMISSION_HELP[k] && PERMISSION_HELP[k] !== PERMISSION_NAMES[k] ? `<span class="mute">: ${esc(PERMISSION_HELP[k])}</span>` : ""}</li>`).join("")}</ul>` : `<p>None yet.</p>`}${state.asking ? `<p class="small"><a href="#/ask">Request permissions</a></p>` : ""}`; };
 export const kindOf = u => !u ? "" : u.role === "admin" ? "admin" : "user";
-/* an account's permissions (Administration,Accounts): ticking changes nothing until Save; admin ticked greys the others (it
-   gives everything); a warning for making an admin and for starting processing */
-export const wirePermEdit = (tr, u, save) => { const box = $(".permedit", tr); if (!box) return; const sv = $("[data-permsave]", box), un = $("[data-permundo]", box), note = $("[data-permnote]", box); if (!sv) return;
-  const before = new Set(permsOf(u)), now = () => new Set([...box.querySelectorAll("input[name=uperm]:checked")].map(i => i.value));
-  const show = () => { const n = now(), admin = n.has("admin"); box.querySelectorAll(".pgroup:not(.padmin) input").forEach(i => { i.disabled = admin; });
-    const added = [...n].filter(k => !before.has(k)), gone = [...before].filter(k => !n.has(k)), changed = added.length + gone.length > 0;
-    sv.disabled = un.disabled = !changed; note.textContent = changed ? [added.length ? "adds " + added.map(k => PERMISSION_NAMES[k] || k).join(", ") : "", gone.length ? "removes " + gone.map(k => PERMISSION_NAMES[k] || k).join(", ") : ""].filter(Boolean).join("; ") : ""; };
-  box.querySelectorAll("input[name=uperm]").forEach(i => i.onchange = show); show();
-  un.onclick = () => { box.querySelectorAll("input[name=uperm]").forEach(i => { i.checked = before.has(i.value); }); show(); const pick = $(".permpick", box); if (pick && $("[data-preset]", pick)) presetMark(pick); };
-  sv.onclick = () => { const n = now(), added = [...n].filter(k => !before.has(k));
-    if (added.includes("admin") && !confirm(`Make ${u.name} an admin?\n\nAdmins can do everything: accounts, all requests, logs, settings.`)) return;
-    if (added.includes("start_processing") && !n.has("admin") && !confirm(`Let ${u.name} start processing?\n\nIt takes hours of the machine that others use too.`)) return;
-    save(n.has("admin") ? ["admin", ...[...n].filter(k => k !== "admin" && before.has(k))] : [...n]); }; };
 /* permissions grouped by what they are for, as toggle chips (a checkbox each, styled); admin alone, above the others */
-const PERM_GROUPS = [["Data", ["view", "download", "order", "servers"]], ["Processing", ["request", "process", "process_now", "choose_setup", "reprocess", "experimental"]], ["Approving", ["approve_processing", "approve_target", "start_processing"]],
+export const PERM_GROUPS = [["Data", ["view", "download", "order", "servers"]], ["Processing", ["request", "process", "process_now", "choose_setup", "reprocess", "experimental"]], ["Approving", ["approve_processing", "approve_target", "start_processing"]],
   ["Datasets and front page", ["datasets", "publish", "feature"]], ["Running the portal", ["queue", "setups"]]];
 const permChip = (k, on, name, attrs = "") => `<label class="pchip" title="${esc(PERMISSION_HELP[k] || "")}"><input type="checkbox" name="${name}" value="${k}" ${on ? "checked" : ""} ${attrs}><span>${esc(PERMISSION_NAMES[k] || k)}</span></label>`;
 /* presets for who gives permissions (the user, 2026-12-07): each one sets the Data, Processing, Approving and Running groups
@@ -108,9 +95,9 @@ const PERM_PRESETS = [["Data user", ["view", "download", "order"], "look at capt
   ["Approver", ["view", "download", "order", "request", "process", "choose_setup", "process_now", "approve_processing", "approve_target", "start_processing"], "a processor who also approves and starts others' requests and may run at once (Urgent)"],
   ["Operator", ["view", "download", "order", "request", "process", "choose_setup", "process_now", "approve_processing", "approve_target", "start_processing", "reprocess", "queue", "setups"], "everything about processing: also reprocessing, managing the queue and the processing setups"]];
 const PRESET_KEYS = new Set(PERM_PRESETS.at(-1)[1]);
-const presetRow = (keys, on) => { const now = new Set(on.filter(k => PRESET_KEYS.has(k) || k === "admin"));
+export const presetRow = (keys, on) => { const now = new Set(on.filter(k => PRESET_KEYS.has(k) || k === "admin")); if (!PERM_PRESETS.some(([, ks]) => ks.every(k => keys.includes(k)))) return "";
   return `<div class="ppresets"><span class="pgname">Presets</span><span class="pgchips">${PERM_PRESETS.filter(([, ks]) => ks.every(k => keys.includes(k))).map(([t, ks, help]) => `<button type="button" class="small ${ks.length === now.size && ks.every(k => now.has(k)) ? "on" : ""}" data-preset="${esc(ks.join(" "))}" title="${esc(help)}">${esc(t)}</button>`).join("")}</span><span class="mute small pphelp">Sets data, processing, approving and running the portal; datasets and server links stay. Nothing changes until it is saved or sent.</span></div>`; };
-const presetMark = pick => { const on = new Set([...pick.querySelectorAll("input[type=checkbox]:checked")].map(i => i.value).filter(k => PRESET_KEYS.has(k) || k === "admin"));
+export const presetMark = pick => { const on = new Set([...pick.querySelectorAll("input[type=checkbox]:checked")].map(i => i.value).filter(k => PRESET_KEYS.has(k) || k === "admin"));
   pick.querySelectorAll("[data-preset]").forEach(b => { const ks = b.dataset.preset.split(" "); b.classList.toggle("on", ks.length === on.size && ks.every(k => on.has(k))); }); };
 document.addEventListener("click", e => { const b = e.target.closest?.("[data-preset]"); if (!b) return; const pick = b.closest(".permpick"), ks = new Set(b.dataset.preset.split(" "));
   pick.querySelectorAll("input[type=checkbox]").forEach(i => { if (!(PRESET_KEYS.has(i.value) || i.value === "admin") || i.disabled && i.value !== "admin") return; const want = ks.has(i.value); if (i.checked !== want) { i.checked = want; i.dispatchEvent(new Event("change", { bubbles: true })); } });

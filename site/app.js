@@ -5620,10 +5620,13 @@ function sideDrawers(pp) {
   const bar = $(":scope > .procbar", pp), grid = $(":scope > .procgrid", pp); if (!bar || !grid) return;
   const left = $(":scope > .procfilters", grid), right = $(":scope > .procside", grid);
   const lt = (left && $(".procfh", left)?.childNodes[0]?.textContent.trim()) || "Filters", rt = pp.matches(".bpage[data-tab=basket]") ? "Download or process" : pp.matches(".qpage") ? "Details" : "Preview";
-  let btns = $(":scope > .drawerbtns", bar);
-  if (!btns) { bar.querySelector("h1")?.insertAdjacentHTML("afterend", `<span class="drawerbtns"><button type="button" data-drawerside="left"></button><button type="button" data-drawerside="right"></button></span>`); btns = $(":scope > .drawerbtns", bar); }
-  if (!btns) return;
-  const [bl, br] = btns.children; if (bl.textContent !== `☰ ${lt}`) bl.textContent = `☰ ${lt}`; if (br.textContent !== `${rt} ▸`) br.textContent = `${rt} ▸`; bl.hidden = !left; br.hidden = !right;
+  for (const [s, icon, t, there] of [["left", TB.tools, lt, left], ["right", TB.list, rt, right]]) {
+    let b = $(`:scope > .sidetoggle[data-drawerside=${s}]`, bar);
+    if (!b) { bar.insertAdjacentHTML(s === "left" ? "afterbegin" : "beforeend", `<button type="button" class="sidebtn sidetoggle ${s}" data-drawerside="${s}" aria-pressed="true">${tbl(icon, "")}</button>`); b = $(`:scope > .sidetoggle[data-drawerside=${s}]`, bar); }
+    const tl = $(".tl", b); if (tl.textContent !== t) { tl.textContent = t; b.title = `Show or hide the ${s} side bar: ${t}`; b.setAttribute("aria-label", t); }
+    b.hidden = !there;
+  }
+  sidePressed(pp);
   if (!grid.dataset.pw) { grid.dataset.pw = "1"; const w = read("pwidths", {})[sideKey(pp)] || {}; for (const s of ["left", "right"]) if (w[s]) grid.style.setProperty(`--pw-${s}`, w[s] + "px"); }
   if (!grid.dataset.pf) { grid.dataset.pf = "1"; const f = read("pfolds", {})[sideKey(pp)] || {}; grid.classList.toggle("fold-left", !!f.left); grid.classList.toggle("fold-right", !!f.right); }
   if (!$(":scope > .pfold", grid)) grid.insertAdjacentHTML("beforeend", `<button type="button" class="x pfold left" data-pfold="left" title="Collapse" aria-label="Collapse this side bar">«</button><button type="button" class="x pfold right" data-pfold="right" title="Collapse" aria-label="Collapse this side bar">»</button>`);
@@ -5658,16 +5661,22 @@ document.addEventListener("keydown", e => {
   const grid = g.parentElement, side = g.dataset.pgrip, now = $(`:scope > ${side === "left" ? ".procfilters" : ".procside"}`, grid).getBoundingClientRect().width;
   sideWidth(grid, side, now + (side === "left" ? d : -d), true);
 });
+function sidePressed(pp) {                     /* the side bar buttons of the top bar pressed while their side bar shows */
+  const grid = pp && $(":scope > .procgrid", pp); if (!grid) return;
+  for (const b of pp.querySelectorAll(":scope > .procbar > .sidetoggle")) { const s = b.dataset.drawerside, on = narrow() ? grid.classList.contains(`open-${s}`) : !grid.classList.contains(`fold-${s}`); if (b.getAttribute("aria-pressed") !== String(on)) b.setAttribute("aria-pressed", String(on)); b.classList.toggle("on", on); }
+}
+window.addEventListener("resize", () => page.querySelectorAll(".procpage").forEach(sidePressed));
 function sideFold(grid, side, shut) {             /* a side bar collapsed (« or ») or back (its button in the top bar), on a wide screen */
   grid.classList.toggle(`fold-${side}`, shut);
   const all = read("pfolds", {}), k = sideKey(grid.closest(".procpage")); all[k] = { ...all[k], [side]: shut }; try { localStorage.setItem("hypso.pfolds", JSON.stringify(all)); } catch { /* */ }
   window.dispatchEvent(new Event("resize"));
 }
-const drawer = (grid, side) => { grid.classList.remove("open-left", "open-right"); if (side) grid.classList.add(`open-${side}`); };
+const drawer = (grid, side) => { grid.classList.remove("open-left", "open-right"); if (side) grid.classList.add(`open-${side}`); sidePressed(grid.closest(".procpage")); };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-drawerside]"), grid = e.target.closest(".procpage")?.querySelector(":scope > .procgrid"); if (!grid) return;
   const f = e.target.closest("[data-pfold]");
-  if (f || (b && !narrow())) return sideFold(grid, (f || b).dataset.pfold || b.dataset.drawerside, !!f);
+  if (f) return sideFold(grid, f.dataset.pfold, true);
+  if (b && !narrow()) return sideFold(grid, b.dataset.drawerside, !grid.classList.contains(`fold-${b.dataset.drawerside}`));
   if (b) { const s = b.dataset.drawerside; drawer(grid, grid.classList.contains(`open-${s}`) ? null : s); return; }
   if (e.target.closest("[data-drawershut]")) return drawer(grid, null);
 });

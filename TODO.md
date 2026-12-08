@@ -653,7 +653,7 @@ keeping only a link.
   the other lists: columns date, kind (request, account, new captures at a place, processing ended, ...), subject, from,
   read; sorting by a click on a column, Find, a filter per kind and read/unread, ticks with Mark read and Delete for the
   ticked, and the message opened on the right (the queue page's layout) instead of in the list.
-- [ ] 137. **hypso-workflow fetches captures from the wrong folder when the folder is not the name's target**
+- [x] 137. **hypso-workflow fetches captures from the wrong folder when the folder is not the name's target**
   (found 2026-12-07). On the servers 175 captures sit in a target folder that is not their name's target (HYPSO-2:
   airglow_minusZ/plusZ_... in `airglow/` (133), and one each in andaman, congo, hooghly, tanzania; HYPSO-1:
   bodyglow_... in `bodyglow/` (32), 6 in `aurora/`). `hypso_workflow.captures.capture_url` builds
@@ -662,6 +662,10 @@ keeping only a link.
   previews; hypso-workflow should do the same: use the URL `crawl` found, or look the folder up when it is not where the
   name says (`locate` with a listing of the server). Change it in a worktree and deploy when no queue job runs (the
   queue imports hypso-workflow).
+  Done 2026-12-08 (hypso-workflow df653bd): `locate` keeps a URL only when its L1A is there, else tries the folders
+  `folders` lists (the target, then cut at each underscore, longest first) on the satellite's server; checked on the servers
+  with airglow_plusZ and congo_basin_west captures. Some HYPSO-1 bodyglow captures have no L1A at all (only the `.bip`):
+  those still fail at the fetch, as they must.
 - [ ] 138. **Checksums of the library verified by themselves, a part each night** (the user, 2026-12-08: manual for now,
   an automatic one later). The job Verify checksums (`portal.build.library_checksums`) reads every recorded product and
   compares its sha256 (about 1.1 TB, hours at about 84 MB/s on the shared disk); it already keeps when each file was last

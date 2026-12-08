@@ -328,7 +328,8 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
             out["datasets"][status.parent.name] = out["runs"][-1]["tail"][-4:]
         data = json.loads((catalog / "captures.json").read_text())
         out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
-        out["locked"] = [p.parent.name for p in (root / "library").glob("*/captures/*/.lock")]
+        captures = root / "library" / "captures"                     # flat now; captures/YYYY/YYYY_MM/<name> after the layout move
+        out["locked"] = sorted(p.parent.name for pattern in ("*/.lock", "*/*/*/.lock") for p in captures.glob(pattern))
         try:
             out["library"] = json.loads((reports / "library_usage.json").read_text())   # portal.library_usage, once a day
         except (OSError, ValueError):

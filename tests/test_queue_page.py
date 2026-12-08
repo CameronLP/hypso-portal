@@ -156,3 +156,15 @@ def test_capture_server_addresses_only_with_the_permission(site):
     me = lambda who: json.loads(get(port, "/api/me", cookies[who])[1])["user"]  # noqa: E731
     assert set(me("boss")["servers"]) == {"HYPSO-1", "HYPSO-2"}
     assert "servers" not in me("ann")
+
+
+def test_status_finds_the_captures_being_processed(tmp_path):
+    """Administration, Status: the locked captures, in the flat library and in the year/month layout."""
+    from portal.web.admin import system
+    (tmp_path / "catalog").mkdir()
+    (tmp_path / "catalog" / "captures.json").write_text('{"captures": []}')
+    for folder in ("library/captures/a_2026-01-01T00-00-00Z", "library/captures/2026/2026_02/b_2026-02-01T00-00-00Z", "library/captures/c_2026-03-01T00-00-00Z"):
+        (tmp_path / folder).mkdir(parents=True)
+    for name in ("library/captures/a_2026-01-01T00-00-00Z", "library/captures/2026/2026_02/b_2026-02-01T00-00-00Z"):
+        (tmp_path / name / ".lock").write_text("")
+    assert system(tmp_path, tmp_path / "catalog", tmp_path / "reports")["locked"] == ["a_2026-01-01T00-00-00Z", "b_2026-02-01T00-00-00Z"]

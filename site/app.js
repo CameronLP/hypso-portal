@@ -5069,19 +5069,32 @@ function manageTable(el, list, kind) {
   const answer = r => `<form data-answer="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${priorityMenu(r)}${canStart(r) ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: somebody with that right starts it.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>`;
   const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "partial", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
   const every = list.filter(r => r.kind === kind), hiddenN = every.filter(r => r.hidden_staff).length, mine = staffShowHidden ? every : every.filter(r => !r.hidden_staff), fresh = mine.filter(r => r.status === "new");
-  requestTable(el, mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, opened: [...(approver ? fresh.filter(r => r.user !== u.name).slice(0, 1).map(r => r.id) : []), ...(reqOpen && kind === "processing" ? [reqOpen] : [])], fresh: fresh.length, kinds: false,
-    head: hideBar(mine, hiddenN, staffShowHidden, "hidden_staff"),
-    actions: r => { const remove = (["queued", "running"].includes(r.status) ? "" : `<button type="button" class="danger" data-remove="${r.id}" title="Delete it for good, for everyone">Delete</button>`) + hideButton(r, "hidden_staff");
-      return (r.status === "new" && approver && r.user !== u.name ? answer(r) + `<div class="row startrow">${editButton(r)}${remove}</div>` : startActions(r, editButton(r) + remove)) + (admin ? status(r) : ""); },
-    wire: (t, r) => {
-      wireStart(t, r, again); wireHide(t, r, true, again);
-      const rm = $("[data-remove]", t); if (rm) rm.onclick = async () => { if (!confirm(`Delete request ${r.id} (${r.kind}, from ${r.user}, ${r.status}) for good?\n\nIt is deleted from every list, also that of ${r.user}. To only take it out of your list, use "Remove from the list".`)) return; try { await api("requests/delete", { id: r.id }); await whoAmI(); again(); } catch (e) { fail(e.message); } };
-      const f = $("[data-answer]", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { const x = await api("decide", { id: r.id, approve: yes, note: f.note.value, start: f.start?.value }); if (x.told) fail(x.told); await whoAmI(); again(); } catch (err) { $(".problem", f).textContent = err.message; } };
-      const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
-    } });
-  wireHideBar(el, mine, true, again, () => { staffShowHidden = !staffShowHidden; again(); });
-  if (kind === "processing") showReqOpen(el);
+  const actions = r => { const remove = (["queued", "running"].includes(r.status) ? "" : `<button type="button" class="danger" data-remove="${r.id}" title="Delete it for good, for everyone">Delete</button>`) + hideButton(r, "hidden_staff");
+    return (r.status === "new" && approver && r.user !== u.name ? answer(r) + `<div class="row startrow">${editButton(r)}${remove}</div>` : startActions(r, editButton(r) + remove)) + (admin ? status(r) : ""); };
+  const wire = (t, r) => {
+    wireStart(t, r, again); wireHide(t, r, true, again);
+    const rm = $("[data-remove]", t); if (rm) rm.onclick = async () => { if (!confirm(`Delete request ${r.id} (${r.kind}, from ${r.user}, ${r.status}) for good?\n\nIt is deleted from every list, also that of ${r.user}. To only take it out of your list, use "Remove from the list".`)) return; try { await api("requests/delete", { id: r.id }); await whoAmI(); again(); } catch (e) { fail(e.message); } };
+    const f = $("[data-answer]", t); if (f) f.onsubmit = async e => { e.preventDefault(); const yes = e.submitter.value === "yes"; try { const x = await api("decide", { id: r.id, approve: yes, note: f.note.value, start: f.start?.value }); if (x.told) fail(x.told); await whoAmI(); again(); } catch (err) { $(".problem", f).textContent = err.message; } };
+    const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
+  };
+  /* the picked request: one asked for from a capture page, the one picked before, or else the first new one of somebody else */
+  if (reqOpen && kind === "processing") { answerPick = reqOpen; reqOpen = null; } else if (!mine.some(r => r.id === answerPick)) answerPick = approver ? fresh.find(r => r.user !== u.name)?.id ?? null : null;
+  const hide = hideBar(mine, hiddenN, staffShowHidden, "hidden_staff");
+  el.innerHTML = `<aside class="procfilters bside"><h2 class="procfh">Find</h2><div class="breqfind"></div>${hide ? `<h2 class="procfh">Finished requests</h2><div class="bhide">${hide}</div>` : ""}<p class="mute small">Requests of others that you ${admin ? "manage as an admin" : `approve (${esc(u.approves.join(" and "))})`}. Your own requests are in Basket and requests, My requests.</p></aside>
+    <section class="proccenter"><p class="mute small qabout">${mine.length ? `${mine.length} request${mine.length === 1 ? "" : "s"}${fresh.length ? `, ${fresh.length} waiting for an answer` : ""}. Click one to see it and to answer.` : "None."}</p><div class="breqs"></div></section>
+    <aside class="procside"><section class="card qpanel" id="anspanel" aria-live="polite"></section></aside>`;
+  const panel = $("#anspanel", el);
+  const show = r => { answerPick = r ? r.id : null;
+    if (!r) { panel.innerHTML = `<p class="mute">Click a request to see it and to answer.</p>`; return; }
+    panel.innerHTML = `<div class="qphead"><h2>Request ${r.id}</h2><span class="badge st-${esc(r.status)}">${esc(r.status)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div><p class="small">${r.kind === "target" ? "Target" : "Processing"} from ${esc(r.user)}: ${esc(requestText(r))} <span class="mute">${esc(ago(r.created))}</span></p>${actions(r)}<div class="reqdetail">${requestDetail(r)}</div>`;
+    $("[data-qclose]", panel).onclick = () => { show(null); el.querySelectorAll("tr.reqrow.picked").forEach(t => { t.classList.remove("picked"); t.setAttribute("aria-selected", "false"); }); };
+    wire(panel, r); };
+  requestTable($(".breqs", el), mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, kinds: false, side: $(".breqfind", el), pick: r => show(r), picked: answerPick });
+  if ($(".bhide", el)) wireHideBar($(".bhide", el), mine, true, again, () => { staffShowHidden = !staffShowHidden; again(); });
+  show(mine.find(r => r.id === answerPick));
+  const t = answerPick && el.querySelector(`tr.reqrow[data-r="${answerPick}"]`); if (t) t.scrollIntoView({ block: "nearest" });
 }
+let answerPick = null;
 // all one's pins and regions of interest: a map to draw and change them, two tables, import and export (Account, Pins and
 // regions; also without an account)
 // New captures at one's pins and regions (the user, 2026-12-03): processed here (the footprint covers it) and on the HYPSO
@@ -5189,9 +5202,11 @@ async function account(tab = "profile") {
     const title = tab === "places" ? "Pins and regions" : "Answer requests"; document.title = `${title} - ${SITE}`;
     page.innerHTML = `<div class="home account wideinfo"><h1>${title}</h1><div id="acc"></div></div>`; const el = $("#acc");
     if (tab === "places") return minePage(el);
-    const kinds = manages(u);
-    el.innerHTML = `<p class="mute">Requests of others that you ${u.role === "admin" ? "manage as an admin" : `approve (${esc(u.approves.join(" and "))})`}. Open a row to see the reason and to answer. Your own requests: <a href="#/basket?requests">Basket and requests</a>.</p>${kinds.map(k => `<div id="manage-${k}"></div>`).join("")}`;
-    for (const k of kinds) manageTable($("#manage-" + k), decide, k);
+    const kinds = manages(u); let kind = reqOpen ? "processing" : read("atab", kinds[0]); if (!kinds.includes(kind)) kind = kinds[0];
+    const open = k => decide.filter(r => r.kind === k && !r.hidden_staff).length, waiting = k => decide.filter(r => r.kind === k && r.status === "new").length;
+    page.innerHTML = `<div class="procpage qpage apage" data-tab="${kind}"><div class="procbar"><h1>Answer requests</h1>${kinds.length > 1 ? `<span class="pair" role="tablist" aria-label="Which requests" id="btabs">${kinds.map(k => `<button type="button" role="tab" aria-selected="${k === kind}" class="${k === kind ? "on" : ""}" data-atab="${k}">${k === "target" ? "Target" : "Processing"} <span class="qn">${open(k)}</span>${waiting(k) ? ` <span class="badge bell">${waiting(k)} new</span>` : ""}</button>`).join("")}</span>` : ""}<span class="grow"></span><a class="button" href="#/basket?requests">My requests</a></div><div class="procgrid" id="answers"></div></div>`;
+    page.querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { try { localStorage.setItem("hypso.atab", JSON.stringify(b.dataset.atab)); } catch { /* */ } account("answer"); });
+    manageTable($("#answers"), decide, kind);
     return;
   }
   page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${p.full_name ? `${esc(u.name)}, ` : ""}${esc(kindOf(u))}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Administration</a>` : ""}</div>
@@ -5615,8 +5630,8 @@ function foldSide(aside) {
 /* on a phone the side bars of these pages are drawers: a button in the top bar for each opens it over the table; a tap beside it,
    its × or Esc closes it. In the queue and My requests a tap on a row opens the right one, where the row's details are */
 const narrow = () => matchMedia("(max-width:900px)").matches;
-const sideKind = pp => pp.matches(".bpage") ? (pp.dataset.tab === "basket" ? "basket" : "requests") : pp.matches(".qpage") ? "queue" : "processing";
-const SIDE_NAMES = { processing: [["Filters", "tools"], ["Preview", "show"]], queue: [["Queue", "queue"], ["Details", "info"]], basket: [["Orders", "saved"], ["Download or process", "csv"]], requests: [["Find", "find"], ["Details", "info"]] };
+const sideKind = pp => pp.matches(".apage") ? "answer" : pp.matches(".bpage") ? (pp.dataset.tab === "basket" ? "basket" : "requests") : pp.matches(".qpage") ? "queue" : "processing";
+const SIDE_NAMES = { processing: [["Filters", "tools"], ["Preview", "show"]], queue: [["Queue", "queue"], ["Details", "info"]], basket: [["Orders", "saved"], ["Download or process", "csv"]], requests: [["Find", "find"], ["Details", "info"]], answer: [["Find", "find"], ["Answer", "info"]] };
 function sideDrawers(pp) {
   const bar = $(":scope > .procbar", pp), grid = $(":scope > .procgrid", pp); if (!bar || !grid) return;
   const left = $(":scope > .procfilters", grid), right = $(":scope > .procside", grid);
@@ -5627,7 +5642,7 @@ function sideDrawers(pp) {
     if (!b) { bar.insertAdjacentHTML(s === "left" ? "afterbegin" : "beforeend", `<button type="button" class="sidebtn sidetoggle ${s}" data-drawerside="${s}" data-kind="${kind}" aria-pressed="true" title="Show or hide the ${s} side bar: ${t}" aria-label="${t}">${tbl(TB[icon], t)}</button>`); b = $(`:scope > .sidetoggle[data-drawerside=${s}]`, bar); }
     b.hidden = !there;
   }
-  if (kind === "queue" || kind === "requests") {         /* the details side bar shows once a row is picked, until closed for that row */
+  if (kind === "queue" || kind === "requests" || kind === "answer") {         /* the details side bar shows once a row is picked, until closed for that row */
     const picked = $(":scope > .proccenter tr.reqrow.picked", grid), id = picked ? picked.dataset.r || picked.dataset.i : "";
     if (!grid.dataset.auto) { grid.dataset.auto = "1"; grid.classList.add("fold-right"); }
     if (id && id !== grid.dataset.shutfor && grid.classList.contains("fold-right")) { grid.classList.remove("fold-right"); window.dispatchEvent(new Event("resize")); }
@@ -5684,6 +5699,10 @@ document.addEventListener("click", e => {
   if (b) { const s = b.dataset.drawerside; drawer(grid, grid.classList.contains(`open-${s}`) ? null : s); return; }
   if (e.target.closest("[data-drawershut]")) return drawer(grid, null);
 });
+document.addEventListener("click", e => {                 /* the × of the details closes its side bar (caught first: the × draws its panel again) */
+  const grid = e.target.closest(".procside [data-qclose]") && e.target.closest(".procgrid");
+  if (grid) setTimeout(() => narrow() ? drawer(grid, null) : sideFold(grid, "right", true), 0);
+}, true);
 document.addEventListener("click", e => {                 /* before the row's own click, which may draw the table again */
   const grid = narrow() && !e.target.closest("input, a, button") && e.target.closest(".qpage .proccenter tr.reqrow") && e.target.closest(".procpage").querySelector(":scope > .procgrid");
   if (grid) setTimeout(() => drawer(grid, "right"), 0);

@@ -5625,6 +5625,8 @@ function sideDrawers(pp) {
   if (!btns) return;
   const [bl, br] = btns.children; if (bl.textContent !== `☰ ${lt}`) bl.textContent = `☰ ${lt}`; if (br.textContent !== `${rt} ▸`) br.textContent = `${rt} ▸`; bl.hidden = !left; br.hidden = !right;
   if (!grid.dataset.pw) { grid.dataset.pw = "1"; const w = read("pwidths", {})[sideKey(pp)] || {}; for (const s of ["left", "right"]) if (w[s]) grid.style.setProperty(`--pw-${s}`, w[s] + "px"); }
+  if (!grid.dataset.pf) { grid.dataset.pf = "1"; const f = read("pfolds", {})[sideKey(pp)] || {}; grid.classList.toggle("fold-left", !!f.left); grid.classList.toggle("fold-right", !!f.right); }
+  if (!$(":scope > .pfold", grid)) grid.insertAdjacentHTML("beforeend", `<button type="button" class="x pfold left" data-pfold="left" title="Collapse" aria-label="Collapse this side bar">«</button><button type="button" class="x pfold right" data-pfold="right" title="Collapse" aria-label="Collapse this side bar">»</button>`);
   if (!$(":scope > .pgrip", grid)) grid.insertAdjacentHTML("beforeend", ["left", "right"].map(s => `<div class="pgrip ${s}" data-pgrip="${s}" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the ${s} side bar" title="Drag to resize, double click to reset"></div>`).join(""));
   for (const g of grid.querySelectorAll(":scope > .pgrip")) g.hidden = !$(`:scope > ${g.dataset.pgrip === "left" ? ".procfilters" : ".procside"}`, grid);
   if (!$(":scope > .drawerback", grid)) grid.insertAdjacentHTML("beforeend", `<div class="drawerback" data-drawershut></div><button type="button" class="x drawerx dxleft" data-drawershut title="Collapse" aria-label="Collapse this side bar">«</button><button type="button" class="x drawerx dxright" data-drawershut title="Collapse" aria-label="Collapse this side bar">»</button>`);
@@ -5656,9 +5658,16 @@ document.addEventListener("keydown", e => {
   const grid = g.parentElement, side = g.dataset.pgrip, now = $(`:scope > ${side === "left" ? ".procfilters" : ".procside"}`, grid).getBoundingClientRect().width;
   sideWidth(grid, side, now + (side === "left" ? d : -d), true);
 });
+function sideFold(grid, side, shut) {             /* a side bar collapsed (« or ») or back (its button in the top bar), on a wide screen */
+  grid.classList.toggle(`fold-${side}`, shut);
+  const all = read("pfolds", {}), k = sideKey(grid.closest(".procpage")); all[k] = { ...all[k], [side]: shut }; try { localStorage.setItem("hypso.pfolds", JSON.stringify(all)); } catch { /* */ }
+  window.dispatchEvent(new Event("resize"));
+}
 const drawer = (grid, side) => { grid.classList.remove("open-left", "open-right"); if (side) grid.classList.add(`open-${side}`); };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-drawerside]"), grid = e.target.closest(".procpage")?.querySelector(":scope > .procgrid"); if (!grid) return;
+  const f = e.target.closest("[data-pfold]");
+  if (f || (b && !narrow())) return sideFold(grid, (f || b).dataset.pfold || b.dataset.drawerside, !!f);
   if (b) { const s = b.dataset.drawerside; drawer(grid, grid.classList.contains(`open-${s}`) ? null : s); return; }
   if (e.target.closest("[data-drawershut]")) return drawer(grid, null);
 });

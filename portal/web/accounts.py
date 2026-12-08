@@ -1372,6 +1372,11 @@ class Accounts:
             db.execute("DELETE FROM messages WHERE user = ? AND (id = ? OR (? IS NULL AND read = 1))", (user["id"], message, message))
 
     @staticmethod
+    def _answer_link(kind: str) -> str:
+        """Where requests of a kind are answered: processing ones on the Processing queue page (its tab Requests), target ones on Target requests."""
+        return "#/queue" if kind == "processing" else "#/account/answer"
+
+    @staticmethod
     def _what(kind: str, data: dict) -> str:
         return f"target {data['name']}" if kind == "target" else f"processing of {len(data['captures'])} capture{'s' if len(data['captures']) > 1 else ''}"
 
@@ -1390,8 +1395,8 @@ class Accounts:
             approvers = [p["id"] for p in people if kind in p["approves"].split()]
             admins = [p["id"] for p in people if p["role"] == "admin" and p["id"] not in approvers]
             what = f"New request {new} from {user['name']}: {self._what(kind, clean)}" + (f" ({over})" if over else "")
-            self._tell(db, approvers, what, "#/account/answer", "decide")
-            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), "#/account/answer", "decide")
+            self._tell(db, approvers, what, self._answer_link(kind), "decide")
+            self._tell(db, admins, what + ("" if approvers else " (nobody approves such requests yet)"), self._answer_link(kind), "decide")
             self._tell(db, [user["id"]], f"Your request {new} was received: {self._what(kind, clean)}" + (f" (not processed directly: {over})" if over else ""), "#/basket?requests")
             return new
 
@@ -1474,7 +1479,7 @@ class Accounts:
                 self._tell(db, [row["user"]], f"Your request {number} ({self._what(request['kind'], clean)}) was changed by {user['name']}: {changed}", "#/basket?requests")
             else:
                 people = db.execute("SELECT id, approves FROM users WHERE enabled = 1 AND id != ?", (user["id"],)).fetchall()
-                self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", "#/account/answer")
+                self._tell(db, [p["id"] for p in people if request["kind"] in p["approves"].split()], f"{user['name']} changed request {number} ({self._what(request['kind'], clean)}): {changed}", self._answer_link(request['kind']))
         self.note(user["name"], "edit request", f"{number}: {changed}")
 
     def set_priority(self, number: int, priority: str, by: str) -> None:
@@ -1591,7 +1596,7 @@ class Accounts:
 
         if status in ("failed", "partial"):                            # the admins too: something to look at
             admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || permissions || ' ' LIKE '% admin %') AND id != ?", (row["user"],))]
-            self._tell(db, admins, f"Request {request} {'failed' if status == 'failed' else 'ended partly'} ({self._what(row['kind'], json.loads(row['data']))})" + (f": {note}" if note else ""), "#/account/answer", "failures")
+            self._tell(db, admins, f"Request {request} {'failed' if status == 'failed' else 'ended partly'} ({self._what(row['kind'], json.loads(row['data']))})" + (f": {note}" if note else ""), self._answer_link(row['kind']), "failures")
 
     @staticmethod
     def _said(status: str, note: str, by: str) -> str:

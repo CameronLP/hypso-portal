@@ -2722,7 +2722,7 @@ async function captureRequests(name) {
   if (!state.user) return;
   const srv = $(".capsrv"); if (srv) serverCaptures().catch(() => null).then(() => { const u = serverUrl(srv.dataset.name, srv.dataset.sat); if (srv.isConnected && u) { srv.href = u; srv.hidden = false; } }); let d; try { d = await api(`requests/of/${encodeURIComponent(name)}`); } catch { return; }
   const p = $("#capreqs"); if (!p || p.dataset.cap !== name || !d.requests.length) return;   /* another capture's page by now */
-  p.innerHTML = `Processing requests with this capture: ${d.requests.map(r => `<a href="${r.own ? "#/basket?requests" : "#/account/answer"}" data-openreq="${r.id}" title="${esc(r.methods.map(m => METHODS[m] || m).join(", "))}">request ${r.id}</a> <span class="mute">(${esc(r.status)}${r.own ? ", yours" : r.user ? `, ${esc(r.user)}` : ""})</span>`).join(", ")}`;
+  p.innerHTML = `Processing requests with this capture: ${d.requests.map(r => `<a href="${r.own ? "#/basket?requests" : "#/queue"}" data-openreq="${r.id}" title="${esc(r.methods.map(m => METHODS[m] || m).join(", "))}">request ${r.id}</a> <span class="mute">(${esc(r.status)}${r.own ? ", yours" : r.user ? `, ${esc(r.user)}` : ""})</span>`).join(", ")}`;
   p.hidden = false; p.onclick = e => { const a = e.target.closest("[data-openreq]"); if (a) reqOpen = +a.dataset.openreq; };
 }
 let lastPage = {};                           // the page.json in use: going from part to part reads it once
@@ -4624,8 +4624,9 @@ function requestTable(el, list, { title = "Requests", key, actions = () => "", w
   let sel = picked;
   const cols = columns.filter(c => (!own || c[0] !== "user") && (kinds || c[0] !== "kind")), set = { sort, down, folded: false, hide, ...read("req." + key, {}) }, open = new Set(opened), choose = cols.length > 8 || !!side;
   const lab = (t, x) => side ? `<label>${t}${x}</label>` : x;
-  const bar = `<div class="row reqbar">${lab("Words", `<input type="search" placeholder="${esc(find)}" aria-label="Find in ${esc(title)}">`)}${status ? lab("Status", `<select data-f="status" aria-label="Status"><option value="">all</option>${[...new Set(list.map(r => r.status))].sort().map(v => `<option>${esc(v)}</option>`).join("")}</select>`) : ""}${kinds ? lab("Kind", `<select data-f="kind" aria-label="Kind"><option value="">both kinds</option><option>processing</option><option>target</option></select>`) : ""}${filters.map(([k, t, get]) => `<select data-f="${k}" aria-label="${t}"><option value="">${t}: all</option>${[...new Set(list.map(get))].sort().map(x => `<option>${esc(x)}</option>`).join("")}</select>`).join("")}${choose ? `<details class="cols"><summary>Columns</summary><div>${cols.slice(1).map(([k, t]) => `<label class="check"><input type="checkbox" data-col="${k}" ${set.hide.includes(k) ? "" : "checked"}> ${esc(t)}</label>`).join("")}</div></details>` : ""}<span class="mute small" data-count></span><button type="button" data-csv>CSV</button></div>`;
-  el.innerHTML = side ? `<div class="reqs reqbare">${head}<div class="sheet reqsheet proctable"><table></table></div></div>` : `<details class="fold reqs" ${set.folded ? "" : "open"}><summary><h2>${title}</h2><span class="mute">${list.length || "none"}</span>${fresh ? ` <span class="badge bell">${fresh} new</span>` : ""}</summary>${head}${bar}<div class="sheet reqsheet"><table></table></div></details>`;
+  const colsMenu = choose ? `<details class="cols"><summary>Columns</summary><div>${cols.slice(1).map(([k, t]) => `<label class="check"><input type="checkbox" data-col="${k}" ${set.hide.includes(k) ? "" : "checked"}> ${esc(t)}</label>`).join("")}</div></details>` : "";   /* with side: above the table, as on the other such pages */
+  const bar = `<div class="row reqbar">${lab("Words", `<input type="search" placeholder="${esc(find)}" aria-label="Find in ${esc(title)}">`)}${status ? lab("Status", `<select data-f="status" aria-label="Status"><option value="">all</option>${[...new Set(list.map(r => r.status))].sort().map(v => `<option>${esc(v)}</option>`).join("")}</select>`) : ""}${kinds ? lab("Kind", `<select data-f="kind" aria-label="Kind"><option value="">both kinds</option><option>processing</option><option>target</option></select>`) : ""}${filters.map(([k, t, get]) => `<select data-f="${k}" aria-label="${t}"><option value="">${t}: all</option>${[...new Set(list.map(get))].sort().map(x => `<option>${esc(x)}</option>`).join("")}</select>`).join("")}${side ? "" : colsMenu + `<span class="mute small" data-count></span><button type="button" data-csv>CSV</button>`}</div>`;
+  el.innerHTML = side ? `<div class="reqs reqbare">${head}<div class="ptools"><span class="mute small" data-count></span><span class="grow"></span>${colsMenu}<button type="button" data-csv>CSV</button></div><div class="sheet reqsheet proctable"><table></table></div></div>` : `<details class="fold reqs" ${set.folded ? "" : "open"}><summary><h2>${title}</h2><span class="mute">${list.length || "none"}</span>${fresh ? ` <span class="badge bell">${fresh} new</span>` : ""}</summary>${head}${bar}<div class="sheet reqsheet"><table></table></div></details>`;
   if (side) side.innerHTML = bar;
   const B = side || el, fold = $("details.reqs", el), tab = $(".reqsheet table", el), keep = () => { try { localStorage.setItem("hypso.req." + key, JSON.stringify(set)); } catch { /* */ } }, shown = () => cols.filter((c, i) => !i || !set.hide.includes(c[0]));
   if (fold) fold.ontoggle = e => { if (e.target === fold) { set.folded = !fold.open; keep(); } };
@@ -4633,7 +4634,7 @@ function requestTable(el, list, { title = "Requests", key, actions = () => "", w
     return list.filter(r => (!v("status") || r.status === v("status")) && (!v("kind") || r.kind === v("kind")) && filters.every(([k, , get]) => !v(k) || get(r) === v(k)) && q.every(w => (cols.map(c => c[2](r)).join(" ") + " " + (r.data?.captures || []).join(" ")).toLowerCase().includes(w))).sort((a, b) => { const x = get(a) ?? "", y = get(b) ?? ""; return (typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y))) * (set.down ? -1 : 1) || b.id - a.id; }); };
   const cell = (r, k, v) => k === "status" ? `<span class="badge ${esc(badges[v] || "st-" + v)}">${esc(v)}</span>${r.status_note ? ` <span class="mute small">${esc(r.status_note)}</span>` : ""}${own && r.unseen ? ' <span class="badge bell">new</span>' : ""}` : k === "created" ? esc(new Date(v * 1000).toISOString().slice(0, 16).replace("T", " ")) : esc(v);
   function draw() {
-    const rows = found(), vis = shown(), n = $("[data-count]", B); if (n) n.textContent = rows.length === list.length ? "" : `${rows.length} of ${list.length}`;
+    const rows = found(), vis = shown(), n = $("[data-count]", el); if (n) n.textContent = rows.length === list.length ? "" : `${rows.length} of ${list.length}`;
     tab.innerHTML = `<thead><tr>${vis.map(([k, t]) => `<th aria-sort="${k === set.sort ? (set.down ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${k}">${t}<i>${k === set.sort ? (set.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr class="reqrow${pick && r.id === sel ? " picked" : ""}" data-r="${r.id}" tabindex="0" ${pick ? `aria-selected="${r.id === sel}"` : `aria-expanded="${open.has(r.id)}"`}>${vis.map(([k, , get], i) => { const v = get(r); return `<td class="${typeof v === "number" && k !== "id" && k !== "created" ? "n" : ""}" title="${esc(k === "reason" || k === "note" || k === "what" ? v : "")}">${i === 0 && !pick ? (open.has(r.id) ? "▾ " : "▸ ") : ""}${cell(r, k, v)}</td>`; }).join("")}</tr>${!pick && open.has(r.id) ? `<tr class="reqopen"><td colspan="${vis.length}"><div class="reqdetail">${detail(r)}${actions(r)}</div></td></tr>` : ""}`).join("") || `<tr><td colspan="${vis.length}" class="mute">None.</td></tr>`}</tbody>`;
     tab.querySelectorAll(".reqopen").forEach(t => wire(t, list.find(r => r.id === +t.previousElementSibling.dataset.r))); colResize(tab, "req:" + key);
   }
@@ -4641,7 +4642,8 @@ function requestTable(el, list, { title = "Requests", key, actions = () => "", w
   tab.onclick = e => { const s = e.target.closest("[data-sort]"), t = e.target.closest(".reqrow"); if (s) { const k = s.dataset.sort; set.down = k === set.sort ? !set.down : k === "created" || k === "id"; set.sort = k; keep(); draw(); } else if (t) toggle(t); };
   tab.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".reqrow")) { e.preventDefault(); toggle(e.target); } };
   $(".reqbar", B).oninput = e => { const c = e.target.dataset?.col; if (c) { set.hide = e.target.checked ? set.hide.filter(k => k !== c) : [...set.hide, c]; keep(); } draw(); };
-  $("[data-csv]", B).onclick = () => { const q = v => { v = String(v ?? ""); if (/^[=+@\t\r-]/.test(v) && !isFinite(+v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }, caps = list.some(r => r.data?.captures);   // every column, also hidden ones
+  if (side) $(".ptools", el).oninput = $(".reqbar", B).oninput;
+  $("[data-csv]", el).onclick = () => { const q = v => { v = String(v ?? ""); if (/^[=+@\t\r-]/.test(v) && !isFinite(+v)) v = "'" + v; return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }, caps = list.some(r => r.data?.captures);   // every column, also hidden ones
     saveText(`${csv}_${new Date().toISOString().slice(0, 10)}.csv`, "\ufeff" + [[...cols.map(c => c[1] || "No."), ...(caps ? ["Captures"] : [])], ...found().map(r => [...cols.map(c => c[0] === "created" ? new Date(r.created * 1000).toISOString() : c[2](r)), ...(caps ? [(r.data?.captures || []).join("; ")] : [])])].map(r => r.map(q).join(",")).join("\r\n") + "\r\n"); };
   draw();
 }
@@ -4838,10 +4840,11 @@ const jobFiles = (j, where) => `<a class="button small" href="api/queue/file/${w
 /* the columns of the three job lists of the queue page (waiting, done, taken out), the same in each; extra: more after Added */
 const JOB_HIDDEN = ["limit", "listed", "pace"];
 const jobColumns = (...extra) => [["id", "#", r => r.id], ["dataset", "Dataset", r => r.dataset], ["status", "State", r => r.status], ["who", "Asked / added by", r => r.request ? r.asked_by + (r.queued_by && r.queued_by !== r.asked_by ? ` (queued by ${r.queued_by})` : "") : r.queued_by || ""], ["ncap", "Captures", r => (r.captures_list || []).length || (r.captures ?? "")], ["priority", "Priority", r => r.priority], ["added", "Added", r => r.added], ...extra, ["limit", "Captures this job", r => r.limit || "all"], ["listed", "Captures listed", r => r.captures ?? ""], ["pace", "Pace", r => r.pace || ""], ["file", "Job file", r => r.file]];
-const jobMore = (j, where = "waiting", ended = null) => { const r = j.last_run;
+const jobRequest = j => +(j.request || /^request-(\d+)$/.exec(j.dataset || "")?.[1] || 0) || null;   /* the request a job came from (its dataset is request-N) */
+const jobMore = (j, where = "waiting", ended = null, slim = false) => { const r = j.last_run;   /* slim: its request's details are shown above (its captures and log there) */
   return `<div class="jobmore">${table([...(j.request ? [["Request", `${j.request} (${j.request_status})`], ["Asked by", j.asked_by], ["Queued by", `${j.queued_by || "not recorded"}${j.queued ? `, ${j.queued}` : ""}`], ["Setup", j.setup]] : [["Added by", j.queued_by || ""]]), ["Dataset", j.dataset], ["Captures listed", j.captures_list?.length ? String(j.captures_list.length) : j.captures == null ? "unknown" : String(j.captures)], ["Captures this job", j.limit ? `the first ${j.limit} not done` : "all not done yet"], ["Pace", j.pace || "as fast as possible"], ["Priority", j.priority], ["Added", j.added], ...(ended ? [ended] : []), ["Job file", j.file],
     ...(r || where === "waiting" ? [["Last run", r ? `${j.status === "running" ? "running" : r.state}, started ${r.started}${r.ended ? `, ended ${r.ended}` : ""} on ${r.host}; steps: ${r.steps.map(x => x.step + (x.rc == null ? " (at it)" : x.rc ? ` (rc=${x.rc})` : "")).join(", ") || "none"}` : "none"]] : [])])}
-    ${jobCaptures(j)}${j.request ? runLogFold(j.request, j.request_status) : ""}${j.workflow ? `<details class="sub"><summary>workflow.yaml <span class="mute">(hypso-prod datasets/${esc(j.dataset)})</span></summary><pre class="logtail">${esc(j.workflow)}</pre></details>` : ""}<p class="row formbtns">${jobFiles(j, where)}</p></div>`; };
+    ${slim ? "" : jobCaptures(j)}${j.request && !slim ? runLogFold(j.request, j.request_status) : ""}${j.workflow ? `<details class="sub"><summary>workflow.yaml <span class="mute">(hypso-prod datasets/${esc(j.dataset)})</span></summary><pre class="logtail">${esc(j.workflow)}</pre></details>` : ""}<p class="row formbtns">${jobFiles(j, where)}</p></div>`; };
 /* hypso-prod's queue (queue.sh) on the Processing queue page, laid out like Capture processing: a bar (the title, which list,
    Columns, CSV); on the left the queue's state and buttons, Find, and tidying up old jobs and runs; one sheet in the middle;
    on the right the chosen job or run and what can be done with it. Who may submit processing sees the waiting jobs, only
@@ -4870,16 +4873,21 @@ async function queuePage() {
   const jobs = [...(s.jobs || []).map(j => ({ ...j, id: ++n, list: "waiting", where: "waiting", status: cur(j) ? (s.queue_stopping ? "stopping" : "running") : "waiting" })),
     ...(s.done || []).map(j => ({ ...j, id: ++n, list: "done", where: "done", status: "done" })), ...(s.cleared || []).map(j => ({ ...j, id: ++n, list: "taken out", where: "cleared", status: "taken out" }))];
   const runsCleared = s.runs_cleared || {}, allRuns = (s.runs || []).map(r => ({ ...r, status: r.state, gone: runsCleared[r.dataset] >= r.changed, file: r.dataset, list: "runs" })), hiddenRuns = allRuns.filter(r => r.gone).length;
-  const runs = allRuns.filter(r => queueAllRuns || !r.gone), tabs = manage ? QUEUE_TABS : QUEUE_TABS.slice(0, 1);
-  let tab = read("qtab", "waiting"); if (!tabs.some(t => t[0] === tab)) tab = "waiting";
+  /* the processing requests to answer, for who approves them or an admin: the first tab (the Answer page keeps target requests) */
+  const asks = manages(state.user).includes("processing") ? (await api("decide").catch(() => [])).filter(r => r.kind === "processing") : null;
+  if (location.hash !== at) return;
+  const runs = allRuns.filter(r => queueAllRuns || !r.gone), tabs = [...(asks ? [["requests", "Requests"]] : []), ...(manage ? QUEUE_TABS : QUEUE_TABS.slice(0, 1))];
+  let tab = asks && reqOpen ? "requests" : read("qtab", asks && asks.some(r => r.status === "new") ? "requests" : "waiting"); if (!tabs.some(t => t[0] === tab)) tab = "waiting";
+  const reqOf = j => asks && asks.find(r => r.id === jobRequest(j));
+  for (const j of jobs) { const r = reqOf(j); if (r) { j.request ||= r.id; j.asked_by ||= r.user; j.request_status ||= r.status; if (!j.captures_list?.length) j.captures_list = r.data?.captures || []; } }   /* a job's columns from its request where its file lacks them */
   const rowsOf = k => k === "runs" ? runs : jobs.filter(r => !k || r.list === k), kind = () => tab === "runs" ? "runs" : manage ? "jobs" : "public";
   const colsOf = () => kind() === "runs" ? RUN_COLUMNS : kind() === "jobs" ? jobColumns(["ended", "Ended or taken out", r => r.list !== "waiting" && r.changed ? localStamp(r.changed) : ""]) : PUBLIC_JOB_COLUMNS;
   const hidden = () => read("qhide." + kind(), kind() === "jobs" ? JOB_HIDDEN : []), sortOf = () => read("qsort." + (tab || "all"), tab === "runs" ? ["dataset", false] : tab === "waiting" ? ["id", false] : ["ended", true]);
   const keep = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
   const tickable = r => manage && (r.list === "done" || r.list === "taken out");
-  page.innerHTML = `<div class="procpage qpage"><div class="procbar"><h1>Processing queue</h1>${tabs.length > 1 ? `<span class="pair" role="tablist" aria-label="Which list" id="qtabs"></span>` : ""}<span id="qhits" class="mute small"></span><span class="grow"></span><details class="cols" id="qcols"><summary title="Which columns">Columns</summary><div></div></details><button type="button" id="qcsv" title="The rows shown, as a CSV file">CSV</button></div>
+  page.innerHTML = `<div class="procpage qpage"><div class="procbar"><h1>Processing queue</h1>${tabs.length > 1 ? `<span class="pair" role="tablist" aria-label="Which list" id="qtabs"></span>` : ""}<span class="grow"></span></div>
     <div class="procgrid"><aside class="procfilters qside">${queueSide(s, manage)}<h2 class="procfh">Find</h2><div class="findgrid qfind"><label>Words<input type="search" id="qword" placeholder="request-8, venice"></label><label>State<select id="qstate"></select></label><label id="qprio">Priority<select><option value="">any</option>${PRIORITIES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label></div><div id="qtidy"></div></aside>
-    <section class="proccenter"><p class="mute small qabout" id="qabout"></p><div class="proctable sheet"><table id="qtable"></table></div></section>
+    <section class="proccenter"><p class="mute small qabout" id="qabout"></p><div class="ptools"><span id="qhits" class="mute small"></span><span class="grow"></span><details class="cols" id="qcols"><summary title="Which columns">Columns</summary><div></div></details><button type="button" id="qcsv" title="The rows shown, as a CSV file">CSV</button></div><div class="proctable sheet"><table id="qtable"></table></div></section>
     <aside class="procside"><section class="card qpanel" id="qpanel" aria-live="polite"></section></aside></div></div>`;
   wireFolds(page);
   const panel = $("#qpanel"), tableEl = $("#qtable");
@@ -4887,6 +4895,17 @@ async function queuePage() {
   const forget = async (body, b) => { if (b) b.disabled = true; try { const lists = body.lists || [body.list]; let gone = 0; for (const list of lists) gone += (await api("queue", { action: "forget", ...body, list, lists: undefined })).removed || 0; queuePick = null; queueTicked.clear(); inform(`${gone} job${gone === 1 ? "" : "s"} taken out of the lists (kept in queue/forgotten/).`); again(); } catch (e) { if (b) b.disabled = false; fail(e.message); } };
   const clearRuns = async (body, b) => { if (b) b.disabled = true; try { await api("queue", { action: "runs_clear", ...body }); queuePick = null; again(); } catch (e) { if (b) b.disabled = false; fail(e.message); } };
   page.querySelectorAll(".qside [data-q]").forEach(b => b.onclick = () => { if (b.dataset.q === "stop" && !confirm(STOP_ASK)) return; go({ action: b.dataset.q }, b); });
+  const tabsHtml = () => tabs.map(([k, t]) => { const n = k === "requests" ? asks.filter(r => !r.hidden_staff).length : rowsOf(k).length, nw = k === "requests" ? asks.filter(r => r.status === "new").length : 0;
+    return `<button type="button" role="tab" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}" data-qtab="${k}">${t} <span class="qn">${n}</span>${nw ? ` <span class="badge bell">${nw} new</span>` : ""}</button>`; }).join("");
+  page.querySelector(".procbar").onclick = e => { const b = e.target.closest("[data-qtab]"); if (!b) return; const was = tab; tab = b.dataset.qtab; keep("qtab", tab); queuePick = null; if (was === "requests" || tab === "requests") return again(); draw(); show(null); };
+  if (tab === "requests") {                                  /* the requests: the Answer page's table and details, the queue's controls on top on the left */
+    if ($("#qtabs")) $("#qtabs").innerHTML = tabsHtml();
+    const grid = $(".procgrid", page);
+    manageTable(grid, asks, "processing", { again, pre: queueSide(s, manage), jobs, toJob: j => { queuePick = { file: j.file, list: j.list }; tab = j.list; keep("qtab", tab); again(); } });
+    grid.querySelector(".procfilters")?.classList.add("qside");
+    grid.querySelectorAll(".procfilters [data-q]").forEach(b => b.onclick = () => { if (b.dataset.q === "stop" && !confirm(STOP_ASK)) return; go({ action: b.dataset.q }, b); });
+    wireFolds(grid); return;
+  }
   const actionsOf = j => j.list === "waiting" ? (cur(j) ? `<div class="row formbtns"><button type="button" class="small" data-q="pause-after" ${s.queue_stopping ? "disabled" : ""} title="The capture being processed finishes, then the job stops and waits in the queue with its other captures">Pause after the capture</button><button type="button" class="small" data-q="pause" ${s.queue_paused ? "disabled" : ""} title="Let this job finish, then take no further job">Pause after the job</button><button type="button" class="small danger" data-q="stop" title="End it now; it goes on from where it stopped when the queue is resumed (the capture it is at is done again)">Stop now</button><button type="button" class="small danger" data-qremove title="End it now and take it out of the queue (kept in queue/cleared/); the queue goes on with the next job unless it was paused">Stop and take out</button>${s.queue_paused ? `<button type="button" class="small" data-q="resume">Resume</button>` : ""}</div>`
       : `<div class="row formbtns"><span class="mute small">Move:</span><button type="button" class="small" data-qmove="next" title="Next after the running job">Next</button><button type="button" class="small" data-qmove="up" title="One place earlier">▲ Up</button><button type="button" class="small" data-qmove="down" title="One place later">▼ Down</button><button type="button" class="small" data-qmove="last" title="After all others">Last</button></div><div class="row formbtns"><button type="button" class="small danger" data-qclear title="Take it out of the queue (kept in queue/cleared/)">Take out of the queue</button></div>`)
     : `<div class="row formbtns"><button type="button" class="small" data-qforget title="Only out of this list: the file is kept in queue/forgotten/">Remove from the list</button></div>`;
@@ -4897,6 +4916,7 @@ async function queuePage() {
     t.querySelectorAll("[data-qmove]").forEach(m => m.onclick = async () => { m.disabled = true; try { await api("queue", { action: "move", job: j.file, where: m.dataset.qmove }); again(); } catch (e) { m.disabled = false; fail(e.message); } });
     const f = $("[data-qforget]", t); if (f) f.onclick = () => forget({ list: j.where, jobs: [j.file] }, f);
     const c = $("[data-runclear]", t); if (c) c.onclick = () => clearRuns({ runs: { [j.dataset]: j.changed } }, c);
+    const tr = $("[data-toreq]", t); if (tr) tr.onclick = e => { e.preventDefault(); answerPick = +tr.dataset.toreq; tab = "requests"; keep("qtab", tab); again(); };
     const m = $("[data-mycancel]", t); if (m) m.onclick = async () => { if (!confirm(`Take your request ${j.request} out of the queue?\n\nIt is not processed; you can start or ask for it again later.`)) return; try { await api("requests/cancel", { id: j.request }); queuePick = null; again(); } catch (e) { fail(e.message); } };
   };
   const ended = j => j.list === "waiting" ? null : [j.list === "done" ? "Ended" : "Taken out", j.changed ? localStamp(j.changed) : ""];
@@ -4905,7 +4925,7 @@ async function queuePage() {
     queuePick = j ? { file: j.file, list: j.list } : null;
     if (!j) { panel.innerHTML = `<p class="mute">Click a ${tab === "runs" ? "run" : manage ? "job" : "job of yours"} for its details and what can be done with it.</p>`; return; }
     panel.innerHTML = j.list === "runs" ? head(esc(j.dataset), j) + (j.state === "running" || !manage ? "" : `<div class="row formbtns"><button type="button" class="small" data-runclear title="Out of this list until its next run">Clear this run</button></div>`) + `<p class="runs"><span class="steps">${stepChips(j)}</span></p>${table([["Started", j.started], ["Ended", RUN_COLUMNS[3][2](j)], ["Host", j.host], ["Runs in log", String(j.runs)]])}<details class="sub" open><summary>End of its log</summary><pre class="logtail">${esc((j.tail || []).join("\n"))}</pre></details>`
-      : manage ? head(esc(j.dataset), j) + actionsOf(j) + jobMore(j, j.where, ended(j))
+      : manage ? head(esc(j.dataset), j) + actionsOf(j) + (r => r ? `<p class="small jobline1">From <a href="#/queue" data-toreq="${r.id}">request ${r.id}</a> of ${esc(r.user)} <span class="badge st-${esc(r.status)}">${esc(r.status)}</span>: ${esc(requestText(r))}</p><div class="reqdetail">${requestDetail(r)}</div>` : "")(reqOf(j)) + jobMore(j, j.where, ended(j), !!reqOf(j))
       : head(j.mine ? `Your request ${j.request}` : "Another job", j) + (j.mine ? (cur(j) ? "" : `<div class="row formbtns"><button type="button" class="small danger" data-mycancel>Take my request out of the queue</button></div>`) + table([["Request", `${j.request} (${j.request_status})`], ["Queued by", `${j.queued_by || "not recorded"}${j.queued ? `, ${j.queued}` : ""}`], ["Setup", j.setup], ["Priority", j.priority], ["Added", j.added]]) + jobCaptures(j) + runLogFold(j.request, j.request_status) : `<p class="mute small">Its details are seen by those who manage the queue.</p>`);
     $("[data-qclose]", panel).onclick = () => { show(null); draw(); };
     wirePanel(panel, j);
@@ -4931,7 +4951,7 @@ async function queuePage() {
   };
   let lastTab = null;
   const draw = () => {
-    if ($("#qtabs")) $("#qtabs").innerHTML = tabs.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === tab}" class="${k === tab ? "on" : ""}" data-qtab="${k}">${t} <span class="qn">${rowsOf(k).length}</span></button>`).join("");
+    if ($("#qtabs")) $("#qtabs").innerHTML = tabsHtml();
     const all = rowsOf(tab), cols = colsOf(), hide = hidden(), vis = cols.filter((c, i) => !i || !hide.includes(c[0])), [sk, down] = sortOf(), get = (cols.find(c => c[0] === sk) || cols[0])[2], cmp = new Intl.Collator("en", { numeric: true }).compare;
     if (tab !== lastTab) { lastTab = tab; $("#qstate").innerHTML = `<option value="">any</option>${[...new Set(all.map(r => r.status))].sort().map(v => `<option>${esc(v)}</option>`).join("")}`; $("#qprio").hidden = tab === "runs"; $("#qabout").textContent = (QUEUE_ABOUT[tab] || "") + (tab === "waiting" && manage ? QUEUE_ABOUT.manage : ""); tidy(); }
     const words = $("#qword").value.toLowerCase().split(/\s+/).filter(Boolean), st = $("#qstate").value, pr = tab === "runs" ? "" : $("#qprio select").value;
@@ -4953,7 +4973,6 @@ async function queuePage() {
     $("#qcsv").onclick = () => saveText(`hypso_queue_${tab || "all"}_${new Date().toISOString().slice(0, 10)}.csv`, csvText([vis.map(c => c[1]), ...list.map(r => vis.map(c => c[2](r)))]));
     if (!sel && queuePick) show(null);
   };
-  page.querySelector(".procbar").onclick = e => { const b = e.target.closest("[data-qtab]"); if (!b) return; tab = b.dataset.qtab; keep("qtab", tab); queuePick = null; draw(); show(null); };
   $("#qcols").onchange = e => { const k = e.target.dataset.col; if (!k) return; const h = hidden(); keep("qhide." + kind(), e.target.checked ? h.filter(x => x !== k) : [...h, k]); draw(); };
   $(".qfind").oninput = () => draw();
   draw();
@@ -4990,7 +5009,7 @@ async function adminOverview(el, d, at) {
   const busy = reqs.filter(r => ["accepted", "queued", "running"].includes(r.status)).length, sats = count(caps, c => c.satellite || "unknown");
   const tiles = [stat(num(caps.length), "captures", "#/captures"), stat(`${num(processed)} <small>${pct(processed, caps.length)}</small>`, "processed"), ...Object.entries(sats).sort().map(([k, n]) => stat(num(n), k === "unknown" ? "satellite not known" : esc(k))),
     stat(num(state.datasets.length), "datasets", "#/datasets"), stat(num(s.pages), "analysis pages"), stat(num(active), "active accounts", "#/admin/users"), stat(num(recent), "used in 7 days"),
-    stat(num(waiting), "waiting for an answer", "#/account/answer"), stat(num(busy), "requests being done"), stat((s.locked || []).length ? num(s.locked.length) : "none", "being processed now"),
+    stat(num(waiting), "waiting for an answer", "#/queue"), stat(num(busy), "requests being done"), stat((s.locked || []).length ? num(s.locked.length) : "none", "being processed now"),
     stat(num(s.disk_tb), "TB disk free", "#/admin/system"), stat(num(s.memory_gb), "GB memory free")];
   // captures per month of acquisition, processed or not
   const month = c => (c.time || "").slice(0, 7), months = [...new Set(caps.map(month).filter(Boolean))].sort(), all = count(caps, month), done = count(caps.filter(c => c.processed), month);
@@ -5064,8 +5083,9 @@ const userInfoForm = u => { const p = u.profile || {}, admin = u.role === "admin
 const wireUserInfo = (form, name, after) => { if (form) onForm(form, async f => { const { email, ...profile } = f, r = await api("admin/user_info", { name, email, profile }); if (r.sent) alert(`A link to confirm ${email} was mailed to it.`); after(); }); };
 const PROFILE_FIELDS = [["full_name", "Full name", "text", "name", 100], ["affiliation", "Affiliation", "text", "organization", 150], ["position", "Position", "text", "organization-title", 100], ["contact_email", "Contact e-mail", "email", "email", 254], ["phone", "Phone", "tel", "tel", 40], ["website", "Website", "url", "url", 200]];
 // Requests of one kind for who approves them, or an admin: answer new ones, start and follow processing, set a status (admins)
-function manageTable(el, list, kind) {
-  const u = state.user, approver = u.approves.includes(kind), admin = u.role === "admin", again = () => account("answer");
+function manageTable(el, list, kind, { again = () => account("answer"), pre = "", jobs = [], toJob = null } = {}) {   /* pre: more on top of the left side bar; jobs: the queue's, a request's own linked (toJob(job)) */
+  const u = state.user, approver = u.approves.includes(kind), admin = u.role === "admin";
+  const jobOf = r => jobs.find(j => jobRequest(j) === r.id);
   const answer = r => `<form data-answer="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${priorityMenu(r)}${canStart(r) ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: somebody with that right starts it.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>`;
   const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "partial", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
   const every = list.filter(r => r.kind === kind), hiddenN = every.filter(r => r.hidden_staff).length, mine = staffShowHidden ? every : every.filter(r => !r.hidden_staff), fresh = mine.filter(r => r.status === "new");
@@ -5080,14 +5100,15 @@ function manageTable(el, list, kind) {
   /* the picked request: one asked for from a capture page, the one picked before, or else the first new one of somebody else */
   if (reqOpen && kind === "processing") { answerPick = reqOpen; reqOpen = null; } else if (!mine.some(r => r.id === answerPick)) answerPick = approver ? fresh.find(r => r.user !== u.name)?.id ?? null : null;
   const hide = hideBar(mine, hiddenN, staffShowHidden, "hidden_staff");
-  el.innerHTML = `<aside class="procfilters bside"><h2 class="procfh">Find</h2><div class="breqfind"></div>${hide ? `<h2 class="procfh">Finished requests</h2><div class="bhide">${hide}</div>` : ""}<p class="mute small">Requests of others that you ${admin ? "manage as an admin" : `approve (${esc(u.approves.join(" and "))})`}. Your own requests are in Basket and requests, My requests.</p></aside>
+  el.innerHTML = `<aside class="procfilters bside">${pre}<h2 class="procfh">Find</h2><div class="breqfind"></div>${hide ? `<h2 class="procfh">Finished requests</h2><div class="bhide">${hide}</div>` : ""}<p class="mute small">${kind === "processing" ? "Processing requests" : "Target requests"} of others that you ${admin ? "manage as an admin" : `approve (${esc(u.approves.join(" and "))})`}. Your own requests are in Basket and requests, My requests.</p></aside>
     <section class="proccenter"><p class="mute small qabout">${mine.length ? `${mine.length} request${mine.length === 1 ? "" : "s"}${fresh.length ? `, ${fresh.length} waiting for an answer` : ""}. Click one to see it and to answer.` : "None."}</p><div class="breqs"></div></section>
     <aside class="procside"><section class="card qpanel" id="anspanel" aria-live="polite"></section></aside>`;
   const panel = $("#anspanel", el);
   const show = r => { answerPick = r ? r.id : null;
     if (!r) { panel.innerHTML = `<p class="mute">Click a request to see it and to answer.</p>`; return; }
-    panel.innerHTML = `<div class="qphead"><h2>Request ${r.id}</h2><span class="badge st-${esc(r.status)}">${esc(r.status)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div><p class="small">${r.kind === "target" ? "Target" : "Processing"} from ${esc(r.user)}: ${esc(requestText(r))} <span class="mute">${esc(ago(r.created))}</span></p>${actions(r)}<div class="reqdetail">${requestDetail(r)}</div>`;
+    panel.innerHTML = `<div class="qphead"><h2>Request ${r.id}</h2><span class="badge st-${esc(r.status)}">${esc(r.status)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div><p class="small">${r.kind === "target" ? "Target" : "Processing"} from ${esc(r.user)}: ${esc(requestText(r))} <span class="mute">${esc(ago(r.created))}</span></p>${(j => j && toJob ? `<p class="small jobline1">In the queue as <a href="#/queue" data-tojob>the job ${esc(j.dataset)}</a> <span class="badge ${JOB_BADGES[j.status] || ""}">${esc(j.status)}</span></p>` : "")(jobOf(r))}${actions(r)}<div class="reqdetail">${requestDetail(r)}</div>`;
     $("[data-qclose]", panel).onclick = () => { show(null); el.querySelectorAll("tr.reqrow.picked").forEach(t => { t.classList.remove("picked"); t.setAttribute("aria-selected", "false"); }); };
+    const tj = $("[data-tojob]", panel); if (tj) tj.onclick = e => { e.preventDefault(); toJob(jobOf(r)); };
     wire(panel, r); };
   requestTable($(".breqs", el), mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, kinds: false, side: $(".breqfind", el), pick: r => show(r), picked: answerPick });
   if ($(".bhide", el)) wireHideBar($(".bhide", el), mine, true, again, () => { staffShowHidden = !staffShowHidden; again(); });
@@ -5192,7 +5213,7 @@ async function account(tab = "profile") {
   if (!state.user) return signIn();
   const u = state.user;
   if (tab === "orders") return location.replace("#/basket");
-  if (tab === "requests") return location.replace(manages(u).length && u.decide ? "#/account/answer" : "#/basket?requests");   // the old page of both
+  if (tab === "requests") return location.replace(manages(u).length && u.decide ? (manages(u).includes("processing") ? "#/queue" : "#/account/answer") : "#/basket?requests");   // the old page of both
   if (tab === "answer" && !manages(u).length) return location.replace("#/basket?requests");
   const tabs = ACCOUNT_TABS, own = tab === "places" || tab === "answer"; if (!own && !tabs.some(t => t[0] === tab)) tab = "profile";
   const at = location.hash, [me, decide] = await Promise.all([api("profile"), tab === "answer" ? api("decide") : []]);
@@ -5202,11 +5223,11 @@ async function account(tab = "profile") {
     const title = tab === "places" ? "Pins and regions" : "Answer requests"; document.title = `${title} - ${SITE}`;
     page.innerHTML = `<div class="home account wideinfo"><h1>${title}</h1><div id="acc"></div></div>`; const el = $("#acc");
     if (tab === "places") return minePage(el);
-    const kinds = manages(u); let kind = reqOpen ? "processing" : read("atab", kinds[0]); if (!kinds.includes(kind)) kind = kinds[0];
-    const open = k => decide.filter(r => r.kind === k && !r.hidden_staff).length, waiting = k => decide.filter(r => r.kind === k && r.status === "new").length;
-    page.innerHTML = `<div class="procpage qpage apage" data-tab="${kind}"><div class="procbar"><h1>Answer requests</h1>${kinds.length > 1 ? `<span class="pair" role="tablist" aria-label="Which requests" id="btabs">${kinds.map(k => `<button type="button" role="tab" aria-selected="${k === kind}" class="${k === kind ? "on" : ""}" data-atab="${k}">${k === "target" ? "Target" : "Processing"} <span class="qn">${open(k)}</span>${waiting(k) ? ` <span class="badge bell">${waiting(k)} new</span>` : ""}</button>`).join("")}</span>` : ""}<span class="grow"></span><a class="button" href="#/basket?requests">My requests</a></div><div class="procgrid" id="answers"></div></div>`;
-    page.querySelectorAll("[data-atab]").forEach(b => b.onclick = () => { try { localStorage.setItem("hypso.atab", JSON.stringify(b.dataset.atab)); } catch { /* */ } account("answer"); });
-    manageTable($("#answers"), decide, kind);
+    /* target requests only: the processing requests are answered on the Processing queue page (its tab Requests) */
+    if (!manages(u).includes("target")) return location.replace("#/queue");
+    const waiting = decide.filter(r => r.kind === "target" && r.status === "new").length; document.title = `Target requests - ${SITE}`;
+    page.innerHTML = `<div class="procpage qpage apage" data-tab="target"><div class="procbar"><h1>Target requests</h1>${waiting ? `<span class="badge bell">${waiting} new</span>` : ""}<span class="grow"></span>${manages(u).includes("processing") ? `<a class="button" href="#/queue">Processing requests</a>` : ""}<a class="button" href="#/basket?requests">My requests</a></div><div class="procgrid" id="answers"></div></div>`;
+    manageTable($("#answers"), decide, "target");
     return;
   }
   page.innerHTML = `<div class="home account wideinfo"><div class="row"><div><h1>${esc(p.full_name || u.name)}</h1><p class="mute">${p.full_name ? `${esc(u.name)}, ` : ""}${esc(kindOf(u))}${u.approves.length ? `, approves ${esc(u.approves.join(" and "))} requests` : ""}${p.affiliation ? ` | ${esc(p.affiliation)}` : ""}</p></div>${u.role === "admin" ? `<a class="button primary" href="#/admin">Administration</a>` : ""}</div>
@@ -5562,7 +5583,7 @@ function route() {
   else if (p[0] === "hypso") satPage(p[1] || "HYPSO-2");
   else if (p[0] === "sets") setPage(p[1]);
   else if (p[0] === "inbox") inboxPage();
-  else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace("#/account/answer");
+  else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace(state.user && manages(state.user).includes("processing") ? "#/queue" : "#/account/answer");
   else if (p[0] === "admin") adminPage(p[1], p[2]);
   else if (p[0] === "account" && p[1] === "places" && !state.user) { page.innerHTML = `<div class="home account wideinfo"><div id="acc"></div></div>`; minePage($("#acc")); }
   else if (p[0] === "account") account(p[1]);
@@ -5617,7 +5638,7 @@ document.addEventListener("click", e => { if (!e.target.closest("[data-resetall]
 /* the left side bars of Capture processing, the queue and Basket and requests in sections that fold, as in Explore: each heading
    and what follows it up to the next; which are folded is kept in this browser, per page and heading */
 function foldSide(aside) {
-  const heads = [...aside.querySelectorAll(":scope > .procfh, :scope > .procfrow")]; if (!heads.length) return;
+  const heads = [...aside.querySelectorAll(".procfh, .procfrow")].filter(h => !h.closest("summary") && !(h.matches(".procfh") && h.parentElement.matches(".procfrow")) && (h.parentElement === aside || h.parentElement.parentElement === aside)); if (!heads.length) return;   /* also those in a part drawn apart (the queue's Old jobs) */
   const shut = read("sidefold", {}), where = location.hash.split("?")[0];
   for (const h of heads) {
     const t = ((h.matches(".procfrow") ? $(".procfh", h) : h)?.childNodes[0]?.textContent || "").trim(), key = `${where}|${t}`;
@@ -5708,7 +5729,7 @@ document.addEventListener("click", e => {                 /* before the row's ow
   if (grid) setTimeout(() => drawer(grid, "right"), 0);
 }, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape") for (const g of page.querySelectorAll(".procgrid.open-left, .procgrid.open-right")) drawer(g, null); });
-new MutationObserver(() => { for (const a of page.querySelectorAll(".procfilters")) if (a.querySelector(":scope > .procfh, :scope > .procfrow")) foldSide(a); for (const pp of page.querySelectorAll(".procpage")) sideDrawers(pp); }).observe(page, { childList: true, subtree: true });
+new MutationObserver(() => { for (const a of page.querySelectorAll(".procfilters")) foldSide(a); for (const pp of page.querySelectorAll(".procpage")) sideDrawers(pp); }).observe(page, { childList: true, subtree: true });
 // ---------------------------------------------------------------- the account menu under the name
 function userMenu() {
   const a = $("#account"), m = $("#usermenu"), u = state.user;
@@ -5717,8 +5738,8 @@ function userMenu() {
   a.innerHTML = `${esc(u.name)} <span class="caret" aria-hidden="true">▾</span>`;
   const n = u.inbox || 0, item = (h, t, x = "") => `<a role="menuitem" href="${h}">${t}${x}</a>`;
   m.innerHTML = `<div class="who-head"><b>${esc(u.name)}</b><span class="mute small">${esc(kindOf(u))}</span></div>`
-    + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + `<hr>` + item("#/basket", "Basket and requests") + item("#/account/places", "Pins and regions") + item("#/favourites", "Favourites") + (mayRequest() || mayProcess() || u.role === "admin" ? item("#/setup", "Processing setup") + item("#/setups", "Processing setups") : "") + (["queue", "request", "process", "process_now", "start_processing", "approve_processing", "admin"].some(k => u.permissions?.includes(k)) ? item("#/queue", "Processing queue") : "")
-    + (manages(u).length ? item("#/account/answer", "Answer requests", u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") : "")
+    + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + `<hr>` + item("#/basket", "Basket and requests") + item("#/account/places", "Pins and regions") + item("#/favourites", "Favourites") + (mayRequest() || mayProcess() || u.role === "admin" ? item("#/setup", "Processing setup") + item("#/setups", "Processing setups") : "") + (["queue", "request", "process", "process_now", "start_processing", "approve_processing", "admin"].some(k => u.permissions?.includes(k)) || manages(u).includes("processing") ? item("#/queue", "Processing queue", manages(u).includes("processing") && u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") : "")
+    + (manages(u).includes("target") ? item("#/account/answer", "Target requests") : "")
     + `<hr>` + ACCOUNT_TABS.map(([k, t]) => item("#/account/" + k, t)).join("")
     + (u.role === "admin" ? `<hr>${item("#/admin", "Administration")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;
   a.onclick = e => { e.preventDefault(); showUserMenu(m.hidden); };

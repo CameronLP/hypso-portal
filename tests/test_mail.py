@@ -447,3 +447,9 @@ def test_sent_mail_keeps_no_links_and_masks_old_addresses(accounts):
     a.purge()
     (m,) = queued(a, "verify")
     assert m["address"] == "a…@example.org" and acc.masked("") == ""
+
+
+def test_requests_are_answered_where_their_kind_is():
+    """Processing requests are answered on the Processing queue page, target requests on Target requests."""
+    assert Accounts._answer_link("processing") == "#/queue"
+    assert Accounts._answer_link("target") == "#/account/answer"

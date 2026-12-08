@@ -1,4 +1,5 @@
 // HYPSO Data Portal: home, explorer (map, globe, filters), datasets, one capture, order. No framework.
+import { INSTITUTION, LAB, HOME, CONTACT, CONTACT_EMAIL, REPOSITORY } from "./js/settings.js";
 const $ = (sel, el = document) => el.querySelector(sel);
 const page = $("#page");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -27,7 +28,7 @@ const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;
 const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
 const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, renders: { fields: {}, captures: {} }, prov: { fields: {}, captures: {} }, sets: [], user: null };
-let maps = [];
+state.maps = [];
 
 // ---------------------------------------------------------------- data
 async function load() {
@@ -264,7 +265,7 @@ function basketPage() {
 }
 /* finished requests out of a list (hidden, not deleted): my own (hidden_own), or for who answers them (hidden_staff) */
 const REQ_FINISHED = ["done", "partial", "failed", "rejected", "cancelled"];   /* partial: some captures processed, the others not */
-let myReqShowHidden = false, staffShowHidden = false;
+state.myReqShowHidden = false; state.staffShowHidden = false;
 const hideButton = (r, col) => !REQ_FINISHED.includes(r.status) ? "" : r[col] ? `<button type="button" data-unhide>Show in the list again</button>` : `<button type="button" data-hide title="Out of this list; nothing is deleted">Remove from the list</button>`;
 const hideBar = (list, hiddenN, showing, col) => { const done = list.filter(r => REQ_FINISHED.includes(r.status) && !r[col]).length;
   return done || hiddenN ? `<div class="row formbtns">${done ? `<button type="button" data-hidedone>Clear finished (${done})</button>` : ""}${hiddenN ? `<button type="button" data-showhidden>${showing ? "Hide removed" : `Show ${hiddenN} removed`}</button>` : ""}<span class="mute small">Finished: done, partial, failed, rejected or cancelled. Removing only takes them out of this list.</span></div>` : ""; };
@@ -275,23 +276,23 @@ const wireHideBar = (el, list, staff, after, toggle) => { const col = staff ? "h
   if (d) d.onclick = async () => { const ids = list.filter(r => REQ_FINISHED.includes(r.status) && !r[col]).map(r => r.id); if (!confirm(`Remove ${ids.length} finished requests from this list?\n\nNothing is deleted; "Show removed" brings them back.`)) return; await api("requests/hide", { ids, staff }); after(); };
   if (s) s.onclick = toggle; };
 /* a request to open when its list is drawn (a capture page links the requests it was in): opened, scrolled to, then forgotten */
-let reqOpen = null;
+state.reqOpen = null;
 /* a capture's folder on its HYPSO capture server: only for who holds the permission servers (the server sends the addresses then) */
 /* the folder is <target folder>/<name>/; the target folder is the name's target except for some (airglow_minusZ in airglow/):
    those come from the server listing (server_captures.json dirs) */
-let serverDirs = {};
-const serverUrl = (name, sat) => { const base = state.user?.servers?.[sat]; return base && /^[A-Za-z0-9_.-]+$/.test(name) ? `${base}/${encodeURIComponent(serverDirs[sat]?.[name] || name.replace(/_[^_]*$/, ""))}/${encodeURIComponent(name)}/` : ""; };
+state.serverDirs = {};
+const serverUrl = (name, sat) => { const base = state.user?.servers?.[sat]; return base && /^[A-Za-z0-9_.-]+$/.test(name) ? `${base}/${encodeURIComponent(state.serverDirs[sat]?.[name] || name.replace(/_[^_]*$/, ""))}/${encodeURIComponent(name)}/` : ""; };
 /* captures in open processing requests ({name: {id?, status, state, own}}, /api/requests/open): Capture processing marks them and links the request */
-let openReqs = {};
+state.openReqs = {};
 const OPEN_STATE = { started: "processing", waiting: "queued", failed: "step failed", new: "asked for", accepted: "approved" };
-document.addEventListener("click", e => { const a = e.target.closest?.("a[data-openreq]"); if (a) reqOpen = +a.dataset.openreq; });
-const showReqOpen = el => { if (!reqOpen) return; const t = el.querySelector(`tr.reqrow[data-r="${reqOpen}"]`); reqOpen = null; if (t) { t.scrollIntoView({ block: "center" }); t.focus({ preventScroll: true }); } };
+document.addEventListener("click", e => { const a = e.target.closest?.("a[data-openreq]"); if (a) state.reqOpen = +a.dataset.openreq; });
+const showReqOpen = el => { if (!state.reqOpen) return; const t = el.querySelector(`tr.reqrow[data-r="${state.reqOpen}"]`); state.reqOpen = null; if (t) { t.scrollIntoView({ block: "center" }); t.focus({ preventScroll: true }); } };
 async function myRequests(el) {                 // my requests (processing and targets): what was sent from the basket or Capture processing, and its answers
   if (!el || !state.user) return; const all = await api("requests").catch(() => []); if (!document.body.contains(el)) return;
-  const again = () => myRequests(el), hiddenN = all.filter(r => r.hidden_own).length, requests = myReqShowHidden ? all : all.filter(r => !r.hidden_own), waiting = requests.filter(r => r.status === "new").length;
+  const again = () => myRequests(el), hiddenN = all.filter(r => r.hidden_own).length, requests = state.myReqShowHidden ? all : all.filter(r => !r.hidden_own), waiting = requests.filter(r => r.status === "new").length;
   if ($("#bn-requests")) $("#bn-requests").textContent = requests.length;
-  if (reqOpen) { myReqPick = reqOpen; reqOpen = null; } else if (!requests.some(r => r.id === myReqPick)) myReqPick = requests.find(r => r.unseen)?.id ?? null;
-  const hide = hideBar(requests, hiddenN, myReqShowHidden, "hidden_own");
+  if (state.reqOpen) { myReqPick = state.reqOpen; state.reqOpen = null; } else if (!requests.some(r => r.id === myReqPick)) myReqPick = requests.find(r => r.unseen)?.id ?? null;
+  const hide = hideBar(requests, hiddenN, state.myReqShowHidden, "hidden_own");
   el.innerHTML = `<aside class="procfilters bside"><h2 class="procfh">Find</h2><div class="breqfind"></div>${hide ? `<h2 class="procfh">Finished requests</h2><div class="bhide">${hide}</div>` : ""}<p class="mute small">Processing requests come from the basket or Capture processing, target requests from Request a target. Answers also come to your inbox.</p></aside>
     <section class="proccenter"><p class="mute small qabout">${requests.length ? `${requests.length} request${requests.length === 1 ? "" : "s"}${waiting ? `, ${waiting} waiting for an answer` : ""}. Click one for what was asked, its answer and what can be done with it.` : "None yet."}</p><div class="breqs"></div></section>
     <aside class="procside"><section class="card qpanel" id="reqpanel" aria-live="polite"></section></aside>`;
@@ -303,7 +304,7 @@ async function myRequests(el) {                 // my requests (processing and t
     wireAgain(panel, r, again); if (r.direct) wireStart(panel, r, again); const b = $("[data-withdraw]", panel); if (b) b.onclick = async () => { await api("requests/withdraw", { id: r.id }); again(); }; wireHide(panel, r, false, again);
     if (scroll && window.innerWidth < 900) panel.scrollIntoView({ behavior: "smooth", block: "start" }); };
   requestTable($(".breqs", el), requests, { title: "My requests", key: "mine", own: true, side: $(".breqfind", el), hide: ["reason", "by", "note"], pick: r => show(r), picked: myReqPick });
-  if ($(".bhide", el)) wireHideBar($(".bhide", el), requests, false, again, () => { myReqShowHidden = !myReqShowHidden; again(); });
+  if ($(".bhide", el)) wireHideBar($(".bhide", el), requests, false, again, () => { state.myReqShowHidden = !state.myReqShowHidden; again(); });
   show(requests.find(r => r.id === myReqPick), false);
   const t = myReqPick && el.querySelector(`tr.reqrow[data-r="${myReqPick}"]`); if (t) t.scrollIntoView({ block: "nearest" });
   if (requests.some(r => r.unseen)) api("seen", {}).then(whoAmI).catch(() => {});
@@ -526,7 +527,7 @@ function makeMap(el, { globe = read("globe", true), colour = "satellite", day = 
   const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 8 });
   map.on("mouseenter", "sites", e => tip.setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${esc(e.features[0].properties.network)}</b><br>${esc(e.features[0].properties.name)}`).addTo(map));
   map.on("mouseleave", "sites", () => tip.remove());
-  map.isGlobe = globe; maps.push(map); ready(map).then(() => maps.includes(map) && addExtras(map));
+  map.isGlobe = globe; state.maps.push(map); ready(map).then(() => state.maps.includes(map) && addExtras(map));
   map.dayOnly = day; return map;
 }
 // latitude and longitude lines, and names (Natural Earth, from the portal itself): options of every map
@@ -592,7 +593,7 @@ function terrainControls() {                    // every Terrain menu on the pag
 }
 function wireTerrain(d) {
   const box = $(".terrainset", d); if (!box) return;
-  const put = v => { try { localStorage.setItem("hypso.terrain", JSON.stringify({ ...terrainSet(), ...v })); } catch { /* */ } terrainControls(); maps.forEach(showExtras); };
+  const put = v => { try { localStorage.setItem("hypso.terrain", JSON.stringify({ ...terrainSet(), ...v })); } catch { /* */ } terrainControls(); state.maps.forEach(showExtras); };
   $("[data-demsource]", box).onchange = e => put({ dem: e.target.value });
   box.querySelectorAll("[data-terrain]").forEach(i => i.onchange = () => put({ [i.dataset.terrain]: i.checked }));
   $("[data-relief]", box).oninput = e => put({ relief: +e.target.value });
@@ -604,7 +605,7 @@ async function showExtras(map) {
   if (map.getSource("dem")) { const want = tn.d3 ? { source: "dem", exaggeration: tn.relief } : null, now = map.getTerrain?.(); if (!want !== !now || (want && now.exaggeration !== want.exaggeration)) map.setTerrain(want); }
   for (const [l, v] of [["grid", x.grid], ["grid-text", x.grid && x.gridText]]) map.setLayoutProperty(l, "visibility", v ? "visible" : "none"); if (x.grid) map.getSource("grid").setData(gridLines(map));
   for (const l of ["name-sea", "name-country", "name-place", "place-dot"]) map.setLayoutProperty(l, "visibility", x.labels ? "visible" : "none");
-  if (x.labels) { names ||= fetch("vendor/labels.json").then(r => r.json()).then(l => ({ type: "FeatureCollection", features: l.map(([kind, name, lon, lat, rank]) => ({ type: "Feature", properties: { kind, name, rank }, geometry: { type: "Point", coordinates: [lon, lat] } })) })).catch(() => { names = null; return empty(); }); const data = await names; if (maps.includes(map)) map.getSource("names").setData(data); }
+  if (x.labels) { names ||= fetch("vendor/labels.json").then(r => r.json()).then(l => ({ type: "FeatureCollection", features: l.map(([kind, name, lon, lat, rank]) => ({ type: "Feature", properties: { kind, name, rank }, geometry: { type: "Point", coordinates: [lon, lat] } })) })).catch(() => { names = null; return empty(); }); const data = await names; if (state.maps.includes(map)) map.getSource("names").setData(data); }
 }
 const empty = () => ({ type: "FeatureCollection", features: [] });
 const ready = map => map.isStyleLoaded() ? Promise.resolve() : new Promise(r => map.once("load", r));
@@ -789,7 +790,7 @@ function padControl(map) {
   pad.addEventListener("click", e => { const b = e.target.closest("[data-pad]"); if (!b) return; const k = b.dataset.pad; if (k === "open" || k === "close") { open(k === "open"); pad.querySelector(k === "open" ? "[data-pad=close]" : "[data-pad=open]")?.focus(); return; } if (e.detail === 0) once(k); });   // the keyboard (Enter, Space): one step
   pad.addEventListener("pointerdown", e => {
     const b = e.target.closest("[data-pad]"); if (!b || e.button > 0) return; const k = b.dataset.pad; if (k === "open" || k === "close") return;
-    e.preventDefault(); gallery?.pause?.(); map.stop(); let raf = 0, last = 0;
+    e.preventDefault(); state.gallery?.pause?.(); map.stop(); let raf = 0, last = 0;
     const loop = t => { go(k, Math.min(50, t - last)); last = t; raf = requestAnimationFrame(loop); };
     const hold = setTimeout(() => { last = performance.now(); raf = requestAnimationFrame(loop); }, 300);   // held past 0.3 s: on and on; else one step
     const stop = () => { clearTimeout(hold); if (raf) cancelAnimationFrame(raf); else once(k); window.removeEventListener("pointerup", stop); window.removeEventListener("pointercancel", stop); };
@@ -865,7 +866,7 @@ function showNight(map) {
   clearInterval(map.nightTimer); map.nightTimer = nightOn(map) || sunOn(map) ? setInterval(() => { if (!unseen(map)) drawNight(map); }, 30000) : null;   // on with the time
   if (!on) { if (map.getLayer("night")) map.setLayoutProperty("night", "visibility", "none"); starsFor(map); return; }
   map.nightCanvas ||= Object.assign(document.createElement("canvas"), { width: NIGHT_PX, height: NIGHT_PX }); map.nightKey = null;
-  if (map.baseKey === "blue") nightLights().then(() => maps.includes(map) && drawNight(map, true));   // the city lights (Black Marble): only over Blue Marble
+  if (map.baseKey === "blue") nightLights().then(() => state.maps.includes(map) && drawNight(map, true));   // the city lights (Black Marble): only over Blue Marble
   if (!map.getSource("night")) {
     map.addSource("night", { type: "canvas", canvas: map.nightCanvas, coordinates: [[-180, NIGHT_EDGE], [180, NIGHT_EDGE], [180, -NIGHT_EDGE], [-180, -NIGHT_EDGE]], animate: false });
     map.addLayer({ id: "night", type: "raster", source: "night", paint: { "raster-fade-duration": 0, "raster-resampling": "linear" } }, "fp-fill");
@@ -1064,7 +1065,7 @@ async function mineDo(action, data) {          // add (one, or {places: [...]}),
   }
   await loadMine(true); redrawMine(); return out;
 }
-const redrawMine = () => { maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); if (mine.after) mine.after(); };
+const redrawMine = () => { state.maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); if (mine.after) mine.after(); };
 // geometry: a footprint covers a point, or overlaps an area (as the server's watch does)
 const ringsOf = g => (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]).map(p => p[0].slice(0, -1));
 function inRing(ring, x, y) { let odd = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) odd = !odd; } return odd; }
@@ -1243,22 +1244,22 @@ document.addEventListener("click", e => { for (const d of document.querySelector
 document.addEventListener("toggle", e => { const d = e.target; if (d.matches?.("details.barmenu, .lbar details.gotomenu") && d.open) d.closest(".lbar").querySelectorAll("details.barmenu[open], details.gotomenu[open]").forEach(x => { if (x !== d && !x.contains(d)) x.open = false; }); }, true);   /* a menu inside another (Map options) leaves its parent open */
 function wireShow(box, outlines, sitesOn, dotsOn) {
   const d = $(".viewshow", box) || $(".showmenu", box); if (!d) return; const save = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
-  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save(EXTRAS.hidden, !i.checked); outlines && outlines(); } else { save(EXTRAS.key, { ...extras(), [k]: i.checked }); maps.forEach(showExtras); maps.forEach(m => m.showPad?.()); maps.forEach(showColours); maps.forEach(showSpace); maps.forEach(showNight); maps.forEach(starsFor); if (k === "me") maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts" || k === "heat" || k === "marksAway") dotsOn && dotsOn(); if (k === "noOverlap") maps.forEach(m => m.rgb && m.rgb.refocus()); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
-  const put = (k, v) => { save(EXTRAS.key, { ...extras(), [k]: v }); fillColours(d); k === "dotColour" ? dotsOn && dotsOn() : maps.forEach(showColours); };
+  d.querySelectorAll("[data-show]").forEach(i => { const k = i.dataset.show; i.checked = k === "outlines" ? !outlinesHidden() : extras()[k]; i.onchange = () => { if (k === "outlines") { save(EXTRAS.hidden, !i.checked); outlines && outlines(); } else { save(EXTRAS.key, { ...extras(), [k]: i.checked }); state.maps.forEach(showExtras); state.maps.forEach(m => m.showPad?.()); state.maps.forEach(showColours); state.maps.forEach(showSpace); state.maps.forEach(showNight); state.maps.forEach(starsFor); if (k === "me") state.maps.forEach(m => showMe(m, i.checked)); if (k === "sites") showSites(sitesOn()); if (k === "dots" || k === "counts" || k === "heat" || k === "marksAway") dotsOn && dotsOn(); if (k === "noOverlap") state.maps.forEach(m => m.rgb && m.rgb.refocus()); if (k === "shade" || k === "openOnly") outlines && outlines(); } }; });
+  const put = (k, v) => { save(EXTRAS.key, { ...extras(), [k]: v }); fillColours(d); k === "dotColour" ? dotsOn && dotsOn() : state.maps.forEach(showColours); };
   d.querySelectorAll("[data-colour]").forEach(i => i.oninput = () => put(i.dataset.colour, i.value)); d.querySelectorAll("[data-colourreset]").forEach(b => b.onclick = e => { e.preventDefault(); put(b.dataset.colourreset, OWN[b.dataset.colourreset]); }); fillColours(d);
   wireTerrain(d);
-  const air = $("[data-air]", d); if (air) { air.value = extras().air; air.oninput = () => { save(EXTRAS.key, { ...extras(), air: +air.value }); maps.forEach(m => { m.skyKey = null; airFor(m); }); }; }
+  const air = $("[data-air]", d); if (air) { air.value = extras().air; air.oninput = () => { save(EXTRAS.key, { ...extras(), air: +air.value }); state.maps.forEach(m => { m.skyKey = null; airFor(m); }); }; }
   const lo = $("[data-lineop]", d); if (lo) { lo.value = extras().outlineOpacity; lo.oninput = () => { save(EXTRAS.key, { ...extras(), outlineOpacity: +lo.value }); outlines && outlines(); }; }
   const most = $("[data-rgbmost]", d), foc = $("[data-focus]", d), dep = () => { const f = extras().focus; if (most) most.disabled = f === "off"; const no = $("[data-show=noOverlap]", d); if (no) no.disabled = f === "off"; };
-  if (most) { most.value = String(extras().rgbMost); most.onchange = () => { save(EXTRAS.key, { ...extras(), rgbMost: +most.value }); maps.forEach(m => m.rgb && m.rgb.refocus()); }; }
-  if (foc) { foc.value = extras().focus; foc.onchange = () => { save(EXTRAS.key, { ...extras(), focus: foc.value }); dep(); maps.forEach(m => m.rgb && m.rgb.refocus()); }; dep(); }
+  if (most) { most.value = String(extras().rgbMost); most.onchange = () => { save(EXTRAS.key, { ...extras(), rgbMost: +most.value }); state.maps.forEach(m => m.rgb && m.rgb.refocus()); }; }
+  if (foc) { foc.value = extras().focus; foc.onchange = () => { save(EXTRAS.key, { ...extras(), focus: foc.value }); dep(); state.maps.forEach(m => m.rgb && m.rgb.refocus()); }; dep(); }
   const mks = d.querySelectorAll("[data-zmark]"); mks.forEach(b => { b.checked = !!extras()[b.dataset.zmark]; b.onchange = () => { save(EXTRAS.key, { ...extras(), [b.dataset.zmark]: b.checked }); $("[data-colour=dotColour]", d)?.closest("label")?.classList.toggle("off", !extras().dots); $(".heatop", d)?.classList.toggle("off", !extras().heat); dotsOn && dotsOn(); }; });
   $(".heatop", d)?.classList.toggle("off", !extras().heat); const ho = $("[data-heatop]", d); if (ho) { ho.value = extras().heatOpacity ?? 1; ho.oninput = () => { save(EXTRAS.key, { ...extras(), heatOpacity: +ho.value }); outlines && outlines(); }; }
   const pn = $("[data-pins]", d); if (pn) { pn.value = extras().pins; pn.onchange = () => { save(EXTRAS.key, { ...extras(), pins: pn.value }); dotsOn && dotsOn(); outlines && outlines(); }; }
-  const dn = $("[data-dense]", d); if (dn) { if (extras().dense === "coverage") save(EXTRAS.key, { ...extras(), dense: "fade" }); dn.value = extras().dense;   /* the coverage map is gone: its choosers get Fade */ dn.onchange = () => { save(EXTRAS.key, { ...extras(), dense: dn.value }); maps.forEach(m => m.dense?.soon(0)); }; }
+  const dn = $("[data-dense]", d); if (dn) { if (extras().dense === "coverage") save(EXTRAS.key, { ...extras(), dense: "fade" }); dn.value = extras().dense;   /* the coverage map is gone: its choosers get Fade */ dn.onchange = () => { save(EXTRAS.key, { ...extras(), dense: dn.value }); state.maps.forEach(m => m.dense?.soon(0)); }; }
   const st = $("[data-strength]", d); if (st) { st.value = extras().shadeStrength; st.oninput = () => { save(EXTRAS.key, { ...extras(), shadeStrength: +st.value }); outlines(); }; }
-  const rs = $("[data-showreset]", d); if (rs) rs.onclick = () => { for (const k of [EXTRAS.key, EXTRAS.hidden]) localStorage.removeItem("hypso." + k); if (EXTRAS.key !== "extras") localStorage.setItem("hypso." + EXTRAS.key, "{}"); wireShow(box, outlines, sitesOn, dotsOn); maps.forEach(m => { showExtras(m); showColours(m); showSpace(m); showMe(m, extras().me); }); if (sitesOn) showSites(sitesOn()); dotsOn && dotsOn(); outlines && outlines(); };
-  const dens = $("[data-density]", d); dens.value = extras().density; const gt = $("[data-show=gridText]", d); dens.disabled = gt.disabled = !extras().grid; dens.onchange = () => { save(EXTRAS.key, { ...extras(), density: dens.value }); maps.forEach(showExtras); };
+  const rs = $("[data-showreset]", d); if (rs) rs.onclick = () => { for (const k of [EXTRAS.key, EXTRAS.hidden]) localStorage.removeItem("hypso." + k); if (EXTRAS.key !== "extras") localStorage.setItem("hypso." + EXTRAS.key, "{}"); wireShow(box, outlines, sitesOn, dotsOn); state.maps.forEach(m => { showExtras(m); showColours(m); showSpace(m); showMe(m, extras().me); }); if (sitesOn) showSites(sitesOn()); dotsOn && dotsOn(); outlines && outlines(); };
+  const dens = $("[data-density]", d); dens.value = extras().density; const gt = $("[data-show=gridText]", d); dens.disabled = gt.disabled = !extras().grid; dens.onchange = () => { save(EXTRAS.key, { ...extras(), density: dens.value }); state.maps.forEach(showExtras); };
   $("[data-show=grid]", d).addEventListener("change", e => { dens.disabled = gt.disabled = !e.target.checked; });
   const out = e => { if (!document.body.contains(d)) return document.removeEventListener("click", out); if (d.open && !d.contains(e.target) && !d.closest(".sidepane")) d.open = false; }; document.addEventListener("click", out);
 }
@@ -2226,9 +2227,9 @@ async function explorer(f, fixed, start = "map") {
   function update(fit) {
     Object.keys(f).forEach(k => !["bbox", "atsite", "set", "mine"].includes(k) && delete f[k]); Object.assign(f, current()); if (fixed) f.dataset = fixed;
     if (f.pv && !STATS) loadStats().then(() => update());
-    if (f.georef === "redo" && !serverPlaces) loadServerPlaces().then(() => update());
+    if (f.georef === "redo" && !state.serverPlaces) loadServerPlaces().then(() => update());
     found = all.filter(c => matches(c, f)); qChips();
-    { const n = $("#georefnote"); if (n) n.textContent = f.georef !== "redo" ? "" : !serverPlaces ? "Loading what the capture servers have…" : "Processed here with direct georeferencing; the capture server has made the indirect one since: processing again would place them better."; }
+    { const n = $("#georefnote"); if (n) n.textContent = f.georef !== "redo" ? "" : !state.serverPlaces ? "Loading what the capture servers have…" : "Processed here with direct georeferencing; the capture server has made the indirect one since: processing again would place them better."; }
     { const n = $("#pvnote"); if (n) n.textContent = !f.pv ? "" : !STATS ? "Loading the statistics…" : `${all.filter(c => STATS.captures[c.name]).length} of ${all.length} captures have statistics so far; the others do not match.`; }
     pixels.refresh(); dsBanner(); setBox(); line.data(found.map(c => c.ms).filter(Number.isFinite)); pick();
     address();
@@ -2365,7 +2366,7 @@ async function explorer(f, fixed, start = "map") {
     g.onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); setWidth(side, widths[side] + (side === "filters" ? d : -d), true); map.resize(); };
   }
   wireSetMenu($("#many"), () => ticked.size ? [...ticked].filter(n => state.byName.has(n)) : tiles().map(c => c.name)); wireSetMenu($("#sel"), () => [...ticked].filter(n => state.byName.has(n)));
-  $("#tickall").onclick = () => { tiles().forEach(c => ticked.add(c.name)); ticks(); }; $("#ticknone").onclick = () => { ticked.clear(); ticks(); }; wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); const viewNow = viewLayout($("#viewpane"), () => { wireShow($("#viewpane"), outlines, null, dots); maps.forEach(m => { showExtras(m); showColours(m); showSpace(m); showMe(m, extras().me); }); dots(); outlines(); });
+  $("#tickall").onclick = () => { tiles().forEach(c => ticked.add(c.name)); ticks(); }; $("#ticknone").onclick = () => { ticked.clear(); ticks(); }; wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); const viewNow = viewLayout($("#viewpane"), () => { wireShow($("#viewpane"), outlines, null, dots); state.maps.forEach(m => { showExtras(m); showColours(m); showSpace(m); showMe(m, extras().me); }); dots(); outlines(); });
   wireShow($("#viewpane"), outlines, null, dots); viewNow(); { const vp = $("#viewpane"), on = $("[data-satnowon]", vp), fill = () => { const v = satNowSet(); vp.querySelectorAll("[data-satnow]").forEach(x => { x.value = String(v[x.dataset.satnow]); }); vp.querySelectorAll("[data-satnowck]").forEach(x => { x.checked = !!v[x.dataset.satnowck]; }); vp.querySelectorAll("[data-satnowcol]").forEach(x => { x.value = v[x.dataset.satnowcol]; }); vp.querySelectorAll("[data-satnowck], [data-satnow=model], [data-satnow=side]").forEach(x => { x.disabled = v.look !== "3d" && !!((x.dataset.satnowck && x.dataset.satnowck !== "ground") || x.dataset.satnow === "model") || (x.dataset.satnow === "side" && !v.span); }); on.checked = !layersOff().has("satnow"); };
     vp.querySelectorAll("[data-satnow]").forEach(x => x.onchange = () => { const k = x.dataset.satnow; try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [k]: k === "span" ? +x.value : x.value })); } catch { /* */ } map.satNowDraw?.(); fill(); });
     vp.querySelectorAll("[data-satnowck]").forEach(x => x.onchange = () => { try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [x.dataset.satnowck]: x.checked })); } catch { /* */ } map.satNowDraw?.(); });
@@ -2557,7 +2558,7 @@ async function explorer(f, fixed, start = "map") {
   function setView(v) {
     if (v === view) return; const before = view; burst.close(); if (spot) closeSpot(false); clearTimeout(peekTimer); overlay.set({ peek: null, peeks: [] }); if (isShow(before)) slides.leave(); stop();
     view = v; box.dataset.view = isShow(v) ? "show" : v; box.toggleAttribute("data-sat", v === "sat"); Object.assign(EXTRAS, isShow(v) ? { key: "extrasShow", hidden: "outlinesHiddenShow" } : { key: "extras", hidden: "outlinesHidden" });
-    wireShow($("#viewpane"), outlines, null, dots); viewNow(); ready(map).then(() => { if (!maps.includes(map)) return; showExtras(map); showColours(map); showSpace(map); showNight(map); showMe(map, extras().me); dots(); outlines(); });
+    wireShow($("#viewpane"), outlines, null, dots); viewNow(); ready(map).then(() => { if (!state.maps.includes(map)) return; showExtras(map); showColours(map); showSpace(map); showNight(map); showMe(map, extras().me); dots(); outlines(); });
     document.querySelectorAll("[data-view].on, .views button").forEach(b => { if (b.parentElement.classList.contains("views")) { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", String(b.dataset.view === v)); } });
     document.querySelectorAll(".tools").forEach(t => { t.hidden = !t.dataset.for.split(" ").includes(isShow(v) ? "show" : v); });
     { const sb = $("#selmode"); if (sb) { if (v !== "map" && sb.getAttribute("aria-pressed") === "true") sb.click(); sb.hidden = v !== "map"; } }   // Select: the map view only
@@ -2730,7 +2731,7 @@ async function captureRequests(name) {
   const srv = $(".capsrv"); if (srv) serverCaptures().catch(() => null).then(() => { const u = serverUrl(srv.dataset.name, srv.dataset.sat); if (srv.isConnected && u) { srv.href = u; srv.hidden = false; } }); let d; try { d = await api(`requests/of/${encodeURIComponent(name)}`); } catch { return; }
   const p = $("#capreqs"); if (!p || p.dataset.cap !== name || !d.requests.length) return;   /* another capture's page by now */
   p.innerHTML = `Processing requests with this capture: ${d.requests.map(r => `<a href="${r.own ? "#/basket?requests" : "#/queue"}" data-openreq="${r.id}" title="${esc(r.methods.map(m => METHODS[m] || m).join(", "))}">request ${r.id}</a> <span class="mute">(${esc(r.status)}${r.own ? ", yours" : r.user ? `, ${esc(r.user)}` : ""})</span>`).join(", ")}`;
-  p.hidden = false; p.onclick = e => { const a = e.target.closest("[data-openreq]"); if (a) reqOpen = +a.dataset.openreq; };
+  p.hidden = false; p.onclick = e => { const a = e.target.closest("[data-openreq]"); if (a) state.reqOpen = +a.dataset.openreq; };
 }
 let lastPage = {};                           // the page.json in use: going from part to part reads it once
 async function pageOf(from) {
@@ -3091,7 +3092,7 @@ function signIn() {
     page.innerHTML = `<div class="home account"><h1>Sign in</h1><p class="mute">With your ${ends.map(esc).join(" or ")} address: a link to sign in comes by e-mail. The first time, it makes your account. No password.</p>
       <form id="byemail"><label for="se">E-mail address</label><input id="se" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="name${esc(ends[0])}"><p class="problem" role="alert"></p><button class="primary">Send me a link</button></form>
       <details class="fold"><summary>Sign in with a name and password</summary><form id="bypw"><label for="name">Name</label><input id="name" name="name" autocomplete="username" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required><p class="problem" role="alert"></p><button>Sign in</button></form><p class="mute small">For accounts made by an admin.${forgot}</p></details></div>`;
-    onForm($("#byemail"), async f => { await api("signin/ask", f); $("#byemail").outerHTML = `<p><b>Check your inbox.</b> A link was sent to ${esc(f.email)}; it works for 30 minutes. Nothing there? Look in the spam folder, or <a href="#/account" onclick="location.reload()">try again</a>.</p>`; });
+    onForm($("#byemail"), async f => { await api("signin/ask", f); $("#byemail").outerHTML = `<p><b>Check your inbox.</b> A link was sent to ${esc(f.email)}; it works for 30 minutes. Nothing there? Look in the spam folder, or <a href="#/account" data-reload>try again</a>.</p>`; $("[data-reload]").onclick = () => location.reload(); });
   } else page.innerHTML = formBox("Sign in", [["name", "Name", "text", "username"], ["password", "Password", "password", "current-password"]], "Sign in", `<p class="mute">${state.asking ? 'No account yet? <a href="#/ask">Request one</a>.' : "Accounts are by invitation."} Without one you can still look around, where the portal allows it.${forgot}</p>`);
   onForm($("#bypw") || $("form"), async f => { const locked = state.required; await api("login", f); await whoAmI(); if (locked) return location.reload(); location.hash = "#/account"; route(); });
 }
@@ -3352,17 +3353,17 @@ async function serverCaptures() {
   if (!onServers) {
     const x = await fetch("reports/server_captures.json").then(r => { if (!r.ok) throw Error("the list of the servers' captures is not there yet"); return r.json(); });
     onServers = Object.entries(x.captures).flatMap(([sat, names]) => names.map(name => { const m = /^(.*)_(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)Z$/.exec(name); return { name, sat, target: m ? m[1] : name, time: m ? `${m[2]} ${m[3]}:${m[4]}:${m[5]}` : "" }; })).sort((a, b) => a.time < b.time ? 1 : -1);
-    onServers.made = x.made; serverDirs = x.dirs || {};
+    onServers.made = x.made; state.serverDirs = x.dirs || {};
   }
   return onServers;
 }
 // where a capture on the servers is, and its picture: from the catalog when it is processed here, else from its server (through the portal)
-const serverPlace = new Map(); let serverPlaces = null, serverPlacesLoad = null;   // {satellite: {name: [lat, lon, time, {facts}]}} from portal.server_places
-const loadServerPlaces = () => serverPlacesLoad ||= fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => { serverPlaces = x?.captures || {}; }).catch(() => { serverPlaces = {}; });
-const serverFx = c => (c.satellite ? serverPlaces?.[c.satellite]?.[c.name] : serverPlaces?.["HYPSO-2"]?.[c.name] || serverPlaces?.["HYPSO-1"]?.[c.name])?.[3] || {};   /* what the capture server says of a capture (portal.server_places) */
+const serverPlace = new Map(); state.serverPlaces = null; state.serverPlacesLoad = null;   // {satellite: {name: [lat, lon, time, {facts}]}} from portal.server_places
+const loadServerPlaces = () => state.serverPlacesLoad ||= fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => { state.serverPlaces = x?.captures || {}; }).catch(() => { state.serverPlaces = {}; });
+const serverFx = c => (c.satellite ? state.serverPlaces?.[c.satellite]?.[c.name] : state.serverPlaces?.["HYPSO-2"]?.[c.name] || state.serverPlaces?.["HYPSO-1"]?.[c.name])?.[3] || {};   /* what the capture server says of a capture (portal.server_places) */
 const GEOREF_NAMES = { indirect: "indirect (accurate)", direct: "direct (can be km off)", redo: "direct here, indirect on the server" };
 function placeOf(c) {
-  const known = serverPlaces?.[c.sat]?.[c.name]; if (known) return Promise.resolve([known[1], known[0]]);
+  const known = state.serverPlaces?.[c.sat]?.[c.name]; if (known) return Promise.resolve([known[1], known[0]]);
   const x = state.byName.get(c.name); if (x && x.lon != null && (!x.satellite || x.satellite === c.sat)) return Promise.resolve([x.lon, x.lat]);
   const k = `${c.sat} ${c.name}`; if (!serverPlace.has(k)) serverPlace.set(k, fetch(`api/preview/${encodeURIComponent(c.sat)}/${encodeURIComponent(c.name)}/meta`).then(r => r.ok ? r.json() : null).then(m => { const q = m ? [Number(m.target_longitude), Number(m.target_latitude)] : []; return m && m.target_longitude !== "" && m.target_longitude != null && q.every(Number.isFinite) && Math.abs(q[1]) <= 90 ? q : null; }).catch(() => null));
   return serverPlace.get(k);
@@ -3391,7 +3392,7 @@ async function requestProcessing(first, edit) {
   if (location.hash !== at) return;
   const key = c => `${c.name} ${c.sat}`, byKey = new Map(all.map(c => [key(c), c])), chosen = new Set();
   if (edit) for (const k of edit.data.captures) { if (!byKey.has(k)) { const [name, sat] = k.split(" "), c = { name, sat, target: name.split("_")[0], time: "" }; all.push(c); byKey.set(k, c); } chosen.add(k); }
-  const start = edit || pickPreset ? [] : first ? [first] : [...basket.items]; for (const n of start) { const c = state.byName.get(n), sat = c && c.satellite, k = all.find(x => x.name === n && (!sat || x.sat === sat)); if (k) chosen.add(key(k)); }
+  const start = edit || state.pickPreset ? [] : first ? [first] : [...basket.items]; for (const n of start) { const c = state.byName.get(n), sat = c && c.satellite, k = all.find(x => x.name === n && (!sat || x.sat === sat)); if (k) chosen.add(key(k)); }
   const count = sat => all.filter(c => c.sat === sat).length;
   page.innerHTML = `<div class="procpage" data-step="pick">
     <div class="procbar"><h1>${title}</h1><span class="pair" role="group" aria-label="Show as"><button type="button" data-pm="list">Table</button><button type="button" data-pm="folders">Folders</button><button type="button" data-pm="map">Map</button></span><span class="grow"></span><button type="button" id="toorder" class="primary">Order processing</button></div>    <div class="procgrid"><aside class="procfilters"><p class="mute small">${edit ? `From ${esc(edit.user)}. ` : ""}Captures on the HYPSO servers: ${count("HYPSO-1").toLocaleString("en")} of HYPSO-1 and ${count("HYPSO-2").toLocaleString("en")} of HYPSO-2, listed ${esc(when(all.made))}. Select them in the table, then Order processing. ${direct ? "Within your allocation (Account, Usage) they are processed directly; over it, they become a request that a person decides on." : "A person decides; you see the answer in your account."}</p>
@@ -3410,21 +3411,21 @@ async function requestProcessing(first, edit) {
     <label for="reason">What it is for, and anything special${direct ? " (needed for a request)" : ""}</label><textarea id="reason" name="reason" rows="4" maxlength="2000" ${direct ? "" : "required"}>${esc(edit?.data.reason)}</textarea><label class="check" id="notifyrow"><input type="checkbox" name="notify" value="1" ${edit && !edit.data.notify ? "" : "checked"}> E-mail me when the processing has ended, with links to the captures</label><p class="mute small" id="notifynote" hidden></p><label class="check" title="After the processing, the portal's analysis pages (maps, spectra, quick facts) of the captures it processed. They need much memory, so they are made one request at a time when the machine has room; the Inbox tells you when they are there."><input type="checkbox" name="pages" value="1" ${edit && !edit.data.pages ? "" : "checked"}> Also make the analysis pages of these captures afterwards</label><p class="problem" role="alert"></p><div class="row formbtns">${direct ? `<button class="primary" value="queue">Process: queue</button>${mayNow() ? `<button value="now">Process now in the background</button>` : ""}<button value="request">Send as a request</button>` : `<button class="primary">${edit ? "Save changes" : "Send request"}</button>`}<a class="button" href="#/basket?requests">Cancel</a></div></form></div></div></div>`;
   let srt = { k: "time", down: true }, room = 300, lastK = null;
   let quiet = false, viewHits = [], hits = [], pm = read("pickAs", "list"), fpath = [], folderHits = null, mapHits = null, pv = null, pvTimer = 0, unplaced = 0;
-  const spot = c => { const k = serverPlaces?.[c.sat]?.[c.name]; if (k) return [k[1], k[0]]; const x = here(c); return x && x.lon != null ? [x.lon, x.lat] : null; };
+  const spot = c => { const k = state.serverPlaces?.[c.sat]?.[c.name]; if (k) return [k[1], k[0]]; const x = here(c); return x && x.lon != null ? [x.lon, x.lat] : null; };
   const nearMine = (c, p, km) => {                    // footprint over it (processed here), else the target within km of the pin or region
     const x = here(c), fp = x && state.footprints.get(x.name); if (fp && covers(fp, p.geometry)) return true;
     const q = spot(c); if (!q) { unplaced++; return false; }
     if (!isPin(p) && inRing(p.geometry.coordinates[0], ...q)) return true;
     return km > 0 && distanceKm(q, p.geometry) <= km;
   };
-  serverPlaces = await fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => x?.captures || null).catch(() => null); if (location.hash !== at) return;
-  openReqs = state.user ? await api("requests/open").then(x => x.captures || {}).catch(() => ({})) : {}; if (location.hash !== at) return;
+  state.serverPlaces = await fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => x?.captures || null).catch(() => null); if (location.hash !== at) return;
+  state.openReqs = state.user ? await api("requests/open").then(x => x.captures || {}).catch(() => ({})) : {}; if (location.hash !== at) return;
   const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; };
   const placeText = c => { const q = spot(c); return q ? `${q[1].toFixed(2)}, ${q[0].toFixed(2)}` : ""; };
-  const fx = c => serverPlaces?.[c.sat]?.[c.name]?.[3] || {}, georefOn = c => fx(c).ig === 1 ? "indirect" : fx(c).ig === 0 ? "direct" : "", pct = v => v == null ? null : Math.round(v * 1000) / 10, num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
+  const fx = c => state.serverPlaces?.[c.sat]?.[c.name]?.[3] || {}, georefOn = c => fx(c).ig === 1 ? "indirect" : fx(c).ig === 0 ? "direct" : "", pct = v => v == null ? null : Math.round(v * 1000) / 10, num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
   const kmTo = (a, b) => { const r = Math.PI / 180, h = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(h))); };
   const distOf = c => { if (!near) return null; const q = spot(c); return q ? Math.round(kmTo(near, q)) : null; };
-  const colOf = { dist: distOf, target: c => c.target || c.name.split("_")[0], time: c => c.time, sat: c => c.sat, here: c => here(c)?.processed ? "yes" : openReqs[c.name] ? "in " + openReqs[c.name].state : "", place: placeText,   // the value, for sorting too (numbers sort as numbers)
+  const colOf = { dist: distOf, target: c => c.target || c.name.split("_")[0], time: c => c.time, sat: c => c.sat, here: c => here(c)?.processed ? "yes" : state.openReqs[c.name] ? "in " + state.openReqs[c.name].state : "", place: placeText,   // the value, for sorting too (numbers sort as numbers)
     sza: c => num(fx(c).sza ?? (here(c)?.solar_zenith != null ? Math.round(here(c).solar_zenith * 10) / 10 : null)), vza: c => num(fx(c).vza ?? (here(c)?.sensor_zenith != null ? Math.round(here(c).sensor_zenith * 10) / 10 : null)),
     off: c => num(fx(c).off), cloud: c => num(pct(here(c)?.cloud) ?? fx(c).cl), land: c => num(pct(here(c)?.land)), exp: c => num(fx(c).exp), fps: c => num(fx(c).fps),
     size: c => fx(c).lines ? fx(c).lines * (fx(c).samples || 1) : null, bands: c => num(fx(c).bands), bin: c => num(fx(c).bin), over: c => num(fx(c).over), gsd: c => num(fx(c).gal), area: c => num(fx(c).area), mb: c => num(fx(c).mb),
@@ -3435,7 +3436,7 @@ async function requestProcessing(first, edit) {
   const cell = (k, c) => { const x = here(c); switch (k) {
     case "target": return `<td title="${esc(c.name)}"><b>${esc(colOf.target(c))}</b></td>`;
     case "server": { const u = serverUrl(c.name, c.sat); return `<td class="nowrap">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(c.name)}: its folder on the ${esc(c.sat)} capture server (opens in the NTNU network)">Open folder</a>` : ""}</td>`; } case "time": return `<td class="nowrap">${esc(c.time)}</td>`;
-    case "sat": return `<td><span class="tag">${esc(c.sat)}</span></td>`; case "here": { const q = !(x && x.processed) && openReqs[c.name];
+    case "sat": return `<td><span class="tag">${esc(c.sat)}</span></td>`; case "here": { const q = !(x && x.processed) && state.openReqs[c.name];
       return `<td class="nowrap">${x && x.processed ? '<span class="tag">processed here</span>' : q ? (q.id ? `<a class="tag inreq" href="${q.own ? "#/basket?requests" : "#/account/answer"}" data-openreq="${q.id}" title="${esc(`Request ${q.id}${q.own ? " (yours)" : ""}: ${q.status}; this capture: ${q.state}`)}">${OPEN_STATE[q.state] || esc(q.state)}, request ${q.id}</a>` : `<span class="tag inreq" title="In another person's request (${esc(q.status)})">${OPEN_STATE[q.state] || esc(q.state)}</span>`) : ""}</td>`; }
     case "place": return `<td class="mute nowrap">${esc(placeText(c))}</td>`; case "down": case "poe": case "flags": return `<td class="nowrap">${esc(colOf[k](c))}</td>`;
     case "geo": { const g = colOf.geo(c); return `<td class="nowrap" title="${esc(GEOREF_TIPS[g] || "Not known yet: the capture's folder on its server has not been listed yet")}">${g === "indirect" ? '<span class="tag">indirect</span>' : esc(g)}</td>`; }
@@ -3492,7 +3493,7 @@ async function requestProcessing(first, edit) {
       return side();
     }
     if (pm === "map") {                         // every capture found, at its target on the map below; a click shows it and it can be chosen
-      $("#pcrumbs").hidden = true; folderHits = null; const pts = hits.map(c => { const x = here(c), p = x && x.lon != null ? [x.lon, x.lat] : serverPlaces?.[c.sat]?.[c.name]?.slice(0, 2).reverse(); return p ? { type: "Feature", properties: { k: key(c) }, geometry: { type: "Point", coordinates: p } } : null; }).filter(Boolean);
+      $("#pcrumbs").hidden = true; folderHits = null; const pts = hits.map(c => { const x = here(c), p = x && x.lon != null ? [x.lon, x.lat] : state.serverPlaces?.[c.sat]?.[c.name]?.slice(0, 2).reverse(); return p ? { type: "Feature", properties: { k: key(c) }, geometry: { type: "Point", coordinates: p } } : null; }).filter(Boolean);
       $("#hits").textContent = `${hits.length.toLocaleString("en")} capture${hits.length === 1 ? "" : "s"}, ${pts.length.toLocaleString("en")} with a known place`; $("#all").textContent = `Select these ${Math.min(hits.length, 500)}`; $("#all").disabled = !hits.length;
       mapHits = pts; showHits(); inView(); return side();
     }
@@ -3515,8 +3516,8 @@ async function requestProcessing(first, edit) {
   const fillMine = () => { const sel = $("#find [name=mine]"), now = sel.value; sel.innerHTML = `<option value="">any place</option>` + [["Pins", mine.list.filter(isPin)], ["Regions of interest", mine.list.filter(p => !isPin(p))]].filter(([, l]) => l.length).map(([t, l]) => `<optgroup label="${t}">${l.map(p => `<option value="${esc(String(p.id))}">over ${esc(p.name)}</option>`).join("")}</optgroup>`).join(""); sel.value = mineOf(now) ? now : ""; $("#find .minefilter").hidden = !mine.list.length; };
   await loadMine(); if (location.hash !== at) return; fillMine(); mine.after = () => { fillMine(); draw(); }; $("#hitlist").onchange = toggle; $("#chosen").onchange = toggle;
   $("#all").onclick = () => { (folderHits || (pm === "map" ? viewHits.slice(0, 500) : hits.slice(0, 200))).forEach(c => chosen.add(key(c))); draw(); };
-  if (pickPreset && !edit) {                   // a draft from Pins and regions: that place, the new captures chosen
-    const pr = pickPreset, f = $("#find"); pickPreset = null; if (mineOf(pr.mine)) { f.querySelector("[name=mine]").value = pr.mine; f.querySelector("[name=fresh]").checked = true; }
+  if (state.pickPreset && !edit) {                   // a draft from Pins and regions: that place, the new captures chosen
+    const pr = state.pickPreset, f = $("#find"); state.pickPreset = null; if (mineOf(pr.mine)) { f.querySelector("[name=mine]").value = pr.mine; f.querySelector("[name=fresh]").checked = true; }
     for (const k of pr.keys) if (byKey.has(k)) chosen.add(k); if (!$("#reason").value) $("#reason").value = pr.reason; draw();
   }
   document.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => { pm = b.dataset.pm; fpath = []; try { localStorage.setItem("hypso.pickAs", JSON.stringify(pm)); } catch { /* */ } draw(); });
@@ -3565,7 +3566,7 @@ async function requestProcessing(first, edit) {
     const keys = new Set(mapHits.filter(p => b.contains(p.geometry.coordinates)).map(p => p.properties.k)), seen = hits.filter(c => keys.has(key(c)));
     viewHits = seen; const some = seen.slice(0, 300);
     $("#hits").textContent = `${seen.length.toLocaleString("en")} in the map's view (of ${hits.length.toLocaleString("en")} found, ${mapHits.length.toLocaleString("en")} with a known place)`; $("#all").textContent = `Select these ${Math.min(seen.length, 500)}`; $("#all").disabled = !seen.length;
-    const y = $(".proccenter .proctable").scrollTop; $("#hitlist").innerHTML = some.map(c => item(c, chosen.has(key(c)))).join("") + (seen.length > some.length ? note(`${(seen.length - some.length).toLocaleString("en")} more: zoom in.`) : "") || note(`None in the map's view: move or zoom out the map.${serverPlaces ? "" : " Places of captures not processed here are known once an admin has fetched them (Administration,Rescan)."}`); $(".proccenter .proctable").scrollTop = y;
+    const y = $(".proccenter .proctable").scrollTop; $("#hitlist").innerHTML = some.map(c => item(c, chosen.has(key(c)))).join("") + (seen.length > some.length ? note(`${(seen.length - some.length).toLocaleString("en")} more: zoom in.`) : "") || note(`None in the map's view: move or zoom out the map.${state.serverPlaces ? "" : " Places of captures not processed here are known once an admin has fetched them (Administration,Rescan)."}`); $(".proccenter .proctable").scrollTop = y;
   }
   function showHits() {
     const src = pmap.getSource?.("hitpts"); if (!src) return; src.setData({ type: "FeatureCollection", features: mapHits || [] });
@@ -3644,11 +3645,11 @@ async function setupPage() {
   page.innerHTML = `<div class="home account wide setuppage"><h1>Processing setup</h1>
     <p class="small"><a href="#/setups">All processing setups (profiles)</a>: what each does and what uses it${info.may.save ? "; change or delete them" : ""}.</p>
     <p class="mute">Choose the calibration, the masking and the atmospheric corrections; each option says what it does. The processing (hypso-workflow) checks your choices as you make them. Use the result in a processing request (Setup: My setup)${info.may.save ? ", save it as a profile" : ""} or copy it as a YAML profile.</p>
-    <div class="setupgrid"><form class="setupform" id="setupform" onsubmit="return false"></form><aside class="setupside"><div class="card"><div class="boxhead"><h2>Check</h2></div><p id="setcheck" class="small" role="status">…</p></div>
+    <div class="setupgrid"><form class="setupform" id="setupform"></form><aside class="setupside"><div class="card"><div class="boxhead"><h2>Check</h2></div><p id="setcheck" class="small" role="status">…</p></div>
       <div class="card"><div class="boxhead"><h2>As a profile (YAML)</h2></div><pre id="setyaml" class="setyaml"></pre><div class="row formbtns"><button type="button" class="primary" id="setuse">Use for processing</button><button type="button" id="setcopy">Copy</button><button type="button" id="setdown">Download</button></div><p class="small mute" id="setused" role="status"></p></div>
       ${info.may.save ? `<div class="card"><div class="boxhead"><h2>Save as a profile</h2></div><p class="mute small">A new profile in profiles/, for datasets and requests (one there already is never changed: datasets and queued jobs use them).</p><form id="setsave" class="fieldgrid"><label>Name<input name="name" pattern="[a-z0-9][a-z0-9_\\-]{0,39}" maxlength="40" required placeholder="polymer_unmasked"></label><label class="wide">What it is for<textarea name="about" rows="2" maxlength="500"></textarea></label><div class="row formbtns wide"><button class="primary">Save</button><span class="problem" role="alert"></span></div></form></div>` : ""}
       <div class="card"><div class="boxhead"><h2>Rules</h2></div><ul class="small">${o.rules.map(r => `<li>${esc(r)}</li>`).join("")}</ul></div></aside></div></div>`;
-  const form = $("#setupform");
+  const form = $("#setupform"); form.onsubmit = e => e.preventDefault();
   let timer = 0, seq = 0;
   const check = () => { clearTimeout(timer); const text = yaml(), n = ++seq; $("#setyaml").textContent = text; $("#setcheck").textContent = "Checking…"; keepSetup("setupState", S);
     timer = setTimeout(async () => { try { const r = await api("setup/check", { text }); if (n !== seq || !$("#setcheck")) return;   /* left the page meanwhile: nothing to fill */
@@ -3902,7 +3903,7 @@ const radio = (() => {
   return api;
 })();
 let satFlying = () => false;                /* true while a gallery flies in satellite view, which has its own keys */
-let gallery = null;                         // the running show, stopped on leaving
+state.gallery = null;                         // the running show, stopped on leaving
 // the gallery of the explorer, on its map or as pictures
 function slideView({ map, overlay, dataset, stage, list: captures, onSlide, product }) {
   const set = { order: "new", view: "globe", speed: 5, move: "1", many: "1", keep: "0", labels: "follow", product: "l1c", angle: "0", look: "north", orbit: "12", zoom: "0", odir: "cw", tilt: "fixed", fade: "0", hop: "2", cap: "full", swing: "14", lines: "all", strack: "history", salt: "540", sinc: "97.5", snode: "23", su: "60", ssun: "noon", snight: "1", ssunsky: "1", satv: "10", srchg: "60", srsea: "fade", rrange: "300", satdir: "ahead", satmost: "10", satgap: "1", ssweep: "1", scraft: "auto", ssize: "m", sreveal: "1", sslow: "800", safter: "3", sskip: "fast", sfin: "normal", sfout: "normal", radio: "off", rvol: 0.6, rfade: "3", nowPlaying: true, radioPin: false, station: null, stationName: "", ...read("gallery", {}) }; set.radio = radio.session; /* the radio is off on each visit until it is chosen in the settings (a click, so the browser lets it play); kept while the page is open */ if (set.v !== 2) { set.labels = "land"; set.v = 2; } if (!GLINES.some(a => a[0] === set.lines)) set.lines = "all"; if (!CAPS.some(a => a[0] === set.cap)) set.cap = "full"; if (!HOPS.some(a => a[0] === set.hop)) set.hop = "2"; if (!FADES.some(a => a[0] === set.fade)) set.fade = "0"; if (!ODIRS.some(a => a[0] === set.odir)) set.odir = "cw"; if (!TILTS.some(a => a[0] === set.tilt)) set.tilt = "fixed"; if (!SWINGS.some(a => a[0] === set.swing)) set.swing = "14"; if (!ORBITS.some(a => a[0] === set.orbit)) set.orbit = "12"; if (!ZOOMS.some(a => a[0] === set.zoom)) set.zoom = "0"; if (!ANGLES.some(a => a[0] === set.angle)) set.angle = "0"; if (!LOOKS.some(a => a[0] === set.look)) set.look = "north"; if (!MANY.some(m => m[0] === set.many)) set.many = "1"; if (!MOVES.some(m => m[0] === set.move)) set.move = "1"; if (!ORDERS.some(o => o[0] === set.order)) set.order = "new"; if (set.view === "flat" || !VIEWS.some(v => v[0] === set.view)) set.view = "globe"; if (!(Number.isFinite(set.speed) && set.speed >= 0 && set.speed <= 3600)) set.speed = 5;   // any whole number of seconds (Custom), 0: until Next
@@ -4573,12 +4574,12 @@ function slideView({ map, overlay, dataset, stage, list: captures, onSlide, prod
   { const gone = () => { if (!document.body.contains(stage)) { radio.stop(); if (on) try { leave(); } catch { /* the map is gone with the page */ } window.removeEventListener("hashchange", check); } };   /* another page: the radio (and the show) stop */
     const check = () => [0, 400, 1500].forEach(ms => setTimeout(gone, ms)); window.addEventListener("hashchange", check); }
   function leave() {
-    if (!on) return; on = false; shown++; sat = null; satInfo(null); satFade(false); if (map.getSource("sattrack")) satLine(null); still(); radio.stop(); pinStation(null); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); gallery = null; stage.classList.remove("picture"); labelled = []; labels.innerHTML = ""; grid.hidden = true;
+    if (!on) return; on = false; shown++; sat = null; satInfo(null); satFade(false); if (map.getSource("sattrack")) satLine(null); still(); radio.stop(); pinStation(null); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); state.gallery = null; stage.classList.remove("picture"); labelled = []; labels.innerHTML = ""; grid.hidden = true;
     overlay.fade = 0; overlay.noLines = false; showColours(map); for (const [x, parent, next] of moved) { x.classList.remove("undertr"); parent.insertBefore(x, next); } moved = []; map.stop(); stopDriving(); taken(false); drv.hold = null; orbited = false; if (map.getPitch() || map.getBearing()) map.easeTo({ pitch: 0, bearing: 0, duration: 500 }); map.keyboard.enable(); overlay.reset(); overlay.trail = []; labels.classList.remove("away"); overlay.set(before); product(productNow()); $("#opacity").disabled = overlay.mode === "outline";
   }
   return {
     use(k) { if (!on) return; set.product = k; overlay.picture = src; overlay.has = null; again(); },
-    enter(first, sv) { satMode = !!sv; liveLock(); orbitRow(); on = true; satReal(); radio.use(set); { const box = map.getContainer(), tr = $(".maplibregl-ctrl-top-right", box); moved = [$(".maplibregl-ctrl-attrib", box), $(".where-mouse", box)].filter(Boolean).map(x => [x, x.parentNode, x.nextSibling]); if (tr) moved.forEach(([x]) => { x.classList.add("undertr"); tr.appendChild(x); }); } set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null, fade: calm ? 0 : +set.fade }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); gallery = { pause() { if (playing) play(false); }, stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); applyLines(); play(playing); show(); },
+    enter(first, sv) { satMode = !!sv; liveLock(); orbitRow(); on = true; satReal(); radio.use(set); { const box = map.getContainer(), tr = $(".maplibregl-ctrl-top-right", box); moved = [$(".maplibregl-ctrl-attrib", box), $(".where-mouse", box)].filter(Boolean).map(x => [x, x.parentNode, x.nextSibling]); if (tr) moved.forEach(([x]) => { x.classList.add("undertr"); tr.appendChild(x); }); } set.product = productNow(); before = { mode: overlay.mode, group: [] }; overlay.reset(); Object.assign(overlay, { mode: "one", picture: src, peek: null, fade: calm ? 0 : +set.fade }); $("#opacity").disabled = false; map.keyboard.disable(); window.addEventListener("keydown", keys); document.addEventListener("visibilitychange", hide); state.gallery = { pause() { if (playing) play(false); }, stop() { on = false; shown++; clearTimeout(timer); window.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", hide); } }; gather(); arrange(first); applyLines(); play(playing); show(); },
     leave, refresh() { if (!on) return; const now = groups[at], key = now?.map(c => c.name).join(); gather(); arrange(); if (groups[at]?.map(c => c.name).join() !== key) show(); else if (now) $("#gcount").textContent = set.order === "random" ? "" : `${at + 1} of ${groups.length}`; },
     jump(c) { const i = groups.findIndex(g => g.includes(c)); if (i >= 0) { at = i; show(); } },
   };
@@ -4920,7 +4921,7 @@ async function queuePage() {
   const asks = manages(state.user).includes("processing") ? (await api("decide").catch(() => [])).filter(r => r.kind === "processing") : null;
   if (location.hash !== at) return;
   const runs = allRuns.filter(r => queueAllRuns || !r.gone), tabs = [...(asks ? [["requests", "Requests"]] : []), ...(manage ? QUEUE_TABS : QUEUE_TABS.slice(0, 1))];
-  let tab = asks && reqOpen ? "requests" : read("qtab", asks && asks.some(r => r.status === "new") ? "requests" : "waiting"); if (!tabs.some(t => t[0] === tab)) tab = "waiting";
+  let tab = asks && state.reqOpen ? "requests" : read("qtab", asks && asks.some(r => r.status === "new") ? "requests" : "waiting"); if (!tabs.some(t => t[0] === tab)) tab = "waiting";
   const reqOf = j => asks && asks.find(r => r.id === jobRequest(j));
   for (const j of jobs) { const r = reqOf(j); if (r) { j.request ||= r.id; j.asked_by ||= r.user; j.request_status ||= r.status; if (!j.captures_list?.length) j.captures_list = r.data?.captures || []; } }   /* a job's columns from its request where its file lacks them */
   const rowsOf = k => k === "runs" ? runs : jobs.filter(r => !k || r.list === k), kind = () => tab === "runs" ? "runs" : manage ? "jobs" : "public";
@@ -4959,7 +4960,7 @@ async function queuePage() {
     t.querySelectorAll("[data-qmove]").forEach(m => m.onclick = async () => { m.disabled = true; try { await api("queue", { action: "move", job: j.file, where: m.dataset.qmove }); again(); } catch (e) { m.disabled = false; fail(e.message); } });
     const f = $("[data-qforget]", t); if (f) f.onclick = () => forget({ list: j.where, jobs: [j.file] }, f);
     const c = $("[data-runclear]", t); if (c) c.onclick = () => clearRuns({ runs: { [j.dataset]: j.changed } }, c);
-    const tr = $("[data-toreq]", t); if (tr) tr.onclick = e => { e.preventDefault(); answerPick = +tr.dataset.toreq; tab = "requests"; keep("qtab", tab); again(); };
+    const tr = $("[data-toreq]", t); if (tr) tr.onclick = e => { e.preventDefault(); state.answerPick = +tr.dataset.toreq; tab = "requests"; keep("qtab", tab); again(); };
     const m = $("[data-mycancel]", t); if (m) m.onclick = async () => { if (!confirm(`Take your request ${j.request} out of the queue?\n\nIt is not processed; you can start or ask for it again later.`)) return; try { await api("requests/cancel", { id: j.request }); queuePick = null; again(); } catch (e) { fail(e.message); } };
   };
   const ended = j => j.list === "waiting" ? null : [j.list === "done" ? "Ended" : "Taken out", j.changed ? localStamp(j.changed) : ""];
@@ -5131,7 +5132,7 @@ function manageTable(el, list, kind, { again = () => account("answer"), pre = ""
   const jobOf = r => jobs.find(j => jobRequest(j) === r.id);
   const answer = r => `<form data-answer="${r.id}"><label for="n${r.id}">Note to ${esc(r.user)} (needed to deny)</label><textarea id="n${r.id}" name="note" rows="2" maxlength="500"></textarea>${priorityMenu(r)}${canStart(r) ? `<label for="s${r.id}">When approved</label><select id="s${r.id}" name="start">${STARTS.map(([k, x]) => `<option value="${k}">${x}</option>`).join("")}</select>` : r.kind === "processing" ? `<p class="mute small">Approving does not start it: somebody with that right starts it.</p>` : ""}<p class="problem" role="alert"></p><div class="row" style="justify-content:start"><button name="go" value="yes" class="primary">Approve</button><button name="go" value="no">Deny</button></div></form>`;
   const status = r => `<details class="setstatus"><summary class="small">Set the status by hand (admin)</summary><form class="row save" data-set="${r.id}"><select name="status" aria-label="Status">${["new", "accepted", "queued", "running", "done", "partial", "failed", "rejected"].map(x => `<option ${x === r.status ? "selected" : ""}>${x}</option>`).join("")}</select><input name="note" value="${esc(r.note)}" placeholder="Note to the person" maxlength="500"><button>Save</button><span class="problem" role="alert"></span></form></details>`;
-  const every = list.filter(r => r.kind === kind), hiddenN = every.filter(r => r.hidden_staff).length, mine = staffShowHidden ? every : every.filter(r => !r.hidden_staff), fresh = mine.filter(r => r.status === "new");
+  const every = list.filter(r => r.kind === kind), hiddenN = every.filter(r => r.hidden_staff).length, mine = state.staffShowHidden ? every : every.filter(r => !r.hidden_staff), fresh = mine.filter(r => r.status === "new");
   const actions = r => { const remove = (["queued", "running"].includes(r.status) ? "" : `<button type="button" class="danger" data-remove="${r.id}" title="Delete it for good, for everyone">Delete</button>`) + hideButton(r, "hidden_staff");
     return (r.status === "new" && approver && r.user !== u.name ? answer(r) + `<div class="row startrow">${editButton(r)}${remove}</div>` : startActions(r, editButton(r) + remove)) + (admin ? status(r) : ""); };
   const wire = (t, r) => {
@@ -5141,38 +5142,38 @@ function manageTable(el, list, kind, { again = () => account("answer"), pre = ""
     const h = $("[data-set]", t); if (h) h.onsubmit = async e => { e.preventDefault(); try { await api("admin/decide", { id: r.id, status: h.status.value, note: h.note.value }); await whoAmI(); again(); } catch (err) { $(".problem", h).textContent = err.message; } };
   };
   /* the picked request: one asked for from a capture page, the one picked before, or else the first new one of somebody else */
-  if (reqOpen && kind === "processing") { answerPick = reqOpen; reqOpen = null; } else if (!mine.some(r => r.id === answerPick)) answerPick = approver ? fresh.find(r => r.user !== u.name)?.id ?? null : null;
-  const hide = hideBar(mine, hiddenN, staffShowHidden, "hidden_staff");
+  if (state.reqOpen && kind === "processing") { state.answerPick = state.reqOpen; state.reqOpen = null; } else if (!mine.some(r => r.id === state.answerPick)) state.answerPick = approver ? fresh.find(r => r.user !== u.name)?.id ?? null : null;
+  const hide = hideBar(mine, hiddenN, state.staffShowHidden, "hidden_staff");
   el.innerHTML = `<aside class="procfilters bside">${pre}<h2 class="procfh">Find</h2><div class="breqfind"></div>${hide ? `<h2 class="procfh">Finished requests</h2><div class="bhide">${hide}</div>` : ""}<p class="mute small">${kind === "processing" ? "Processing requests" : "Target requests"} of others that you ${admin ? "manage as an admin" : `approve (${esc(u.approves.join(" and "))})`}. Your own requests are in Basket and requests, My requests.</p></aside>
     <section class="proccenter"><p class="mute small qabout">${mine.length ? `${mine.length} request${mine.length === 1 ? "" : "s"}${fresh.length ? `, ${fresh.length} waiting for an answer` : ""}. Click one to see it and to answer.` : "None."}</p><div class="breqs"></div></section>
     <aside class="procside"><section class="card qpanel" id="anspanel" aria-live="polite"></section></aside>`;
   const panel = $("#anspanel", el);
-  const show = r => { answerPick = r ? r.id : null;
+  const show = r => { state.answerPick = r ? r.id : null;
     if (!r) { panel.innerHTML = `<p class="mute">Click a request to see it and to answer.</p>`; return; }
     panel.innerHTML = `<div class="qphead"><h2>Request ${r.id}</h2><span class="badge st-${esc(r.status)}">${esc(r.status)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div><p class="small">${r.kind === "target" ? "Target" : "Processing"} from ${esc(r.user)}: ${esc(requestText(r))} <span class="mute">${esc(ago(r.created))}</span></p>${(j => j && toJob ? `<p class="small jobline1">In the queue as <a href="#/queue" data-tojob>the job ${esc(j.dataset)}</a> <span class="badge ${JOB_BADGES[j.status] || ""}">${esc(j.status)}</span></p>` : "")(jobOf(r))}${actions(r)}<div class="reqdetail">${requestDetail(r)}</div>`;
     $("[data-qclose]", panel).onclick = () => { show(null); el.querySelectorAll("tr.reqrow.picked").forEach(t => { t.classList.remove("picked"); t.setAttribute("aria-selected", "false"); }); };
     const tj = $("[data-tojob]", panel); if (tj) tj.onclick = e => { e.preventDefault(); toJob(jobOf(r)); };
     wire(panel, r); };
-  requestTable($(".breqs", el), mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, kinds: false, side: $(".breqfind", el), pick: r => show(r), picked: answerPick });
-  if ($(".bhide", el)) wireHideBar($(".bhide", el), mine, true, again, () => { staffShowHidden = !staffShowHidden; again(); });
-  show(mine.find(r => r.id === answerPick));
-  const t = answerPick && el.querySelector(`tr.reqrow[data-r="${answerPick}"]`); if (t) t.scrollIntoView({ block: "nearest" });
+  requestTable($(".breqs", el), mine, { title: kind === "target" ? "Target requests" : "Processing requests", key: "manage-" + kind, kinds: false, side: $(".breqfind", el), pick: r => show(r), picked: state.answerPick });
+  if ($(".bhide", el)) wireHideBar($(".bhide", el), mine, true, again, () => { state.staffShowHidden = !state.staffShowHidden; again(); });
+  show(mine.find(r => r.id === state.answerPick));
+  const t = state.answerPick && el.querySelector(`tr.reqrow[data-r="${state.answerPick}"]`); if (t) t.scrollIntoView({ block: "nearest" });
 }
-let answerPick = null;
+state.answerPick = null;
 // all one's pins and regions of interest: a map to draw and change them, two tables, import and export (Account, Pins and
 // regions; also without an account)
 // New captures at one's pins and regions (the user, 2026-12-03): processed here (the footprint covers it) and on the HYPSO
 // servers, not processed yet (the target within NEWS_KM; their footprints are not known); "new" until marked seen, in this
 // browser. From them a draft: an order (the basket) or a processing request, both checked and sent by the person.
 const NEWS_KM = 50, seenAt = () => read("placeSeen", {});
-let pickPreset = null;                         // a request draft: the place, and the captures chosen in Capture processing
+state.pickPreset = null;                         // a request draft: the place, and the captures chosen in Capture processing
 async function placeNews(box) {
   if (!box || !mine.list.length) { if (box) box.innerHTML = ""; return; }
   let server = []; try { server = await serverCaptures(); } catch { /* not there yet */ }
-  if (!serverPlaces) serverPlaces = await fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => x?.captures || null).catch(() => null);
+  if (!state.serverPlaces) state.serverPlaces = await fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => x?.captures || null).catch(() => null);
   if (!document.body.contains(box)) return;
   const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; }, seen = seenAt();
-  const at = (c, p) => { const k = serverPlaces?.[c.sat]?.[c.name]; if (!k) return false; const q = [k[1], k[0]]; return (!isPin(p) && inRing(p.geometry.coordinates[0], ...q)) || distanceKm(q, p.geometry) <= NEWS_KM; };
+  const at = (c, p) => { const k = state.serverPlaces?.[c.sat]?.[c.name]; if (!k) return false; const q = [k[1], k[0]]; return (!isPin(p) && inRing(p.geometry.coordinates[0], ...q)) || distanceKm(q, p.geometry) <= NEWS_KM; };
   const rows = mine.list.map(p => {
     const old = new Set(seen[String(p.id)] || []), done = overPlace(p).filter(c => c.processed), raw = server.filter(c => !here(c)?.processed && at(c, p));
     return { p, done, raw, newDone: done.filter(c => !old.has(c.name)), newRaw: raw.filter(c => !old.has(`${c.name} ${c.sat}`)) };
@@ -5183,7 +5184,7 @@ async function placeNews(box) {
       <p class="small">${r.newDone.length ? `${r.newDone.length} new processed <span class="mute">of ${r.done.length}, newest ${esc(day(r.newDone.reduce((a, c) => c.ms > a.ms ? c : a).time))}</span>` : ""}${r.newDone.length && r.newRaw.length ? "<br>" : ""}${r.newRaw.length ? `${r.newRaw.length} new not processed <span class="mute">of ${r.raw.length}, newest ${esc(r.newRaw[0].time.slice(0, 10))}</span>` : ""}</p>
       <div class="qbtns"><a class="button" href="#/captures?mine=${encodeURIComponent(String(r.p.id))}">Show</a>${r.newDone.length ? `<button type="button" data-draft="order" ${mayOrder ? "" : "disabled title='Downloads need an account that may order'"}>Order draft</button>` : ""}${r.newRaw.length ? `<button type="button" data-draft="request" ${may ? "" : "disabled title='Requests need an account that may request processing'"}>${mayProcess() ? "Processing draft" : "Request draft"}</button>` : ""}<button type="button" data-draft="seen">Mark seen</button></div></div>`).join("")}</div>
       <div class="qbtns"><button type="button" data-draft="allseen">Mark all seen</button></div>` : `<p class="mute small">Nothing new at your ${mine.list.length} pins and regions.</p>`}
-    <p class="mute small">Processed: the footprint covers the pin or overlaps the region. Not processed: on the HYPSO servers, the target inside the region or within ${NEWS_KM} km${serverPlaces ? "" : "; the places of the servers' captures are not listed yet, so none are found"}. New until marked seen (in this browser). A draft is only a start: you check it and send it.</p>`;
+    <p class="mute small">Processed: the footprint covers the pin or overlaps the region. Not processed: on the HYPSO servers, the target inside the region or within ${NEWS_KM} km${state.serverPlaces ? "" : "; the places of the servers' captures are not listed yet, so none are found"}. New until marked seen (in this browser). A draft is only a start: you check it and send it.</p>`;
   const mark = list => { const s = seenAt(); for (const r of list) s[String(r.p.id)] = [...new Set([...(s[String(r.p.id)] || []), ...r.done.map(c => c.name), ...r.raw.map(c => `${c.name} ${c.sat}`)])].slice(-5000); try { localStorage.setItem("hypso.placeSeen", JSON.stringify(s)); } catch { /* */ } placeNews(box); };
   box.onclick = e => {
     const pk = e.target.closest("[data-pickplace]"); if (pk) { e.preventDefault(); return box.dispatchEvent(new CustomEvent("pickplace", { detail: pk.closest("[data-pid]").dataset.pid })); }
@@ -5191,7 +5192,7 @@ async function placeNews(box) {
     if (b.dataset.draft === "allseen") return mark(rows);
     if (!r) return; if (b.dataset.draft === "seen") return mark([r]);
     if (b.dataset.draft === "order") { if (toggleBasket(r.newDone.filter(basketable).map(c => c.name), true)) location.hash = "#/basket"; return; }
-    pickPreset = { mine: String(r.p.id), keys: r.newRaw.map(c => `${c.name} ${c.sat}`), reason: `New captures at ${r.p.name}.` }; location.hash = "#/request";
+    state.pickPreset = { mine: String(r.p.id), keys: r.newRaw.map(c => `${c.name} ${c.sat}`), reason: `New captures at ${r.p.name}.` }; location.hash = "#/request";
   };
 }
 let minePick = null;                           // the pin or region picked on Pins and regions (its id)
@@ -5312,7 +5313,6 @@ async function account(tab = "profile") {
 
 // ---------------------------------------------------------------- about (with the information), contact, cite: the same everywhere; only Cite
 // is also specific to a capture (or a dataset) when opened from one
-const INSTITUTION = "Norwegian University of Science and Technology", LAB = "NTNU SmallSat Lab", HOME = "https://hypso.space", CONTACT = "Cameron Penne", CONTACT_EMAIL = "cameron.l.penne@ntnu.no", REPOSITORY = "https://github.com/CameronLP/hypso-portal";
 const ext = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 const INFO = [["about", "About"], ["contact", "Contact"], ["cite", "Cite"], ["privacy", "Privacy"]];
 const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - ${SITE}`; };
@@ -5435,7 +5435,7 @@ async function frontMap(every, changed) {
   const label = () => { $("#lplay").textContent = playing ? "❚❚" : "▶"; $("#lplay").setAttribute("aria-label", playing ? "Pause" : "Play"); };
   caption(list[0]); label();
   const hide = () => { if (document.hidden) clearTimeout(timer); else if (over) wait(); }; document.addEventListener("visibilitychange", hide);
-  gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
+  state.gallery = { stop() { clearTimeout(timer); turn = -1; document.removeEventListener("visibilitychange", hide); } };
   await ready(map); if (!document.body.contains(box)) return;
   for (const l of ["cluster", "cluster-count", "point", "fp-fill"]) map.setLayoutProperty(l, "visibility", "none"); setOutlines(map, { line: 0.35 }); wireShow(box, () => setOutlines(map, { line: 0.35 }), () => map); wireGoto(box, map); showSites(map); wireBase(map); centreButton(map, () => list[at] && bounds([list[at]]), "top-right");
   showOn(map, list); over = rgbOverlay(map, undefined, { mode: "one", opacity: 1 });
@@ -5617,8 +5617,8 @@ function home() {
 const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 function route() {
-  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.usePlace = null; mine.after = null; maps.forEach(m => m.drawOff && m.drawOff());
-  pressed.clear(); $("#keyhelp")?.remove(); maps.forEach(m => m.remove()); maps = []; if (gallery) { gallery.stop(); gallery = null; }
+  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.usePlace = null; mine.after = null; state.maps.forEach(m => m.drawOff && m.drawOff());
+  pressed.clear(); $("#keyhelp")?.remove(); state.maps.forEach(m => m.remove()); state.maps = []; if (state.gallery) { state.gallery.stop(); state.gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = SITE; page.scrollTop = 0; window.scrollTo(0, 0);
   const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : p[0] === "datasets" && p[1] ? `#/datasets/${encodeURIComponent(p[1])}/cite` : "#/cite";
@@ -5664,7 +5664,7 @@ function route() {
 // ---------------------------------------------------------------- moving the map with the keyboard, flat or globe, on any page with a map
 const MAP_KEYS = [["W A S D", "move"], ["Z X or − +", "zoom out, in"], ["Q E", "turn"], ["R V", "tilt up, down"], ["N", "north up, not tilted"], ["G", "globe or flat map"], ["Shift", "faster"], ["Ctrl/⌘ or Shift + click", "add a capture to the selection"], ["Shift + drag", "select the captures in a box"], ["C", "gallery: back to the capture (Reset view), the camera moves on"], ["H", "Explore: hide or show the captures"], ["T", "Explore: name and picture when pointing, on or off"], ["?", "this help"]];
 const pressed = new Set(); let moving = 0;
-const liveMap = () => { const m = maps[maps.length - 1]; return m && m.getContainer().offsetParent && !m.getContainer().closest("[data-view=table]") && !m.getContainer().parentElement.matches(".picture") ? m : null; };
+const liveMap = () => { const m = state.maps[state.maps.length - 1]; return m && m.getContainer().offsetParent && !m.getContainer().closest("[data-view=table]") && !m.getContainer().parentElement.matches(".picture") ? m : null; };
 function moveMap(last) {
   const m = liveMap(); if (!m || !pressed.size) { moving = 0; if (m) m.fire("keymoved"); return; }
   const t = performance.now(), k = Math.min(3, (t - last) / 16) * (pressed.has("shift") ? 3 : 1), on = (a, b) => (pressed.has(a) ? 1 : 0) - (pressed.has(b) ? 1 : 0);
@@ -5680,7 +5680,7 @@ window.addEventListener("keydown", e => {
   const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); if (k === "escape") { $("#keyhelp")?.remove(); return; } const m = liveMap(); if (!m) return;
   if (k === "?") return keyHelp(); if (k === "n") return m.easeTo({ bearing: 0, pitch: 0 }); if (k === "g") { const b = $("#globe, #lglobe"); if (b) b.click(); return; }
   if (satFlying()) return; /* satellite view has its own keys */ if (k === "shift") { pressed.add(k); return; } if (!"wasdqezxrv+-".includes(k) || k.length !== 1 || (e.target.closest?.(".maplibregl-canvas-container") && "+-".includes(k))) return;
-  e.preventDefault(); pressed.add(k); gallery?.pause?.(); if (!moving) { m.stop(); moving = requestAnimationFrame(() => moveMap(performance.now())); }
+  e.preventDefault(); pressed.add(k); state.gallery?.pause?.(); if (!moving) { m.stop(); moving = requestAnimationFrame(() => moveMap(performance.now())); }
 });
 window.addEventListener("keyup", e => { const k = e.key === "=" ? "+" : e.key === "_" ? "-" : e.key.toLowerCase(); pressed.delete(k); if (k === "shift") pressed.delete("shift"); if (pressed.size === 1 && pressed.has("shift")) pressed.clear(); });
 window.addEventListener("blur", () => pressed.clear()); document.addEventListener("focusin", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) pressed.clear(); });
@@ -5822,7 +5822,7 @@ document.addEventListener("click", e => { if (e.target.closest("header nav a")) 
 const dark = matchMedia("(prefers-color-scheme: dark)"), picker = $("#theme");
 function setTheme(mode) {
   document.documentElement.dataset.theme = mode === "auto" ? (dark.matches ? "dark" : "light") : mode;
-  for (const m of maps) if (m.getLayer("sea")) { darkBase(m); showColours(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
+  for (const m of state.maps) if (m.getLayer("sea")) { darkBase(m); showColours(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
 }
 const THEMES = ["auto", "light", "dark"], THEME_ICON = { auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>', light: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.500v2.500M2 12h2.500M19.5 12H22M4.9 4.900l1.8 1.800M17.3 17.300l1.8 1.800M4.9 19.100l1.8-1.800M17.3 6.700l1.8-1.8"/>', dark: '<path d="M20 14.200A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.200z"/>' };
 const THEME_TEXT = { auto: "as the device", light: "light", dark: "dark" };

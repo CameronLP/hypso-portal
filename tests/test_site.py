@@ -25,3 +25,9 @@ def test_pages_files_exist():
     html = (SITE / "index.html").read_text()
     for name in re.findall(r'(?:src|href)="((?!#|https?:)[^"]+)"', html):
         assert (SITE / name).is_file(), name
+
+
+def test_no_inline_event_handlers():
+    """The content security policy blocks them (script-src 'self'): set handlers in the script instead."""
+    for path in [SITE / "app.js", *sorted((SITE / "js").glob("*.js"))]:
+        assert not re.search(r"""<[a-z][^<>]*\son[a-z]+=["']""", path.read_text()), path.name

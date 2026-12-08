@@ -569,12 +569,12 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 .tableview tr.hovered td { background:color-mix(in srgb, var(--accent) 16%, var(--card)); }
 /* the capture page's header: Newer and Older, same target, Show in Explore, heart, rating, dataset, basket: one row of one height */
 .capture-head > .row { align-items:flex-start; gap:.8rem; }
-.capture-head > .row > .row { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:.45rem; margin:0; }
-.capture-head > .row > .row > .pair { display:inline-flex; margin:0; }
-.capture-head > .row > .row > .pair > .button, .capture-head > .row > .row > .button, .capture-head > .row > .row > button, .capture-head > .row > .row > .setmenu > summary, .capture-head > .row > .row > .sametarget { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; height:2.3rem; box-sizing:border-box; margin:0; padding:0 .8rem; font-size:.9rem; line-height:1; white-space:nowrap; }
-.capture-head > .row > .row > .setmenu { margin:0; }
-.capture-head > .row > .row > .sametarget { border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); cursor:pointer; }
-.capture-head > .row > .row > .sametarget input { margin:0; width:auto; height:auto; } .capture-head > .row > .row > .sametarget .small { margin:0; font-size:.76rem; }
+.capture-head .captools { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:.5rem 1.2rem; margin:0; } .capture-head .captools > .tg { display:inline-flex; align-items:center; gap:.3rem; }
+.capture-head .captools .tg > .pair { display:inline-flex; margin:0; }
+.capture-head .captools .tg > .pair > .button, .capture-head .captools .tg > .button, .capture-head .captools .tg > button, .capture-head .captools .tg > .setmenu > summary, .capture-head .captools .tg > .sametarget { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; height:2.3rem; box-sizing:border-box; margin:0; padding:0 .8rem; font-size:.9rem; line-height:1; white-space:nowrap; }
+.capture-head .captools .tg > .setmenu { margin:0; }
+.capture-head .captools .tg > .sametarget { border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); cursor:pointer; }
+.capture-head .captools .tg > .sametarget input { margin:0; width:auto; height:auto; } .capture-head .captools .tg > .sametarget .small { margin:0; font-size:.76rem; }
 .capture-head .pair .button.off { opacity:.45; pointer-events:none; }
 /* the heart is the pink badge among the tags; it follows the heart at once (hidden when off) */
 .badge[hidden] { display:none !important; } .badges:not(:has(> :not([hidden]))) { display:none; }
@@ -601,7 +601,7 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 @media (prefers-reduced-motion: reduce) { .explorer .results { transition:none; } }
 .topbar .tools > details.cols > summary { background:var(--card); color:var(--ink); font-weight:400; } .topbar .tools > details.cols[open] > summary { border-color:var(--accent); }
 @media (max-width:900px) { .explorer[data-view=show] { padding-bottom:0; } .explorer[data-view=show] .center { height:calc(100dvh - 56px); } }
-@media (max-width:900px) { .capture-head { position:static; } .capture-head > .row, .capture-head > .row > .row { justify-content:flex-start; } .capture-head > .row > .row { flex-wrap:wrap; gap:.4rem; } .explorer[data-view=show] #full { display:none; } }
+@media (max-width:900px) { .capture-head { position:static; } .capture-head > .row, .capture-head .captools { justify-content:flex-start; } .capture-head .captools { gap:.45rem .9rem; } .capture-head .captools .tg { flex-wrap:wrap; } .explorer[data-view=show] #full { display:none; } }
 .gcap.capoff { display:none; } .gcap.capshort #gsub, .gcap.capshort #gtags { display:none; }
 .badge.variant { background:#8a6d1a; text-transform:none; vertical-align:middle; font-size:.68rem; }
 .newstable { width:100%; border-collapse:collapse; margin:.4rem 0; } .newstable th, .newstable td { padding:.35rem .5rem; text-align:left; border-bottom:1px solid var(--line); vertical-align:middle; } .newstable td.row { gap:.3rem; justify-content:end; }
@@ -1062,3 +1062,4 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .permpick .ppresets { display:flex; align-items:baseline; gap:.6rem; flex-wrap:wrap; padding-bottom:.4rem; margin-bottom:.15rem; border-bottom:1px solid var(--line); } .permpick .ppresets button { margin:0; padding:.2rem .7rem; font-size:.82rem; border-radius:99px; } .permpick .ppresets button.on { background:var(--accent); border-color:var(--accent); color:#fff; } .permpick .pphelp { flex-basis:100%; margin-left:11.1rem; } @media (max-width:600px) { .permpick .pphelp { margin-left:0; } }
 .permgrid > .permpick, .permgrid > .formbtns { grid-column:1 / -1; } .permedit .formbtns { justify-content:start; align-items:center; gap:.5rem; }
 .proctable .srvlink { text-decoration:none; font-size:.85em; margin-left:.15rem; } a.tag.inreq { text-decoration:none; color:var(--accent); border-color:var(--accent); }
+.capture-head .captools .tg > .button:not(.primary), .capture-head .captools .tg > .pair > .button:not(.off), .capture-head .captools .tg > .setmenu > summary, .capture-head .captools .tg > button:not(.primary):not(.on) { color:var(--ink); } .capture-head .captools .tg > .button:not(.primary):hover, .capture-head .captools .tg > .pair > .button:not(.off):hover, .capture-head .captools .tg > .setmenu > summary:hover { color:var(--accent); border-color:var(--accent); }

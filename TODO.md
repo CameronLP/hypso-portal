@@ -505,7 +505,7 @@ keeping only a link.
     with this capture: request N (state, yours / whose)", from `GET /api/requests/of/<capture>` (one's own; all for admins,
     queue, start_processing, approve_processing); the link opens that request in My requests or Processing requests.
 - [x] 126. **Docs** (done 2026-12-07): the hypso-architecture pages and SVGs for the queue page, setups, the permissions and pause after capture; a new sequence diagram of a processing request (06-portal, first picture).
-- [ ] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
+- [x] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
   (check the quota: the last build was 6.5 GB).
   - Found 2026-12-07: `~/demo_build/hypso-viewer` is the complete 2026-12-06 build (1011 captures, 805 analysis pages,
     6.5 GB); inside it, `hypso-viewer/hypso-viewer` (5.9 GB) is the morning's rebuild, unusable. `mv hypso-viewer.new
@@ -538,6 +538,11 @@ keeping only a link.
     `rsync -a --delete-before --info=progress2 ~/demo_build/hypso-viewer/ <user>@<NTNU login server>:/web/folk/<user>/hypso-viewer/`,
     and, if the old name was ever uploaded, `rsync -a --delete-before ~/demo_build/hypso-portal-view-redirect/
     <user>@<NTNU login server>:/web/folk/<user>/hypso-portal-view/` (replaces the old copy with a page that sends visitors on).
+  - Done 2026-12-08: the slim had ended (reports/lossy.json, map-only mark) and the swap was made; no `.old` left. The copy is
+    4.2 GB (reports 3.0, swaths 0.96, files 0.2), not the 3.3 GB estimated; the data are of 2026-12-07 (1221 captures, 999
+    analysis pages). New `portal.demo OUT --site`: renews only the website's files in a finished copy (view-only and
+    map-only kept), run on it to bring the interface to today's (the ES modules). Checked in a browser through a static
+    server at /hypso-viewer/ (1366 px and phone): no errors, no missing files. Upload: the user, with the rsync above.
 
 - [x] 128. **Refactor `site/app.js`** (the user, 2026-12-07): one file of about 5,500 lines. Split it into ES modules
   loaded by the browser as they are (no build step, the site is served as files): the base (state, `api`, `esc`, tables,

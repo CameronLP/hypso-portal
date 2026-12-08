@@ -3,7 +3,9 @@ import json
 
 from PIL import Image
 
-from portal.build.demo import MAP_ONLY, slim
+import sys
+
+from portal.build.demo import MAP_ONLY, SITE, main, slim
 
 
 def test_slim_makes_figures_lossy_and_keeps_only_north_up(tmp_path):
@@ -29,3 +31,18 @@ def test_slim_makes_figures_lossy_and_keeps_only_north_up(tmp_path):
     again = fig.stat().st_size
     assert slim(out, lossy=80, map_only=True) == {"figures": 0, "swaths": 0, "saved_mb": 0}      # run again: nothing more
     assert fig.stat().st_size == again and (out / "index.html").read_text().count(MAP_ONLY) == 1
+
+
+def test_site_renews_only_the_website(tmp_path, monkeypatch):
+    """--site: the current site into a copy made before, view-only and map-only as it was; the data untouched."""
+    out = tmp_path / "viewer"
+    (out / "catalog").mkdir(parents=True)
+    (out / "catalog/captures.json").write_text('{"captures": []}')
+    (out / "app.js").write_text("old")
+    (out / "index.html").write_text('<head><meta name="hypso-view" content="1">\n' + MAP_ONLY + "<title>HYPSO Viewer</title></head>")
+    monkeypatch.setattr(sys, "argv", ["demo", str(out), "--site"])
+    main()
+    index = (out / "index.html").read_text()
+    assert (out / "app.js").read_text() == (SITE / "app.js").read_text() and (out / "js/core.js").is_file()
+    assert index.count(MAP_ONLY) == 1 and index.count('name="hypso-view"') == 1 and "<title>HYPSO Viewer</title>" in index
+    assert not (out / "demo.js").exists() and (out / "catalog/captures.json").read_text() == '{"captures": []}'

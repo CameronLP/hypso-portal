@@ -157,8 +157,9 @@ def slim(out: Path, lossy: int = 0, map_only: bool = False) -> dict:
     return told
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "") -> dict:
-    shutil.copytree(SITE, out)
+def site_files(out: Path, view_only: bool) -> None:
+    """The website itself (the portal's site/, its index.html made for a copy) into OUT; the data stay as they are."""
+    shutil.copytree(SITE, out, dirs_exist_ok=True)
     index = (out / "index.html").read_text()
     script = '<script src="app.js" type="module"></script>'
     if script not in index:
@@ -173,6 +174,12 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     (out / "index.html").write_text(index)
     if not view_only:
         shutil.copyfile(DEMO, out / "demo.js")
+    for p in SITE.rglob("*"):                                          # readable on the web space
+        (out / p.relative_to(SITE)).chmod(0o755 if p.is_dir() else 0o644)
+
+
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "") -> dict:
+    site_files(out, view_only)
     data = json.loads((catalog / "captures.json").read_text())
     captures = [c for c in data["captures"] if c["processed"] or unprocessed]       # unprocessed: as in the portal, with their outline and facts only
     if newest:
@@ -259,11 +266,22 @@ def main() -> None:
     parser.add_argument("--unprocessed", action="store_true", help="also the captures not processed yet, as the portal lists them (without pictures)")
     parser.add_argument("--lossy", type=int, default=0, metavar="Q", help="the analysis figures as lossy WebP of quality Q (1-100; 80 about halves them)")
     parser.add_argument("--map-only", action="store_true", help="only the north-up picture of each product, not the swath as recorded")
+    parser.add_argument("--site", action="store_true", help="only renew the website's files in OUT, a copy made before (its data stay); view-only as it was made")
     parser.add_argument("--slim", action="store_true", help="apply --lossy and --map-only to OUT, a copy made before, instead of making one")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
     if not 0 <= args.lossy <= 100:
         sys.exit("--lossy: a quality from 1 to 100")
+    if args.site:
+        if not (out / "catalog/captures.json").is_file():
+            sys.exit(f"{out} is not a finished copy")
+        before = (out / "index.html").read_text()
+        site_files(out, 'name="hypso-view"' in before)
+        if MAP_ONLY in before:                                         # slimmed before: keep saying so
+            index = out / "index.html"
+            index.write_text(index.read_text().replace("<title>", MAP_ONLY + "<title>", 1))
+        print(f"the site files of {out} are now those of {SITE}")
+        return
     if args.slim:
         if not (out / "catalog/captures.json").is_file():
             sys.exit(f"{out} is not a finished copy")

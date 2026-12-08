@@ -61,7 +61,7 @@ also when the download breaks off. Without `--behind-caddy` the server sends eve
 
 The server starts nothing itself. What the site starts (rescans from Management, processing requests) and the background work
 (following the requests that run, the rescans due every so many hours, telling people about new captures at their watched pins
-and regions, cleaning up old sessions and logs) is done by a second process, the worker. The server hands it jobs as small files
+and regions, the satellites' orbit elements every 6 hours, cleaning up old sessions and logs) is done by a second process, the worker. The server hands it jobs as small files
 in `~/HYPSO/portal/outbox/`; the worker writes a heartbeat (`~/HYPSO/portal/worker.json`), and without one the site refuses to
 start anything and says so on the Management pages.
 
@@ -71,6 +71,18 @@ start anything and says so on the Management pages.
 
 One worker per data folder (a lock). It runs as the user that may start processing (hypso-prod's `run_request.sh`,
 `queue.sh`); the server needs no such right. Stopped during a rescan, that rescan shows as failed and can be started again.
+
+### The watchdog (a mail when the portal is down)
+
+Neither the server nor the worker can report its own end. `portal.watchdog`, run by cron, checks both from outside: the
+website's `/api/health` through Caddy, and the worker's heartbeat. A part that fails two checks in a row is down; the admins
+are told once when something goes down and once when all is back, by mail sent directly (not through the worker's queue) to
+those with e-mail notices on for the topic "The portal is down or back", and in every admin's Inbox (kind "Portal status").
+State in `~/HYPSO/portal/watchdog.json`, output in `watchdog.log`. The crontab line (every 10 minutes):
+
+    */10 * * * * cd ~/hypso_prod/hypso-portal && HYPSO_MAIL_CONFIG=$HOME/HYPSO/portal/mail.conf ~/hypso_prod/.venv/bin/python -m portal.watchdog >> ~/HYPSO/portal/watchdog.log 2>&1
+
+`--url` (or `HYPSO_PORTAL_LOCAL`) is the website as visitors reach it (default `http://127.0.0.1:8123`, Caddy).
 
 ## What it shows, and what makes it
 

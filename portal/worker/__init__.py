@@ -3,7 +3,7 @@
 ``python -m portal.worker`` (detached: ``nohup setsid python -m portal.worker > worker.log 2>&1 < /dev/null &``;
 ``--status``, ``--stop``). It takes the server's jobs from ``<root>/portal/outbox`` (rescans, requests to start), runs the
 rescans that are due (fetches every so many hours), follows the requests that run, tells people about new captures at their
-watched pins and regions, and cleans up old sessions and logs. It writes a heartbeat every few seconds; without one the
+watched pins and regions, keeps the satellites' orbit elements fresh (tle.json), and cleans up old sessions and logs. It writes a heartbeat every few seconds; without one the
 website starts nothing. One worker per data folder (a lock). Paths as the server: ``HYPSO_ROOT``, ``HYPSO_PROD``.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from portal.web.own_places import OwnPlaces
 from portal.web.runs import Runs
 from portal.web.usage import Usage
 
-EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "index": 60, "clean": 3600, "checks": 300}   # seconds
+EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "index": 60, "clean": 3600, "checks": 300, "tle": 6 * 3600}   # seconds
 
 
 class Worker:
@@ -171,6 +171,18 @@ class Worker:
         told.write_text(run.get("started", "") + "\n")
         return any(bad.values())
 
+    def orbits(self) -> None:
+        """The satellites' orbit elements (reports/tle.json, from CelesTrak; the file itself is kept when younger than two
+        hours or when CelesTrak cannot be reached), in a thread: the network must not hold up the heartbeat."""
+        from portal.build import tle
+
+        def run() -> None:
+            try:
+                tle.main(["--reports", str(self.reports)])
+            except Exception as error:  # noqa: BLE001  (a thread of its own: reported, not raised)
+                print(f"{time.strftime('%F %T')} tle: {type(error).__name__}: {error}", flush=True)
+        threading.Thread(target=run, daemon=True, name="tle").start()
+
     def clean(self) -> None:
         self.people.purge()
         self.people.expiry_notices()                                   # accounts that expire within two weeks: told once
@@ -181,7 +193,7 @@ class Worker:
         now = time.time() if now is None else now
         parts = {"beat": lambda: outbox.beat(self.root, running=[n for n, j in self.jobs.jobs.items() if j.get("state") == "running"]),
                  "outbox": self.take_outbox, "mail": self.send_mail, "follow": self.runs.follow, "pages": self.request_pages, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
-                 "places": self.watch_places, "index": self.index, "clean": self.clean, "checks": self.checksum_news}
+                 "places": self.watch_places, "index": self.index, "clean": self.clean, "checks": self.checksum_news, "tle": self.orbits}
         for name, do in parts.items():
             if now - self.last.get(name, 0) < EVERY[name]:
                 continue

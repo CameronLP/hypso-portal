@@ -10,7 +10,7 @@ async function tellBrowser() {               // a notice of the browser, when th
 }
 /* the Inbox as a sheet, like the request lists: Find, kind and read on the left, the messages in the middle (ticks for Mark read and
    Delete), the one clicked on the right; opening one marks it read */
-const MESSAGE_KINDS = { request: "My request", decide: "To decide", failure: "Failed request", account_ask: "Account wish", account: "My account", place: "New captures", share: "Shared dataset", library: "Library check" };
+const MESSAGE_KINDS = { request: "My request", decide: "To decide", failure: "Failed request", account_ask: "Account wish", account: "My account", place: "New captures", share: "Shared dataset", library: "Library check", down: "Portal status" };
 const MESSAGE_COLUMNS = [["created", "Date", m => m.time], ["mkind", "Kind", m => MESSAGE_KINDS[m.kind] || m.kind], ["what", "Subject", m => m.text], ["from", "From", m => m.sender || "the portal"], ["readc", "Read", m => m.read ? "read" : "unread"]];
 let inboxPick = null;
 export async function inboxPage() {

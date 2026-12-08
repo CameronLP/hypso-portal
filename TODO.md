@@ -423,12 +423,19 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
   addresses and the land is better. Terrarium PNG, 256 px, the same layout: only `DEM_TILES` and `DEM_CREDIT` in `site/app.js` (and `DEM` in `portal/common/security.py`, or none when same-origin)
   change, and the AWS line goes from the privacy page. Size: a few GB to zoom 8 or 9, much more for full detail; maybe full
   detail only over the places with captures.
-- [ ] 120. `python -m portal.build.tle` in `refresh.sh` (hypso_prod): it was running when the builder came (2026-12-06), so
+- [x] 120. `python -m portal.build.tle` in `refresh.sh` (hypso_prod): it was running when the builder came (2026-12-06), so
   `reports/tle.json` is only made by hand until then; the site uses elements up to 30 days old.
-- [ ] 121. **A mail when the portal is down**: the worker cannot report its own end, and the server cannot report its own. A
+  Done 2026-12-08 in the worker instead (refresh.sh runs only while the queue does): the part `tle` every 6 hours, in a thread
+  of its own (CelesTrak may be slow; `portal.build.tle` itself keeps a file younger than 2 hours, and the old one when
+  CelesTrak cannot be reached).
+- [x] 121. **A mail when the portal is down**: the worker cannot report its own end, and the server cannot report its own. A
   small check from outside both (a cron line every 10 minutes: `/api/health` through Caddy, the worker's heartbeat in
   `~/HYPSO/portal/worker.json`) that mails the admins, once per outage and once when it is back, through the same mail settings
   (`HYPSO_MAIL_CONFIG`, `portal.common.mail`). Its own topic ("Portal down") under Account, Settings, for admins.
+  Done 2026-12-08: `python -m portal.watchdog` (README, The watchdog), from the crontab every 10 minutes. Down = two failed
+  checks in a row (a restart is not an outage); told once down, once back (with how long), by mail sent directly to the admins
+  with the topic "The portal is down or back" on, and in every admin's Inbox (kind "Portal status"). When the accounts cannot be
+  read, it tries again at the next check.
 
 ### Processing, queue and permissions (the user, 2026-12-07)
 

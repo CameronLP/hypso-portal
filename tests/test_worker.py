@@ -22,6 +22,14 @@ def root(tmp_path):
     return root
 
 
+@pytest.fixture(autouse=True)
+def no_celestrak(monkeypatch):
+    """The worker's orbit elements part (tle) asks CelesTrak: not from the tests."""
+    calls = []
+    monkeypatch.setattr("portal.build.tle.main", lambda argv=None, **k: calls.append(argv) or 0)
+    return calls
+
+
 def fake(jobs, monkeypatch):
     monkeypatch.setattr(jobs, "commands", lambda: {n: FAIL if n == "facts" else OK for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance", "pages")})
 
@@ -114,3 +122,20 @@ def test_damaged_files_are_told_to_the_admins_once(root, tmp_path):
     assert w.checksum_news() is False and len(w.people.inbox(boss)) == 1      # the same run: not again
     (root / "reports" / "library_checksums.json").write_text(json.dumps({"run": {**run, "started": "2026-12-10T02:00:00Z", "differs": []}}))
     assert w.checksum_news() is False and len(w.people.inbox(boss)) == 1      # a clean run: nothing to tell
+
+
+def test_orbit_elements_every_six_hours(root, tmp_path, no_celestrak):
+    worker = Worker(root / "catalog", root / "reports", tmp_path / "a.sqlite", tree=tmp_path)
+    worker.tick(now=1_000_000)
+    worker.tick(now=1_000_000 + 3600)
+    for _ in range(100):
+        if no_celestrak:
+            break
+        time.sleep(0.02)
+    assert no_celestrak == [["--reports", str(root / "reports")]]       # once, in its own thread
+    worker.tick(now=1_000_000 + 6 * 3600)
+    for _ in range(100):
+        if len(no_celestrak) == 2:
+            break
+        time.sleep(0.02)
+    assert len(no_celestrak) == 2

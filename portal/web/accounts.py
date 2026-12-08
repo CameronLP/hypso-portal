@@ -165,13 +165,14 @@ TOKEN_MINUTES = {"verify": 48 * 60, "reset": 120, "signin": 30}            # how
 PROFILE = {"full_name": 100, "affiliation": 150, "position": 100, "contact_email": 254, "phone": 40, "website": 200, "about": 500}   # all optional
 # what notices are about, for choosing which come by e-mail too (the Inbox has them all): (key, label, who may choose it)
 MESSAGE_KINDS = {"request": "My request", "decide": "To decide", "failure": "Failed request", "account_ask": "Account wish",
-                 "account": "My account", "place": "New captures", "share": "Shared dataset", "library": "Library check"}     # the Inbox's kinds
+                 "account": "My account", "place": "New captures", "share": "Shared dataset", "library": "Library check",
+                 "down": "Portal status"}     # the Inbox's kinds
 
 
 def message_kind(topic: str, link: str) -> str:
     """A message's kind, from its mail topic and its link (also for messages kept from before kinds were stored)."""
-    if topic in ("decide", "failures", "accounts", "places", "shares", "library"):
-        return {"decide": "decide", "failures": "failure", "accounts": "account_ask", "places": "place", "shares": "share", "library": "library"}[topic]
+    if topic in ("decide", "failures", "accounts", "places", "shares", "library", "down"):
+        return {"decide": "decide", "failures": "failure", "accounts": "account_ask", "places": "place", "shares": "share", "library": "library", "down": "down"}[topic]
     if link.startswith("#/admin/users"):
         return "account_ask"
     if link.startswith("#/account/answer"):
@@ -188,7 +189,7 @@ def message_kind(topic: str, link: str) -> str:
 TOPICS = (("mine", "My requests and account", "all"), ("places", "New captures at my watched places", "all"),
           ("shares", "Datasets shared with me", "all"), ("decide", "Requests waiting for my decision", "approvers"),
           ("accounts", "Account requests", "admins"), ("failures", "Processing runs that failed", "admins"),
-          ("library", "Damaged files in the library (checksums)", "admins"))
+          ("library", "Damaged files in the library (checksums)", "admins"), ("down", "The portal is down or back (watchdog)", "admins"))
 LINKS_IN_MAIL = 100                                           # captures linked in the mail at the end of a request
 STATUSES = ("new", "accepted", "queued", "running", "done", "partial", "failed", "rejected")   # partial: some captures processed, others not
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
@@ -1564,9 +1565,28 @@ class Accounts:
     def tell_admins(self, text: str, link: str, topic: str) -> int:
         """Tell every admin something (the Inbox, and mail by their settings for this topic); how many were told."""
         with self._db() as db:
-            admins = [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || coalesce(permissions, '') || ' ' LIKE '% admin %')")]
+            admins = self._admin_ids(db)
             self._tell(db, admins, text, link, topic)
         return len(admins)
+
+    def _admin_ids(self, db) -> list[int]:
+        return [r["id"] for r in db.execute("SELECT id FROM users WHERE enabled = 1 AND (role = 'admin' OR ' ' || coalesce(permissions, '') || ' ' LIKE '% admin %')")]
+
+    def admin_addresses(self, topic: str) -> list[str]:
+        """The confirmed addresses of the admins who have e-mail notices on and this topic chosen (for mail sent directly,
+        not through the queue: portal.watchdog)."""
+        with self._db() as db:
+            out = []
+            for user in self._admin_ids(db):
+                s = self._settings(db, user)
+                if s.get("email_notices") and s.get("email_verified") and s.get("email") and (s.get("topics") or {}).get(topic, True):
+                    out.append(s["email"])
+            return out
+
+    def note_admins(self, text: str, link: str, topic: str = "down") -> None:
+        """A note in every admin's Inbox, without mail (it went otherwise)."""
+        with self._db() as db:
+            self._tell(db, self._admin_ids(db), text, link, topic, mail=False)
 
     def tell_owner(self, request: int, text: str, link: str = "#/basket?requests") -> None:
         """Tell the person of one request something about it (its analysis pages made)."""

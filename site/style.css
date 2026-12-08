@@ -1110,3 +1110,5 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .dsbanner > button, .dsbanner > a { flex:none; min-height:30px; margin:0; padding:0 .7rem; display:inline-flex; align-items:center; gap:.3rem; font:inherit; font-weight:600; line-height:1; color:inherit; background:color-mix(in srgb, #f59e0b 14%, transparent); border:0; border-radius:6px; box-shadow:inset 0 0 0 1px color-mix(in srgb, #f59e0b 60%, transparent); cursor:pointer; text-decoration:none; }
 .dsbanner > button:hover, .dsbanner > a:hover, .dsbanner > button:focus-visible { background:color-mix(in srgb, #f59e0b 32%, transparent); }
 .dsbanner > .dsx { min-width:30px; padding:0; justify-content:center; font-size:1rem; margin-left:0; }
+.libtable td:first-child { white-space:nowrap; } .libtwo { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:0 1.2rem; } .admfold h3 { margin:1rem 0 .3rem; font-size:1rem; }
+.libtable th.n { text-align:right; }

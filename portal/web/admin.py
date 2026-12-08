@@ -20,7 +20,8 @@ from pathlib import Path
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
           "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed",
-          "pages": "Make analysis pages (at most 10)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server"}
+          "pages": "Make analysis pages (at most 10)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server",
+          "library": "Measure the library (space, products against their records)"}
 DESCRIPTIONS = {   # what each rescan does, under its title on Management, Rescan
     "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures and how captures were processed.",
     "index": "Reads the library for captures processed or changed since the last scan and adds them to the catalog. Fast; refresh.sh does it while the queue runs.",
@@ -35,6 +36,7 @@ DESCRIPTIONS = {   # what each rescan does, under its title on Management, Resca
     "pages": "Builds the analysis pages of up to 10 captures that have none. Needs much memory and slows processing down.",
     "places_1": "Asks the HYPSO-1 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
     "places_2": "Asks the HYPSO-2 server for the place and time of each capture not known yet, for the map of captures not processed here. Can take hours.",
+    "library": "The room the library takes (by kind, year and satellite) and each recorded product against its record (missing, another size, changed): names and sizes only, no file is read. Seconds; once a day by itself.",
 }
 FETCHES = {"places_1": ("HYPSO-1", "fetch_rate_1", "fetch_every_1"), "places_2": ("HYPSO-2", "fetch_rate_2", "fetch_every_2")}   # not in "all": they ask the capture servers
 ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")          # "all": one after another
@@ -80,6 +82,7 @@ class Jobs:
                 "sites": [self.python, "-m", "portal.sites", str(self.tree / "hypso-calval/configs/sites.yaml"), *catalog, "--reports", str(self.reports)],
                 "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog),
                 "pages": portal("reports", *catalog, "--limit", "10"),
+                "library": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_usage", "--root", str(self.root), "--reports", str(self.reports)],
                 **{k: portal("server_places", "--satellite", sat, "--per-minute", str(max(1, int(self.setting(rate))))) for k, (sat, rate, _) in FETCHES.items()}}
 
     def states(self) -> dict:
@@ -166,7 +169,7 @@ class Jobs:
 
     def last(self, name: str) -> float | None:
         """When this was last done, also from the command line: the time of the file it writes."""
-        file = {"index": self.catalog / "captures.json", "servers": "server_captures", "all": None, **{k: None for k in FETCHES}}.get(name, name)
+        file = {"index": self.catalog / "captures.json", "servers": "server_captures", "library": "library_usage", "all": None, **{k: None for k in FETCHES}}.get(name, name)
         try:
             if name == "pages":
                 return max((p.stat().st_mtime for p in self.reports.glob("*/*/report.json")), default=None)
@@ -180,7 +183,8 @@ class Jobs:
     def due(self, now: float | None = None) -> list[str]:
         """(the worker) The fetches whose hours have passed (0 hours: only by hand)."""
         now = time.time() if now is None else now
-        return [k for k, (_, _, every) in FETCHES.items() if (h := int(self.setting(every))) > 0 and self.jobs.get(k, {}).get("state") != "running" and (self.last(k) or 0) < now - h * 3600]
+        hours = {**{k: int(self.setting(every)) for k, (_, _, every) in FETCHES.items()}, "library": int(self.setting("library_every"))}   # library_every: 24 h unless an admin changes it
+        return [k for k, h in hours.items() if h > 0 and self.jobs.get(k, {}).get("state") != "running" and (self.last(k) or 0) < now - h * 3600]
 
     def view(self) -> list[dict]:
         """(the server) Every job with its last run and its state."""
@@ -323,6 +327,10 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
         data = json.loads((catalog / "captures.json").read_text())
         out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
         out["locked"] = [p.parent.name for p in (root / "library").glob("*/captures/*/.lock")]
+        try:
+            out["library"] = json.loads((reports / "library_usage.json").read_text())   # portal.library_usage, once a day
+        except (OSError, ValueError):
+            out["library"] = None
     except (OSError, ValueError, KeyError) as error:
         out["note"] = str(error)
     return out

@@ -3196,7 +3196,7 @@ const TB = { present: ICO('<rect x="3" y="4" width="18" height="13" rx="2"/><pat
   show: ICO('<rect x="3" y="5" width="18" height="14" rx="1"/><circle cx="15.5" cy="9.5" r="1.5"/><path d="m3 17 5-5 4 4 2-2 7 6"/>'), time: ICO('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'), list: ICO('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
   cols: ICO('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16M15 4v16"/>'), eye: ICO('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'), eyeoff: ICO('<path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.4 3.3M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>'), csv: ICO('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>') };
 const tbl = (icon, label) => `${icon}<span class="tl">${label}</span>`;
-Object.assign(TB, { info: ICO('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>'), find: ICO('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'), saved: ICO('<path d="M6 3h12v18l-6-4-6 4z"/>'), queue: ICO('<path d="M3 6h11M3 12h11M3 18h7"/><path d="M16 14v6l5-3z"/>') });
+Object.assign(TB, { info: ICO('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>'), find: ICO('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'), saved: ICO('<path d="M6 3h12v18l-6-4-6 4z"/>'), queue: ICO('<path d="M3 6h11M3 12h11M3 18h7"/><path d="M16 14v6l5-3z"/>'), pin: ICO('<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>') });
 const MODES = [["map", "Map"], ["table", "Table"], ["show", "Gallery"], ["sat", "Satellite"]];
 // the station's name in the radio bar: scrolling slowly back and forth when longer than its room
 function radioScroll(el) {
@@ -5135,29 +5135,39 @@ async function placeNews(box) {
     return { p, done, raw, newDone: done.filter(c => !old.has(c.name)), newRaw: raw.filter(c => !old.has(`${c.name} ${c.sat}`)) };
   });
   const any = rows.some(r => r.newDone.length || r.newRaw.length), may = !!(mayRequest() || mayProcess()), mayOrder = state.may === "order";
-  box.innerHTML = `<details class="card pickfold minenews" data-fold="mine-news" ${read("fold.mine-news", true) ? "open" : ""}><summary class="boxhead"><h2>New captures at your places</h2></summary>
-    <p class="mute small">Processed: the footprint covers the pin or overlaps the region. Not processed: on the HYPSO servers, the target inside the region or within ${NEWS_KM} km (their footprints are not known yet)${serverPlaces ? "" : "; the places of the servers' captures are not listed yet, so none are found"}. New until you mark them seen (kept in this browser). A draft is only a start: you check it and send it.</p>
-    ${any ? `<table class="newstable"><thead><tr><th>Place</th><th>New, processed</th><th>New, not processed</th><th></th></tr></thead><tbody>${rows.filter(r => r.newDone.length || r.newRaw.length).map(r => `<tr data-pid="${esc(String(r.p.id))}"><td><b>${esc(r.p.name)}</b> <span class="mute small">${esc(SHAPE_WORDS[r.p.shape])}</span></td>
-      <td>${r.newDone.length} <span class="mute small">of ${r.done.length}${r.newDone.length ? `, newest ${esc(day(r.newDone.reduce((a, c) => c.ms > a.ms ? c : a).time))}` : ""}</span></td><td>${r.newRaw.length} <span class="mute small">of ${r.raw.length}${r.newRaw.length ? `, newest ${esc(r.newRaw[0].time.slice(0, 10))}` : ""}</span></td>
-      <td class="row nowrap"><a class="button small" href="#/captures?mine=${encodeURIComponent(String(r.p.id))}">Show</a>${r.newDone.length ? `<button type="button" class="small" data-draft="order" ${mayOrder ? "" : "disabled title='Downloads need an account that may order'"}>Order draft</button>` : ""}${r.newRaw.length ? `<button type="button" class="small" data-draft="request" ${may ? "" : "disabled title='Requests need an account that may request processing'"}>${mayProcess() ? "Processing draft" : "Request draft"}</button>` : ""}<button type="button" class="small" data-draft="seen">Mark seen</button></td></tr>`).join("")}</tbody></table>
-      <div class="row" style="justify-content:start"><button type="button" class="small" data-draft="allseen">Mark all seen</button></div>` : `<p class="mute">Nothing new at your ${mine.list.length} pins and regions.</p>`}</details>`;
-  const fold = $("details", box); fold.ontoggle = () => { try { localStorage.setItem("hypso.fold.mine-news", JSON.stringify(fold.open)); } catch { /* */ } };
+  /* in the left side bar: one block a place with something new, stacked to fit */
+  box.innerHTML = `${any ? `<div class="newslist">${rows.filter(r => r.newDone.length || r.newRaw.length).map(r => `<div class="newsplace" data-pid="${esc(String(r.p.id))}"><p><a href="#/account/places" data-pickplace><b>${esc(r.p.name)}</b></a> <span class="mute small">${esc(SHAPE_WORDS[r.p.shape])}</span></p>
+      <p class="small">${r.newDone.length ? `${r.newDone.length} new processed <span class="mute">of ${r.done.length}, newest ${esc(day(r.newDone.reduce((a, c) => c.ms > a.ms ? c : a).time))}</span>` : ""}${r.newDone.length && r.newRaw.length ? "<br>" : ""}${r.newRaw.length ? `${r.newRaw.length} new not processed <span class="mute">of ${r.raw.length}, newest ${esc(r.newRaw[0].time.slice(0, 10))}</span>` : ""}</p>
+      <div class="qbtns"><a class="button" href="#/captures?mine=${encodeURIComponent(String(r.p.id))}">Show</a>${r.newDone.length ? `<button type="button" data-draft="order" ${mayOrder ? "" : "disabled title='Downloads need an account that may order'"}>Order draft</button>` : ""}${r.newRaw.length ? `<button type="button" data-draft="request" ${may ? "" : "disabled title='Requests need an account that may request processing'"}>${mayProcess() ? "Processing draft" : "Request draft"}</button>` : ""}<button type="button" data-draft="seen">Mark seen</button></div></div>`).join("")}</div>
+      <div class="qbtns"><button type="button" data-draft="allseen">Mark all seen</button></div>` : `<p class="mute small">Nothing new at your ${mine.list.length} pins and regions.</p>`}
+    <p class="mute small">Processed: the footprint covers the pin or overlaps the region. Not processed: on the HYPSO servers, the target inside the region or within ${NEWS_KM} km${serverPlaces ? "" : "; the places of the servers' captures are not listed yet, so none are found"}. New until marked seen (in this browser). A draft is only a start: you check it and send it.</p>`;
   const mark = list => { const s = seenAt(); for (const r of list) s[String(r.p.id)] = [...new Set([...(s[String(r.p.id)] || []), ...r.done.map(c => c.name), ...r.raw.map(c => `${c.name} ${c.sat}`)])].slice(-5000); try { localStorage.setItem("hypso.placeSeen", JSON.stringify(s)); } catch { /* */ } placeNews(box); };
   box.onclick = e => {
-    const b = e.target.closest("[data-draft]"); if (!b) return; const tr = b.closest("tr"), r = tr && rows.find(x => String(x.p.id) === tr.dataset.pid);
+    const pk = e.target.closest("[data-pickplace]"); if (pk) { e.preventDefault(); return box.dispatchEvent(new CustomEvent("pickplace", { detail: pk.closest("[data-pid]").dataset.pid })); }
+    const b = e.target.closest("[data-draft]"); if (!b) return; const tr = b.closest("[data-pid]"), r = tr && rows.find(x => String(x.p.id) === tr.dataset.pid);
     if (b.dataset.draft === "allseen") return mark(rows);
     if (!r) return; if (b.dataset.draft === "seen") return mark([r]);
     if (b.dataset.draft === "order") { if (toggleBasket(r.newDone.filter(basketable).map(c => c.name), true)) location.hash = "#/basket"; return; }
     pickPreset = { mine: String(r.p.id), keys: r.newRaw.map(c => `${c.name} ${c.sat}`), reason: `New captures at ${r.p.name}.` }; location.hash = "#/request";
   };
 }
+let minePick = null;                           // the pin or region picked on Pins and regions (its id)
 async function minePage(el) {
   const at = location.hash; await loadMine(true); if (location.hash !== at) return;
   const acc = inAccount(), rowId = p => typeof p.id === "number" ? p.id : 1e6 + +String(p.id).slice(1);
-  el.innerHTML = `<p class="mute">${acc ? "Kept in your account (up to 200). A watched pin or region gives you a message in your inbox when a new capture covers it." : `Kept in this browser only (up to ${LOCAL_MOST}).${state.user ? "" : " Signed in, they are kept in your account, follow you to other computers and can be watched."}`} The same are in Explore, side bar, Places, and under Go to on every map; a right click on any map offers to set a pin.</p>
-    <div class="row" style="justify-content:start"><span class="row minetools" role="group" aria-label="New"><button type="button" data-new="point">+ Pin</button><button type="button" data-new="box">▭ Rectangle</button><button type="button" data-new="polygon">⬠ Polygon</button></span><span class="grow"></span><a class="button" href="#/captures" data-toplaces>Open in Explore</a><label class="button">Import GeoJSON<input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden id="mineimport"></label><button type="button" id="mineexport">Export GeoJSON</button></div><p class="problem" role="alert" id="mineproblem"></p>
-    <section class="latest pickmap minemap" aria-label="Map of your pins and regions">${mapBox("", [SITES_TOO, false], { selects: "" })}</section>
-    <div id="minenews"></div><div id="pinstable"></div><div id="roistable"></div>`;
+  /* laid out like the processing pages: drawing, finding, what is new and import or export on the left; the map in the middle;
+     the list of pins and regions on the right, the picked one under it */
+  document.title = `Pins and regions - ${SITE}`;
+  page.innerHTML = `<div class="procpage qpage ppage"><div class="procbar"><h1>Pins and regions</h1><span class="grow"></span><a class="button" href="#/captures" data-toplaces>Open in Explore</a></div>
+    <div class="procgrid"><aside class="procfilters">
+      <h2 class="procfh">Draw</h2><div class="qbtns minetools" role="group" aria-label="New"><button type="button" data-new="point">+ Pin</button><button type="button" data-new="box">▭ Rectangle</button><button type="button" data-new="polygon">⬠ Polygon</button></div><p class="mute small">Or a right click on any map, to set a pin.</p>
+      <h2 class="procfh">Find</h2><div class="minefind"></div>
+      <h2 class="procfh">New captures</h2><div id="minenews"></div>
+      <h2 class="procfh">Import and export</h2><div class="qbtns"><label class="button">Import GeoJSON<input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden id="mineimport"></label><button type="button" id="mineexport">Export GeoJSON</button></div><p class="problem" role="alert" id="mineproblem"></p>
+      <p class="mute small">${acc ? "Kept in your account (up to 200). A watched pin or region gives you a message in your inbox when a new capture covers it." : `Kept in this browser only (up to ${LOCAL_MOST}).${state.user ? "" : " Signed in, they are kept in your account, follow you to other computers and can be watched."}`} The same are in Explore, side bar, Places, and under Go to on every map.</p></aside>
+    <section class="proccenter"><section class="latest pickmap minemap" aria-label="Map of your pins and regions">${mapBox("", [SITES_TOO, false], { selects: "" })}</section></section>
+    <aside class="procside"><div id="minelist"></div><section class="card qpanel" id="minepanel" aria-live="polite"></section></aside></div></div>`;
+  el = page;
   const problem = t => { $("#mineproblem").textContent = t; };
   $("[data-toplaces]", el).onclick = () => { try { localStorage.setItem("hypso.leftTab", JSON.stringify("places")); } catch { /* */ } };
   $("#mineexport", el).onclick = () => mine.list.length ? saveText("hypso_pins_and_regions.geojson", placesToGeoJSON(mine.list)) : problem("Nothing to export yet.");
@@ -5168,12 +5178,12 @@ async function minePage(el) {
   };
   let map = null;
   const fitAll = () => { const b = new maplibregl.LngLatBounds(); mine.list.forEach(p => b.extend(placeBounds(p))); if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 8 }); };
-  const showOn = p => { if (!map) return; $(".minemap", el).scrollIntoView({ behavior: "smooth", block: "nearest" }); isPin(p) ? map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, map.getZoom()) }) : map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 10 }); };
+  const showOn = p => { if (!map) return; isPin(p) ? map.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, map.getZoom()) }) : map.fitBounds(placeBounds(p), { padding: 60, maxZoom: 10 }); };
   const tables = () => {
     if (!document.body.contains(el)) { mine.after = null; return; }
     const seen = state.captures, newest = l => l.reduce((a, c) => !a || c.ms > a.ms ? c : a, null);
     const rows = mine.list.map(p => { const over = overPlace(p, seen), last = newest(over); return { ...p, pid: p.id, id: rowId(p), over: over.length, last: last ? day(last.time) : "", where: placeWhere(p), kind: SHAPE_WORDS[p.shape], watched: p.watch ? "yes" : "", when: p.changed ? new Date(p.changed * 1000).toISOString().slice(0, 10) : "" }; });
-    const columns = [["name", "Name", r => r.name], ["kind", "Kind", r => r.kind], ["where", "Where", r => r.where], ["over", "Captures", r => r.over], ["last", "Newest capture", r => r.last], ...(acc ? [["watched", "Watched", r => r.watched]] : []), ["note", "Note", r => r.note], ["when", "Changed", r => r.when]];
+    const columns = [["name", "Name", r => r.name], ["shape", "Kind", r => r.kind], ["where", "Where", r => r.where], ["over", "Captures", r => r.over], ["last", "Newest capture", r => r.last], ...(acc ? [["watched", "Watched", r => r.watched]] : []), ["note", "Note", r => r.note], ["when", "Changed", r => r.when]];
     const detail = r => `<form class="mineedit wide"><div class="row" style="justify-content:start;align-items:end"><label>Name <input name="name" maxlength="80" required value="${esc(r.name)}"></label><label>Colour <input type="color" name="colour" value="${esc(r.colour || MINE_COLOUR)}"></label>${acc ? `<label class="check"><input type="checkbox" name="watch" ${r.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : ""}</div><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(r.note || "")}</textarea></label><p class="mute small">${esc(r.where)}${isPin(r) ? "; drag the pin on the map to move it" : ""}</p><div class="row" style="justify-content:start"><button class="primary">Save</button><button type="button" data-show>Show on the map</button>${isPin(r) ? "" : `<button type="button" data-corners>Edit corners</button>`}<a class="button" href="#/captures?show=${encodeURIComponent(r.pid)}" data-toplaces>Open in Explore</a><a class="button" href="#/captures?mine=${encodeURIComponent(r.pid)}">Captures here (${r.over})</a><button type="button" data-del>Delete</button></div><p class="problem small" role="alert"></p></form>`;
     const wire = (t, r) => {
       const f = $("form", t); if (!f) return; const p = mineOf(r.pid);
@@ -5182,11 +5192,19 @@ async function minePage(el) {
       if ($("[data-corners]", f)) $("[data-corners]", f).onclick = () => { showOn(p); editCorners(map, p); };
       $("[data-del]", f).onclick = async () => { if (confirm(`Delete ${r.name}?`)) { try { await mineDo("delete", { id: r.pid }); } catch (x) { $(".problem", f).textContent = x.message; } } };
     };
-    const common = { kinds: false, status: false, columns, detail, wire, sort: "name", find: "Find by name or note", hide: ["note", "when"], opened: [...el.querySelectorAll("tr.reqopen")].map(t => +t.previousElementSibling.dataset.r) };
-    requestTable($("#pinstable", el), rows.filter(isPin), { ...common, title: "Pins", key: "mine-pins", csv: "hypso_pins" });
-    requestTable($("#roistable", el), rows.filter(r => !isPin(r)), { ...common, title: "Regions of interest", key: "mine-rois", csv: "hypso_regions", filters: [["kind", "Kind", r => r.kind]] });
+    /* one list, pins and regions together; a click picks one: its details under the list, and the map goes to it */
+    const panel = $("#minepanel", el), picked = rows.find(r => String(r.pid) === String(minePick));
+    const show = (r, go = true) => { minePick = r ? r.pid : null;
+      if (!r) { panel.innerHTML = `<p class="mute">${rows.length ? "Click a pin or region for its details." : "None yet: draw one on the left, or import GeoJSON."}</p>`; return; }
+      panel.innerHTML = `<div class="qphead"><h2>${esc(r.name)}</h2><span class="badge">${esc(r.kind)}</span><span class="grow"></span><button type="button" class="small" data-qclose aria-label="Close the details">×</button></div><p class="small">${r.over} capture${r.over === 1 ? "" : "s"} here${r.last ? `, the newest ${esc(r.last)}` : ""}.</p>${detail(r)}`;
+      $("[data-qclose]", panel).onclick = () => { show(null); el.querySelectorAll("#minelist tr.reqrow.picked").forEach(t => { t.classList.remove("picked"); t.setAttribute("aria-selected", "false"); }); };
+      wire(panel, r); panel.querySelectorAll("[data-toplaces]").forEach(a => a.onclick = () => { try { localStorage.setItem("hypso.leftTab", JSON.stringify("places")); } catch { /* */ } });
+      if (go) showOn(mineOf(r.pid)); };
+    requestTable($("#minelist", el), rows, { kinds: false, status: false, columns, sort: "name", find: "Find by name or note", hide: ["where", "last", "note", "when"], title: "Pins and regions", key: "mine-all", csv: "hypso_pins_and_regions", filters: [["shape", "Kind", r => r.kind]], side: $(".minefind", el), pick: r => show(r), picked: picked ? picked.id : null });
+    show(picked, false);
     el.querySelectorAll("[data-toplaces]").forEach(a => a.onclick = () => { try { localStorage.setItem("hypso.leftTab", JSON.stringify("places")); } catch { /* */ } });
   };
+  $("#minenews", el).addEventListener("pickplace", e => { minePick = e.detail; tables(); const p = mineOf(e.detail); if (p) showOn(p); });
   mine.after = () => { tables(); placeNews($("#minenews", el)); }; tables(); placeNews($("#minenews", el));
   map = makeMap($(".minemap .map", el), { globe: read("globe", true) }); await ready(map); if (!document.body.contains(map.getContainer())) return;
   wireBase(map); wireShow($(".minemap", el), null, () => map); wireGoto($(".minemap", el), map); showSites(map); wireGlobe($("#lglobe"), () => map);
@@ -5651,8 +5669,8 @@ function foldSide(aside) {
 /* on a phone the side bars of these pages are drawers: a button in the top bar for each opens it over the table; a tap beside it,
    its × or Esc closes it. In the queue and My requests a tap on a row opens the right one, where the row's details are */
 const narrow = () => matchMedia("(max-width:900px)").matches;
-const sideKind = pp => pp.matches(".apage") ? "answer" : pp.matches(".bpage") ? (pp.dataset.tab === "basket" ? "basket" : "requests") : pp.matches(".qpage") ? "queue" : "processing";
-const SIDE_NAMES = { processing: [["Filters", "tools"], ["Preview", "show"]], queue: [["Queue", "queue"], ["Details", "info"]], basket: [["Orders", "saved"], ["Download or process", "csv"]], requests: [["Find", "find"], ["Details", "info"]], answer: [["Find", "find"], ["Answer", "info"]] };
+const sideKind = pp => pp.matches(".ppage") ? "places" : pp.matches(".apage") ? "answer" : pp.matches(".bpage") ? (pp.dataset.tab === "basket" ? "basket" : "requests") : pp.matches(".qpage") ? "queue" : "processing";
+const SIDE_NAMES = { processing: [["Filters", "tools"], ["Preview", "show"]], queue: [["Queue", "queue"], ["Details", "info"]], basket: [["Orders", "saved"], ["Download or process", "csv"]], requests: [["Find", "find"], ["Details", "info"]], answer: [["Find", "find"], ["Answer", "info"]], places: [["Draw and find", "pin"], ["Pins and regions", "list"]] };
 function sideDrawers(pp) {
   const bar = $(":scope > .procbar", pp), grid = $(":scope > .procgrid", pp); if (!bar || !grid) return;
   const left = $(":scope > .procfilters", grid), right = $(":scope > .procside", grid);

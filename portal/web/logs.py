@@ -75,6 +75,17 @@ def steps(root: Path) -> list[dict]:
     return sorted(out, key=lambda r: r["time"], reverse=True)
 
 
+def summary(root: Path, failures_shown: int = 8) -> dict:
+    """For the overview: each step's counts (done, failed, skipped, other) and last time, and the latest failures."""
+    by: dict = {}
+    rows = steps(root)
+    for r in rows:
+        o = by.setdefault(r["step"], {"done": 0, "failed": 0, "skipped": 0, "other": 0, "last": ""})
+        o[r["status"] if r["status"] in ("done", "failed", "skipped") else "other"] += 1
+        o["last"] = max(o["last"], r["time"])
+    return {"steps": by, "failures": [r for r in rows if r["status"] == "failed"][:failures_shown]}
+
+
 def runs(root: Path) -> list[dict]:
     """The steps of the runs of datasets. A return code of 0 is what the script wrote, not a check of the results."""
     out = []

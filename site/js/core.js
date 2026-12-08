@@ -155,7 +155,7 @@ const hideWho = h => [[hideDay(h.time), h.by && "by " + h.by].filter(Boolean).jo
 export const hideNote = c => { const h = hideOf(c.name); if (!h) return ""; const who = hideWho(h); return `⊘ ${esc(hideWhy(h))}${who ? ` <span class="mute">(${esc(who)})</span>` : ""}${h.everyone && h.mine ? `<br>Also hidden by you${h.mine.reason ? ": " + esc(h.mine.reason) : ""}` : ""}`; };
 // a capture's ⋯ menu (details card, capture page): copy its name or link; hide it as bad quality (the form opens in the menu)
 export const hideMenu = c => `<details class="setmenu hidemenu cardmore" data-hidefor="${esc(c.name)}"><summary title="More: copy the name or link, hide as bad quality" aria-label="More">⋯${hideOf(c.name) ? `<span class="hidedot" title="Hidden as bad quality">⊘</span>` : ""}</summary><div class="hideinside"></div></details>`;
-// The same place and day elsewhere: NASA Worldview (PACE OCI, Sentinel-2 by HLS, VIIRS and MODIS) and the Copernicus Browser
+// The same place and day elsewhere: NASA Worldview (PACE OCI, Sentinel-2 by HLS, Sentinel-3 OLCI chlorophyll, VIIRS and MODIS) and the Copernicus Browser
 // (Sentinel-2, Sentinel-3 OLCI). Layer and dataset ids from their own lists: worldview.earthdata.nasa.gov/config/wv.json,
 // browser.dataspace.copernicus.eu/datasets/index.txt; link formats from their docs (Worldview doc/url_parameters.md,
 // Copernicus Browser public/deep-linking.txt)
@@ -169,6 +169,7 @@ export function elsewhereMenu(c) {
   const links = [["NASA Worldview", [
       day >= "2024-02-25" && ["PACE OCI, true colour and chlorophyll a", wv(["OCI_PACE_Chlorophyll_a(hidden)", "OCI_PACE_True_Color"])],
       ["Sentinel-2 (HLS), true colour", wv(["HLS_S30_Nadir_BRDF_Adjusted_Reflectance", "VIIRS_NOAA20_CorrectedReflectance_TrueColor(hidden)"])],
+      day >= "2016-04-25" && ["Sentinel-3 OLCI, chlorophyll a", wv([...(day >= "2018-05-14" ? ["S3B_OLCI_Chlorophyll_a"] : []), "S3A_OLCI_Chlorophyll_a", day >= "2018-01-01" ? "VIIRS_NOAA20_CorrectedReflectance_TrueColor" : "MODIS_Terra_CorrectedReflectance_TrueColor"])],
       ["VIIRS and MODIS, true colour", wv(["MODIS_Aqua_CorrectedReflectance_TrueColor(hidden)", "MODIS_Terra_CorrectedReflectance_TrueColor(hidden)", "VIIRS_NOAA20_CorrectedReflectance_TrueColor"])]]],
     ["Copernicus Browser", [["Sentinel-2 L2A, true colour", cb("S2_L2A_CDAS", "1_TRUE_COLOR")], ["Sentinel-3 OLCI, true colour", cb("S3OLCI_CDAS", "1_TRUE_COLOR")], ["Sentinel-3 OLCI, chlorophyll (complex waters)", cb("S3OLCIL2_WATER", "8_WATER_CHL_NN")]]]];
   return `<details class="setmenu elsewhere"><summary title="The same place and day in other viewers: other satellites, for comparison">Open in…</summary><div>${links.map(([t, l]) => `<b class="small">${t}</b>${l.filter(Boolean).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join("")}`).join("")}<p class="mute small">${day}, the capture's area. Other satellites pass at other times of the day; the Copernicus Browser shows its nearest images on its timeline.</p></div></details>`;

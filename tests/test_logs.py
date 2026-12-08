@@ -14,6 +14,9 @@ def test_steps_jobs_and_deletion(tmp_path):
         (d / "state.json").write_text(json.dumps(state))
     rows = logs.steps(tmp_path)
     assert [(r["capture"], r["step"], r["status"], r["note"]) for r in rows] == [("a_1", "l2a.dps", "failed", "no luck"), ("a_1", "l1c", "done", "5 valid pixels")] and rows[1]["profile"] == "standard"
+    s = logs.summary(tmp_path)                                          # the overview's: counts per step, the latest failures
+    assert s["steps"]["l1c"] == {"done": 1, "failed": 0, "skipped": 0, "other": 0, "last": "2026-12-01 10:00:00"} and s["steps"]["l2a.dps"]["failed"] == 1
+    assert [r["capture"] for r in s["failures"]] == ["a_1"]
     (tmp_path / "datasets/x").mkdir(parents=True)
     (tmp_path / "datasets/x/run.status").write_text("2026-12-01 15:04:11 === x on y\n2026-12-01 15:04:12 update 200\n2026-12-01 15:05:12   rc=0\n2026-12-01 15:05:12 pace\n2026-12-01 15:05:15   rc=1\n2026-12-01 15:06:00 tables\n")
     month = tmp_path / "logs/2026-12"

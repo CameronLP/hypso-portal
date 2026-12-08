@@ -562,6 +562,8 @@ def api_admin(h: Handler) -> Response:
     if parts == ["api", "admin", "usage"]:
         u = h.usage
         return h.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS})
+    if parts == ["api", "admin", "logs", "summary"]:
+        return h.send_json(logs.summary(h.root))
     if parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
         return h.send_json(h.accounts.audit(10000) if parts[3] == "actions" else getattr(logs, parts[3])(h.root)[:20000])   # the newest; the rest stays in the files
     if parts[:3] == ["api", "admin", "log"] and len(parts) == 5 and (text := logs.read(h.root, parts[3], parts[4])) is not None:

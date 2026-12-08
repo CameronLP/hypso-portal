@@ -441,7 +441,7 @@ export async function setupsPage() {
 // The first page of management: numbers of captures, processing, accounts and requests at a glance
 async function adminOverview(el, d, at) {
   el.innerHTML = `<p class="mute">Counting...</p>`;
-  const [reqs, steps] = await Promise.all([api("decide").catch(() => []), api("admin/logs/steps").catch(() => [])]); if (location.hash !== at) return;
+  const [reqs, sum, setupNames] = await Promise.all([api("decide").catch(() => []), api("admin/logs/summary").catch(() => ({ steps: {}, failures: [] })), loadSetup().then(x => (x.options.profiles || []).filter(p => p.ok).map(p => p.name)).catch(() => [])]); if (location.hash !== at) return;
   const caps = state.captures, s = d.system || {}, now = Date.now() / 1000, DAY = 86400, num = v => v == null || v === "" ? "?" : Number(v).toLocaleString("en"), pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "";
   const count = (list, key) => list.reduce((o, x) => { const k = key(x); o[k] = (o[k] || 0) + 1; return o; }, {});
   const raw = (rows, head, nw = []) => `<div class="scroll"><table class="ovt">${head ? `<thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(r => `<tr>${r.map((v, i) => `<td${nw.includes(i) ? ' class="nw"' : ""}>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -460,13 +460,12 @@ async function adminOverview(el, d, at) {
   const top = Math.max(1, ...Object.values(all));
   const bars = `<div class="monthbars" role="img" aria-label="Captures per month">${span.map(k => `<div class="mb" title="${k}: ${all[k] || 0} captures, ${done[k] || 0} processed"><i style="height:${100 * ((all[k] || 0) - (done[k] || 0)) / top}%"></i><i class="p" style="height:${100 * (done[k] || 0) / top}%"></i></div>`).join("")}</div><div class="monthaxis"><span>${span[0] || ""}</span><span>${span.at(-1) || ""}</span></div><p class="mute small"><span class="swatch p"></span> processed <span class="swatch"></span> not processed. Highest month: ${top}.</p>`;
   // processing: each step's results
-  const bySteps = {}; for (const r of steps) { const o = bySteps[r.step] ||= { done: 0, failed: 0, skipped: 0, other: 0, last: "" }; o[["done", "failed", "skipped"].includes(r.status) ? r.status : "other"]++; if (r.time > o.last) o.last = r.time; }
+  const bySteps = sum.steps || {};
   const stepRows = Object.entries(bySteps).sort((a, b) => b[1].last.localeCompare(a[1].last)).map(([k, o]) => [k, num(o.done), o.failed ? `<b class="bad-text">${num(o.failed)}</b>` : "0", num(o.skipped), num(o.other), esc(o.last.slice(0, 16))]);
-  const fails = steps.filter(r => r.status === "failed").slice(0, 8).map(r => [esc(r.time.slice(0, 16)), `<a href="#/captures/${encodeURIComponent(r.capture)}">${esc(r.capture)}</a>`, esc(r.step), `<span class="small" title="${esc(r.note)}">${esc((r.why || r.note).slice(0, 160))}</span>`]);
+  const fails = (sum.failures || []).map(r => [esc(r.time.slice(0, 16)), `<a href="#/captures/${encodeURIComponent(r.capture)}">${esc(r.capture)}</a>`, esc(r.step), `<span class="small" title="${esc(r.note)}">${esc((r.why || r.note).slice(0, 160))}</span>`]);
   const roles = count(users, u => u.role), states = count(users, u => u.enabled ? (u.joined ? "active" : "invited") : "disabled");
   const kinds = [...new Set(reqs.map(r => r.kind))].sort(), rstat = ["new", "accepted", "queued", "running", "done", "partial", "failed", "rejected"];
   const perDataset = count(caps.flatMap(c => (c.datasets || []).map(x => x.dataset).filter(x => x !== "_library")), x => x);   /* _library: the captures of the library in no dataset, not a dataset */
-  const setupNames = await loadSetup().then(x => (x.options.profiles || []).filter(p => p.ok).map(p => p.name)).catch(() => []); if (location.hash !== at) return;
   const def = d.default_setup || "standard", defNames = setupNames.includes(def) ? setupNames : [def, ...setupNames];
   const defBox = `<form id="defsetup" class="row formbtns"><select name="name" aria-label="Default processing setup">${defNames.map(n => `<option ${n === def ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><button>Save</button><p class="problem" role="alert"></p></form><p class="mute small">The setup of processing for accounts without the permission choose_setup (their Setup menu shows it and cannot be changed). Requests already sent keep theirs. <a href="#/setups">Processing setups</a></p>`;
   el.innerHTML = `${workerNote(d.system)}<div class="stats overview">${tiles.join("")}</div>

@@ -355,13 +355,13 @@ export const rgbSelect = modes => `<select id="rgb" aria-label="Captures as">${m
 export const rgbControls = modes => `${rgbSelect(modes)}<label class="fade">opacity ${RGB_OPACITY}</label>`;
 export function wireRgb(o, extra = []) {     // extra: modes set elsewhere (Explore's Mosaic section), not in this menu; while one is on, the menu waits
   const s = $("#rgb"), f = $("#opacity"), save = () => { try { localStorage.setItem("hypso.rgb", JSON.stringify({ mode: o.mode, opacity: o.opacity, before: o.before })); } catch { /* */ } };
-  const show = () => { const other = extra.includes(o.mode); s.value = other ? (o.before || "all") : o.mode; s.disabled = other; s.title = other ? "A mosaic is on (View, Mosaic): turn it off there" : ""; f.value = Math.round(o.opacity * 100); f.disabled = o.mode === "outline"; };
+  const show = () => { const other = extra.includes(o.mode); s.value = other ? "all" : o.mode; s.disabled = other; s.title = other ? "A mosaic is on: all in view, stacked (the Mosaic tab); turned off, back to what was here" : ""; f.value = Math.round(o.opacity * 100); f.disabled = o.mode === "outline"; };
   o.before ??= read("rgb", {}).before; o.saveRgb = save; o.showRgb = show;
   if (!extra.includes(o.mode) && ![...s.options].some(x => x.value === o.mode)) o.mode = "one";
   s.onchange = () => { o.set({ mode: s.value }); show(); save(); };
   f.oninput = () => o.set({ opacity: f.value / 100 }); f.onchange = save; show();
 }
-export const rgbStart = () => ({ mode: "one", opacity: 1, ...read("rgb", {}) });
+export const rgbStart = (mode = "outline") => ({ mode, opacity: 1, ...read("rgb", {}) });   // Explore: outlines only at first
 // The map as a PNG, with a strip under it: what it shows (product, how many captures, their dates, which is on top), the
 // colour scale of the product and the credits. The map keeps its drawing (preserveDrawingBuffer), so it is read as drawn.
 export async function saveMapPng(map, overlay, key) {

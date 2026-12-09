@@ -481,7 +481,7 @@ export async function explorer(f, fixed, start = "map") {
   const mosaicMode = () => { const on = overlay.mode === "mosaic"; document.querySelectorAll(".mosaicon").forEach(b => { b.checked = on; }); mosaicUi(); if (!$("#mosaicpane")?.hidden) frontList(); };
   overlay.onDraw = () => { mosaicUi(); overlay.onExport?.(); if (!$("#mosaicpane")?.hidden) frontList(); }; $("#rgb").addEventListener("change", () => { overlay.reset(); overlay.draw(); mosaicMode(); }); mosaicForm(); mosaicMode();
   document.querySelectorAll(".mosaicon").forEach(b => { b.onchange = e => { const on = e.target.checked; if (on && overlay.mode !== "mosaic") overlay.before = overlay.mode;   // off: back to what Pictures of was
-    overlay.reset(); overlay.set({ mode: on ? "mosaic" : overlay.before || "all" }); overlay.saveRgb(); overlay.showRgb(); mosaicMode(); if (on) panelOpen(true); e.target.blur(); }; });
+    overlay.reset(); overlay.set({ mode: on ? "mosaic" : overlay.before || "outline" }); overlay.saveRgb(); overlay.showRgb(); mosaicMode(); e.target.blur(); }; });
   $("#left-mosaic").addEventListener("click", () => { frontList(); exportForm(); });
   document.querySelectorAll("[data-mosaic], [data-mosaichide]").forEach(x => { x.onchange = () => { mosaicSave(x); x.blur(); }; });
   document.querySelectorAll("[data-mpoutlines]").forEach(x => { x.onchange = () => { try { localStorage.setItem("hypso." + EXTRAS.hidden, JSON.stringify(!x.checked)); } catch { /* */ } outlines();

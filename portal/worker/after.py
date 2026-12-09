@@ -7,7 +7,8 @@ finished since the last look it runs, one after another in a thread of their own
 facts, RGBs, pictures of products (chlorophyll-a, Rrs), provenance and place names (all of them only do new or changed
 captures), then the captures' analysis pages (``portal.reports --capture``), like the rescan pages: only when no pages are
 being made and there is the memory (PAGE_MEMORY_GB), else at the next look. ``<root>/portal/after.json`` keeps which
-finish was handled and the pages still to make, so a restarted worker goes on; a first start takes the captures finished
+finish was handled, the pages still to make and the captures an admin asked to make again (``regenerate``: pictures
+with ``--force`` at once, pages with ``--force`` like the others), so a restarted worker goes on; a first start takes the captures finished
 so far as handled (the rescans are there for the library as it is).
 """
 from __future__ import annotations
@@ -45,13 +46,16 @@ class AfterCapture:
         try:
             saved = json.loads(self.file.read_text())
             self.seen, self.pages, self.started = dict(saved["seen"]), list(saved["pages"]), True
+            self.redo, self.redo_pages = list(saved.get("redo", [])), list(saved.get("redo_pages", []))
         except (OSError, ValueError, KeyError, TypeError):
             self.seen, self.pages, self.started = {}, [], False
+            self.redo, self.redo_pages = [], []
 
     def _save(self) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_name(f"{self.file.name}.tmp")
-        tmp.write_text(json.dumps({"seen": self.seen, "pages": self.pages}, indent=0, sort_keys=True))
+        tmp.write_text(json.dumps({"seen": self.seen, "pages": self.pages, "redo": self.redo, "redo_pages": self.redo_pages},
+                                  indent=0, sort_keys=True))
         os.replace(tmp, self.file)
 
     def scan(self) -> list[str]:
@@ -80,12 +84,19 @@ class AfterCapture:
             self._save()
         return sorted(new)
 
+    def regenerate(self, names: list[str]) -> None:
+        """An admin asked (Administration or a capture's page): these captures' pictures of products and analysis pages
+        made again, also when up to date; done at the next look."""
+        self.redo = sorted(set(self.redo) | set(names))
+        self._save()
+        print(f"{time.strftime('%F %T')} after capture: {len(names)} to make again", flush=True)
+
     def tick(self) -> None:
         """A look, and the work that is due (in a thread: the worker's other parts go on meanwhile)."""
         if self.busy.locked():
             return
         new = self.scan()
-        if not new and not self.pages:
+        if not new and not self.pages and not self.redo and not self.redo_pages:
             return
         threading.Thread(target=self._work, args=(new,), daemon=True, name="after capture").start()
 
@@ -119,6 +130,19 @@ class AfterCapture:
                 self.pages = sorted(set(self.pages) | set(new))
                 self._save()
                 print(f"{time.strftime('%F %T')} after capture: {', '.join(new)} in the catalog", flush=True)
+            if self.redo:                                                          # pictures at once: light
+                todo, self.redo = self.redo, []
+                rc = self._run("renders", [*self.jobs.commands()["renders"], "--capture", *todo, "--force"], 3600)
+                self.redo_pages = sorted(set(self.redo_pages) | set(todo))
+                self._save()
+                print(f"{time.strftime('%F %T')} after capture: pictures of {len(todo)} made again: rc={rc}", flush=True)
+            if self.redo_pages and not self.pages_running() and self.enough_memory():
+                todo, self.redo_pages = self.redo_pages, []
+                self.pages = [c for c in self.pages if c not in todo]
+                self._save()
+                rc = self._run("pages", [self.jobs.python, "-m", "portal.reports", "--catalog", str(self.catalog),
+                                         "--reports", str(self.reports), "--capture", *todo, "--force"], 6 * 3600)
+                print(f"{time.strftime('%F %T')} after capture: pages of {len(todo)} made again: rc={rc}", flush=True)
             if self.pages and not self.pages_running() and self.enough_memory():
                 todo, self.pages = self.pages, []
                 self._save()

@@ -7,16 +7,35 @@ import matplotlib.pyplot as plt
 from reports.figures import savefig, plot_map
 
 
-def analyze_bgc(capture, outdir):
-    print(f"\n{'='*50}\n  L2B BGC Products\n{'='*50}")
-    ds, names, lat, lon = capture.load_bgc("*.L2B.BGC.ocsmart.nc")
+def kind(name: str) -> str:
+    """The kind of a BGC variable, whatever the AC tool calls it: chl (OC-SMART chlor_a_*, POLYMER chla, ACOLITE chl_*),
+    spm (OC-SMART tsm_*, POLYMER SPM, ACOLITE SPM_*), an index (ndci), or other."""
+    n = name.lower()
+    if n.startswith(("chl", "chlor")):
+        return "chl"
+    if n.startswith(("tsm", "spm")):
+        return "spm"
+    if n.startswith("ndci"):
+        return "index"
+    return "other"
+
+
+UNITS = {"chl": "mg m⁻³", "spm": "g m⁻³", "index": "", "other": ""}
+CMAPS = {"chl": "YlGnBu", "spm": "cividis", "index": "RdYlGn_r", "other": "viridis"}
+
+
+def analyze_bgc(capture, outdir, ac_name="ocsmart"):
+    """The L2B BGC of one AC method (``*.L2B.BGC.<ac_name>.nc``): a map and a histogram per variable, chl against
+    suspended matter, statistics. ``outdir``: the method's own folder."""
+    print(f"\n{'='*50}\n  L2B BGC Products ({ac_name})\n{'='*50}")
+    ds, names, lat, lon = capture.load_bgc(f"*.L2B.BGC.{ac_name}.nc")
+    names = [n for n in names if not n.endswith("flags")]                  # quality flags: not a BGC quantity
     print(f"  Variables: {names}")
 
     # Individual maps and histograms (NO subplots)
     for name in names:
         arr = np.array(ds[name])
-        cmap = "YlGnBu" if "chlor" in name.lower() else "cividis"
-        unit = "mg m⁻³" if "chlor" in name.lower() else "g m⁻³"
+        cmap, unit = CMAPS[kind(name)], UNITS[kind(name)]
 
         # Map
         fig, ax = plt.subplots(figsize=(10, 8))
@@ -42,17 +61,19 @@ def analyze_bgc(capture, outdir):
         ax.grid(True, alpha=0.3)
         savefig(outdir / f"{name}_hist.png")
 
-    # Scatter: Chl-a vs TSM (single panel, already fine)
-    if "chlor_a_yoc" in names and "tsm_yoc" in names:
-        chl = np.array(ds["chlor_a_yoc"])
-        tsm = np.array(ds["tsm_yoc"])
+    # Scatter: Chl-a vs suspended matter, the first of each this method has (OC-SMART: YOC's)
+    chl_name = "chlor_a_yoc" if "chlor_a_yoc" in names else next((n for n in names if kind(n) == "chl"), None)
+    tsm_name = next((n for n in names if kind(n) == "spm"), None)
+    if chl_name and tsm_name:
+        chl = np.array(ds[chl_name])
+        tsm = np.array(ds[tsm_name])
         valid = ~np.isnan(chl) & ~np.isnan(tsm)
         if np.sum(valid) > 100:
             fig, ax = plt.subplots(figsize=(7, 6))
             ax.scatter(chl[valid], tsm[valid], s=1, alpha=0.3, c="#4fc3f7", label="Pixels")
-            ax.set_xlabel("Chl-a (mg m⁻³)", color="#ccc")
-            ax.set_ylabel("TSM (g m⁻³)", color="#ccc")
-            ax.set_title("Chl-a vs TSM")
+            ax.set_xlabel(f"{chl_name} (mg m⁻³)", color="#ccc")
+            ax.set_ylabel(f"{tsm_name} (g m⁻³)", color="#ccc")
+            ax.set_title(f"Chl-a vs suspended matter, {ac_name}")
             ax.set_xscale("log")
             ax.set_yscale("log")
             ax.legend(loc="upper left")
@@ -81,15 +102,15 @@ def analyze_bgc(capture, outdir):
     print(f"  Saved: {csv_path}")
 
     # Export scatter data if available
-    if "chlor_a_yoc" in names and "tsm_yoc" in names:
+    if chl_name and tsm_name:
         scatter_csv = outdir / "bgc_scatter.csv"
-        chl = np.array(ds["chlor_a_yoc"])
-        tsm = np.array(ds["tsm_yoc"])
+        chl = np.array(ds[chl_name])
+        tsm = np.array(ds[tsm_name])
         valid = ~np.isnan(chl) & ~np.isnan(tsm)
         if np.sum(valid) > 100:
             with open(scatter_csv, "w", newline="") as fh:
                 writer = csv.writer(fh)
-                writer.writerow(["chlor_a_mg_m3", "tsm_g_m3"])
+                writer.writerow([f"{chl_name}_mg_m3", f"{tsm_name}_g_m3"])
                 for c, t in zip(chl[valid], tsm[valid]):
                     writer.writerow([c, t])
             print(f"  Saved: {scatter_csv}")

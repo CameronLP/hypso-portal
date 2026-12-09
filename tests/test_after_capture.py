@@ -73,3 +73,16 @@ def test_finished_captures_built_and_paged(tmp_path, monkeypatch):
     a2.enough_memory = lambda: True
     finish(a2)
     assert len(pages) == 2 and a2.pages == [] and json.loads((root / "portal/after.json").read_text())["pages"] == []
+
+
+def test_made_again_when_an_admin_asks(tmp_path, monkeypatch):
+    root, calls = tmp_path, []
+    monkeypatch.setattr(AfterCapture, "_run", lambda self, name, cmd, timeout: calls.append((name, cmd[cmd.index("--capture") + 1:])) or 0)
+    a = after(root, memory=False)
+    finish(a)
+    a.regenerate(["venice_2026-12-09T10-00-00Z"])
+    finish(a)
+    assert calls == [("renders", ["venice_2026-12-09T10-00-00Z", "--force"])] and a.redo_pages == ["venice_2026-12-09T10-00-00Z"]
+    a.enough_memory = lambda: True
+    finish(a)
+    assert calls[-1] == ("pages", ["venice_2026-12-09T10-00-00Z", "--force"]) and a.redo_pages == []

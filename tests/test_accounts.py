@@ -224,6 +224,10 @@ def test_admin_api_is_for_admins(server):
     assert status == 200 and {"users", "jobs", "audit", "system"} <= set(json.loads(body)) and b"scrypt" not in body
     assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "view download order request datasets feature"}, boss, origin="http://evil.example")[0] == 403
     assert call(server, "POST", "/api/admin/run", {"job": "rm -rf"}, boss)[0] == 400
+    assert call(server, "POST", "/api/admin/regenerate", {"captures": ["venice_2026-01-01T00-00-00Z"]}, ann)[0] == 403
+    status, body, _ = call(server, "POST", "/api/admin/regenerate", {"captures": ["venice_2026-01-01T00-00-00Z"]}, boss)
+    assert status == 400 and b"not in the catalog" in body
+    assert call(server, "POST", "/api/admin/regenerate", {"captures": "x; rm"}, boss)[0] == 400
     assert call(server, "GET", "/api/admin/users", cookie=boss)[0] == 404
 
 

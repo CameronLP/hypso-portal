@@ -1381,10 +1381,11 @@ def _build_download_links(page_key, outdir, base=""):
         parts = page_key.split("_")
         if len(parts) >= 2:
             lookup_key = f"l2a_{parts[1].lower()}"
-    elif page_key.startswith("bgc_"):
-        lookup_key = "bgc"
-    elif page_key.startswith("iop_"):
-        lookup_key = "iop"
+    elif page_key.startswith(("bgc_", "iop_")):                      # per AC method: bgc_<ac>..., iop_<ac>...
+        group, ac = page_key.split("_")[:2]
+        lookup_key = f"{group}_{ac}"
+        csv_map[lookup_key] = [(p.replace("/ocsmart/", f"/{ac}/") if group == "iop" else p.replace("bgc_products/", f"bgc_products/{ac}/"), label)
+                               for p, label in csv_map[group]]
     elif page_key.startswith("comparison_"):
         lookup_key = "comparison"
     elif page_key in csv_map:
@@ -1713,12 +1714,9 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
         bgc_product_children = []
         if "L2B" in ac_registry and "BGC" in ac_registry["L2B"] and ac_name in ac_registry["L2B"]["BGC"]:
             product_key = f"bgc_{ac_lower}"
-            bgc_figures = [
-                ("bgc_products/chlor_a_oci_map.png", "auto"),
-                ("bgc_products/chlor_a_yoc_map.png", "auto"),
-                ("bgc_products/tsm_yoc_map.png", "auto"),
-                ("bgc_products/bgc_scatter.png", "auto"),
-            ]
+            bgc_dir = Path(outdir) / "bgc_products" / ac_lower          # every map this method's analysis made
+            bgc_figures = [(f"bgc_products/{ac_lower}/{f.name}", "auto") for f in sorted(bgc_dir.glob("*_map.png"))]
+            bgc_figures += [(f"bgc_products/{ac_lower}/bgc_scatter.png", "auto")] if (bgc_dir / "bgc_scatter.png").is_file() else []
             var_key, meta_key = _add_product_pages(
                 base_key=f"bgc_{ac_lower}",
                 title="Level 2B BGC",

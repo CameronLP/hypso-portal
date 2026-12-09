@@ -1,3 +1,4 @@
+import pytest
 import json
 import sqlite3
 
@@ -55,6 +56,9 @@ def test_pictures_are_made_once(tmp_path):
     assert stats["captures"][folder.name]["chl_yoc"]["n"] == 16 and stats["captures"][folder.name]["flags"]["f"]["land"] == 20
     assert "stats" not in data["captures"][folder.name] and len(stats["edges"]["chl_yoc"]) == renders.BINS + 1
     assert renders.update(tmp_path / "catalog", reports) == (0, 1, 0)
+    assert renders.update(tmp_path / "catalog", reports, names={"other_2026-01-01T00-00-00Z"}) == (0, 0, 0)   # only those
+    assert folder.name in json.loads((reports / "renders.json").read_text())["captures"]                       # the others kept
+    assert renders.update(tmp_path / "catalog", reports, names={folder.name}, force=True) == (1, 0, 0)          # made again
     (folder / ".lock").touch()
     (reports / "renders.json").unlink()
     assert renders.update(tmp_path / "catalog", reports) == (0, 0, 1)
@@ -121,3 +125,15 @@ def test_statistics_for_the_filters():
     assert renders.summary("rrs_443", np.full((2, 2), np.nan)) == {"n": 0}
     f = renders.flag_summary("q_ocsmart", np.array([[0, 16, 64], [64, 1, 0]]))
     assert f["n"] == 6 and f["f"]["cloud"] == 2 and f["f"]["land"] == 1 and f["f"]["invalid radiance"] == 1
+
+
+def test_pictures_from_the_setting(tmp_path):
+    """products.yaml: the pictures of before with their keys, a picture per method from methods, and its mistakes told."""
+    assert renders.FIELDS["rrs_443"][4] == "ocsmart" and renders.FIELDS["rrs_443_polymer"][0] == "Rrs 443 nm, POLYMER"
+    assert renders.FIELDS["rhos_560_machi"][2:5] == ("L2A", "RHOS", "machi")
+    assert {"chl_polymer", "chl_mishra_acolite", "spm_polymer", "spm_nechad_acolite"} <= set(renders.FIELDS)
+    assert [b for _, b, _ in renders.QUALITY["q_ocsmart"]] == [1, 4, 16, 1024, 64, 256]
+    bad = tmp_path / "p.yaml"
+    bad.write_text("scales: {}\npictures:\n  - {key: x, title: X, heading: H, level: L2B, group: BGC, method: m, variable: v, scale: none}\n")
+    with pytest.raises(ValueError, match="no scale"):
+        renders.load_products(bad)

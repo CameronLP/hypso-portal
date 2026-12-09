@@ -29,49 +29,41 @@ from portal.common import config
 FILE, VERSION = "renders.json", 1
 VALUES = 2                    # the .v.png beside the map pictures (1), the statistics (2); captures made before are made again, a few each time
 STATS, BINS = "stats.json", 24   # per capture and field, for the filters: a histogram on the field's scale (BINS inside, one below, one above)
-# key: title, heading, level, group, method, variable or (prefix, nm), units, logarithmic, lowest, highest, colour map
-FIELDS = {
-    "chl_yoc": ("Chlorophyll-a (YOC)", "Water", "L2B", "BGC", "ocsmart", "chlor_a_yoc", "mg m⁻³", True, 0.1, 30, "viridis"),
-    "chl_oci": ("Chlorophyll-a (OCI)", "Water", "L2B", "BGC", "ocsmart", "chlor_a_oci", "mg m⁻³", True, 0.1, 30, "viridis"),
-    "tsm_yoc": ("Suspended matter (YOC)", "Water", "L2B", "BGC", "ocsmart", "tsm_yoc", "g m⁻³", True, 0.1, 50, "YlOrBr"),
-    "adg_443": ("Absorption of detritus and gelbstoff, 443 nm", "Water", "L2B", "IOP", "ocsmart", ("adg", 443), "m⁻¹", True, 0.01, 3, "copper"),
-    "aph_443": ("Absorption of phytoplankton, 443 nm", "Water", "L2B", "IOP", "ocsmart", ("aph", 443), "m⁻¹", True, 0.003, 1, "viridis"),
-    "bbp_555": ("Particle backscatter, 555 nm", "Water", "L2B", "IOP", "ocsmart", ("bbp", 555), "m⁻¹", True, 0.0005, 0.1, "magma"),
-    "rrs_443": ("Rrs 443 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 443), "sr⁻¹", False, 0, 0.015, "cividis"),
-    "rrs_490": ("Rrs 490 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 490), "sr⁻¹", False, 0, 0.015, "cividis"),
-    "rrs_560": ("Rrs 560 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
-    "rrs_665": ("Rrs 665 nm, OC-SMART", "Reflectance", "L2A", "RRS", "ocsmart", ("Rrs", 665), "sr⁻¹", False, 0, 0.01, "cividis"),
-    "rrs_443_polymer": ("Rrs 443 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 443), "sr⁻¹", False, 0, 0.015, "cividis"),
-    "rrs_490_polymer": ("Rrs 490 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 490), "sr⁻¹", False, 0, 0.015, "cividis"),
-    "rrs_560_polymer": ("Rrs 560 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
-    "rrs_665_polymer": ("Rrs 665 nm, POLYMER", "Reflectance", "L2A", "RRS", "polymer", ("Rrs", 665), "sr⁻¹", False, 0, 0.01, "cividis"),
-    "rrs_443_acolite": ("Rrs 443 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 443), "sr⁻¹", False, 0, 0.015, "cividis"),
-    "rrs_490_acolite": ("Rrs 490 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 490), "sr⁻¹", False, 0, 0.015, "cividis"),
-    "rrs_560_acolite": ("Rrs 560 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 560), "sr⁻¹", False, 0, 0.02, "cividis"),
-    "rrs_665_acolite": ("Rrs 665 nm, ACOLITE", "Reflectance", "L2A", "RRS", "acolite", ("Rrs", 665), "sr⁻¹", False, 0, 0.01, "cividis"),
-    "chl_polymer": ("Chlorophyll-a (POLYMER)", "Water", "L2B", "BGC", "polymer", "chla", "mg m⁻³", True, 0.1, 30, "viridis"),
-    "rhos_560_dps": ("Surface reflectance 560 nm, DPS", "Reflectance", "L2A", "RHOS", "dps", ("rhos", 560), "1", False, 0, 0.15, "cividis"),
-    "rhos_560_machi": ("Surface reflectance 560 nm, MACHI", "Reflectance", "L2A", "RHOS", "machi", ("rhos", 560), "1", False, 0, 0.15, "cividis"),
-    "aod_560": ("Aerosol optical depth, 560 nm", "Atmosphere and masks", "L2A", "RRS", "ocsmart", ("aod", 560), "1", False, 0, 0.5, "inferno"),
-    "flags": ("Masks", "Atmosphere and masks", "L1C", None, None, "pixel_flags", "", False, 0, 0, ""),
-    "q_ocsmart": ("Quality flags, OC-SMART", "Atmosphere and masks", "L2A", "RRS", "ocsmart", "ocsmart_l2_flags", "", False, 0, 0, ""),
-    "q_polymer": ("Quality flags, POLYMER", "Atmosphere and masks", "L2A", "RRS", "polymer", "polymer_flags", "", False, 0, 0, ""),
-    "q_acolite": ("Quality flags, ACOLITE", "Atmosphere and masks", "L2A", "RRS", "acolite", "acolite_l2_flags", "", False, 0, 0, ""),
-}
-# The bits of the quality flags: (name, bit, colour); the later wins in the picture. OC-SMART and ACOLITE do not name theirs in the
-# file: OC-SMART's from OCSMART.py (one code per pixel, the last test that failed), ACOLITE's from its defaults (flag_exponent_*).
-# POLYMER's are checked against the file's flag_meanings and flag_masks; a file that differs gets no picture.
-QUALITY = {
-    "q_ocsmart": [("invalid radiance", 1, "#b0159a"), ("sun or view angle too high", 4, "#6b4c9a"), ("land", 16, "#8a9a5b"),
-                  ("negative Rayleigh-corrected reflectance", 1024, "#e4572e"), ("cloud", 64, "#f2f2f2"), ("outside the training range", 256, "#f4b400")],
-    "q_polymer": [("CASE2", 1024, "#7fc8a9"), ("ANOMALY_RWMOD_BLUE", 4096, "#c9a0dc"), ("INCONSISTENCY", 2048, "#f4b400"),
-                  ("HIGH_AIR_MASS", 128, "#6b4c9a"), ("THICK_AEROSOL", 64, "#d98b5f"), ("EXTERNAL_MASK", 512, "#999999"),
-                  ("EXCEPTION", 32, "#e4572e"), ("OUT_OF_BOUNDS", 16, "#ff8c69"), ("L1_INVALID", 4, "#b0159a"),
-                  ("CLOUD_BASE", 2, "#f2f2f2"), ("LAND", 1, "#8a9a5b")],
-    "q_acolite": [("mixed pixel", 32, "#c9a0dc"), ("negative water reflectance", 8, "#e4572e"), ("cirrus", 2, "#d9d9f2"),
-                  ("high TOA reflectance", 4, "#f2f2f2"), ("DEM shadow", 64, "#555555"), ("non-water (SWIR)", 1, "#8a9a5b"),
-                  ("outside the scene", 16, "#b0159a")],
-}
+PRODUCTS = Path(__file__).with_name("products.yaml")      # the pictures, from a setting (HYPSO_PORTAL_PRODUCTS: another file)
+
+
+def load_products(path=None) -> tuple[dict, dict]:
+    """The pictures of products.yaml as FIELDS {key: (title, heading, level, group, method, variable or (prefix, nm), units,
+    logarithmic, lowest, highest, colour map)} and QUALITY {key: [(name, bit, colour)]}; a picture with methods becomes one
+    per method."""
+    import yaml
+    data = yaml.safe_load(Path(path or os.environ.get("HYPSO_PORTAL_PRODUCTS") or PRODUCTS).read_text(encoding="utf-8"))
+    names, scales = data.get("methods") or {}, data.get("scales") or {}
+    fields, quality = {}, {}
+    for p in data["pictures"]:
+        for method in p.get("methods") or [p.get("method")]:
+            name = names.get(method, method or "")
+            key = (p.get("keys") or {}).get(method) or p["key"].format(method=method)
+            if key in fields:
+                raise ValueError(f"products.yaml: the key {key} twice")
+            variable = p["variable"] if isinstance(p["variable"], str) else (p["variable"][0], float(p["variable"][1]))
+            kind = p.get("kind")
+            if kind in ("masks", "quality"):
+                scale = {"units": "", "log": False, "min": 0, "max": 0, "colours": ""}
+            else:
+                if p.get("scale") not in scales:
+                    raise ValueError(f"products.yaml: {key} has no scale (one of {', '.join(scales)})")
+                scale = scales[p["scale"]]
+            fields[key] = (p["title"].format(method=name), p["heading"], p["level"], p.get("group"), method, variable,
+                           scale["units"], bool(scale["log"]), scale["min"], scale["max"], scale["colours"])
+            if kind == "quality":
+                quality[key] = [(n, int(b), c) for n, b, c in p["flags"]]
+    if "flags" not in fields:
+        raise ValueError("products.yaml: the masks picture (key flags) is needed")
+    return fields, quality
+
+
+FIELDS, QUALITY = load_products()
 GOOD = "#2b7bba"
 MASKS = {"land": "#8a9a5b", "cloud": "#f2f2f2", "saturated": "#e4572e", "corrupted": "#b0159a"}             # the later wins
 WATER = "#2b7bba"
@@ -246,8 +238,8 @@ def legend() -> dict:
     return out
 
 
-def update(catalog: Path, reports: Path, most: int = 0) -> tuple[int, int, int]:
-    """Made, there already, left for the next time."""
+def update(catalog: Path, reports: Path, most: int = 0, names=None, force: bool = False) -> tuple[int, int, int]:
+    """Made, there already, left for the next time. names: only these captures; force: made again even when up to date."""
     path = Path(reports) / FILE
     try:
         known = json.loads(path.read_text())
@@ -264,6 +256,10 @@ def update(catalog: Path, reports: Path, most: int = 0) -> tuple[int, int, int]:
     out, made, kept, left = {}, 0, 0, 0
     rows.sort(key=lambda r: r[0].rsplit("_", 1)[-1], reverse=True)                       # the newest first
     for capture, folder in rows:
+        if names and capture not in names:
+            if capture in known:
+                out[capture] = known[capture]
+            continue
         target = report_dir(Path(reports) / FOLDER, folder, capture)
         if target is None:
             continue
@@ -272,7 +268,7 @@ def update(catalog: Path, reports: Path, most: int = 0) -> tuple[int, int, int]:
         old = known.get(capture)
         # fields added to FIELDS since (POLYMER, ACOLITE): tried once on captures that have their products
         wanted = sorted(k for k, v in FIELDS.items() if any((p[1], p[2], p[3]) == (v[2], v[3], v[4]) for p in preferred([q[:5] for q in products])))
-        if old and old["mark"] == mark and old.get("values") == VALUES and set(wanted) <= set(old.get("tried", old["fields"])) and all((target / f"f_{k}.webp").is_file() for k in old["fields"]):
+        if not force and old and old["mark"] == mark and old.get("values") == VALUES and set(wanted) <= set(old.get("tried", old["fields"])) and all((target / f"f_{k}.webp").is_file() for k in old["fields"]):
             out[capture], kept = old, kept + 1
             continue
         if (most and made >= most) or (Path(folder) / ".lock").exists():
@@ -307,8 +303,10 @@ def main(argv=None) -> int:
     parser.add_argument("--catalog", type=Path, default=config.catalog())
     parser.add_argument("--reports", type=Path, default=config.reports())
     parser.add_argument("--most", type=int, default=0, help="at most so many captures this time (0: all)")
+    parser.add_argument("--capture", nargs="*", help="only these captures")
+    parser.add_argument("--force", action="store_true", help="made again even when up to date")
     args = parser.parse_args(argv)
-    made, kept, left = update(args.catalog.expanduser(), args.reports.expanduser(), args.most)
+    made, kept, left = update(args.catalog.expanduser(), args.reports.expanduser(), args.most, set(args.capture or ()), args.force)
     print(f"pictures of products of {made} captures made, {kept} there, {left} left")
     return 0
 

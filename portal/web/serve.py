@@ -920,7 +920,23 @@ def admin_run(h, data, user):
     return h.send_json({"ok": True})
 
 
-ADMIN_ACTIONS = {"prune": admin_prune, "usage_settings": lambda h, d, u: admin_usage(h, d, u, "usage_settings"),
+def admin_regenerate(h, data, user):
+    """A capture's figures made again (its pictures of products, then its analysis pages), by the worker: after a change
+    of the pictures (portal/build/products.yaml) or of the analysis."""
+    names = data.get("captures")
+    if not isinstance(names, list) or not names or len(names) > 500 or not all(isinstance(n, str) for n in names):
+        raise AccountError("give the captures, at most 500")
+    unknown = sorted(set(names) - h.capture_names())
+    if unknown:
+        raise AccountError(f"not in the catalog: {', '.join(unknown[:5])}")
+    if not outbox.alive(h.jobs.root):
+        raise AccountError("the portal's worker is not running (python -m portal.worker): nothing can be started")
+    outbox.put(h.jobs.root, "regenerate", captures=sorted(set(names)))
+    h.accounts.note(user["name"], "regenerate", ", ".join(sorted(set(names))[:20]))
+    return h.send_json({"ok": True, "captures": len(set(names))})
+
+
+ADMIN_ACTIONS = {"prune": admin_prune, "regenerate": admin_regenerate, "usage_settings": lambda h, d, u: admin_usage(h, d, u, "usage_settings"),
                  "usage_limits": lambda h, d, u: admin_usage(h, d, u, "usage_limits"), "default_setup": admin_default_setup,
                  "banner": admin_banner, "run": admin_run}
 

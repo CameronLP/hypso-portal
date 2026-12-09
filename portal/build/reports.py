@@ -21,7 +21,7 @@ from portal.common.paths import MARKER, PAGE, report_dir
 from portal.build.webp import web_figures
 
 ANALYZE = config.CODE / "src" / "hypso2_analyze.py"
-VERSION = 2                     # raise it when the analysis changes: all pages are then made again
+VERSION = 3                     # raise it when the analysis changes: all pages are then made again (3: BGC per AC method)
 
 
 def captures(catalog: Path, dataset: str | None = None, names=None):

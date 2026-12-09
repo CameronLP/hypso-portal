@@ -292,7 +292,8 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       const take = c => s.take === "front" ? front.has(c.name) : s.take === "ticked" ? ticked.has(c.name) : o.inView(c);   // ticked and clicked ones: also out of view
       const stack = (s.take === "view" ? [...new Set([...one, ...o.list])] : [...new Set([...one, ...o.list, ...[...(s.take === "front" ? front : ticked)].map(n => state.byName.get(n)).filter(Boolean)])])
         .filter(c => usable(c) && take(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s));          // the mosaic's captures, the top one first
-      const drawn = stack.filter(c => !out.has(c.name)).slice(0, most), seenNow = one.filter(c => !stack.includes(c));   // seenNow: pointed at, not in the mosaic
+      // At most counts those that can be seen: the left-out and out-of-view ones give their places to the next ones
+      const drawn = stack.filter(c => !out.has(c.name) && o.inView(c)).slice(0, most), seenNow = one.filter(c => !stack.includes(c));   // seenNow: pointed at, not in the mosaic
       o.mosaic = { total: stack.filter(c => !out.has(c.name)).length, shown: drawn.length, unmasked: s.hide.length ? drawn.filter(c => !maskable(c)).length : 0, stack: stack.map(c => c.name), drawn: new Set(drawn.map(c => c.name)) };
       return [...seenNow, ...drawn];
     }

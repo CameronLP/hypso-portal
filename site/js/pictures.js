@@ -356,9 +356,14 @@ export function wireRgb(o, extra = []) {     // extra: modes set elsewhere (Expl
 export const rgbStart = (mode = "outline") => ({ mode, opacity: 1, ...read("rgb", {}) });   // Explore: outlines only at first
 // The map as a PNG, with a strip under it: what it shows (product, how many captures, their dates, which is on top), the
 // colour scale of the product and the credits. The map keeps its drawing (preserveDrawingBuffer), so it is read as drawn.
-const MARK_LAYERS = ["point", "cluster", "cluster-count", "heat", "peek-halo", "peek-line"];   // dots, their numbers, the heatmap: not in a saved picture
+// a PNG of the screen: never the dots, their numbers, the heatmap, the HYPSO orbit and satellite, the night side or what is
+// pointed at; the outlines (all, the selected and the opened one's), the place names and grid, and the user's places and the
+// cal/val sites only when ticked under Export
+const MARK_LAYERS = ["point", "cluster", "cluster-count", "heat", "pins", "peek-halo", "peek-line", "night", "satnow-past", "satnow-next", "satnow-dot", "satnow-hit", "satnow-3d", "satnow-name", "satsweep", "satsweep-glow", "satreveal", "sattrack", "fp-fill", "tick-fill", "tick-pt"];
+const PNG_PARTS = { outlines: ["fp-line", "one-line", "one-halo", "oneout-line", "tick-line"], names: ["name-sea", "name-country", "name-place", "place-dot", "grid", "grid-text"], places: ["mine-fill", "mine-line", "mine-name", "sites"] };
 export async function saveMapPng(map, overlay, key) {
-  const was = MARK_LAYERS.filter(id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none"); was.forEach(id => map.setLayoutProperty(id, "visibility", "none"));
+  const ex = exportSet(), off = [...MARK_LAYERS, ...Object.entries(PNG_PARTS).filter(([k]) => !ex[k]).flatMap(([, l]) => l)];
+  const was = off.filter(id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none"); was.forEach(id => map.setLayoutProperty(id, "visibility", "none"));
   try { await new Promise(r => { map.once("render", r); map.triggerRepaint(); }); await shot(map, overlay, key); } finally { was.forEach(id => map.setLayoutProperty(id, "visibility", "visible")); }
 }
 async function shot(map, overlay, key) {
@@ -396,7 +401,7 @@ async function pngWithStrip(src, key, lines, k, file) {     // the picture with 
 // captures of the mosaic, or one's region: the caller gives it as [west, south, east, north] or null for all), a cap in
 // megapixels (the pixels get coarser to keep under it), and for PNG the base map (then it is the map as on the screen).
 export const EXPORT_CAP_MAX = 50;
-export const exportSet = () => { const s = { px: 0, area: "view", cap: 8, base: false, text: true, ...read("mosaicExport", {}) };
+export const exportSet = () => { const s = { px: 0, area: "view", cap: 8, base: false, text: true, names: true, places: false, outlines: false, ...read("mosaicExport", {}) };
   s.px = Math.max(0, +s.px || 0); s.cap = Math.max(0.1, Math.min(EXPORT_CAP_MAX, +s.cap || 8)); return s; };
 const R = 6378137, mercLat = y => 2 * Math.atan(Math.exp(y / R)) - Math.PI / 2, mercXY = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 360))];
 const boxOf = c => { const [[w, n], [e], [, so]] = c.map_corners, [x0, yT] = mercXY(w, n), [x1, yB] = mercXY(e, so); return [x0, x1, yT, yB]; };

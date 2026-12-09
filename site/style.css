@@ -1148,3 +1148,4 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .mosaicstack .mstack .thumb.lacks .pic img, .mosaicstack .mstack .thumb.lacks .t { opacity:.5; }
 .mosaicstack .mstack .thumb.dragging { opacity:.4; } .mosaicstack .mstack .thumb.dropbefore { box-shadow:inset 0 2px 0 var(--accent); } .mosaicstack .mstack .thumb.dropafter { box-shadow:inset 0 -2px 0 var(--accent); }
 .mosaicstack .stackmore { height:1px; }
+.pngparts { margin:0 0 .3rem 1.4rem; } .pngparts p { margin:.2rem 0; }

@@ -802,3 +802,26 @@ with downloads by script switched off, the links of single files still work with
   point) and the radio pin of the satellite view (slides.js).
   Done 2026-12-09: MapLibre (5.24) already marks a marker behind the globe `maplibregl-marker-covered` and gives it the
   opacity `opacityWhenCovered`, 0.2 by default; style.css hides covered markers (and their clicks) for all of them.
+- [ ] 145. **Product pictures and BGC plots for every AC method, from a setting, not hard-coded** (the user, 2026-12-09:
+  "why are there no BGC plots from POLYMER, ACOLITE if available?"; "generalize, maybe a config file for the portal or
+  an admin page"). Found 2026-12-09: the products are there (profile full, e.g. draugen_2026-04-15T11-00-41Z:
+  L2B.BGC.polymer (`chla`, `SPM`), L2B.BGC.acolite (`chl_re_mishra`, `chl_re_moses3b`, `chl_re_moses3b740`, `ndci`,
+  `SPM_Nechad2010_664`), L2B.BGC.ocsmart (`chlor_a_oci`, `chlor_a_yoc`, `tsm_yoc`)), but `portal/build/renders.py`
+  lists its pictures by hand (`RENDERS`: chl/tsm/IOP/Rrs/AOD/flags all from OC-SMART; of the others only `chl_polymer`),
+  and the analysis page (`src/hypso2_analyze.py`, `analysis.bgc.analyze_bgc`) to check: whether it reads OC-SMART's
+  variable names only. Also: no profile asks for the package's own L2B algorithms (`derive`, e.g. `BGC:oci`, `BGC:ndci`,
+  `BGC:nechad2010`, `IOP:qaa`; they take any Rrs L2A), so MACHI and DPS (rhos) and POLYMER/ACOLITE have no OCI chl to
+  compare with OC-SMART's. To plan:
+  (a) pictures made from rules, not a list: per variable kind (chl, SPM/TSM, Rrs at a wavelength, IOP, AOD, flags) its
+  title, unit, log scale, range and colour map, matched to whatever L2A/L2B files a capture has (each method's names
+  mapped to the kind: `chla`, `chl_*`, `chlor_a_*` -> chlorophyll-a), so a new method or variable needs no code;
+  (b) where the setting lives: a YAML in hypso_prod (e.g. `portal_products.yaml`, versioned, reviewed) as the source,
+  with an admin page later to switch pictures on and off and change ranges (written back to the YAML or an override);
+  (c) the analysis page the same: one BGC section per method that has an L2B.BGC (side by side, same colour scale);
+  (d) whether profiles standard/full add `derive: [BGC:oci]` for the Rrs methods (POLYMER, ACOLITE, OC-SMART), so that
+  one algorithm compares the AC methods;
+  (e) the pictures of captures made before: rebuilt once (renders only does new or changed products).
+- [ ] 146. **Regenerate a capture's figures by hand** (the user, 2026-12-09). An admin button on a capture's page (and
+  for a selection, in Explore or Administration): its analysis pages (`portal.reports --capture NAME --force`), its
+  pictures of products (renders, needs a `--capture` and `--force`), RGBs (swaths) and facts made again, as a job of
+  the worker (outbox), with its log in Administration, Rescan. Useful after 145 and after a change of the analysis.

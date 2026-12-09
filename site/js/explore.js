@@ -440,20 +440,23 @@ export async function explorer(f, fixed, start = "map") {
     if (x.dataset.mosaichide) s.hide = x.checked ? [...new Set([...s.hide, x.dataset.mosaichide])] : s.hide.filter(n => n !== x.dataset.mosaichide);
     try { localStorage.setItem("hypso.mosaic", JSON.stringify(s)); } catch { /* */ } mosaicForm(); overlay.reset(); pixels(productNow()); overlay.draw(); };
   // the Stack (Mosaic tab): every capture of the mosaic, the one on top first; drag to reorder (the order is then kept as
-  // set), untick to leave one out (it stays listed), ⤒ to the top; Sort by rule forgets the order set by hand
+  // set), untick to leave one out (it stays listed), ⤒ to the top; Sort by rule forgets the order set by hand. Rows are
+  // the same as the side bar's list (☰): the tick is "in the mosaic", the buttons on the right reorder (⋮⋮) and lift (⤒)
   const frontList = () => {
     const m = overlay.mosaic, box = $(".mosaicstack"); if (!box) return; const stack = m?.stack || [], out = new Set(mosaicOut()), manual = mosaicFront().length > 0;
     const keep = names => { setMosaicFront(names.slice().reverse()); overlay.draw(); };     // the whole order, as set by hand
     box.innerHTML = !stack.length ? `<p class="mute small">${overlay.mode === "mosaic" ? "No capture in the mosaic now." : "Turn the mosaic on to see its captures here."}</p>`
-      : `<div class="mfhead"><span class="mute small">${stack.length} capture${stack.length === 1 ? "" : "s"}, the top one first; drag to reorder${manual ? " (order set by hand)" : ""}</span>${manual ? `<button type="button" class="small" data-sortrule title="Back to the order of On top">Sort by rule</button>` : ""}</div><ol class="sellist">${stack.map(name => {
+      : `<div class="mfhead"><span class="mute small">${stack.length} capture${stack.length === 1 ? "" : "s"}, the top one first; drag to reorder${manual ? " (order set by hand)" : ""}</span>${manual ? `<button type="button" class="small" data-sortrule title="Back to the order of On top">Sort by rule</button>` : ""}</div><div class="thumbs lines mstack">${stack.map(name => {
         const c = state.byName.get(name), left = out.has(name), over = !left && !m.drawn.has(name);
-        return `<li class="selrow${left || over ? " gone" : ""}" data-n="${esc(name)}"><span class="selgrip" draggable="true" title="Drag to move it up or down" aria-hidden="true">⋮⋮</span><label class="msin" title="In the mosaic"><input type="checkbox" data-in ${left ? "" : "checked"} aria-label="In the mosaic"></label><button type="button" class="selopen" title="Open its details"><span class="selpic">${c ? thumb(c) : ""}</span><span class="seltext"><b>${esc(c ? place(c) || name : name)}</b><span class="small mute">${esc(c ? stamp(c) : "")}</span>${left ? `<span class="small selgone">left out</span>` : over ? `<span class="small selgone">over At most: not drawn</span>` : ""}</span></button><button type="button" class="x selx" data-top title="To the top" aria-label="To the top">⤒</button></li>`; }).join("")}</ol>`;
-    box.querySelectorAll(".selrow").forEach(li => {
-      const name = li.dataset.n; $(".selopen", li).onclick = () => { const c = state.byName.get(name); if (c) choose(c, true); };
-      $("[data-in]", li).onchange = e => { const l = mosaicOut().filter(n => n !== name); if (!e.target.checked) l.push(name); setMosaicOut(l); overlay.draw(); };
-      $("[data-top]", li).onclick = () => keep([name, ...stack.filter(n => n !== name)]);
-      const grip = $(".selgrip", li); grip.ondragstart = e => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); li.classList.add("dragging"); }; grip.ondragend = () => li.classList.remove("dragging");
-      li.ondragover = e => { e.preventDefault(); const after = e.offsetY > li.clientHeight / 2; li.classList.toggle("dropafter", after); li.classList.toggle("dropbefore", !after); };
+        return `<button type="button" class="thumb ${left ? "" : "ticked"} ${left || over ? "lacks" : ""} ${chosen?.name === name ? "on" : ""}" data-n="${esc(name)}" draggable="true" title="${esc(name)}"><div class="pic">${c ? thumb(c) : ""}<span class="tick" data-in role="checkbox" aria-checked="${!left}" tabindex="-1" title="In the mosaic (untick to leave it out)" aria-label="${esc(name)} in the mosaic"></span><span class="locate mgrip" role="button" tabindex="-1" title="Drag to move it up or down" aria-label="Drag to reorder">⋮⋮</span><span class="locate" data-top role="button" tabindex="-1" title="To the top" aria-label="Move ${esc(name)} to the top">⤒</span></div><span><span class="t">${esc(c ? place(c) || name : name)}</span><span class="w">${esc(c ? stamp(c) : "")}</span>${left ? `<span class="w selgone">left out</span>` : over ? `<span class="w selgone">over At most: not drawn</span>` : ""}</span></button>`; }).join("")}</div>`;
+    box.querySelectorAll(".thumb").forEach(li => {
+      const name = li.dataset.n;
+      li.onclick = e => { e.preventDefault();
+        if (e.target.closest("[data-in]")) { const l = mosaicOut().filter(n => n !== name); if (li.classList.contains("ticked")) l.push(name); setMosaicOut(l); overlay.draw(); return; }
+        if (e.target.closest("[data-top]")) { keep([name, ...stack.filter(n => n !== name)]); return; }
+        const c = state.byName.get(name); if (c) choose(c, true); };
+      li.ondragstart = e => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); li.classList.add("dragging"); }; li.ondragend = () => li.classList.remove("dragging");
+      li.ondragover = e => { e.preventDefault(); const r = li.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; li.classList.toggle("dropafter", after); li.classList.toggle("dropbefore", !after); };
       li.ondragleave = () => li.classList.remove("dropbefore", "dropafter");
       li.ondrop = e => { e.preventDefault(); const from = e.dataTransfer.getData("text/plain"), after = li.classList.contains("dropafter"); li.classList.remove("dropbefore", "dropafter"); if (!from || from === name) return;
         const rest = stack.filter(x => x !== from); rest.splice(rest.indexOf(name) + (after ? 1 : 0), 0, from); keep(rest); };

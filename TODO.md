@@ -910,3 +910,16 @@ with downloads by script switched off, the links of single files still work with
   rather than all 120 Rrs bands; made by the worker like the analysis pages (memory check), delivered as an order.
   Picture mosaics on the map (level 1) are in Explore since 2026-12-09 (Pictures of: Mosaic, Save as PNG); a data
   mosaic made by the portal only if several people ask for the same kind.
+- [ ] 153. **Review the dropdowns: which should be value inputs** (the user, 2026-12-09, after "At most" of the mosaic was a
+  dropdown of 50/100/150/300 and is now a number). Go through every `<select>` of the site (site/js/*.js) and sort them:
+  a choice among named things stays a dropdown (base map, product, method, on top); a quantity becomes a value input
+  (number with min/max and step, or a slider with its number shown beside it, as Opacity): counts, limits, sizes, hours,
+  GB, km, zoom, time windows. Known examples: View's "At once" (5 to 150), HYPSO now's Track minutes, the gallery's
+  settings, Management's limits and rates. One style for value inputs everywhere (feedback: consistent UI elements);
+  check the keyboard and the clamping of out-of-range values.
+- [ ] 154. **Explore remembers its view** (the user, 2026-12-09). Coming back to Explore (another page and back, a reload,
+  the next day) should show the map where it was left: centre, zoom, bearing, pitch, 2D/3D, the open capture and the
+  side panels, with the filters as now (they are in the address). Kept in this browser (localStorage), per dataset
+  view (fixed=...) if they differ; a link to a capture or place still wins over the remembered view; a "reset view"
+  in Tools. Check what is remembered already (the product, the picture mode, View's settings, the mosaic) and what is
+  not (the map's camera, the open capture, the panels' scroll).

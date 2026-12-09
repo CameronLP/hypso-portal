@@ -2,7 +2,8 @@
 
 ``python -m portal.worker`` (detached: ``nohup setsid python -m portal.worker > worker.log 2>&1 < /dev/null &``;
 ``--status``, ``--stop``). It takes the server's jobs from ``<root>/portal/outbox`` (rescans, requests to start), runs the
-rescans that are due (fetches every so many hours), follows the requests that run, tells people about new captures at their
+rescans that are due (fetches every so many hours), follows the requests that run, puts each capture whose processing
+finished in the catalog and makes its analysis at once (portal.worker.after), tells people about new captures at their
 watched pins and regions, keeps the satellites' orbit elements fresh (tle.json), and cleans up old sessions and logs. It writes a heartbeat every few seconds; without one the
 website starts nothing. One worker per data folder (a lock). Paths as the server: ``HYPSO_ROOT``, ``HYPSO_PROD``.
 """
@@ -28,8 +29,9 @@ from portal.web.admin import PAGE_MEMORY_GB, Jobs, free_gb, reports_running
 from portal.web.own_places import OwnPlaces
 from portal.web.runs import Runs
 from portal.web.usage import Usage
+from portal.worker.after import AfterCapture
 
-EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "index": 60, "clean": 3600, "checks": 300, "tle": 6 * 3600}   # seconds
+EVERY = {"beat": 5, "outbox": 2, "mail": 5, "follow": 20, "pages": 60, "due": 300, "places": 300, "after": 30, "clean": 3600, "checks": 300, "tle": 6 * 3600}   # seconds
 
 
 class Worker:
@@ -41,6 +43,8 @@ class Worker:
         self.jobs = Jobs(self.tree, self.catalog, self.reports, self.root / "logs/portal", root=self.root)
         self.jobs.setting = self.people.option                  # how often and how fast the capture servers are asked
         self.runs = Runs(self.tree, self.root, self.people, self.usage)
+        self.after = AfterCapture(self.root, self.jobs, self.reports, self.catalog,          # a capture finished: catalog, analysis
+                                  enough_memory=lambda: free_gb() >= PAGE_MEMORY_GB, pages_running=reports_running)
         self.last: dict[str, float] = {}
         self.footprints_seen = None
         for name, job in self.jobs.states().items():           # from a worker before this one: what it left running did not finish
@@ -138,16 +142,6 @@ class Worker:
             print(f"{time.strftime('%F %T')} pages of request {r['id']}: rc={rc}", flush=True)
         threading.Thread(target=run, daemon=True, name=f"pages {r['id']}").start()
 
-    def index(self) -> None:
-        """When a request has more captures done: the catalog indexed again (a few seconds), so that they are in Explore and
-        linked at once, also when refresh.sh is not running. The page shows them when it is opened again."""
-        if not self.runs.new_done:
-            return
-        self.runs.new_done = False
-        cmd = self.jobs.commands()["index"]
-        rc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=600).returncode
-        print(f"{time.strftime('%F %T')} catalog indexed after processed captures: rc={rc}", flush=True)
-
     def checksum_news(self) -> bool:
         """The last checksum run (nightly or by hand), once it is done: files that differ from their record, are missing or
         cannot be read are told to the admins, once per run (<root>/portal/checksums_told holds the run told last)."""
@@ -193,7 +187,7 @@ class Worker:
         now = time.time() if now is None else now
         parts = {"beat": lambda: outbox.beat(self.root, running=[n for n, j in self.jobs.jobs.items() if j.get("state") == "running"]),
                  "outbox": self.take_outbox, "mail": self.send_mail, "follow": self.runs.follow, "pages": self.request_pages, "due": lambda: [self.rescan(n) for n in self.jobs.due(now)],
-                 "places": self.watch_places, "index": self.index, "clean": self.clean, "checks": self.checksum_news, "tle": self.orbits}
+                 "places": self.watch_places, "after": self.after.tick, "clean": self.clean, "checks": self.checksum_news, "tle": self.orbits}
         for name, do in parts.items():
             if now - self.last.get(name, 0) < EVERY[name]:
                 continue

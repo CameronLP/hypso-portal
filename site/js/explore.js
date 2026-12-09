@@ -442,7 +442,7 @@ export async function explorer(f, fixed, start = "map") {
   // the Stack (Mosaic tab): the selected captures, the one on top first (select to put one in, new ones on top); drag to
   // reorder, ⤒ to the top, × out of the selection (and the mosaic); the tick shows or hides it without losing its place.
   // Rows as the side bar's list (☰), made as the list is scrolled
-  const STACK_STEP = 40; let stackUpto = STACK_STEP, stackObs = null, stackKey = null, stackChosen;
+  const STACK_STEP = 40; let stackUpto = STACK_STEP, stackObs = null, stackKey = null, stackChosen, stackHover = null;
   const frontList = () => {
     const m = overlay.mosaic, box = $(".mosaicstack"); if (!box) return; const stack = m?.stack || [], out = new Set(mosaicOut());
     const keep = names => { setMosaicFront(names.slice().reverse()); overlay.draw(); };     // the whole order, top first
@@ -453,7 +453,7 @@ export async function explorer(f, fixed, start = "map") {
     const key = [overlay.mode, stack.join(), [...(m?.drawn || [])].join(), [...out].join(), chosen?.name].join("|");
     if (key === stackKey && box.firstChild) return; stackKey = key;
     const at = chosen ? stack.indexOf(chosen.name) : -1; if (at >= stackUpto) stackUpto = (Math.floor(at / STACK_STEP) + 1) * STACK_STEP;   // the opened one's row is made
-    stackObs?.disconnect(); stackObs = null;
+    stackObs?.disconnect(); stackObs = null; if (stackHover) { hover(stackHover, false); stackHover = null; }   // its rows are made again
     box.innerHTML = overlay.mode !== "mosaic" ? `<p class="mute small">Turn the mosaic on to see its captures here.</p>`
       : !stack.length ? `<p class="mute small">Nothing selected yet. Select captures to put them in: tick them in the side bar's list, Ctrl/⌘-click them on the map or in explode view, or drag a box in Select mode.</p>`
       : `<div class="mfhead"><span class="mute small">${stack.length} selected, the top one first; new ones go on top, drag to reorder</span><button type="button" class="small" data-sortrule title="Order them by On top (best, clearest, ...)">Sort by On top</button></div><div class="thumbs lines mstack" role="list">${stack.slice(0, stackUpto).map(row).join("")}</div><div class="stackmore" aria-hidden="true"></div>`;
@@ -470,6 +470,8 @@ export async function explorer(f, fixed, start = "map") {
       if (e.target.closest("[data-out]")) { ticked.delete(name); ticks(); if (view === "table") table.draw(); return; }
       if (e.target.closest("[data-top]")) { keep([name, ...stack.filter(n => n !== name)]); return; }
       const c = state.byName.get(name); if (c) choose(c, true); };   // a click opens it (Details), as everywhere: the mosaic stays as it is
+    list.onmouseover = e => { const n = nameOf(e) || null; if (n === stackHover) return; if (stackHover) hover(stackHover, false); stackHover = n; if (n) hover(n, true); };   // pointing at a row lights the capture on the map, as in the side bar's list
+    list.onmouseleave = () => { if (stackHover) hover(stackHover, false); stackHover = null; };
     const clear = () => list.querySelectorAll(".dropbefore, .dropafter").forEach(x => x.classList.remove("dropbefore", "dropafter"));
     list.ondragstart = e => { const name = nameOf(e); if (!name) return; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); e.target.closest(".thumb").classList.add("dragging"); };
     list.ondragend = e => { e.target.closest(".thumb")?.classList.remove("dragging"); clear(); };

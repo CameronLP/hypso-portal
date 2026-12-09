@@ -884,3 +884,19 @@ with downloads by script switched off, the links of single files still work with
   machi, but no state.json and no capture.json: copied in by hand?). To do: a record for it (`hypso-workflow` record step
   from its files) or process it again; then check the other way (catalog processed without an L1C), and that a capture on
   a server's list matches the library's by satellite (`here()` in processing.js compares `satellite` when the catalog has one).
+- [ ] 151. **A full layers sidebar, as more products come** (the user, 2026-12-09; needs planning first). Today the map's
+  layers are a fixed list (`LAYERS` in site/js/maps.js: captures, pictures, selected, my places, sites, HYPSO now) plus
+  View's switches, and a capture's product pictures are picked one at a time (renders, products.yaml). With more AC
+  methods, levels (L1C, L2A, L2B per method), OLCI/PACE matchups, the RGB camera (129, 148) and masks, one list will not
+  do. To plan before building:
+  - What a layer is: a product picture of one capture, the same product over many captures (a mosaic of the shown
+    ones), a mask or flag, a vector (footprints, sites, places, tracks), an outside source (OLCI, PACE, base maps).
+  - Grouping and order: by kind (base, imagery, water products, masks, vectors), by AC method, or by capture; drag to
+    reorder; opacity and visibility per layer; a legend (colour scale, units) per layer, from products.yaml's kinds.
+  - Where: a sidebar on Explore and on a capture's map (the same component, as "like Explore" means), folded to icons;
+    the on-map menus (base map, 2D/3D) stay as the quick ones.
+  - Config: driven by products.yaml (145), not hard-coded, so a new product or method appears without code changes;
+    defaults per audience (visitors see fewer).
+  - Kept per person (localStorage, or the account when signed in); shareable as part of a link.
+  - Speed: many layers over many captures (tiles or pictures loaded only when shown and in view).
+  - Look at how other EO viewers do it (e.g. layer trees with search) before choosing.

@@ -12,22 +12,29 @@ const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selec
 // masks (cloud, corrupted, saturated; land if asked) so the pictures under them show there. A view, not a product: each
 // picture is from its own day.
 export const MOSAIC_TOPS = { best: "fewest bad pixels (cloud, corrupted)", clear: "least cloud", water: "most clear water", newest: "newest", oldest: "oldest" };
-export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"], ["water", "water"]], MOSAIC_MAX = 100, MOSAIC_MOST = 5;   // At most: up to 100, 5 at first
-// which captures: all in view (the list, as filtered; At most of them), or the ticked ones (Explore's selection; all of them).
-// Clicking a capture never changes the mosaic: it only selects it (2026-12-09; "only the ones clicked" became the ticked ones)
-export const MOSAIC_TAKES = { view: "all in view", ticked: "the ticked ones" };
-export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: MOSAIC_MOST, take: "view", outlines: true, ...read("mosaic", {}), front: mosaicFront() };
-  if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (s.take === "front") s.take = "ticked"; if (!(s.take in MOSAIC_TAKES)) s.take = "view"; if (!Array.isArray(s.hide)) s.hide = [];
-  s.most = Math.max(1, Math.min(MOSAIC_MAX, Math.round(+s.most) || MOSAIC_MOST)); return s; };
+export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"], ["water", "water"]], MOSAIC_MAX = 100;   // drawn at once: up to 100 (the top ones); was At most, 5 at first
+// the mosaic is the selection (Explore's ticked captures), in the Stack's order: select to put one in, untick or remove to
+// take it out; new ones go on top; clicking only opens a capture (2026-12-09; "all in view", At most and clicked-to-front are gone)
+export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], outlines: true, ...read("mosaic", {}), front: mosaicFront() };
+  if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!Array.isArray(s.hide)) s.hide = []; return s; };
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
 const maskable = c => !!state.renders.captures?.[c.name]?.values && hasPicture(c, "flags");
-// captures brought to the front by a click in a mosaic: kept (this browser), the latest click on top, above the rule's order
-export const MOSAIC_FRONT_MOST = 500, mosaicFront = () => { const l = read("mosaicFront", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-MOSAIC_FRONT_MOST) : []; };
+// the Stack's order (this browser): the mosaic's captures, the bottom one first, the top one last
+export const MOSAIC_FRONT_MOST = 5000, mosaicFront = () => { const l = read("mosaicFront", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-MOSAIC_FRONT_MOST) : []; };
 export const setMosaicFront = l => { try { localStorage.setItem("hypso.mosaicFront", JSON.stringify(l.slice(-MOSAIC_FRONT_MOST))); } catch { /* */ } };
 // captures left out of the mosaic by hand (unticked in its Stack): still listed there, not drawn
 export const mosaicOut = () => { const l = read("mosaicOut", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-2000) : []; };
 export const setMosaicOut = l => { try { localStorage.setItem("hypso.mosaicOut", JSON.stringify(l.slice(-2000))); } catch { /* */ } };
+// the Stack kept in step with the selection: the ones still selected keep their order, newly selected ones go on top
+// (among themselves by On top); a Stack from before 2026-12-09 (clicked captures, not chosen as a mosaic) is forgotten once
+export function syncStack(ticked, s = mosaicSet()) {
+  const had = mosaicFront(), keep = had.filter(n => ticked.has(n)), inIt = new Set(keep);
+  const added = [...ticked].filter(n => !inIt.has(n)).map(n => state.byName.get(n)).filter(Boolean).sort((a, b) => ruleRank(a, s) - ruleRank(b, s)).map(c => c.name);
+  const l = [...keep, ...added]; if (l.length !== had.length || l.some((n, k) => n !== had[k])) setMosaicFront(l); return l;
+}
+if (!read("mosaicStack2", false)) { setMosaicFront([]); try { localStorage.setItem("hypso.mosaicStack2", "true"); } catch { /* */ } }   // at load: before Explore restores the selection from it
+export const sortStack = (names, s = mosaicSet()) => setMosaicFront(names.map(n => state.byName.get(n)).filter(Boolean).sort((a, b) => ruleRank(a, s) - ruleRank(b, s)).map(c => c.name));   // Sort by On top
 const frontRank = (c, s) => { const i = (s.front || []).indexOf(c.name); return i < 0 ? null : 100 + i; };
 export const mosaicRank = (c, s = mosaicSet()) => frontRank(c, s) ?? ruleRank(c, s);
 const ruleRank = (c, s) => {     // higher: more on top; without facts (or without masks when pixels are left out), under the others
@@ -275,14 +282,11 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), ...o.group, o.chosen, ...o.trail])].filter(usable);
     if (o.mode === "one" || (map.getZoom() < 3 && o.mode !== "mosaic")) return one;
     const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
-    if (o.mode === "mosaic") {                // all in view, the ones on top first (kept when there are more than MOSAIC_MAX)
-      const s = mosaicSet(), ticked = o.ticked?.() || new Set(), most = s.take === "ticked" ? MOSAIC_MAX : s.most, out = new Set(mosaicOut());   // the ticked ones: all drawn
-      const take = c => s.take === "ticked" ? ticked.has(c.name) : o.inView(c);   // ticked ones: also out of view
-      const stack = (s.take === "view" ? [...new Set([...one, ...o.list])] : [...new Set([...one, ...o.list, ...[...ticked].map(n => state.byName.get(n)).filter(Boolean)])])
-        .filter(c => usable(c) && take(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s));          // the mosaic's captures, the top one first
-      // At most: the top so many places of the stack; a left-out or out-of-view one keeps its place (fewer drawn), never passed down the stack
-      const drawn = stack.slice(0, most).filter(c => !out.has(c.name) && o.inView(c)), seenNow = one.filter(c => !stack.includes(c));   // seenNow: pointed at, not in the mosaic
-      o.mosaic = { total: stack.filter(c => !out.has(c.name)).length, shown: drawn.length, unmasked: s.hide.length ? drawn.filter(c => !maskable(c)).length : 0, stack: stack.map(c => c.name), drawn: new Set(drawn.map(c => c.name)) };
+    if (o.mode === "mosaic") {                // the selected ones in the Stack's order; drawn: those in view, hidden ones not, the top MOSAIC_MAX
+      const s = mosaicSet(), out = new Set(mosaicOut());
+      const t = o.ticked?.(), all = (t ? syncStack(t, s) : mosaicFront()).slice()   /* no selection yet (starting): the Stack as kept */.reverse().map(n => state.byName.get(n)).filter(Boolean), stack = all.filter(usable);   // top first
+      const drawn = stack.filter(c => !out.has(c.name) && o.inView(c)).slice(0, MOSAIC_MAX), seenNow = one.filter(c => !stack.includes(c));   // seenNow: pointed at, not in the mosaic
+      o.mosaic = { total: stack.filter(c => !out.has(c.name)).length, shown: drawn.length, unmasked: s.hide.length ? drawn.filter(c => !maskable(c)).length : 0, stack: all.map(c => c.name), drawn: new Set(drawn.map(c => c.name)), nopic: new Set(all.filter(c => !usable(c)).map(c => c.name)), selected: all.length };
       return [...seenNow, ...drawn];
     }
     const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
@@ -475,7 +479,7 @@ export async function saveMosaicTiff(map, overlay, key, dataset, area, progress 
   const { X0, YT, px, W, H } = g, { source, val, rgb } = compose(layers, bits, g, valued);
   const unit = f?.units && f.units !== "1" ? ` [${f.units}]` : "", times = layers.map(l => timeOf(l.c)).filter(Boolean).sort((a, b) => a - b), day = ms => new Date(ms).toISOString().slice(0, 10);
   const meta = { product: productLabel(key), product_key: key, units: f?.units || "", made: new Date().toISOString().slice(0, 19) + "Z", portal: location.host, captures: String(layers.length),
-    dates: times.length ? `${day(times[0])} to ${day(times.at(-1))}` : "", on_top: MOSAIC_TOPS[s.top], left_out: s.hide.join(", ") || "nothing", which_captures: MOSAIC_TAKES[s.take],
+    dates: times.length ? `${day(times[0])} to ${day(times.at(-1))}` : "", on_top: MOSAIC_TOPS[s.top], left_out: s.hide.join(", ") || "nothing", which_captures: "the selected ones, in the order of the Stack",
     pixel_metres: g.metres.toFixed(1), pixel_web_mercator: px.toFixed(2), how: "nearest pixel of the portal's map pictures (Web Mercator), stacked bottom to top as on the map; values as the pictures hold them (half floats, about 3 significant digits); a view, not a product: use the products for analysis",
     ...Object.fromEntries(layers.map((l, k) => [`source_${k + 1}`, `${l.c.name} ${l.c.time || ""} ${l.c.sat || ""}`.trim()])) };
   const bands = valued ? [{ name: `${productLabel(key)}${unit}`, data: val }, { name: "source (capture number, see source_N; 0 none)", data: source }]

@@ -1150,3 +1150,4 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .mosaicstack .stackmore { height:1px; }
 .pngparts { margin:0 0 .3rem 1.4rem; } .pngparts p { margin:.2rem 0; }
 .vsubhead { margin:.7rem 0 .2rem; font-size:.72rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--mute); } .vsubhead:first-child { margin-top:.2rem; }
+.time .tinview { flex:none; white-space:nowrap; font-size:.8rem; display:inline-flex; align-items:center; gap:.25rem; } .time .tinview input { flex:none; }

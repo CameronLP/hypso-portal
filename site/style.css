@@ -1150,3 +1150,69 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .mosaicstack .stackmore { height:1px; }
 .pngparts { margin:0 0 .3rem 1.4rem; } .pngparts p { margin:.2rem 0; }
 .vsubhead { margin:.7rem 0 .2rem; font-size:.72rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--mute); } .vsubhead:first-child { margin-top:.2rem; }
+
+/* ===== The side bar's settings, one style per kind of row (2026-12-09). Everything in Captures, Look, Tools and Places:
+   a field (.vrow): its name over the control, every control the same width and height; on/off (label.check): a switch at
+   the right end, a colour swatch just before it; sub-rows (.sub) indented under their row; group headings (.vsubhead);
+   notes one muted size; buttons one height. The region list keeps tick boxes (it picks from a list). ===== */
+aside.filters { --rowh: 2rem; --gap: .5rem; }
+aside.filters :is(.sidepane, .filterform) .vrow { display:flex; flex-direction:column; align-items:stretch; gap:.3rem; margin-block:.55rem; font-size:.85rem; color:var(--ink); grid-template-columns:none; }
+aside.filters :is(.sidepane, .filterform) .vrow > span:first-child { color:var(--mute); font-size:.8rem; }
+aside.filters :is(.sidepane, .filterform) .vrow > :is(select, input:not([type=checkbox]):not([type=color]):not([type=range]), button, .unitin) { width:100%; max-width:none; min-width:0; height:var(--rowh); box-sizing:border-box; margin:0; }
+aside.filters :is(.sidepane, .filterform) :is(select, input[type=text], input[type=search], input[type=number], input[type=date], input:not([type])) { height:var(--rowh); box-sizing:border-box; font-size:.85rem; }
+aside.filters :is(.sidepane, .filterform) .vrow:has(> input[type=color], > span > input[type=color]) { flex-direction:row; align-items:center; justify-content:space-between; min-height:var(--rowh); margin-block:.15rem; }
+aside.filters :is(.sidepane, .filterform) .vrow:has(> input[type=color], > span > input[type=color]) > span:first-child { color:var(--ink); font-size:.88rem; }
+aside.filters :is(.sidepane, .filterform) .vrow:has(> span > input[type=color]) > span:last-child { display:flex; align-items:center; gap:.3rem; }
+aside.filters :is(.sidepane, .filterform) input[type=range] { width:100%; margin:.2rem 0; accent-color:var(--accent); }
+aside.filters .unitin { display:flex; align-items:center; gap:.4rem; color:var(--mute); } aside.filters .unitin > input { flex:1; min-width:0; height:var(--rowh); }
+/* on/off: a switch at the right end */
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) { display:flex; align-items:center; gap:.45rem; min-height:var(--rowh); margin-block:.15rem; font-size:.88rem; color:var(--ink); line-height:1.25; cursor:pointer; }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox] { order:9; margin:0 0 0 auto; flex:none; }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check):has(> input[type=color]) > input[type=checkbox] { margin-left:0; }
+aside.filters :is(.sidepane, .filterform) label.check > input[type=color] { order:7; margin-left:auto; } aside.filters label.check > .colreset { order:8; }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox], .layerpanel .layerrow > input[type=checkbox] { appearance:none; -webkit-appearance:none; width:2.1rem; height:1.2rem; border-radius:1rem; background:color-mix(in srgb, var(--ink) 22%, transparent); position:relative; cursor:pointer; transition:background .15s; border:0; padding:0; }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox]::before, .layerpanel .layerrow > input[type=checkbox]::before { content:""; position:absolute; top:.15rem; left:.15rem; width:.9rem; height:.9rem; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0004; transition:transform .15s; }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox]:checked, .layerpanel .layerrow > input[type=checkbox]:checked { background:var(--accent); }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox]:checked::before, .layerpanel .layerrow > input[type=checkbox]:checked::before { transform:translateX(.9rem); }
+aside.filters :is(.sidepane, .filterform) label.check > input[type=checkbox]:disabled { opacity:.4; cursor:default; } aside.filters label.check:has(> input:disabled) { color:var(--mute); }
+aside.filters :is(.sidepane, .filterform) label.check > input[type=checkbox]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+/* colour: a round swatch, one size */
+aside.filters input[type=color] { width:1.5rem; height:1.5rem; padding:0; border:1px solid var(--line); border-radius:50%; background:none; cursor:pointer; flex:none; }
+aside.filters input[type=color]::-webkit-color-swatch-wrapper { padding:0; } aside.filters input[type=color]::-webkit-color-swatch { border:0; border-radius:50%; } aside.filters input[type=color]::-moz-color-swatch { border:0; border-radius:50%; }
+aside.filters input[type=color]:disabled { opacity:.35; cursor:default; }
+aside.filters :is(.colreset, [data-satnowreset]) { border:0; background:none; color:var(--mute); padding:0 .15rem; min-height:0; height:auto; font-size:1rem; line-height:1; cursor:pointer; } aside.filters .colreset:hover { color:var(--accent); }
+
+/* sub-rows under their row */
+aside.filters :is(.sidepane, .filterform) .sub, aside.filters .pngparts { margin-left:.7rem; padding-left:.7rem; border-left:2px solid var(--line); }
+/* group headings, notes */
+aside.filters .vsubhead { margin:.95rem 0 .2rem; font-size:.7rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--mute); }
+aside.filters details.vsec > summary + .vsubhead, aside.filters details.vsec > summary + p + .vsubhead { margin-top:.35rem; }
+aside.filters :is(.sidepane, .filterform) p.mute.small { font-size:.78rem; line-height:1.35; margin:.3rem 0 .45rem; }
+/* buttons: one height; .wide fills the row; two side by side share it */
+aside.filters :is(.sidepane, .filterform) button.wide { display:block; width:100%; height:var(--rowh); margin:.45rem 0; font-size:.85rem; }
+aside.filters .mpsave { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; margin:.45rem 0; } aside.filters .mpsave > button { height:var(--rowh); width:100%; margin:0; font-size:.85rem; }
+aside.filters .panefoot { padding:.4rem 0 .8rem; }
+/* a setting reached from a shortcut: lit for a moment */
+@keyframes setflash { from { background:color-mix(in srgb, var(--accent) 28%, transparent); } to { background:transparent; } }
+aside.filters .flash { animation:setflash 1.6s ease-out; border-radius:6px; }
+/* the Layers menu: its own switches, then shortcuts to where the others are set */
+.layerpanel .layerrow { display:flex; align-items:center; gap:.5rem; } .layerpanel .layerrow > input[type=checkbox] { order:9; margin-left:auto; flex:none; }
+.layerpanel .layerlink { width:100%; border:0; background:none; text-align:left; justify-content:space-between; padding:.35rem .2rem; cursor:pointer; color:var(--ink); } .layerpanel .layerlink:hover { background:color-mix(in srgb, var(--accent) 10%, transparent); }
+aside.filters [hidden] { display:none !important; }   /* the rows above set display; a hidden one stays hidden */
+aside.filters :is(.sidepane, .filterform) .sub.vrow { margin-block:.25rem .45rem; }
+aside.filters :is(.sidepane, .filterform) .vrow > select#tspeed { width:100%; }
+aside.filters .mpsave > button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-inline:.4rem; }
+aside.filters :is(.sidepane, .filterform) .vrow > select#tspeed { max-width:none; height:var(--rowh); padding:0 .5rem; font-size:.85rem; }
+aside.filters .unitin { display:grid; grid-template-columns:1fr 1.6rem; } aside.filters .unitin > input { width:100%; }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) { padding-block:.12rem; }
+aside.filters [data-satnowreset] { order:-1; }   /* the swatch stays at the right end, in line with the others */
+.layerpanel .layerlink > span:last-child { white-space:nowrap; flex:none; }
+/* action buttons: one height and size; a lone one fills the row, a group shares it */
+aside.filters :where(#pvadd, #box, [data-mark], [data-pole], [data-new]) { height:var(--rowh); font-size:.85rem; padding:0 .7rem; margin:0; box-sizing:border-box; }
+aside.filters :is(#pvadd, #box, [data-mark]) { display:block; width:100%; margin:.45rem 0; }
+aside.filters :has(> [data-pole]) { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; margin:.45rem 0; }
+aside.filters :has(> [data-new]) { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:.4rem; margin:.45rem 0; }
+aside.filters :has(> [data-pole]) > [data-mark] { grid-column:1 / -1; margin:0; }
+aside.filters :where([data-pole], [data-new], #pvadd, #box, [data-mark]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+aside.filters .gotobox p.problem:empty { display:none; }
+aside.filters [data-new] { padding-inline:.4rem; }

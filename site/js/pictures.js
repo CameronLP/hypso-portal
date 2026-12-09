@@ -13,10 +13,12 @@ const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selec
 // masks (cloud, corrupted, saturated; land if asked) so the pictures under them show there. A view, not a product: each
 // picture is from its own day.
 export const MOSAIC_TOPS = { best: "fewest bad pixels (cloud, corrupted)", clear: "least cloud", water: "most clear water", newest: "newest", oldest: "oldest" };
-export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"]], MOSAIC_MOSTS = [50, 100, 150, 300];
-export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: 150, ...read("mosaic", {}), front: mosaicFront() };
-  if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!Array.isArray(s.hide)) s.hide = []; if (!MOSAIC_MOSTS.includes(+s.most)) s.most = 150; return s; };
-export const MOSAIC_MAX = 300;
+export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"]], MOSAIC_MAX = 1000;
+// which captures: all in view (the list, as filtered), the ticked ones (Explore's selection), or only those clicked (In front)
+export const MOSAIC_TAKES = { view: "all in view", ticked: "the ticked ones", front: "only the ones clicked (In front)" };
+export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: 150, take: "view", outlines: true, ...read("mosaic", {}), front: mosaicFront() };
+  if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!(s.take in MOSAIC_TAKES)) s.take = "view"; if (!Array.isArray(s.hide)) s.hide = [];
+  s.most = Math.max(1, Math.min(MOSAIC_MAX, Math.round(+s.most) || 150)); return s; };
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
 const maskable = c => !!state.renders.captures?.[c.name]?.values && hasPicture(c, "flags");
@@ -283,7 +285,10 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     if (o.mode === "one" || (map.getZoom() < 3 && o.mode !== "mosaic")) return one;
     const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
     if (o.mode === "mosaic") {                // all in view, the ones on top first (kept when there are more than MOSAIC_MAX)
-      const s = mosaicSet(), all = o.list.filter(c => usable(c) && !one.includes(c) && o.inView(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s)), most = +s.most;
+      const s = mosaicSet(), front = new Set(s.front), ticked = o.ticked?.() || new Set(), most = s.most;
+      const take = c => s.take === "front" ? front.has(c.name) : s.take === "ticked" ? ticked.has(c.name) : o.inView(c);   // ticked and clicked ones: also out of view
+      const all = (s.take === "view" ? o.list : [...new Set([...o.list, ...[...(s.take === "front" ? front : ticked)].map(n => state.byName.get(n)).filter(Boolean)])])
+        .filter(c => usable(c) && !one.includes(c) && take(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s));
       o.mosaic = { total: all.length + one.length, shown: Math.min(most, all.length + one.length), unmasked: s.hide.length ? [...one, ...all.slice(0, most)].filter(c => !maskable(c)).length : 0 };
       return [...one, ...all.slice(0, Math.max(0, most - one.length))];
     }

@@ -377,8 +377,9 @@ function captionOf(overlay, key, caps, credit, extra = "") {
     `${caps.length} capture${caps.length === 1 ? "" : "s"}${sats.length ? ` (${sats.join(", ")})` : ""}${times.length ? `, ${d(times[0]) === d(times.at(-1)) ? d(times[0]) : `${d(times[0])} to ${d(times.at(-1))}`}` : ""}${overlay.mode === "mosaic" ? `; on top: ${MOSAIC_TOPS[mosaicSet().top]}${mosaicSet().hide.length ? `; left out: ${mosaicSet().hide.join(", ")}` : ""}` : ""}${extra}`,
     `Each picture is from its own day. ${credit}`];
 }
-async function pngWithStrip(src, key, lines, k, file) {     // the picture with a strip under it: the caption, the colour scale
-  const W = Math.max(src.width, Math.round(640 * k)), f = state.renders.fields[key], fs = Math.round(13 * k), pad = Math.round(10 * k), bar = f && !f.classes ? Math.round(14 * k) : 0, H = src.height + pad * 2 + fs * 1.4 * lines.length + (bar ? bar + fs * 1.8 : 0);
+async function pngWithStrip(src, key, lines, k, file) {     // the picture with a strip under it: the caption, the colour scale (Export: text off: none)
+  if (!exportSet().text) lines = [];
+  const W = lines.length ? Math.max(src.width, Math.round(640 * k)) : src.width, f = lines.length ? state.renders.fields[key] : null, fs = Math.round(13 * k), pad = Math.round(10 * k), bar = f && !f.classes ? Math.round(14 * k) : 0, H = lines.length ? src.height + pad * 2 + fs * 1.4 * lines.length + (bar ? bar + fs * 1.8 : 0) : src.height;
   const out = document.createElement("canvas"); out.width = W; out.height = Math.ceil(H); const g = out.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, src.height, W, out.height - src.height); g.drawImage(src, 0, 0);   // transparent where the picture has none
   g.fillStyle = "#111"; let y = src.height + pad + fs;
@@ -399,7 +400,7 @@ async function pngWithStrip(src, key, lines, k, file) {     // the picture with 
 // captures of the mosaic, or one's region: the caller gives it as [west, south, east, north] or null for all), a cap in
 // megapixels (the pixels get coarser to keep under it), and for PNG the base map (then it is the map as on the screen).
 export const EXPORT_CAP_MAX = 50;
-export const exportSet = () => { const s = { px: 0, area: "view", cap: 8, base: false, ...read("mosaicExport", {}) };
+export const exportSet = () => { const s = { px: 0, area: "view", cap: 8, base: false, text: true, ...read("mosaicExport", {}) };
   s.px = Math.max(0, +s.px || 0); s.cap = Math.max(0.1, Math.min(EXPORT_CAP_MAX, +s.cap || 8)); return s; };
 const R = 6378137, mercLat = y => 2 * Math.atan(Math.exp(y / R)) - Math.PI / 2, mercXY = (lon, lat) => [R * lon * Math.PI / 180, R * Math.log(Math.tan(Math.PI / 4 + Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 360))];
 const boxOf = c => { const [[w, n], [e], [, so]] = c.map_corners, [x0, yT] = mercXY(w, n), [x1, yB] = mercXY(e, so); return [x0, x1, yT, yB]; };

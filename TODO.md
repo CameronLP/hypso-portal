@@ -793,10 +793,12 @@ with downloads by script switched off, the links of single files still work with
   shown to admins; (b) for this capture, remove it from the library or rename it, and drop it from the Bay of Kotor set
   (its machi/dps products are now in the library under the bayofkotor name). Also seen in request 17:
   bayofkotor_2026-09-07T09-36-05Z has 546 of 598 lines corrupted, so all its L2 were skipped (correct behaviour).
-- [ ] 144. **Pins can be seen through the globe** (the user, 2026-12-09). On the globe projection, pins (and other markers
+- [x] 144. **Pins can be seen through the globe** (the user, 2026-12-09). On the globe projection, pins (and other markers
   drawn as HTML elements, not as map layers) on the far side of the Earth still show through it. To do: hide those
   behind the globe, either by drawing them as a symbol/circle layer (MapLibre then hides the far side by itself) or, for
   HTML markers, by hiding each when its point is on the far side (as explore.js already tests with `map.getProjection`
   for its box selection), updated on move. The HTML markers: the own pins and their region handles (maps.js, around
   `new maplibregl.Marker` near line 717), the markers of Capture processing (processing.js: the preview and the near
   point) and the radio pin of the satellite view (slides.js).
+  Done 2026-12-09: MapLibre (5.24) already marks a marker behind the globe `maplibregl-marker-covered` and gives it the
+  opacity `opacityWhenCovered`, 0.2 by default; style.css hides covered markers (and their clicks) for all of them.

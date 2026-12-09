@@ -1134,3 +1134,5 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .agrid .linkbtn { background:none; border:0; padding:0; margin:0; color:var(--accent); font:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 @media (max-width:900px) { .manage .acctpage.procpage { height:auto; min-height:0; overflow:visible; } .acctpage .apsave { position:static; } #acenter { overflow:visible; } #acenter .reqs > .proctable, .agrid { max-height:65vh; flex:none; } .acctpage .acctabs { display:flex; flex-wrap:wrap; width:100%; } .acctpage .acctabs button { flex:1 1 auto; } }
 .ppanel .small, .acctpage .aphead .small, .acctpage .qpanel p.small { margin:0; } .ppanel .phelp { font-size:.76rem; line-height:1.3; } .ppanel .prow b { font-weight:600; line-height:1.35; } .acctpage .acctabs button.on .mute { color:inherit; opacity:.85; }
+/* markers on the far side of the globe (MapLibre marks them covered; its default leaves them at 0.2 opacity): hidden */
+.maplibregl-marker.maplibregl-marker-covered { visibility: hidden; pointer-events: none; }

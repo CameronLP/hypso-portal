@@ -191,16 +191,17 @@ Explore opens with outlines only (Pictures of, in the top bar); the right side b
 capture is selected and closes again when it is deselected (View, On the map: "captures side bar only while one is selected").
 
 Mosaics (Explore, the Mosaic tab of the left side bar; nothing of it is on the map): the pictures of the product in the top bar,
-stacked, from all captures in view, the ticked ones, or only those clicked. While it is on, Pictures of says all in view and the
+stacked, from all captures in view or the ticked ones. While it is on, Pictures of says all in view and the
 outlines are hidden (the Mosaic tab can show them); turned off, both go back to what was set. Settings: which captures, which on top (best, clearest, most water, newest, oldest), pixels
 left out by the masks (cloud, corrupted, saturated, land, water: neither land nor cloud; the pictures under them show
-there), and at most how many drawn
-(1 to 100, 5 at first). The Stack lists every capture of the mosaic, the top one first, as the right side bar's list: drag to
+there), and for all in view at most how many drawn
+(1 to 100, 5 at first; the ticked ones are all drawn, up to 100). The Stack lists every capture of the mosaic, the top one first, as the right side bar's list: drag to
 reorder (the order is then kept), untick to leave one out, to the top, Sort by rule. At most is the top so many places of the
 Stack: one left out or out of view keeps its place (fewer are drawn), it is never passed down the list; those below are
-unticked, and ticking one moves it into the last place. A capture clicked on the map, in explode view or in the gallery comes
-to the top and back in; on the map it lies where the Stack puts it; one clicked in the Stack keeps its place. With "the ticked
-ones", ticking a capture anywhere changes the mosaic at once. Export: the pixel size in ground metres (empty: the finest picture's own), the area (the view, all captures of
+unticked, and ticking one moves it into the last place. Clicking a capture anywhere (the map, explode view, the gallery, the
+lists, the Stack) only selects it: Details open and its row in the Stack is marked; the mosaic's captures and order stay as
+they are, and on the map it lies where the Stack puts it. The mosaic changes only from the Mosaic tab, or with "the ticked
+ones" by ticking (at once). Export: the pixel size in ground metres (empty: the finest picture's own), the area (the view, all captures of
 the mosaic, or a region of interest), a cap in megapixels, and for the PNG the base map (the screen as shown, without the dots, their numbers and the heatmap) and the caption
 with the colour scale, each on or off. The size of the file is said before saving. PNG: from the pictures themselves,
 transparent where none. GeoTIFF (EPSG:3857): the product's values (float32) or RGB (uint16), and a band saying which capture

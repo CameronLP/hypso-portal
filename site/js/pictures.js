@@ -13,7 +13,7 @@ const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selec
 // masks (cloud, corrupted, saturated; land if asked) so the pictures under them show there. A view, not a product: each
 // picture is from its own day.
 export const MOSAIC_TOPS = { best: "fewest bad pixels (cloud, corrupted)", clear: "least cloud", water: "most clear water", newest: "newest", oldest: "oldest" };
-export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"]], MOSAIC_MAX = 100, MOSAIC_MOST = 5;   // At most: up to 100, 5 at first
+export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"], ["water", "water"]], MOSAIC_MAX = 100, MOSAIC_MOST = 5;   // At most: up to 100, 5 at first
 // which captures: all in view (the list, as filtered), the ticked ones (Explore's selection), or only those clicked (In front)
 export const MOSAIC_TAKES = { view: "all in view", ticked: "the ticked ones", front: "only the ones clicked (In front)" };
 export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: MOSAIC_MOST, take: "view", outlines: true, ...read("mosaic", {}), front: mosaicFront() };
@@ -38,16 +38,23 @@ const ruleRank = (c, s) => {     // higher: more on top; without facts (or witho
 // a picture with the pixels of some masks left out (transparent): the picture as drawn and the capture's mask values
 // (f_flags_map.v.png, the same grid as its map pictures); an object URL, or null (no masks: as it is)
 const MASKED = new Map();
+// which flags pixels the names leave out: their bits, and "water" (no bit of its own): neither land nor cloud
+export function maskTest(names) {
+  const B = state.renders.fields.flags?.bits || [], bit = n => B.filter(([x]) => x === n).reduce((a, [, b]) => a | b, 0);
+  const bits = B.filter(([n]) => names.includes(n)).reduce((a, [, b]) => a | b, 0), water = names.includes("water") ? bit("land") | bit("cloud") : -1;
+  if (!bits && water < 0) return null;
+  const test = v => !!(v & bits) || (water >= 0 && !(v & water)); test.key = `${bits}|${water}`; return test;
+}
 export async function maskedPicture(c, src, names, dataset) {
-  const bits = (state.renders.fields.flags?.bits || []).filter(([n]) => names.includes(n)).reduce((a, [, b]) => a | b, 0);
-  if (!bits || !maskable(c)) return null;
-  const key = `${src}|${bits}`; if (MASKED.has(key)) return MASKED.get(key);
+  const hides = maskTest(names);
+  if (!hides || !maskable(c)) return null;
+  const key = `${src}|${hides.key}`; if (MASKED.has(key)) return MASKED.get(key);
   const made = (async () => {
     const [m, bm] = await Promise.all([valuesOf(c, "flags", dataset), fetch(src).then(r => r.ok ? r.blob() : null).then(b => b && createImageBitmap(b)).catch(() => null)]);
     if (!m || !bm) return null;
     const cv = document.createElement("canvas"); cv.width = bm.width; cv.height = bm.height; const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(bm, 0, 0);
     const img = g.getImageData(0, 0, bm.width, bm.height), d = img.data, sx = m.w / bm.width, sy = m.h / bm.height;
-    for (let y = 0; y < bm.height; y++) { const my = Math.min(m.h - 1, Math.floor(y * sy)) * m.w; for (let x = 0; x < bm.width; x++) { const i = my + Math.min(m.w - 1, Math.floor(x * sx)); if (m.d[i * 4 + 3] && (((m.d[i * 4] << 8) | m.d[i * 4 + 1]) & bits)) d[(y * bm.width + x) * 4 + 3] = 0; } }
+    for (let y = 0; y < bm.height; y++) { const my = Math.min(m.h - 1, Math.floor(y * sy)) * m.w; for (let x = 0; x < bm.width; x++) { const i = my + Math.min(m.w - 1, Math.floor(x * sx)); if (m.d[i * 4 + 3] && hides((m.d[i * 4] << 8) | m.d[i * 4 + 1])) d[(y * bm.width + x) * 4 + 3] = 0; } }
     g.putImageData(img, 0, 0); const blob = await new Promise(r => cv.toBlob(r, "image/png")); return blob ? URL.createObjectURL(blob) : null;
   })();
   if (MASKED.size >= 400) { const [k0, v0] = MASKED.entries().next().value; MASKED.delete(k0); v0.then(u => u && setTimeout(() => URL.revokeObjectURL(u), 5000)); }
@@ -119,14 +126,14 @@ export function setPixFilter(k, f) { const all = pixFilters(); if (filterOn(f)) 
 const filterRange = (k, F) => { const f = state.renders.fields[k]; return F?.stretch && (F.lo != null || F.hi != null) ? { min: F.lo ?? f.min, max: F.hi ?? f.max } : null; };
 async function filteredPicture(c, k, dataset, F) {    /* the picture again from its values, with the filter: an object URL, or null (as it was) */
   const f = state.renders.fields[k], q = qualityOf(k), hideNames = new Set(F.hide || []);
-  const [v, m, qq] = await Promise.all([valuesOf(c, k, dataset), [...hideNames].some(n => bitNames("flags", 65535).includes(n)) && k !== "flags" ? valuesOf(c, "flags", dataset) : null, q && [...hideNames].some(n => bitNames(q, 65535).includes(n)) ? valuesOf(c, q, dataset) : null]);
+  const [v, m, qq] = await Promise.all([valuesOf(c, k, dataset), [...hideNames].some(n => n === "water" || bitNames("flags", 65535).includes(n)) && k !== "flags" ? valuesOf(c, "flags", dataset) : null, q && [...hideNames].some(n => bitNames(q, 65535).includes(n)) ? valuesOf(c, q, dataset) : null]);
   if (!v) return null;
-  const bitsOf = (key, names) => (state.renders.fields[key]?.bits || []).filter(([n]) => names.has(n)).reduce((a, [, b]) => a | b, 0), mHide = bitsOf("flags", hideNames), qHide = q ? bitsOf(q, hideNames) : 0;
+  const bitsOf = (key, names) => (state.renders.fields[key]?.bits || []).filter(([n]) => names.has(n)).reduce((a, [, b]) => a | b, 0), mHide = k === "flags" ? null : maskTest([...hideNames]), qHide = q ? bitsOf(q, hideNames) : 0;
   const out = new ImageData(v.w, v.h), o = out.data, integer = isBits(k), r = filterRange(k, F), col = integer ? null : colourOf(f, r?.min ?? f.min, r?.max ?? f.max);
   const classes = integer ? f.classes.map(([, h]) => hexRgb(h)) : null, only = F.only ? new Set(F.only) : null;
   for (let i = 0; i < v.w * v.h; i++) {
     const x = valueAt(v, i, integer); if (x == null) continue;
-    if (mHide && m && (valueAt(m, i, true) & mHide)) continue;
+    if (mHide && m && valueAt(m, i, true) != null && mHide(valueAt(m, i, true))) continue;
     if (qHide && qq && (valueAt(qq, i, true) & qHide)) continue;
     let rgb;
     if (integer) { let w = 0; f.bits.forEach(([, b], j) => { if (x & b) w = j + 1; }); if (only && !only.has(f.classes[w][0])) continue; rgb = classes[w]; }
@@ -424,9 +431,9 @@ export function exportPlan(map, overlay, area) {
   const natives = caps.map((c, i) => { const im = map.getSource("rgb " + c.name)?.image; return im?.width ? (boxes[i][1] - boxes[i][0]) / im.width : 0; });
   const g = gridOf(boxes, area, natives, s); return g && { ...g, captures: caps.length, mb: g.W * g.H * 8 / 1e6 };
 }
-const MOSAIC_MASK_BITS = s => (state.renders.fields.flags?.bits || []).filter(([n]) => s.hide.includes(n)).reduce((a, [, b]) => a | b, 0);
+const MOSAIC_MASK = s => maskTest(s.hide);
 async function mosaicLayers(overlay, key, dataset, valued, progress) {   // the pictures (or values) and masks, bottom first
-  const s = mosaicSet(), bits = MOSAIC_MASK_BITS(s), caps = overlay.shown().filter(c => c.map_corners).sort((a, b) => mosaicRank(a, s) - mosaicRank(b, s));
+  const s = mosaicSet(), bits = MOSAIC_MASK(s), caps = overlay.shown().filter(c => c.map_corners).sort((a, b) => mosaicRank(a, s) - mosaicRank(b, s));
   if (!caps.length) throw Error("no pictures in the mosaic now");
   const layers = []; let done = 0;
   for (const c of caps) {
@@ -447,7 +454,7 @@ function compose(layers, bits, g, valued) {          // nearest pixel, bottom to
       for (let i = i0; i < i1; i++) {
         const x = X0 + (i + 0.5) * px, u = Math.floor((x - cx0) / (cx1 - cx0) * w); if (u < 0 || u >= w) continue;
         const q = v * w + u; if (!d[q * 4 + 3]) continue;
-        if (m) { const mq = Math.min(m.h - 1, Math.floor(v * m.h / h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w / w)); if (m.d[mq * 4 + 3] && (((m.d[mq * 4] << 8) | m.d[mq * 4 + 1]) & bits)) continue; }
+        if (m) { const mq = Math.min(m.h - 1, Math.floor(v * m.h / h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w / w)); if (m.d[mq * 4 + 3] && bits((m.d[mq * 4] << 8) | m.d[mq * 4 + 1])) continue; }
         const o = j * W + i;
         if (valued) { const x2 = valueAt(l.v, q, false); if (x2 == null || !Number.isFinite(x2)) continue; val[o] = x2; } else { rgb[0][o] = d[q * 4]; rgb[1][o] = d[q * 4 + 1]; rgb[2][o] = d[q * 4 + 2]; }
         source[o] = k + 1;

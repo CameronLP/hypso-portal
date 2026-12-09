@@ -194,7 +194,8 @@ capture is selected and closes again when it is deselected (View, On the map: "c
 Mosaics (Explore, the Mosaic tab of the left side bar; nothing of it is on the map): the pictures of the product in the top bar,
 stacked, from all captures in view, the ticked ones, or only those clicked. While it is on, Pictures of says all in view and the
 outlines are hidden (the Mosaic tab can show them); turned off, both go back to what was set. Settings: which captures, which on top (best, clearest, most water, newest, oldest), pixels
-left out by the masks (cloud, corrupted, saturated, land; the pictures under them show there), and at most how many drawn
+left out by the masks (cloud, corrupted, saturated, land, water: neither land nor cloud; the pictures under them show
+there), and at most how many drawn
 (1 to 100, 5 at first). The Stack lists every capture of the mosaic, the top one first, as the right side bar's list: drag to
 reorder (the order is then kept), untick to leave one out (those over At most are unticked; ticking one draws it in place of
 the lowest), to the top, Sort by rule. A capture clicked on the map or in the gallery comes to the top; one clicked in the Stack

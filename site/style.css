@@ -1218,3 +1218,6 @@ input[type=checkbox]:checked { background:var(--accent); border-color:var(--acce
 input[type=checkbox]:indeterminate { background:var(--accent); border-color:var(--accent); } input[type=checkbox]:indeterminate::after { content:"–"; color:var(--accent-ink); font-size:.8rem; font-weight:700; line-height:1; }
 input[type=checkbox]:disabled { opacity:.4; cursor:default; } input[type=checkbox]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox], .layerpanel .layerrow > input[type=checkbox] { margin:0 .2rem 0 auto; }
+/* a group: its heading and rows on one tinted card */
+aside.filters .vgroup { margin:.55rem 0; padding:.1rem .6rem .35rem; border-radius:8px; background:color-mix(in srgb, var(--ink) 5%, transparent); border:1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+aside.filters .vgroup > .vsubhead { margin:.45rem 0 .2rem !important; color:var(--accent); }

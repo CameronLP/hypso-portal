@@ -896,7 +896,7 @@ export async function explorer(f, fixed, start = "map") {
   }
   wireSetMenu($("#many"), () => ticked.size ? [...ticked].filter(n => state.byName.has(n)) : tiles().map(c => c.name)); wireSetMenu($("#sel"), () => [...ticked].filter(n => state.byName.has(n)));
   $("#tickall").onclick = () => { tiles().forEach(c => ticked.add(c.name)); ticks(); }; $("#ticknone").onclick = () => { ticked.clear(); ticks(); }; wireSetMenu($(".tools[data-for=table]"), () => table.picked().map(c => c.name)); const viewNow = viewLayout($("#viewpane"), () => { wireShow($("#viewpane"), outlines, null, dots); state.maps.forEach(m => { showExtras(m); showColours(m); showSpace(m); showMe(m, extras().me); }); dots(); outlines(); });
-  wireShow($("#viewpane"), outlines, null, dots); viewNow(); { const vp = $("#mosaicpane"), on = $("[data-satnowon]", vp), fill = () => { const v = satNowSet(); vp.querySelectorAll("[data-satnow]").forEach(x => { x.value = String(v[x.dataset.satnow]); }); vp.querySelectorAll("[data-satnowck]").forEach(x => { x.checked = !!v[x.dataset.satnowck]; }); vp.querySelectorAll("[data-satnowcol]").forEach(x => { x.value = v[x.dataset.satnowcol]; }); vp.querySelectorAll("[data-satnowck], [data-satnow=model], [data-satnow=side]").forEach(x => { x.disabled = v.look !== "3d" && !!((x.dataset.satnowck && x.dataset.satnowck !== "ground") || x.dataset.satnow === "model") || (x.dataset.satnow === "side" && !v.span); }); on.checked = !layersOff().has("satnow"); };
+  wireShow($("#viewpane"), outlines, null, dots); viewNow(); groupRows($("aside.filters")); { const vp = $("#mosaicpane"), on = $("[data-satnowon]", vp), fill = () => { const v = satNowSet(); vp.querySelectorAll("[data-satnow]").forEach(x => { x.value = String(v[x.dataset.satnow]); }); vp.querySelectorAll("[data-satnowck]").forEach(x => { x.checked = !!v[x.dataset.satnowck]; }); vp.querySelectorAll("[data-satnowcol]").forEach(x => { x.value = v[x.dataset.satnowcol]; }); vp.querySelectorAll("[data-satnowck], [data-satnow=model], [data-satnow=side]").forEach(x => { x.disabled = v.look !== "3d" && !!((x.dataset.satnowck && x.dataset.satnowck !== "ground") || x.dataset.satnow === "model") || (x.dataset.satnow === "side" && !v.span); }); on.checked = !layersOff().has("satnow"); };
     vp.querySelectorAll("[data-satnow]").forEach(x => x.onchange = () => { const k = x.dataset.satnow; try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [k]: k === "span" ? +x.value : x.value })); } catch { /* */ } map.satNowDraw?.(); fill(); });
     vp.querySelectorAll("[data-satnowck]").forEach(x => x.onchange = () => { try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [x.dataset.satnowck]: x.checked })); } catch { /* */ } map.satNowDraw?.(); });
     const keepSat = (k, val) => { try { localStorage.setItem("hypso.satnow", JSON.stringify({ ...satNowSet(), [k]: val })); } catch { /* */ } map.satNowDraw?.(); };
@@ -1120,4 +1120,13 @@ export async function explorer(f, fixed, start = "map") {
   $("#minepick").onchange = e => { const v = e.target.value; if (v) state.usePlace(v); else { delete f.mine; update(); } }; mine.after = () => { if (f.mine && !mineOf(f.mine)) { delete f.mine; update(); } else fillMinePick(); }; if (f.mine) toPlace(f.mine);
   if (showing && mineOf(showing)) { $("#left-places").click(); if ($(".explorer")?.classList.contains("no-filters")) $("#hide-filters")?.click(); const go = () => { const l = [...document.querySelectorAll("#placespane .minelist")].find(b => b.open && b.redraw); if (!l) return setTimeout(go, 100); document.querySelectorAll("#placespane .minelist").forEach(b => b.open(showing)); toPlace(showing); }; go(); }
   if (find && state.byName.has(find)) { const c = state.byName.get(find); if (!shown.includes(c)) { $("#corrupt").value = "100"; update(); } if (shown.includes(c)) choose(c, true); } if (isShow(view)) slides.enter(null, view === "sat");
+}
+/* the side bar's groups (a .vsubhead and the rows after it, up to the next heading or the section's reset): one card each,
+   so a heading reads as the name of the rows under it, not as a row itself */
+function groupRows(root) {
+  for (const h of [...root.querySelectorAll(".vsubhead")]) {
+    if (h.parentElement.classList.contains("vgroup")) continue;
+    const g = document.createElement("div"); g.className = "vgroup"; h.before(g);
+    let n = h; while (n && !(n !== h && n.matches?.(".vsubhead, .sreset"))) { const next = n.nextSibling; g.append(n); n = next; }
+  }
 }

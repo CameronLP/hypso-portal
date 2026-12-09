@@ -46,7 +46,8 @@ def called(root, name):
 def step(root, name, **steps):
     folder = root / "library/standard/captures" / name
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "state.json").write_text(json.dumps({k: {"status": v} for k, v in steps.items()}))
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))      # after the request's start
+    (folder / "state.json").write_text(json.dumps({k: {"status": v, "time_utc": now} for k, v in steps.items()}))
 
 
 def test_who_may_start_and_only_once(made):
@@ -87,7 +88,7 @@ def test_queue_follow_cancel(made):
         runs.cancel(r)
     runs.follow()
     assert accounts.request(r)["status"] == "running"
-    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done", finished="done")
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
     (root / f"requests/{r}/state").write_text("failed\n")
     runs.follow()
@@ -97,7 +98,7 @@ def test_queue_follow_cancel(made):
     request, before = accounts.claim_start(who("boss"), r, "queue")      # it can be tried again
     assert before == "partial"
     runs.start(request, "queue")
-    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", record="done")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", record="done", finished="done")
     (root / f"requests/{r}/state").write_text("done\n")
     runs.follow()
     assert accounts.request(r)["status"] == "done"
@@ -153,7 +154,7 @@ def test_counted_at_start_given_back_when_not_processed(made):
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     usage.charge_process("ann", *runs.units(request), f"request {r}", "boss")
     runs.start(request, "queue")
-    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done", finished="done")
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
     (root / f"requests/{r}/state").write_text("failed\n")
     runs.follow()
@@ -298,7 +299,7 @@ def test_analysis_pages_after_a_request_that_asked(made, monkeypatch):
         accounts.decide(who("pat"), n, True, "")
         request, _ = accounts.claim_start(who("boss"), n, "queue")
         runs.start(request, "queue")
-    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done", finished="done")
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
     assert runs.pages_due() == []                                                # not ended yet
     for n in (r, plain):
@@ -350,3 +351,23 @@ def test_none_processed_is_failed_not_partial(made):
     runs.follow()
     assert accounts.request(r)["status"] == "failed"
     assert "partial" in accounts.FINISHED and "partial" in __import__("portal.web.accounts", fromlist=["STATUSES"]).STATUSES
+
+
+def test_done_only_when_finished_in_this_run(made):
+    """A capture is done when its processing is over (the step "finished") in this request's run: not after the fetch
+    and its L1A record, not with a record written after a product, not finished in an earlier run."""
+    runs, root = made[0], made[3]
+    folder = root / "library/standard/captures" / "venice_2025-03-04T10-38-05Z"
+    folder.mkdir(parents=True, exist_ok=True)
+    def state(**steps):
+        (folder / "state.json").write_text(json.dumps({k: {"status": s, "time_utc": t} for k, (s, t) in steps.items()}))
+        return runs.status(folder.name, "2026-12-09T08:00:00Z")
+    old, t1, t2, t3 = "2026-11-01T00:00:00Z", "2026-12-09T08:10:00Z", "2026-12-09T08:20:00Z", "2026-12-09T08:30:00Z"
+    assert state(fetch=("done", t1), record=("done", t1)) == "waiting"
+    assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2)) == "done"                       # older state.json
+    assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2), finished=("done", old)) == "started"
+    assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2), finished=("done", t3)) == "done"
+    assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", old)}, finished=("done", t2)) == "done"   # an old failure
+    assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", t2)}) == "failed"
+    assert state(l1c=("done", old), finished=("done", old)) == "waiting"
+    assert runs.status(folder.name) == "done"                                                               # ever done

@@ -77,7 +77,15 @@ class Runs:
             lines = (self.folder(request) / "captures.txt").read_text().split("\n")
         except OSError:
             return out
-        return {line.split()[0]: self.status(line.split()[0]) for line in lines if line.strip()}
+        since = self.since(request)
+        return {line.split()[0]: self.status(line.split()[0], since) for line in lines if line.strip()}
+
+    def since(self, request: int) -> str:
+        """When the request was started (its workflow.yaml written, UTC as in state.json): steps before it are of other runs."""
+        try:
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((self.folder(request) / "workflow.yaml").stat().st_mtime))
+        except OSError:
+            return ""
 
     def capture_folder(self, name: str) -> Path:
         # one folder per capture (hypso-workflow's one library); the folder per profile of before, until it is moved
@@ -94,15 +102,30 @@ class Runs:
                 out[name] = steps if raw else [{k: v for k, v in x.items() if k != "raw"} for x in steps]
         return out
 
-    def status(self, name: str) -> str:
-        """Of one capture in the library: "done" | "failed" | "started" | "waiting"."""
+    def status(self, name: str, since: str = "") -> str:
+        """Of one capture in the library: "done" | "failed" | "started" | "waiting". ``since``: the request's start; only
+        its steps count (a capture done before it and processed again is "started" until its processing is over).
+
+        Done: hypso-workflow's step "finished" (the last of a capture's processing). A record alone does not say it: one
+        is written after the fetch and after each product. States from before "finished": the record written after
+        every processing step. Failed: a step failed (shown at once, while the others still run)."""
         try:
-            path = self.capture_folder(name) / "state.json"
-            steps = json.loads(path.read_text())
-            statuses = {k: v.get("status") for k, v in steps.items()}
-            return "failed" if "failed" in statuses.values() else "done" if statuses.get("record") == "done" else "started"
+            steps = json.loads((self.capture_folder(name) / "state.json").read_text())
+            at = {k: (v.get("time_utc") or "") for k, v in steps.items()}
+            ok = {k: v.get("status") for k, v in steps.items()}
         except (OSError, ValueError, AttributeError):
             return "waiting"
+        mine = {k for k in steps if not at[k] or at[k] >= since}    # this run's steps (all without a since; a step without time counts)
+        work = [k for k in steps if k not in ("fetch", "record", "images", "maps", "finished")]
+        if "finished" in steps:
+            finished = ok["finished"] == "done" and "finished" in mine
+        else:
+            finished = ok.get("record") == "done" and "record" in mine and bool(work) and all(at[k] <= at["record"] for k in work)
+        if any(ok[k] == "failed" for k in mine):
+            return "failed"
+        if finished:
+            return "done"
+        return "started" if any(k in mine for k in work) else "waiting"
 
     def prepare(self, request: dict) -> Path:
         """The request's folder, ready to run."""

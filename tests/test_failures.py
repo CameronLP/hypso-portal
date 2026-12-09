@@ -50,7 +50,7 @@ def test_request_told_why_and_raw_only_for_staff(made):  # noqa: F811
     accounts.decide(who("pat"), r, True, "")
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     runs.start(request, "queue")
-    capture(root / "library/captures/venice_2025-03-04T10-38-05Z", {"fetch": {"status": "done"}, "record": {"status": "done"}})
+    capture(root / "library/captures/venice_2025-03-04T10-38-05Z", {"fetch": {"status": "done"}, "record": {"status": "done"}, "finished": {"status": "done"}})
     capture(root / "library/captures/oslo_2025-03-05T10-38-05Z", {"fetch": {"status": "done"}, "l2a.ocsmart": {"status": "failed", "error": "no structured error reported"}}, sza=80, platform="HYPSO-2")
     (root / f"requests/{r}/state").write_text("failed\n")
     runs.follow()

@@ -802,7 +802,7 @@ with downloads by script switched off, the links of single files still work with
   point) and the radio pin of the satellite view (slides.js).
   Done 2026-12-09: MapLibre (5.24) already marks a marker behind the globe `maplibregl-marker-covered` and gives it the
   opacity `opacityWhenCovered`, 0.2 by default; style.css hides covered markers (and their clicks) for all of them.
-- [ ] 145. **Product pictures and BGC plots for every AC method, from a setting, not hard-coded** (the user, 2026-12-09:
+- [x] 145. **Product pictures and BGC plots for every AC method, from a setting, not hard-coded** (the user, 2026-12-09:
   "why are there no BGC plots from POLYMER, ACOLITE if available?"; "generalize, maybe a config file for the portal or
   an admin page"). Found 2026-12-09: the products are there (profile full, e.g. draugen_2026-04-15T11-00-41Z:
   L2B.BGC.polymer (`chla`, `SPM`), L2B.BGC.acolite (`chl_re_mishra`, `chl_re_moses3b`, `chl_re_moses3b740`, `ndci`,
@@ -821,7 +821,21 @@ with downloads by script switched off, the links of single files still work with
   (d) whether profiles standard/full add `derive: [BGC:oci]` for the Rrs methods (POLYMER, ACOLITE, OC-SMART), so that
   one algorithm compares the AC methods;
   (e) the pictures of captures made before: rebuilt once (renders only does new or changed products).
-- [ ] 146. **Regenerate a capture's figures by hand** (the user, 2026-12-09). An admin button on a capture's page (and
+  Done 2026-12-09 (6a7cffd): (a, b) the pictures are in portal/build/products.yaml (scales by name; a picture per
+  method from `methods`; the keys of before kept, checked equal to the old list), plus POLYMER `chla`/`SPM` and ACOLITE
+  `chl_re_mishra`/`chl_re_moses3b`/`SPM_Nechad2010_664`; an admin page to edit it: not yet (the YAML is the source).
+  (c) analyze_bgc read OC-SMART's file for every method: now bgc_products/<method>/ per method, units by kind; the
+  portal page puts them in each method's section. Also found: 106 pages failed on an inf in page.json (now null).
+  (e) reports VERSION 3: every page is made again once (by the page rescans, refresh.sh and after each capture; about
+  1200 pages); renders: the new pictures are tried once on captures that have the products.
+  (d) open, a decision: the package's derive names its L2B by the algorithm (`L2B.BGC.oci.nc`) and hypso-workflow adds
+  the method only with a release label, so `BGC:oci` from two methods writes the same file. Needs the method in the
+  name (e.g. label = method) and renders/catalog to read it, before profiles get `derive`.
+- [x] 146. **Regenerate a capture's figures by hand** (the user, 2026-12-09). An admin button on a capture's page (and
   for a selection, in Explore or Administration): its analysis pages (`portal.reports --capture NAME --force`), its
   pictures of products (renders, needs a `--capture` and `--force`), RGBs (swaths) and facts made again, as a job of
   the worker (outbox), with its log in Administration, Rescan. Useful after 145 and after a change of the analysis.
+  Done 2026-12-09 (6a7cffd): "Make figures again" on a capture's page (admins, processed captures) and a list in
+  Administration, Rescan; `admin/regenerate` checks the names against the catalog and leaves a job for the worker
+  (portal.worker.after): renders `--capture --force` at once, then `portal.reports --capture --force` when the memory is
+  there. Not done: swaths and facts again (they only redo changed products; add a --force when needed).

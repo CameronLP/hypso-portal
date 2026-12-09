@@ -1207,10 +1207,14 @@ aside.filters [data-satnowreset] { order:-1; }   /* the swatch stays at the righ
 aside.filters :where(#pvadd, #box, [data-mark], [data-pole], [data-new]) { height:var(--rowh); font-size:.85rem; padding:0 .7rem; margin:0; box-sizing:border-box; }
 aside.filters :is(#pvadd, #box, [data-mark]) { display:block; width:100%; margin:.45rem 0; }
 aside.filters :has(> [data-pole]) { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; margin:.45rem 0; }
-aside.filters :has(> [data-new]) { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:.4rem; margin:.45rem 0; }
+aside.filters :has(> [data-new]) { display:flex; gap:.4rem; margin:.45rem 0; } aside.filters :has(> [data-new]) > [data-new] { flex:1 1 0; min-width:0; } aside.filters :has(> [data-new]) > [data-fold-all] { flex:none; width:var(--rowh); height:var(--rowh); padding:0; margin:0; }
 aside.filters :has(> [data-pole]) > [data-mark] { grid-column:1 / -1; margin:0; }
 aside.filters :where([data-pole], [data-new], #pvadd, #box, [data-mark]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 aside.filters .gotobox p.problem:empty { display:none; }
 aside.filters [data-new] { padding-inline:.4rem; }
-
-aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox], .layerpanel .layerrow > input[type=checkbox] { width:1rem; height:1rem; margin:0 .2rem 0 auto; accent-color:var(--accent); cursor:pointer; }   /* plain check boxes at the right end */
+/* every check box on the site looks like the ticks of the capture lists (.thumb .tick): one size, rounded, a ✓ on the accent when on */
+input[type=checkbox] { appearance:none; -webkit-appearance:none; width:1.1rem !important; height:1.1rem !important; min-width:0; max-width:none; flex:none; margin:0 .3rem 0 0; padding:0; box-sizing:border-box; border:2px solid var(--mute); border-radius:5px; background:var(--card); display:inline-grid; place-items:center; vertical-align:-.2rem; cursor:pointer; }
+input[type=checkbox]:checked { background:var(--accent); border-color:var(--accent); } input[type=checkbox]:checked::after { content:"✓"; color:var(--accent-ink); font-size:.8rem; font-weight:700; line-height:1; }
+input[type=checkbox]:indeterminate { background:var(--accent); border-color:var(--accent); } input[type=checkbox]:indeterminate::after { content:"–"; color:var(--accent-ink); font-size:.8rem; font-weight:700; line-height:1; }
+input[type=checkbox]:disabled { opacity:.4; cursor:default; } input[type=checkbox]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox], .layerpanel .layerrow > input[type=checkbox] { margin:0 .2rem 0 auto; }

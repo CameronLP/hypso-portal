@@ -27,7 +27,7 @@ export function localTime(c) {                      // clock time at the capture
 export const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 export const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 export const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
-export const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, renders: { fields: {}, captures: {} }, prov: { fields: {}, captures: {} }, sets: [], user: null };
+export const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, renders: { fields: {}, captures: {}, kinds: {}, overview: {}, methods: {} }, prov: { fields: {}, captures: {} }, sets: [], user: null };
 state.maps = [];
 
 // ---------------------------------------------------------------- data
@@ -53,7 +53,7 @@ export async function load() {
   state.places = places.captures || {};
   state.sites = sites.sites || []; state.siteOf = sites.captures || {}; state.sitePlaces = sites.places || {};
   state.facts = facts.captures || {};
-  state.renders = { fields: renders.fields || {}, captures: renders.captures || {} };
+  state.renders = { fields: renders.fields || {}, captures: renders.captures || {}, kinds: renders.kinds || {}, overview: renders.overview || {}, methods: renders.methods || {} };   // kinds, overview: products.yaml
   state.prov = { fields: prov.fields || {}, captures: prov.captures || {} };
   state.swaths = swaths.captures || {};
   for (const x of state.captures) { x.sites = (state.siteOf[x.name] || []).map(k => state.sites[k]); x.networks = [...new Set(x.sites.map(v => v.network))]; }

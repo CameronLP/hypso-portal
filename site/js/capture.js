@@ -352,23 +352,64 @@ function quickFacts(c) {
     <h3>Capture quality</h3><div class="verdicts">${v.join("")}</div></section>`;
 }
 // pictures of the analysis, each leading to its product's page
+/* The Capture Overview's previews and statistics, from products.yaml (overview, kinds; in renders.json): by kind of product,
+   for every AC method that has it, not by file names, so a new method or variable needs no change here. */
+const OVERVIEW = { methods: ["ocsmart", "polymer", "acolite", "machi", "dps"], previews: ["toa", "rgb", "chl", "spm", "masks", "aod"], per_method: 1, most: 14, statistics: ["chl", "spm"] };
+const overviewSetting = () => ({ ...OVERVIEW, ...(state.renders.overview || {}) });
+const NOT_METHODS = new Set(["toa", "compare", "quality", "geometry", "metadata", "provenance"]);
+export const methodOrder = list => { const o = overviewSetting().methods || [], at = m => (o.indexOf(m) + 1 || 999); return [...list].sort((a, b) => at(a) - at(b) || (a < b ? -1 : 1)); };
+const fileOf = f => f.src.split("/").at(-1);
+function figurePage(src, m) {                         // the page of the capture that has the figure (as captureTree names them)
+  const [top] = src.split("/"), file = src.split("/").at(-1);
+  return top === "bgc_products" ? `bgc_${m}_variables` : top === "iop_products" ? `iop_${m}_variables` : top === "indices" ? `${m}_indices`
+    : top === "spectral_analysis" ? `l2a_${/^rhos_/.test(file) ? "rhos" : "rrs"}_${m}_variables` : "quality";
+}
+function ofKind(kind, f) {                            // the figure shows that kind: its own figure name (RGBs), else <variable>_map.png
+  const k = state.renders.kinds?.[kind] || {}, file = fileOf(f);
+  if (k.figures) return new RegExp(k.figures, "i").test(file);
+  const v = file.match(/^(.+)_map\.png$/);
+  return !!(v && k.variables && new RegExp(k.variables, "i").test(v[1]));
+}
 function previews(c, dataset, made, from, base) {
   if (!made) return "";
-  const sec = id => made.sections.find(x => x.id === id), pick = [], add = (id, page, re, n = 1) => (sec(id)?.figures || []).filter(f => f.src && re.test(f.src)).slice(0, n).forEach(f => pick.push([f, page]));
-  add("toa", "l1c_variables", /rgb_natural/); add("ocsmart", "l2a_rrs_ocsmart_variables", /Rrs_rgb_natural/); add("ocsmart", "bgc_ocsmart_variables", /chlor_a_yoc_map/); add("ocsmart", "bgc_ocsmart_variables", /tsm_yoc_map/); add("dps", "l2a_rhos_dps_variables", /rhos_rgb_natural/); add("machi", "l2a_rhos_machi_variables", /rhos_rgb_natural/); add("quality", "quality", /mask_overlay/); add("ocsmart", "ocsmart_indices", /aod_map/);
-  return pick.length ? `<div class="row"><h3>Analysis previews</h3>${zoomButton()}</div><div class="previews">${pick.map(([f, page]) => `<a href="${base}/${page}"><img loading="lazy" alt="" src="${from}${f.src.split("/").map(encodeURIComponent).join("/")}"><span>${esc(page === "quality" ? "Masks" : page.includes("dps") ? "DPS RGB" : page.includes("machi") ? "MACHI RGB" : f.title)}</span></a>`).join("")}</div>` : "";
+  const o = overviewSetting(), K = state.renders.kinds || {}, sec = id => made.sections.find(x => x.id === id), figs = id => (sec(id)?.figures || []).filter(f => f.src), pick = [];
+  const methods = methodOrder(made.sections.map(x => x.id).filter(id => !NOT_METHODS.has(id)));
+  for (const what of o.previews || []) {
+    if (what === "toa") { const f = figs("toa").find(f => /rgb_natural/.test(f.src)); if (f) pick.push([f, "l1c_variables", "L1C RGB"]); continue; }
+    if (what === "masks") { const f = figs("quality").find(f => /mask_overlay/.test(f.src)); if (f) pick.push([f, "quality", "Masks"]); continue; }
+    for (const m of methods)
+      figs(m).filter(f => ofKind(what, f)).slice(0, o.per_method || 1).forEach(f => pick.push([f, figurePage(f.src, m),
+        `${what === "rgb" ? `${METHODS[m] || m} RGB` : `${K[what]?.title || what}, ${METHODS[m] || m}`}${what === "rgb" || what === "aod" ? "" : ` (${fileOf(f).replace(/_map\.png$/, "")})`}`]));
+  }
+  const shown = pick.slice(0, o.most || 14);
+  return shown.length ? `<div class="row"><h3>Analysis previews</h3>${zoomButton()}</div><div class="previews">${shown.map(([f, page, title]) => `<a href="${base}/${page}" title="${esc(f.title || title)}"><img loading="lazy" alt="" src="${from}${f.src.split("/").map(encodeURIComponent).join("/")}"><span>${esc(title)}</span></a>`).join("")}</div>` : "";
+}
+// the statistics of the products of the kinds asked (overview.statistics), per method: from the pictures' statistics (stats.json)
+function productStats(c) {
+  const o = overviewSetting(), F = state.renders.fields, have = state.renders.captures[c.name]?.fields || [];
+  const keys = (o.statistics || []).flatMap(kind => methodOrder([...new Set(have.filter(k => F[k]?.kind === kind).map(k => F[k].method))]).flatMap(m => have.filter(k => F[k]?.kind === kind && F[k].method === m)));
+  return keys.length ? `<div class="pstats" data-keys="${esc(keys.join(" "))}"></div>` : "";
+}
+function fillProductStats(c) {
+  const el = $(".pstats"); if (!el) return;
+  const keys = el.dataset.keys.split(" "), F = state.renders.fields, K = state.renders.kinds || {};
+  loadStats().then(S => { const mine = S.captures[c.name] || {}, rows = keys.filter(k => mine[k]?.n);
+    if (!document.body.contains(el) || !rows.length) return;
+    el.innerHTML = `<h3>Water products</h3><table class="small"><thead><tr><th>Product</th><th>Method</th><th class="n">Median</th><th class="n">10 to 90 %</th><th class="n">Pixels</th></tr></thead><tbody>${rows.map(k => { const f = F[k], s = mine[k];
+      return `<tr><td title="${esc(f.title)}">${esc(K[f.kind]?.title || f.kind)}${f.title.includes("(") ? ` <span class="mute">${esc(f.title.replace(/^[^(]*\(|\)$/g, ""))}</span>` : ""}</td><td>${esc(METHODS[f.method] || f.method)}</td><td class="n">${esc(fmtValue(s.p50, f))}</td><td class="n nowrap">${esc(`${+s.p10.toPrecision(3)} to ${fmtValue(s.p90, f)}`)}</td><td class="n">${s.n.toLocaleString("en")}</td></tr>`; }).join("")}</tbody></table>`; });
 }
 async function overview(el, c, dataset, made, from, base) {
   el.innerHTML = `<div class="capture"><div>
     <section class="latest" aria-label="Map">${mapBox("", [SITES_TOO, false], { selects: `<span class="pair ovmode" role="group" aria-label="Map or picture"><button type="button" data-ovmode="map" title="The capture on the map">Map</button><button type="button" data-ovmode="pic" title="The picture alone: zoom in to its pixels, north up or as recorded">Picture</button></span><select id="product" aria-label="What the picture shows" title="What the picture shows"></select>${rgbControls(["outline", "one"])}`, over: `<div class="lpic" hidden></div>` })}</section>
     </div>
     <div class="about"><h3 class="row">About${state.may === "view" ? "" : `<button type="button" id="aboutcsv" class="csvbtn" title="These facts, the numbers under them and the processing provenance as one CSV file">CSV</button>`}${state.user?.role === "admin" && c.processed ? `<button type="button" id="regen" class="csvbtn" title="Admins: make this capture's pictures of products and analysis pages again (the worker does it; pages when the memory is there)">Make figures again</button>` : ""}</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed.${mayRequest() || mayProcess() ? ` <a href="#/request/processing/${encodeURIComponent(c.name)}">${mayProcess() ? "Process it" : "Request processing"}</a>` : ""}</p>`}</div></div>
-    ${quickFacts(c)}
+    ${quickFacts(c)}${productStats(c)}
     ${made || !c.processed ? "" : "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>"}${previews(c, dataset, made, from, base)}`;
   { const L = $(".capture .latest"), bar = $(".lbar", L), sel = $(".lselects", bar), row = document.createElement("div"), mt = document.createElement("span"), pt = document.createElement("span");   // one layout for both: Map | Picture, the product, Wide; under it the tools of the one shown
     row.className = "lbar lrow2"; mt.className = "maptools"; pt.className = "pictools"; bar.after(row); bar.prepend($(".ovmode", sel), $("#product", sel)); const opts = document.createElement("details"); opts.className = "barmenu optmenu"; opts.innerHTML = `<summary>Map options</summary><div class="optsecs"></div>`;   /* the map's five menus in one: the base map and recentring are buttons on the map */
     $(".optsecs", opts).append(...[$(".showmenu", bar), $(".gotomenu", bar)].filter(Boolean)); mt.append(...sel.childNodes, opts); row.append(mt, pt); sel.remove(); }
   { const b = $("#aboutcsv"); if (b) b.onclick = () => aboutCsv(c); }
+  fillProductStats(c);
   { const b = $("#regen"); if (b) b.onclick = () => { b.disabled = true; api("admin/regenerate", { captures: [c.name] }).then(() => { b.textContent = "Asked: being made again"; }).catch(e => { b.disabled = false; b.textContent = "Make figures again"; alert(e.message); }); }; }
   if (c.lon == null) { $(".latest").hidden = true; return; }
   const map = makeMap($(".map"), { day: true }); await ready(map); if (!document.body.contains(map.getContainer())) return;

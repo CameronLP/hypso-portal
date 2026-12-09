@@ -1,27 +1,41 @@
 """Bio-Geo-Chemical (BGC) analysis module."""
 
 import gc
+import os
+import re
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 
 from reports.figures import savefig, plot_map
 
 
+SETTING = Path(__file__).resolve().parents[2] / "portal" / "build" / "products.yaml"   # the portal's kinds of variables
+
+
+def _kinds() -> dict:
+    """products.yaml's kinds (HYPSO_PORTAL_PRODUCTS: another file); without it the ones of chl and suspended matter."""
+    try:
+        import yaml
+        path = Path(os.environ.get("HYPSO_PORTAL_PRODUCTS") or SETTING)
+        return yaml.safe_load(path.read_text(encoding="utf-8")).get("kinds") or {}
+    except (OSError, ImportError, AttributeError, ValueError):
+        return {"chl": {"variables": "^(chlor_a|chla$|chl_)", "units": "mg m⁻³"}, "spm": {"variables": "^(tsm|spm)", "units": "g m⁻³"}}
+
+
+KINDS = _kinds()
+
+
 def kind(name: str) -> str:
-    """The kind of a BGC variable, whatever the AC tool calls it: chl (OC-SMART chlor_a_*, POLYMER chla, ACOLITE chl_*),
-    spm (OC-SMART tsm_*, POLYMER SPM, ACOLITE SPM_*), an index (ndci), or other."""
-    n = name.lower()
-    if n.startswith(("chl", "chlor")):
-        return "chl"
-    if n.startswith(("tsm", "spm")):
-        return "spm"
-    if n.startswith("ndci"):
-        return "index"
-    return "other"
+    """The kind of a BGC variable (products.yaml kinds), whatever the AC tool calls it; "other" when none matches."""
+    return next((k for k, v in KINDS.items() if v.get("variables") and re.search(v["variables"], name, re.I)), "other")
 
 
-UNITS = {"chl": "mg m⁻³", "spm": "g m⁻³", "index": "", "other": ""}
-CMAPS = {"chl": "YlGnBu", "spm": "cividis", "index": "RdYlGn_r", "other": "viridis"}
+CMAPS = {"chl": "YlGnBu", "spm": "cividis", "ndci": "RdYlGn_r"}
+
+
+def units(name: str) -> str:
+    return (KINDS.get(kind(name)) or {}).get("units", "")
 
 
 def analyze_bgc(capture, outdir, ac_name="ocsmart"):
@@ -35,7 +49,7 @@ def analyze_bgc(capture, outdir, ac_name="ocsmart"):
     # Individual maps and histograms (NO subplots)
     for name in names:
         arr = np.array(ds[name])
-        cmap, unit = CMAPS[kind(name)], UNITS[kind(name)]
+        cmap, unit = CMAPS.get(kind(name), "viridis"), units(name)
 
         # Map
         fig, ax = plt.subplots(figsize=(10, 8))

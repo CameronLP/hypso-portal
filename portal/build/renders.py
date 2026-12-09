@@ -32,12 +32,24 @@ STATS, BINS = "stats.json", 24   # per capture and field, for the filters: a his
 PRODUCTS = Path(__file__).with_name("products.yaml")      # the pictures, from a setting (HYPSO_PORTAL_PRODUCTS: another file)
 
 
+def setting(path=None) -> dict:
+    """products.yaml as it is (HYPSO_PORTAL_PRODUCTS: another file)."""
+    import yaml
+    return yaml.safe_load(Path(path or os.environ.get("HYPSO_PORTAL_PRODUCTS") or PRODUCTS).read_text(encoding="utf-8"))
+
+
+def kind_of(variable, kinds: dict) -> str | None:
+    """The kind (products.yaml kinds) of a variable name, or of a band's prefix."""
+    import re
+    name = variable if isinstance(variable, str) else variable[0]
+    return next((k for k, v in kinds.items() if v.get("variables") and re.search(v["variables"], name, re.I)), None)
+
+
 def load_products(path=None) -> tuple[dict, dict]:
     """The pictures of products.yaml as FIELDS {key: (title, heading, level, group, method, variable or (prefix, nm), units,
     logarithmic, lowest, highest, colour map)} and QUALITY {key: [(name, bit, colour)]}; a picture with methods becomes one
     per method."""
-    import yaml
-    data = yaml.safe_load(Path(path or os.environ.get("HYPSO_PORTAL_PRODUCTS") or PRODUCTS).read_text(encoding="utf-8"))
+    data = setting(path)
     names, scales = data.get("methods") or {}, data.get("scales") or {}
     fields, quality = {}, {}
     for p in data["pictures"]:
@@ -64,6 +76,9 @@ def load_products(path=None) -> tuple[dict, dict]:
 
 
 FIELDS, QUALITY = load_products()
+SETTING = setting()
+KINDS, OVERVIEW = SETTING.get("kinds") or {}, SETTING.get("overview") or {}
+KIND = {k: "masks" if k == "flags" else "quality" if k in QUALITY else kind_of(v[5], KINDS) for k, v in FIELDS.items()}
 GOOD = "#2b7bba"
 MASKS = {"land": "#8a9a5b", "cloud": "#f2f2f2", "saturated": "#e4572e", "corrupted": "#b0159a"}             # the later wins
 WATER = "#2b7bba"
@@ -229,7 +244,7 @@ def make(folder: Path, target: Path, products, stats: dict | None = None) -> lis
 
 
 def legend() -> dict:
-    out = {k: {"title": t, "heading": h, "level": level, "group": group, "method": method, "units": u, "log": log, "min": low, "max": high, "stops": hexes(colours(cmap)) if cmap else []} for k, (t, h, level, group, method, _, u, log, low, high, cmap) in FIELDS.items()}
+    out = {k: {"title": t, "heading": h, "level": level, "group": group, "method": method, "kind": KIND.get(k), "units": u, "log": log, "min": low, "max": high, "stops": hexes(colours(cmap)) if cmap else []} for k, (t, h, level, group, method, _, u, log, low, high, cmap) in FIELDS.items()}
     out["flags"]["classes"] = [["water", WATER], *MASKS.items()]
     out["flags"]["bits"] = [[name, 1 << i] for i, name in enumerate(MASKS)]
     for key, bits in QUALITY.items():
@@ -292,7 +307,7 @@ def _write(path: Path, captures: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     stats = {"version": VALUES, "bins": BINS, "edges": {k: edges(k) for k, v in FIELDS.items() if v[10]},
              "captures": {k: v["stats"] for k, v in captures.items() if v.get("stats")}}
-    for name, data in ((STATS, stats), (FILE, {"version": VERSION, "fields": legend(), "captures": {k: {x: y for x, y in v.items() if x != "stats"} for k, v in captures.items()}})):
+    for name, data in ((STATS, stats), (FILE, {"version": VERSION, "fields": legend(), "kinds": KINDS, "overview": OVERVIEW, "methods": SETTING.get("methods") or {}, "captures": {k: {x: y for x, y in v.items() if x != "stats"} for k, v in captures.items()}})):
         new = path.with_name(f".{name}.{os.getpid()}")
         new.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":") if name == STATS else None), encoding="utf-8")
         new.replace(path.with_name(name))

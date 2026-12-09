@@ -12,6 +12,32 @@
 
 methods: {ocsmart: OC-SMART, polymer: POLYMER, acolite: ACOLITE, dps: DPS, machi: MACHI}
 
+# kinds: what a variable is, whatever an AC tool calls it (variables: a regular expression on the variable's name, case
+# ignored). The pictures, the analysis page (units and colours of its BGC maps) and the Capture Overview use them, so a
+# new AC method or variable needs no code: only a name that matches. figures: how the analysis page names a kind's
+# figure when it is not "<variable>_map.png" (the RGBs).
+kinds:
+  chl: {title: Chlorophyll-a, variables: "^(chlor_a|chla$|chl_)", units: "mg m⁻³"}
+  spm: {title: Suspended matter, variables: "^(tsm|spm)", units: "g m⁻³"}
+  ndci: {title: NDCI, variables: "^ndci$", units: ""}
+  aod: {title: Aerosol optical depth, variables: "^aod", units: ""}
+  iop: {title: Inherent optical properties, variables: "^(adg|aph|apg|bbp|bp|at|bt)(_|$)", units: "m⁻¹"}
+  rrs: {title: Remote-sensing reflectance, variables: "^rrs", units: "sr⁻¹"}
+  rhos: {title: Surface reflectance, variables: "^rhos", units: ""}
+  rgb: {title: RGB, figures: "^(Rrs|rhos)_rgb_natural\\.png$"}
+
+# The Capture Overview: its preview figures and statistics, by kind, for every method that has them.
+#   methods: their order (methods not listed come after them, by name).
+#   previews: in this order; toa (the L1C RGB) and masks are the capture's own, a kind is each method's (per_method:
+#   how many figures of that kind per method, its variables in their order in the file). most: at most so many.
+#   statistics: the kinds whose pictures (above) get a median and 10-90 % range per method in the overview's About.
+overview:
+  methods: [ocsmart, polymer, acolite, machi, dps]
+  previews: [toa, rgb, chl, spm, masks, aod]
+  per_method: 1
+  most: 14
+  statistics: [chl, spm]
+
 scales:
   chl: {units: "mg m⁻³", log: true, min: 0.1, max: 30, colours: viridis}
   spm: {units: "g m⁻³", log: true, min: 0.1, max: 50, colours: YlOrBr}

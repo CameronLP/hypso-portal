@@ -137,3 +137,20 @@ def test_pictures_from_the_setting(tmp_path):
     bad.write_text("scales: {}\npictures:\n  - {key: x, title: X, heading: H, level: L2B, group: BGC, method: m, variable: v, scale: none}\n")
     with pytest.raises(ValueError, match="no scale"):
         renders.load_products(bad)
+
+
+def test_kinds_of_the_pictures(tmp_path):
+    """Every picture has a kind (products.yaml kinds), whatever its AC tool calls the variable; renders.json carries the
+    kinds and the overview setting for the Capture Overview."""
+    import re
+    assert all(renders.KIND[k] for k in renders.FIELDS)
+    assert {renders.KIND[k] for k in ("chl_yoc", "chl_polymer", "chl_mishra_acolite")} == {"chl"}
+    assert {renders.KIND[k] for k in ("tsm_yoc", "spm_polymer", "spm_nechad_acolite")} == {"spm"}
+    for k in renders.KINDS.values():
+        for pattern in (k.get("variables"), k.get("figures")):
+            if pattern:
+                re.compile(pattern)
+    assert set(renders.OVERVIEW["statistics"]) <= set(renders.KINDS)
+    renders._write(tmp_path / "renders.json", {})
+    data = json.loads((tmp_path / "renders.json").read_text())
+    assert data["fields"]["chl_polymer"]["kind"] == "chl" and data["overview"]["previews"][0] == "toa" and "chl" in data["kinds"]

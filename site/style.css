@@ -1140,7 +1140,6 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .mosaicfront { margin:.5rem 0 .3rem; } .mosaicfront .mfhead { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.3rem; font-size:.85rem; }
 .mosaicfront .mfhead button { width:auto; } .mosaicfront .sellist { max-height:16rem; overflow-y:auto; }
 /* Explore: the Mosaic panel on the map (its button with the base map's, top right) */
-.mosaicctl.on > button { background:color-mix(in srgb, var(--accent) 22%, var(--card)); }
 .mosaicpane .vrow > input[type=number] { width:6.5rem; } .mpsave { gap:.4rem; flex-wrap:wrap; margin:.4rem 0 .2rem; } .mpsave button { flex:1; width:auto; } .explan { margin:.3rem 0 0; }
 .mosaicstack .mfhead { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.35rem; } .mosaicstack .mfhead button { width:auto; }
 .mosaicstack .mstack .thumb { padding-right:3.6rem; outline:none; } .mosaicstack .mstack .thumb .tick { opacity:1; }
@@ -1148,3 +1147,4 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 .unitin { display:inline-flex; align-items:center; gap:.3rem; } .unitin input { width:6.5rem; }
 .mosaicstack .mstack .thumb.lacks .pic img, .mosaicstack .mstack .thumb.lacks .t { opacity:.5; }
 .mosaicstack .mstack .thumb.dragging { opacity:.4; } .mosaicstack .mstack .thumb.dropbefore { box-shadow:inset 0 2px 0 var(--accent); } .mosaicstack .mstack .thumb.dropafter { box-shadow:inset 0 -2px 0 var(--accent); }
+.mosaicstack .stackmore { height:1px; }

@@ -1139,3 +1139,8 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 /* Explore, View, Mosaic: the captures in front, as the selection's list */
 .mosaicfront { margin:.5rem 0 .3rem; } .mosaicfront .mfhead { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.3rem; font-size:.85rem; }
 .mosaicfront .mfhead button { width:auto; } .mosaicfront .sellist { max-height:16rem; overflow-y:auto; }
+/* Explore: the Mosaic panel on the map (its button with the base map's, top right) */
+.mosaicctl.on > button { background:color-mix(in srgb, var(--accent) 22%, var(--card)); }
+.mosaicpanel { position:absolute; z-index:5; top:.6rem; right:3.2rem; width:min(330px, calc(100% - 4.5rem)); max-height:calc(100% - 1.2rem); overflow-y:auto; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:.45rem .65rem .55rem; box-shadow:0 4px 16px #0006; font-size:.85rem; }
+.mosaicpanel[hidden] { display:none; } .mosaicpanel .mphead { display:flex; align-items:center; justify-content:space-between; margin-bottom:.25rem; } .mosaicpanel .mphead .x { width:auto; border:0; background:none; font-size:1.1rem; color:var(--mute); }
+.mosaicpanel .vrow input[type=number], .vmosaic .vrow input[type=number] { width:100%; min-width:0; } .mpsave { gap:.4rem; flex-wrap:wrap; margin:.4rem 0 .2rem; } .mpsave button { flex:1; width:auto; }

@@ -3,7 +3,8 @@
 // What GDAL reads: band names and the dataset's items (GDAL_METADATA), no-data (GDAL_NODATA), the place (GeoKeys).
 const TYPES = { uint16: { bytes: 2, format: 1, set: (v, o, x) => v.setUint16(o, x, true) }, float32: { bytes: 4, format: 3, set: (v, o, x) => v.setFloat32(o, x, true) } };
 const xml = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const ascii = s => { const out = []; for (const ch of String(s)) { const c = ch.codePointAt(0); out.push(c < 128 ? c : 63); } out.push(0); return out; };   // TIFF ASCII: 7-bit, ? for the rest
+const SUPER = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁻": "-", "·": ".", "–": "-", "—": "-" };
+const ascii = s => { const out = []; for (const ch of String(s).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻·–—]/g, m => SUPER[m])) { const c = ch.codePointAt(0); out.push(c < 128 ? c : 63); } out.push(0); return out; };   // TIFF ASCII: 7-bit (m⁻³ as m-3), ? for the rest
 
 // bands: [{ name, data }] (data: one value per pixel, rows from the north); x0, yTop: the west and north edges (metres,
 // EPSG:3857); px: the pixel size (metres); meta: {name: text} for the whole file; nodata: a number or NaN, or null

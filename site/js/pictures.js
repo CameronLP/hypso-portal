@@ -13,12 +13,12 @@ const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selec
 // masks (cloud, corrupted, saturated; land if asked) so the pictures under them show there. A view, not a product: each
 // picture is from its own day.
 export const MOSAIC_TOPS = { best: "fewest bad pixels (cloud, corrupted)", clear: "least cloud", water: "most clear water", newest: "newest", oldest: "oldest" };
-export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"]], MOSAIC_MAX = 1000;
+export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"]], MOSAIC_MAX = 100, MOSAIC_MOST = 25;   // At most: up to 100, 25 at first
 // which captures: all in view (the list, as filtered), the ticked ones (Explore's selection), or only those clicked (In front)
 export const MOSAIC_TAKES = { view: "all in view", ticked: "the ticked ones", front: "only the ones clicked (In front)" };
-export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: 150, take: "view", outlines: true, ...read("mosaic", {}), front: mosaicFront() };
+export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: MOSAIC_MOST, take: "view", outlines: true, ...read("mosaic", {}), front: mosaicFront() };
   if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!(s.take in MOSAIC_TAKES)) s.take = "view"; if (!Array.isArray(s.hide)) s.hide = [];
-  s.most = Math.max(1, Math.min(MOSAIC_MAX, Math.round(+s.most) || 150)); return s; };
+  s.most = Math.max(1, Math.min(MOSAIC_MAX, Math.round(+s.most) || MOSAIC_MOST)); return s; };
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
 const maskable = c => !!state.renders.captures?.[c.name]?.values && hasPicture(c, "flags");
@@ -385,3 +385,62 @@ export async function saveMapPng(map, overlay, key) {
   const a = document.createElement("a"), when = times.length ? d(times.at(-1)) : new Date().toISOString().slice(0, 10);
   a.href = URL.createObjectURL(blob); a.download = `hypso_${overlay.mode === "mosaic" ? "mosaic" : "map"}_${key}_${when}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+// The mosaic as a GeoTIFF (EPSG:3857, north up): the pictures drawn now, stacked as on the map (bottom first) with the
+// mosaic's masks, on one grid over the view (the finest pictures' pixel, at most MOST_PIXELS), and a band "source": which
+// capture each pixel is from (1, 2, ... as the items source_1, source_2, ... say; 0: none). A product with values (chl, spm,
+// ...): its values (float32, NaN: none), as the pictures hold them (half floats, about 3 significant digits); else the
+// picture's red, green and blue (uint16, 0 to 255). Nearest pixel, no new processing: for analysis, the products themselves.
+const MOST_PIXELS = 8e6;
+async function pixelsOf(src) {
+  const bm = await fetch(src).then(r => r.ok ? r.blob() : null).then(b => b && createImageBitmap(b)).catch(() => null); if (!bm) return null;
+  const cv = document.createElement("canvas"); cv.width = bm.width; cv.height = bm.height; const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(bm, 0, 0);
+  return { w: bm.width, h: bm.height, d: g.getImageData(0, 0, bm.width, bm.height).data };
+}
+export async function saveMosaicTiff(map, overlay, key, dataset, progress = () => {}) {
+  const { geotiffBytes, mercX, mercY } = await import("./geotiff.js");
+  const s = mosaicSet(), f = state.renders.fields[key], valued = !!f && !f.classes && !f.bits && key !== "l1c";
+  const caps = overlay.shown().filter(c => c.map_corners).sort((a, b) => mosaicRank(a, s) - mosaicRank(b, s));   // bottom first
+  if (!caps.length) throw Error("no pictures in the mosaic now");
+  const bits = (state.renders.fields.flags?.bits || []).filter(([n]) => s.hide.includes(n)).reduce((a, [, b]) => a | b, 0);
+  const box = c => { const [[w, n], [e], [, so]] = c.map_corners; return [mercX(w), mercX(e), mercY(n), mercY(so)]; };
+  const b = map.getBounds(), view = [mercX(b.getWest()), mercX(b.getEast()), mercY(b.getNorth()), mercY(b.getSouth())];
+  const all = caps.map(box), X0 = Math.max(view[0], Math.min(...all.map(x => x[0]))), X1 = Math.min(view[1], Math.max(...all.map(x => x[1]))), YT = Math.min(view[2], Math.max(...all.map(x => x[2]))), YB = Math.max(view[3], Math.min(...all.map(x => x[3])));
+  if (!(X1 > X0 && YT > YB)) throw Error("the pictures are not in the view");
+  const layers = []; let done = 0;
+  for (const c of caps) {                        // the pictures' pixels (or values) and masks, a few at a time
+    const [v, m] = await Promise.all([valued && hasValues(c, key) ? valuesOf(c, key, dataset) : valued ? null : pixelsOf(o2url(overlay, c)), bits && maskable(c) ? valuesOf(c, "flags", dataset) : null]);
+    if (v) layers.push({ c, v, m, box: box(c) }); progress(++done, caps.length);
+  }
+  if (!layers.length) throw Error(valued ? "none of these pictures has its values yet" : "the pictures could not be read");
+  let px = Math.min(...layers.map(l => (l.box[1] - l.box[0]) / l.v.w)); const area = (X1 - X0) * (YT - YB);
+  if (area / (px * px) > MOST_PIXELS) px = Math.sqrt(area / MOST_PIXELS);
+  const W = Math.max(1, Math.round((X1 - X0) / px)), H = Math.max(1, Math.round((YT - YB) / px)), N = W * H;
+  const source = valued ? new Float32Array(N) : new Uint16Array(N), val = valued ? new Float32Array(N).fill(NaN) : null, rgb = valued ? null : [new Uint16Array(N), new Uint16Array(N), new Uint16Array(N)];
+  layers.forEach((l, k) => {
+    const [cx0, cx1, cyT, cyB] = l.box, { w, h, d } = l.v, m = l.m;
+    const i0 = Math.max(0, Math.floor((cx0 - X0) / px)), i1 = Math.min(W, Math.ceil((cx1 - X0) / px)), j0 = Math.max(0, Math.floor((YT - cyT) / px)), j1 = Math.min(H, Math.ceil((YT - cyB) / px));
+    for (let j = j0; j < j1; j++) {
+      const y = YT - (j + 0.5) * px, v = Math.floor((cyT - y) / (cyT - cyB) * h); if (v < 0 || v >= h) continue;
+      for (let i = i0; i < i1; i++) {
+        const x = X0 + (i + 0.5) * px, u = Math.floor((x - cx0) / (cx1 - cx0) * w); if (u < 0 || u >= w) continue;
+        const q = v * w + u; if (!d[q * 4 + 3]) continue;
+        if (m) { const mq = Math.min(m.h - 1, Math.floor(v * m.h / h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w / w)); if (m.d[mq * 4 + 3] && (((m.d[mq * 4] << 8) | m.d[mq * 4 + 1]) & bits)) continue; }
+        const o = j * W + i;
+        if (valued) { const x2 = valueAt(l.v, q, false); if (x2 == null || !Number.isFinite(x2)) continue; val[o] = x2; } else { rgb[0][o] = d[q * 4]; rgb[1][o] = d[q * 4 + 1]; rgb[2][o] = d[q * 4 + 2]; }
+        source[o] = k + 1;
+      }
+    }
+  });
+  const unit = f?.units && f.units !== "1" ? ` [${f.units}]` : "", times = layers.map(l => timeOf(l.c)).filter(Boolean).sort((a, b) => a - b), day = ms => new Date(ms).toISOString().slice(0, 10);
+  const meta = { product: productLabel(key), product_key: key, units: f?.units || "", made: new Date().toISOString().slice(0, 19) + "Z", portal: location.host, captures: String(layers.length),
+    dates: times.length ? `${day(times[0])} to ${day(times.at(-1))}` : "", on_top: MOSAIC_TOPS[s.top], left_out: s.hide.join(", ") || "nothing", which_captures: MOSAIC_TAKES[s.take],
+    pixel_metres: px.toFixed(1), how: "nearest pixel of the portal's map pictures (Web Mercator), stacked bottom to top as on the map; values as the pictures hold them (half floats, about 3 significant digits); a view, not a product: use the products for analysis",
+    ...Object.fromEntries(layers.map((l, k) => [`source_${k + 1}`, `${l.c.name} ${l.c.time || ""} ${l.c.sat || ""}`.trim()])) };
+  const bands = valued ? [{ name: `${productLabel(key)}${unit}`, data: val }, { name: "source (capture number, see source_N; 0 none)", data: source }]
+    : [{ name: "red", data: rgb[0] }, { name: "green", data: rgb[1] }, { name: "blue", data: rgb[2] }, { name: "source (capture number, see source_N; 0 none)", data: source }];
+  const bytes = geotiffBytes({ width: W, height: H, bands, type: valued ? "float32" : "uint16", x0: X0, yTop: YT, px, meta, nodata: valued ? NaN : null, description: `HYPSO mosaic: ${productLabel(key)}, ${layers.length} captures` });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "image/tiff" })); a.download = `hypso_mosaic_${key}_${times.length ? day(times.at(-1)) : day(Date.now())}.tif`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return { captures: layers.length, width: W, height: H, px };
+}
+const o2url = (overlay, c) => overlay.urlOf(c);

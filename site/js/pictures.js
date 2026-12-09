@@ -14,13 +14,18 @@ const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selec
 // picture is from its own day.
 export const MOSAIC_TOPS = { best: "fewest bad pixels (cloud, corrupted)", clear: "least cloud", water: "most clear water", newest: "newest", oldest: "oldest" };
 export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"]], MOSAIC_MOSTS = [50, 100, 150, 300];
-export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: 150, ...read("mosaic", {}) };
+export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: 150, ...read("mosaic", {}), front: mosaicFront() };
   if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!Array.isArray(s.hide)) s.hide = []; if (!MOSAIC_MOSTS.includes(+s.most)) s.most = 150; return s; };
 export const MOSAIC_MAX = 300;
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
 const maskable = c => !!state.renders.captures?.[c.name]?.values && hasPicture(c, "flags");
-export const mosaicRank = (c, s = mosaicSet()) => {     // higher: more on top; without facts (or without masks when pixels are left out), under the others
+// captures brought to the front by a click in a mosaic: kept (this browser), the latest click on top, above the rule's order
+export const MOSAIC_FRONT_MOST = 100, mosaicFront = () => { const l = read("mosaicFront", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-MOSAIC_FRONT_MOST) : []; };
+export const setMosaicFront = l => { try { localStorage.setItem("hypso.mosaicFront", JSON.stringify(l.slice(-MOSAIC_FRONT_MOST))); } catch { /* */ } };
+const frontRank = (c, s) => { const i = (s.front || []).indexOf(c.name); return i < 0 ? null : 100 + i; };
+export const mosaicRank = (c, s = mosaicSet()) => frontRank(c, s) ?? ruleRank(c, s);
+const ruleRank = (c, s) => {     // higher: more on top; without facts (or without masks when pixels are left out), under the others
   const k = composition(c), bad = k ? (k.cloud || 0) + (k.corrupted || 0) + (k.saturated || 0) : null;
   const r = s.top === "oldest" ? -timeOf(c) / 1e13 : s.top === "newest" ? timeOf(c) / 1e13 : s.top === "clear" ? (k && k.cloud != null ? 1 - k.cloud : -1) : s.top === "water" ? (k && k.clear_water != null ? k.clear_water : -1) : (bad != null ? 1 - bad : -1);
   return s.hide.length && !maskable(c) ? r - 10 : r;
@@ -328,7 +333,8 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   o.applyMask = c => { const names = o.maskNames(); if (!names.length || o.valueFiltered?.(c)) return; const src = o.urlOf(c);
     maskedPicture(c, src, names, dataset).then(u => { const s = map.getSource("rgb " + c.name); if (u && s && have.has(c.name) && o.urlOf(c) === src && o.maskNames().join() === names.join()) s.updateImage({ url: u, coordinates: c.map_corners }); }); };
   o.shown = () => [...have].filter(n => !leaving.has(n)).map(n => state.byName.get(n)).filter(Boolean);
-  o.set = change => { Object.assign(o, change); if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
+  o.set = change => { Object.assign(o, change);
+    if (change.chosen && o.mode === "mosaic") { const l = mosaicFront().filter(n => n !== change.chosen.name); l.push(change.chosen.name); setMosaicFront(l); o.onFront?.(); } if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
   o.refocus = () => { o.plan(); o.outlineFade(); o.draw(); };
   o.reset = () => { for (const n of [...have]) { drop(n); have.delete(n); } for (const [n, t] of leaving) { clearTimeout(t); drop(n); } leaving.clear(); };   // other pictures from now on
   o.inView = c => { const b = map.getBounds(), r = bounds([c]); return !r.isEmpty() && !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };

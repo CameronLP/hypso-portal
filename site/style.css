@@ -1153,7 +1153,7 @@ tr.reqrow.picked > td { background:color-mix(in srgb, var(--accent) 16%, transpa
 
 /* ===== The side bar's settings, one style per kind of row (2026-12-09). Everything in Captures, Look, Tools and Places:
    a field (.vrow): its name over the control, every control the same width and height; on/off (label.check): a switch at
-   the right end, a colour swatch just before it; sub-rows (.sub) indented under their row; group headings (.vsubhead);
+   the right end (a check box), a colour swatch just before it; sub-rows (.sub) indented under their row; group headings (.vsubhead);
    notes one muted size; buttons one height. The region list keeps tick boxes (it picks from a list). ===== */
 aside.filters { --rowh: 2rem; --gap: .5rem; }
 aside.filters :is(.sidepane, .filterform) .vrow { display:flex; flex-direction:column; align-items:stretch; gap:.3rem; margin-block:.55rem; font-size:.85rem; color:var(--ink); grid-template-columns:none; }
@@ -1165,15 +1165,11 @@ aside.filters :is(.sidepane, .filterform) .vrow:has(> input[type=color], > span 
 aside.filters :is(.sidepane, .filterform) .vrow:has(> span > input[type=color]) > span:last-child { display:flex; align-items:center; gap:.3rem; }
 aside.filters :is(.sidepane, .filterform) input[type=range] { width:100%; margin:.2rem 0; accent-color:var(--accent); }
 aside.filters .unitin { display:flex; align-items:center; gap:.4rem; color:var(--mute); } aside.filters .unitin > input { flex:1; min-width:0; height:var(--rowh); }
-/* on/off: a switch at the right end */
+/* on/off: a check box at the right end */
 aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) { display:flex; align-items:center; gap:.45rem; min-height:var(--rowh); margin-block:.15rem; font-size:.88rem; color:var(--ink); line-height:1.25; cursor:pointer; }
 aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox] { order:9; margin:0 0 0 auto; flex:none; }
 aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check):has(> input[type=color]) > input[type=checkbox] { margin-left:0; }
 aside.filters :is(.sidepane, .filterform) label.check > input[type=color] { order:7; margin-left:auto; } aside.filters label.check > .colreset { order:8; }
-aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox], .layerpanel .layerrow > input[type=checkbox] { appearance:none; -webkit-appearance:none; width:2.1rem; height:1.2rem; border-radius:1rem; background:color-mix(in srgb, var(--ink) 22%, transparent); position:relative; cursor:pointer; transition:background .15s; border:0; padding:0; }
-aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox]::before, .layerpanel .layerrow > input[type=checkbox]::before { content:""; position:absolute; top:.15rem; left:.15rem; width:.9rem; height:.9rem; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0004; transition:transform .15s; }
-aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox]:checked, .layerpanel .layerrow > input[type=checkbox]:checked { background:var(--accent); }
-aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox]:checked::before, .layerpanel .layerrow > input[type=checkbox]:checked::before { transform:translateX(.9rem); }
 aside.filters :is(.sidepane, .filterform) label.check > input[type=checkbox]:disabled { opacity:.4; cursor:default; } aside.filters label.check:has(> input:disabled) { color:var(--mute); }
 aside.filters :is(.sidepane, .filterform) label.check > input[type=checkbox]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 /* colour: a round swatch, one size */
@@ -1216,3 +1212,5 @@ aside.filters :has(> [data-pole]) > [data-mark] { grid-column:1 / -1; margin:0; 
 aside.filters :where([data-pole], [data-new], #pvadd, #box, [data-mark]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 aside.filters .gotobox p.problem:empty { display:none; }
 aside.filters [data-new] { padding-inline:.4rem; }
+
+aside.filters :is(.sidepane, .filterform) label.check:not(.regpick label.check) > input[type=checkbox], .layerpanel .layerrow > input[type=checkbox] { width:1rem; height:1rem; margin:0 .2rem 0 auto; accent-color:var(--accent); cursor:pointer; }   /* plain check boxes at the right end */

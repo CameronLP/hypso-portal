@@ -31,7 +31,7 @@ const csvName = list => `hypso_captures_${orderId(list.map(c => c.name))}.csv`;
 export function saveCsv(list) { if (state.may === "view") return; saveText(csvName(list), "\ufeff" + toCsv(list)); }
 // the buttons of the explorer's top bar: an icon, and a label that goes when the bar is too narrow for all of them (fitTopbar)
 const ICO = d => `<svg class="ico" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-export const TB = { present: ICO('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10.5 8.2l4.5 2.3-4.5 2.3z"/><path d="M8 21h8M12 17v4"/>'), sat: ICO('<path d="M9.5 9.5l5 5"/><rect x="10" y="4" width="5" height="9" rx="1" transform="rotate(45 12.5 8.5)"/><path d="M4 14l3 3M2.5 17.5l4 4M14 20a6 6 0 0 0 6-6"/>'), layers: ICO('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'), product: ICO('<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2.1-.5-1.3.3-2.4 1.7-2.4H18a3 3 0 0 0 3-3c0-5-4-8.5-9-8.5z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="9.8" cy="7.3" r="1.2"/><circle cx="14.8" cy="7.3" r="1.2"/>'), tools: ICO('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'), map: ICO('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>'), table: ICO('<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 15h18M9 5v14"/>'),
+export const TB = { present: ICO('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10.5 8.2l4.5 2.3-4.5 2.3z"/><path d="M8 21h8M12 17v4"/>'), sat: ICO('<path d="M9.5 9.5l5 5"/><rect x="10" y="4" width="5" height="9" rx="1" transform="rotate(45 12.5 8.5)"/><path d="M4 14l3 3M2.5 17.5l4 4M14 20a6 6 0 0 0 6-6"/>'), layers: ICO('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'), product: ICO('<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2.1-.5-1.3.3-2.4 1.7-2.4H18a3 3 0 0 0 3-3c0-5-4-8.5-9-8.5z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="9.8" cy="7.3" r="1.2"/><circle cx="14.8" cy="7.3" r="1.2"/>'), tools: ICO('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'), side: ICO('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9.5 4v16M5.5 8.5h1.5M5.5 11.5h1.5"/>'), map: ICO('<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>'), table: ICO('<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 15h18M9 5v14"/>'),
   show: ICO('<rect x="3" y="5" width="18" height="14" rx="1"/><circle cx="15.5" cy="9.5" r="1.5"/><path d="m3 17 5-5 4 4 2-2 7 6"/>'), time: ICO('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'), list: ICO('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
   cols: ICO('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16M15 4v16"/>'), eye: ICO('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'), eyeoff: ICO('<path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.4 3.3M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>'), csv: ICO('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>') };
 export const tbl = (icon, label) => `${icon}<span class="tl">${label}</span>`;
@@ -47,7 +47,7 @@ export function radioScroll(el) {
 /* Explore's View, by thing: Captures (how they show; their look folded under Style), Pictures (the rarer options folded), Map (the
    grid's rows only with the grid, the globe's only on the globe). A dot on a section's heading when one of its settings is not the
    usual, and a reset for that section. The rows come from showParts, shared with the other maps; here they are only moved. */
-const XKEY = { pins: "pins", dense: "dense", density: "density", lineop: "outlineOpacity", strength: "shadeStrength", heatop: "heatOpacity", rgbmost: "rgbMost", focus: "focus", air: "air" };
+const XKEY = { pins: "pins", dense: "dense", density: "density", lineop: "outlineOpacity", strength: "shadeStrength", heatop: "heatOpacity", air: "air" };
 const keysIn = el => { const ks = new Set(); for (const i of el.querySelectorAll("input, select")) { const d = i.dataset; if (d.show) ks.add(d.show); else if (d.zmark) ks.add(d.zmark); else if (d.colour) ks.add(d.colour); else for (const a in XKEY) if (a in d) ks.add(XKEY[a]); } return ks; };
 export function viewLayout(pane, rewire) {
   const v = $(".viewshow", pane); if (!v) return () => {};
@@ -61,7 +61,6 @@ export function viewLayout(pane, rewire) {
     style.append(...[...caps.children].filter(x => x.tagName !== "SUMMARY")); caps.remove();
   }
   if (pics && main) main.after(pics);   // Captures, Pictures, then the map
-  if (pics) { const more = sub("view-picmore", "More picture options"); more.append(...[row($("[data-focus]", pics)), row($('[data-show="noOverlap"]', pics)), row($("[data-rgbmost]", pics))].filter(Boolean)); pics.append(more); }
   if (mapS) {
     for (const q of ["[data-density]", '[data-show="gridText"]']) row($(q, mapS))?.classList.add("forgrid");
     for (const q of ['[data-show="space"]', '[data-show="sun"]', "[data-air]"]) row($(q, mapS))?.classList.add("forglobe");

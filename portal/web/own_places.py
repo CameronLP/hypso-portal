@@ -7,6 +7,9 @@ message in their inbox. Who has no account keeps markers in the browser only (th
 The captures a place was told about are kept with it, so a capture is told once, also when it comes into the catalog after
 newer ones; a new place, or one moved, knows the captures there at that moment and is told only of later ones.
 
+A place can be locked: its shape and place are then not changed (dragging a pin, editing corners) until it is unlocked;
+name, colour, note and watching still can be.
+
 Coordinates are longitude, latitude in degrees, as GeoJSON. Areas across the antimeridian are not supported (refused).
 """
 from __future__ import annotations
@@ -101,11 +104,13 @@ class OwnPlaces:
         self.accounts, self.clock = accounts, accounts.clock
         with accounts._db() as db:
             db.executescript(SCHEMA)
+            if "locked" not in {r[1] for r in db.execute("PRAGMA table_info(own_places)")}:      # added 2026-12-09
+                db.execute("ALTER TABLE own_places ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
 
     @staticmethod
     def _row(r) -> dict:
         return {"id": r["id"], "name": r["name"], "shape": r["shape"], "geometry": json.loads(r["geometry"]), "colour": r["colour"],
-                "note": r["note"], "watch": bool(r["watch"]), "created": r["created"], "changed": r["changed"]}
+                "note": r["note"], "watch": bool(r["watch"]), "locked": bool(r["locked"]), "created": r["created"], "changed": r["changed"]}
 
     def list(self, user: dict) -> list[dict]:
         with self.accounts._db() as db:
@@ -128,6 +133,8 @@ class OwnPlaces:
             out["colour"] = data["colour"].lower()
         if "watch" in data:
             out["watch"] = int(bool(data["watch"]))
+        if "locked" in data:
+            out["locked"] = int(bool(data["locked"]))
         if "geometry" in data or "shape" in data:
             out["shape"] = data.get("shape", now.get("shape"))
             out["geometry"] = json.dumps(clean_geometry(out["shape"], data.get("geometry", now.get("geometry"))))
@@ -170,6 +177,8 @@ class OwnPlaces:
             t = self._texts({k: v for k, v in data.items() if k != "id"}, now)
             if not t:
                 return
+            if "geometry" in t and t.get("locked", now["locked"]) and json.loads(t["geometry"]) != now["geometry"]:
+                raise AccountError(f"{now['name']} is locked: unlock it to move it")
             if "geometry" in t:                 # moved: told of what is there now, so not of old captures
                 t["told"] = json.dumps(self._covering(json.loads(t["geometry"]), known))
             db.execute(f"UPDATE own_places SET {', '.join(f'{k} = ?' for k in t)}, changed = ? WHERE id = ?", (*t.values(), self.clock(), now["id"]))

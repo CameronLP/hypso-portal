@@ -73,11 +73,11 @@ export function wireBase(map) { setBase(map, baseStart()); $("#base").onchange =
 function baseButton(map) {
   if (map.baseBox) return;
   const box = map.baseBox = document.createElement("div"); box.className = "maplibregl-ctrl maplibregl-ctrl-group basectl";
-  box.innerHTML = `<button type="button" title="Base map" aria-label="Base map" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg></button><div class="basepick" role="menu" hidden></div>`;
+  box.innerHTML = `<button type="button" title="Base map; 2D map or 3D globe" aria-label="Base map; 2D map or 3D globe" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg></button><div class="basepick" role="menu" hidden></div>`;
   const btn = box.firstChild, list = box.lastChild;
   const close = () => { list.hidden = true; btn.setAttribute("aria-expanded", "false"); };
-  btn.onclick = e => { e.stopPropagation(); if (!list.hidden) return close(); list.innerHTML = `<b>Base map</b>` + Object.entries(BASES).map(([k, b]) => `<button type="button" role="menuitemradio" aria-checked="${k === map.baseKey}" data-k="${k}">${esc(b.title)}</button>`).join(""); list.hidden = false; btn.setAttribute("aria-expanded", "true"); };
-  list.onclick = e => { e.stopPropagation(); const k = e.target.closest("[data-k]")?.dataset.k; if (k) { chooseBase(map, k); close(); } };
+  btn.onclick = e => { e.stopPropagation(); if (!list.hidden) return close(); list.innerHTML = `<b>Base map</b>` + Object.entries(BASES).map(([k, b]) => `<button type="button" role="menuitemradio" aria-checked="${k === map.baseKey}" data-k="${k}">${esc(b.title)}</button>`).join("") + `<b>Shape</b>` + [["0", "2D map"], ["1", "3D globe"]].map(([g, w]) => `<button type="button" role="menuitemradio" aria-checked="${String(!!map.isGlobe === (g === "1"))}" data-g="${g}">${w}</button>`).join(""); list.hidden = false; btn.setAttribute("aria-expanded", "true"); };
+  list.onclick = e => { e.stopPropagation(); const k = e.target.closest("[data-k]")?.dataset.k, g = e.target.closest("[data-g]")?.dataset.g; if (k) { chooseBase(map, k); close(); } else if (g) { setGlobe(map, g === "1"); close(); } };
   map.getContainer().addEventListener("pointerdown", e => { if (!box.contains(e.target)) close(); });
   box.addEventListener("keydown", e => { if (e.key === "Escape" && !list.hidden) { e.stopPropagation(); e.closedSomething = true; close(); btn.focus(); } });
   map.addControl({ onAdd: () => box, onRemove: () => box.remove() }, "top-right");
@@ -130,7 +130,7 @@ addEventListener("pointerdown", e => { if (e.pointerType && e.pointerType !== "m
 addEventListener("touchstart", () => { touchedAt = Date.now(); }, { capture: true, passive: true });
 export const noHover = matchMedia("(hover: none)"), byTouch = () => noHover.matches || Date.now() - touchedAt < 1000;   /* phones and tablets: never */
 export const kept = () => { const x = read(EXTRAS.key, null) ?? read("extras", {}); if (x.chosenColour === "#ffd23f") delete x.chosenColour; if (x.rgbFocus) { x.focus ??= "pictures"; delete x.rgbFocus; } return x; };   // the old usual colour
-export const EXTRA_DEFAULTS = { pins: "off", dense: "fade", grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, heat: false, heatOpacity: 1, marksAway: true, outlineOpacity: 1, rgbMost: 40, focus: "off", noOverlap: false, gridText: true, space: true, night: false, sun: false, coords: true, pad: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5 };
+export const EXTRA_DEFAULTS = { pins: "off", dense: "fade", grid: false, labels: false, sites: true, density: "normal", dots: true, counts: true, heat: false, heatOpacity: 1, marksAway: true, sideAuto: true, outlineOpacity: 1, rgbMost: 40, focus: "off", noOverlap: false, gridText: true, space: true, night: false, sun: false, coords: true, pad: true, scale: true, me: false, chosen: true, openOnly: true, pointed: true, pointedColour: "#00e5ff", dotColour: "#0b6e8f", outlineColour: null, chosenColour: "#ffb300", shade: true, shadeColour: null, shadeStrength: 0.7, tip: true, air: 0.5 };
 export const extras = () => ({ ...EXTRA_DEFAULTS, ...kept() });
 let names = null;                              // loaded when first wanted
 const GRID_STEPS = [[2, 30], [3.2, 15], [4.4, 10], [5.4, 5], [6.6, 2], [7.8, 1], [9, 0.5], [10, 0.2], [99, 0.1]];
@@ -202,7 +202,7 @@ export async function showExtras(map) {
 export const empty = () => ({ type: "FeatureCollection", features: [] });
 export const ready = map => map.isStyleLoaded() ? Promise.resolve() : new Promise(r => map.once("load", r));
 function project(map, globe) { map.setProjection({ type: globe ? "globe" : "mercator" }); map.isGlobe = globe; showSpace(map); }
-function setGlobe(map, on) { project(map, on); try { localStorage.setItem("hypso.globe", JSON.stringify(on)); } catch { /* */ } }
+function setGlobe(map, on) { project(map, on); try { localStorage.setItem("hypso.globe", JSON.stringify(on)); } catch { /* */ } dispatchEvent(new Event("hypso-globe")); }
 // the same button on every map: globe or flat, kept for all
 // the view options on a map can be folded; kept for all maps
 // controls above, the map below; "Wide" gives it the whole width (kept for both pages)
@@ -407,7 +407,7 @@ export function wireWide(holder, map, refit) {
 }
 const FOLD = `<button type="button" id="viewfold" aria-expanded="true"></button>`;
 // the side bars' tabs: a symbol and a word; where the side bar is narrow only the symbol (the word stays as its title)
-const TAB_ICONS = { sel: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.5l3 3 5-6"/>', gset: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>', filters: '<path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/>', view: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', sites: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+const TAB_ICONS = { mosaic: '<rect x="3.5" y="5" width="10" height="8" rx="1"/><rect x="10.5" y="10" width="10" height="9" rx="1"/>', sel: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.5l3 3 5-6"/>', gset: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>', filters: '<path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/>', view: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', sites: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   many: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>', radio: '<rect x="3" y="9" width="18" height="11" rx="2"/><circle cx="8" cy="14.5" r="2.5"/><path d="M14 13h4M14 16h4M6 9l11-5"/>', one: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.2"/>', dataset: '<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>' };
 export const tabButton = (id, key, word) => `<button type="button" role="tab" id="${id}" title="${word}" aria-label="${word}"><svg class="icon tabicon" viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[key]}</svg><span class="tl">${word}</span><span class="tn"></span></button>`;
 // full screen: corners out to go in, corners in to come back
@@ -417,7 +417,10 @@ function wireFold(bar) {
   const b = $("#viewfold", bar), set = on => { bar.classList.toggle("folded", on); b.textContent = on ? "View »" : "«"; b.title = on ? "Show the view options" : "Hide the view options"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", String(!on)); try { localStorage.setItem("hypso.viewFold", JSON.stringify(on)); } catch { /* */ } };
   b.onclick = () => set(!bar.classList.contains("folded")); set(read("viewFold", false));
 }
-export function wireGlobe(button, map) { let on = read("globe", true); const label = () => { button.textContent = on ? "Flat map" : "3D globe"; button.title = on ? "Show as a flat map" : "Show as a globe"; }; label(); button.onclick = () => { on = !on; setGlobe(map(), on); label(); }; }
+export function wireGlobe(button, map) {        // the Shape button of the bar; the on-map menu (baseButton) does the same
+  const on = () => map()?.isGlobe ?? read("globe", true), label = () => { if (!document.body.contains(button)) return removeEventListener("hypso-globe", label); button.textContent = on() ? "2D map" : "3D globe"; button.title = on() ? "Show as a flat (2D) map" : "Show as a globe (3D)"; };
+  label(); button.onclick = () => setGlobe(map(), !on()); addEventListener("hypso-globe", label);
+}
 // space behind the globe: a sky of stars, fixed around the planet (always the same ones), drawn each time through the map's camera, and
 // a thin atmosphere. Each star is a direction (x toward 0°N 0°E, y toward 0°N 90°E, z toward the north pole)
 let STARS = null;
@@ -658,7 +661,7 @@ export async function mineDo(action, data) {          // add (one, or {places: [
   }
   await loadMine(true); redrawMine(); return out;
 }
-const redrawMine = () => { state.maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); if (mine.after) mine.after(); };
+const redrawMine = () => { state.maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); if (mine.after) mine.after(); dispatchEvent(new Event("hypso-places")); };
 // geometry: a footprint covers a point, or overlaps an area (as the server's watch does)
 export const ringsOf = g => (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]).map(p => p[0].slice(0, -1));
 export function inRing(ring, x, y) { let odd = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) odd = !odd; } return odd; }
@@ -704,9 +707,33 @@ export function placesFromGeoJSON(data) {
 }
 export const placesToGeoJSON = list => JSON.stringify({ type: "FeatureCollection", features: list.map(p => ({ type: "Feature", properties: { name: p.name, shape: p.shape, colour: p.colour, note: p.note, watch: !!p.watch }, geometry: p.geometry })) }, null, 1);
 // on a map: points as markers (dragged to move them), areas as a layer; the editor of corners and the drawing of new places
+// Undo (Ctrl+Z, ⌘Z): while corners are edited or a shape is drawn, the last step there; otherwise the last move of a pin or
+// area (a drag, or saved corners), put back where it was. Kept for this page only. A locked place is not moved.
+const moves = [], MOST_MOVES = 50;
+const noteMove = p => { moves.push({ id: p.id, shape: p.shape, geometry: p.geometry, name: p.name }); if (moves.length > MOST_MOVES) moves.shift(); };
+function sayOnMaps(text) {                             // a short line at the foot of the maps (not over an editor's bar)
+  for (const map of state.maps) { if (map.editing || map.placing) continue; const bar = mineBar(map, `<span>${esc(text)}</span>`); bar.classList.add("say"); clearTimeout(bar.gone); bar.gone = setTimeout(() => bar.isConnected && bar.classList.contains("say") && bar.remove(), 2600); }
+}
+let undoWired = false;
+function wireUndo() {
+  if (undoWired) return; undoWired = true;
+  document.addEventListener("keydown", async e => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+    const busy = state.maps.find(m => m.undoStep && document.body.contains(m.getContainer()));
+    if (busy) { e.preventDefault(); busy.undoStep(); return; }
+    const last = moves.pop(); if (!last) return; e.preventDefault();
+    const p = mineOf(last.id); if (!p) return sayOnMaps(`${last.name}: deleted, nothing to undo`);
+    if (p.locked) { moves.push(last); return sayOnMaps(`${p.name} is locked: unlock it to move it back`); }
+    try { await mineDo("change", { id: p.id, shape: last.shape, geometry: last.geometry }); sayOnMaps(`${p.name}: moved back (Ctrl+Z)`); } catch (x) { sayOnMaps(x.message); }
+  });
+}
+// a lock: not moved by dragging or editing corners until unlocked; the same box everywhere a place is edited
+export const lockBox = p => `<label class="check" title="A locked ${isPin(p) ? "pin is not dragged" : "region's corners are not edited"} by mistake"><input type="checkbox" name="locked" ${p.locked ? "checked" : ""}> locked: not moved</label>`;
+export function wireLock(f, p) { if (f.locked) f.locked.onchange = () => mineDo("change", { id: p.id, locked: f.locked.checked }).catch(x => { f.locked.checked = !f.locked.checked; const w = f.querySelector(".problem"); if (w) w.textContent = x.message; }); }
 function pinPopup(p) {                          // a pin's popup on the map: change its name and colour, or delete it, there
   const el = document.createElement("form"); el.className = "pinpop";
-  el.innerHTML = `<input name="name" maxlength="80" required value="${esc(p.name)}" aria-label="Name"><div class="row"><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}" aria-label="Colour"><button class="primary small">Save</button><button type="button" class="small" data-del>Delete</button></div><p class="mute small">${placeWhere(p)}${p.note ? `<br>${esc(p.note)}` : ""}</p><a href="#/captures?mine=${encodeURIComponent(p.id)}">Captures here</a> <span class="mute small">Drag the pin to move it.</span><p class="problem small" role="alert"></p>`;
+  el.innerHTML = `<input name="name" maxlength="80" required value="${esc(p.name)}" aria-label="Name"><div class="row"><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}" aria-label="Colour"><button class="primary small">Save</button><button type="button" class="small" data-del>Delete</button></div><p class="mute small">${placeWhere(p)}${p.note ? `<br>${esc(p.note)}` : ""}</p>${lockBox(p)}<a href="#/captures?mine=${encodeURIComponent(p.id)}">Captures here</a> <span class="mute small">${p.locked ? "Locked: unlock it to drag it." : "Drag the pin to move it; Ctrl+Z puts it back."}</span><p class="problem small" role="alert"></p>`;
+  wireLock(el, p);
   el.onsubmit = e => { e.preventDefault(); mineDo("change", { id: p.id, name: el.elements.name.value, colour: el.elements.colour.value }).catch(x => { $(".problem", el).textContent = x.message; }); };
   $("[data-del]", el).onclick = () => mineDo("delete", { id: p.id }).catch(x => { $(".problem", el).textContent = x.message; });
   el.addEventListener("click", e => e.stopPropagation()); el.addEventListener("keydown", e => e.stopPropagation()); return el;
@@ -714,10 +741,10 @@ function pinPopup(p) {                          // a pin's popup on the map: cha
 function drawMine(map) {
   (map.marks || []).forEach(m => m.remove());
   map.marks = mine.list.filter(p => p.geometry.type === "Point" && p.id !== map.editing?.id).map(p => {
-    const m = new maplibregl.Marker({ color: p.colour || MINE_COLOUR, draggable: true, className: "minemarker" }).setLngLat(p.geometry.coordinates).setPopup(new maplibregl.Popup({ offset: 28, maxWidth: "260px" }).setDOMContent(pinPopup(p))).addTo(map);
+    const m = new maplibregl.Marker({ color: p.colour || MINE_COLOUR, draggable: !p.locked, className: "minemarker" + (p.locked ? " locked" : "") }).setLngLat(p.geometry.coordinates).setPopup(new maplibregl.Popup({ offset: 28, maxWidth: "260px" }).setDOMContent(pinPopup(p))).addTo(map);
     let dragged = false; m.on("dragstart", () => { dragged = true; });
-    m.on("dragend", () => { setTimeout(() => { dragged = false; }, 0); const q = m.getLngLat().wrap(); mineDo("change", { id: p.id, shape: "point", geometry: { type: "Point", coordinates: rounded([q.lng, q.lat]) } }).catch(e => alert(e.message)); });
-    m.getElement().addEventListener("click", e => { e.stopPropagation(); if (!dragged) m.togglePopup(); }); m.getElement().title = p.name; return m;
+    m.on("dragend", () => { setTimeout(() => { dragged = false; }, 0); const q = m.getLngLat().wrap(); noteMove(p); wireUndo(); mineDo("change", { id: p.id, shape: "point", geometry: { type: "Point", coordinates: rounded([q.lng, q.lat]) } }).catch(e => alert(e.message)); });
+    m.getElement().addEventListener("click", e => { e.stopPropagation(); if (!dragged) m.togglePopup(); }); m.getElement().title = p.name + (p.locked ? " (locked)" : ""); return m;
   });
   const areas = mine.list.filter(p => p.geometry.type === "Polygon").map(p => ({ type: "Feature", properties: { id: String(p.id), name: p.name, colour: p.colour || MINE_COLOUR }, geometry: map.editing?.id === p.id ? map.editing.geometry : p.geometry }));
   if (map.editing && map.editing.id == null) areas.push({ type: "Feature", properties: { id: "", name: "", colour: MINE_COLOUR }, geometry: map.editing.geometry });
@@ -726,36 +753,39 @@ function drawMine(map) {
 function mineBar(map, html) {
   let bar = map.getContainer().querySelector(".minebar"); if (!html) { bar?.remove(); return null; }
   if (!bar) { bar = document.createElement("div"); bar.className = "minebar"; map.getContainer().appendChild(bar); }
-  bar.innerHTML = html; return bar;
+  bar.className = "minebar"; bar.innerHTML = html; return bar;
 }
 function stopEditing(map) {
-  (map.handles || []).forEach(h => h.remove()); map.handles = []; map.editing = null; map.placing = false; map.getCanvas().style.cursor = "";
+  (map.handles || []).forEach(h => h.remove()); map.handles = []; map.editing = null; map.placing = false; map.undoStep = null; map.getCanvas().style.cursor = "";
   if (map.drawOff) { map.drawOff(); map.drawOff = null; } mineBar(map, ""); map.doubleClickZoom.enable(); drawMine(map);
 }
 export function editCorners(map, p) {                 // drag the corners; the small ones between add a corner; a right click on a corner takes it away
-  stopEditing(map); const ring = p.geometry.coordinates[0].slice(0, -1).map(q => [...q]), box = p.shape === "box";
-  map.editing = { id: p.id, geometry: p.geometry };
+  if (p.locked) { sayOnMaps(`${p.name} is locked: unlock it to edit its corners`); return; }
+  stopEditing(map); const ring = p.geometry.coordinates[0].slice(0, -1).map(q => [...q]), box = p.shape === "box", past = [];
+  const before = () => { past.push(ring.map(q => [...q])); if (past.length > 100) past.shift(); };
+  map.editing = { id: p.id, geometry: p.geometry }; wireUndo();
+  map.undoStep = () => { const r = past.pop(); if (!r) return; ring.splice(0, ring.length, ...r); show(); handles(); };
   const show = () => { map.editing.geometry = { type: "Polygon", coordinates: [[...ring, ring[0]]] }; drawMine(map); };
   const handles = () => {
     (map.handles || []).forEach(h => h.remove()); map.handles = [];
     ring.forEach((q, i) => {
       const el = document.createElement("div"); el.className = "vtx"; el.title = box ? "Drag" : "Drag; a right click takes this corner away";
       const h = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(q).addTo(map);
-      h.on("drag", () => { const l = h.getLngLat(); if (box) { const o = ring[(i + 2) % 4]; ring.splice(0, 4, ...boxRing([o[0], o[1]], [l.lng, l.lat]).slice(0, 4)); map.handles.forEach((x, j) => j < 4 && j !== i && x.setLngLat(ring[j])); } else ring[i] = [l.lng, l.lat]; show(); });
+      h.on("dragstart", before); h.on("drag", () => { const l = h.getLngLat(); if (box) { const o = ring[(i + 2) % 4]; ring.splice(0, 4, ...boxRing([o[0], o[1]], [l.lng, l.lat]).slice(0, 4)); map.handles.forEach((x, j) => j < 4 && j !== i && x.setLngLat(ring[j])); } else ring[i] = [l.lng, l.lat]; show(); });
       h.on("dragend", handles);
-      el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); if (!box && ring.length > 3) { ring.splice(i, 1); show(); handles(); } });
+      el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); if (!box && ring.length > 3) { before(); ring.splice(i, 1); show(); handles(); } });
       el.addEventListener("click", e => e.stopPropagation()); map.handles.push(h);
     });
     if (!box) ring.forEach((q, i) => {
       const n = ring[(i + 1) % ring.length], el = document.createElement("div"); el.className = "vtx mid"; el.title = "Click or drag: a corner here";
       const h = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([(q[0] + n[0]) / 2, (q[1] + n[1]) / 2]).addTo(map);
-      const add = () => { const l = h.getLngLat(); ring.splice(i + 1, 0, [l.lng, l.lat]); show(); handles(); };
+      const add = () => { const l = h.getLngLat(); before(); ring.splice(i + 1, 0, [l.lng, l.lat]); show(); handles(); };
       h.on("dragend", add); el.addEventListener("click", e => { e.stopPropagation(); add(); }); map.handles.push(h);
     });
   };
-  const bar = mineBar(map, `<b>${esc(p.name)}</b> <span class="mute small">${box ? "drag the corners" : "drag the corners; the small dots add one; a right click on a corner takes it away"}</span><button type="button" class="primary" data-ok>Save</button><button type="button" data-no>Cancel</button><p class="problem small" role="alert"></p>`);
+  const bar = mineBar(map, `<b>${esc(p.name)}</b> <span class="mute small">${box ? "drag the corners" : "drag the corners; the small dots add one; a right click on a corner takes it away"}; Ctrl+Z takes a step back</span><button type="button" class="primary" data-ok>Save</button><button type="button" data-no>Cancel</button><p class="problem small" role="alert"></p>`);
   $("[data-no]", bar).onclick = () => stopEditing(map);
-  $("[data-ok]", bar).onclick = async () => { try { await mineDo("change", { id: p.id, shape: p.shape, geometry: { type: "Polygon", coordinates: [[...ring, ring[0]].map(rounded)] } }); stopEditing(map); } catch (e) { $(".problem", bar).textContent = e.message; } };
+  $("[data-ok]", bar).onclick = async () => { try { const was = mineOf(p.id) || p; await mineDo("change", { id: p.id, shape: p.shape, geometry: { type: "Polygon", coordinates: [[...ring, ring[0]].map(rounded)] } }); if (past.length) noteMove(was); stopEditing(map); } catch (e) { $(".problem", bar).textContent = e.message; } };
   show(); handles(); map.fitBounds(placeBounds(p), { padding: 80, maxZoom: 10 });
 }
 export function drawNew(map, shape) {                  // a click: a point; two clicks: a rectangle; clicks, then a double click or Enter: a polygon
@@ -776,6 +806,7 @@ export function drawNew(map, shape) {                  // a click: a point; two 
   const move = e => { if (pts.length) draft(lng(e)); };
   const dbl = e => { e.preventDefault(); if (shape === "polygon") { pts.pop(); if (pts.length >= 3) finish(); } };
   const key = e => { if (e.key === "Escape") stopEditing(map); else if (e.key === "Enter" && shape === "polygon" && pts.length >= 3) finish(); else if (e.key === "Backspace" && pts.length && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); pts.pop(); draft(); } };
+  wireUndo(); map.undoStep = () => { if (pts.length) { pts.pop(); draft(); } };
   map.on("click", click); map.on("mousemove", move); map.on("dblclick", dbl); document.addEventListener("keydown", key);
   map.drawOff = () => { map.off("click", click); map.off("mousemove", move); map.off("dblclick", dbl); document.removeEventListener("keydown", key); };
   $("[data-no]", bar).onclick = () => stopEditing(map); if ($("[data-ok]", bar)) $("[data-ok]", bar).onclick = () => pts.length >= 3 ? finish() : ($(".problem", bar).textContent = "At least 3 corners.");
@@ -792,8 +823,8 @@ function wireMineList(box, map) {               // each pin or region a fold: wh
     const l = mine.list.filter(p => isPin(p) === pins), local = inAccount() && pins ? localPlaces() : [];
     box.innerHTML = `<div class="row minetools" role="group" aria-label="New ${word}">${pins ? `<button type="button" data-new="point" title="A pin: then click on the map (or a right click on the map: Add a pin here)">+ Pin</button>` : `<button type="button" data-new="box" title="A rectangle: then click two opposite corners">▭ Rectangle</button><button type="button" data-new="polygon" title="A polygon: then click its corners">⬠ Polygon</button>`}${l.length > 1 ? `<button type="button" class="small" data-fold-all title="Fold all">▴</button>` : ""}</div>
       ${local.length ? `<p class="small">${local.length} pin${local.length > 1 ? "s" : ""} or region${local.length > 1 ? "s" : ""} kept in this browser only. <button type="button" class="small" data-move>Move to your account</button></p>` : ""}
-      <div class="minefolds">${l.map(p => `<details class="minefold" data-id="${esc(String(p.id))}" ${mine.open.has(String(p.id)) ? "open" : ""}><summary><span class="sw" style="background:${esc(p.colour || MINE_COLOUR)}"></span><span class="nm">${esc(p.name)}</span>${p.watch ? '<span title="Watched: a message when a new capture covers it">🔔</span>' : ""}<button type="button" class="x" data-fly title="Go there" aria-label="Go to ${esc(p.name)}">⌖</button></summary>
-        <form class="mineedit"><p class="mute small">${isPin(p) ? "" : SHAPE_WORDS[p.shape] + ": "}${placeWhere(p)}</p><label>Name <input name="name" maxlength="80" required value="${esc(p.name)}"></label><label class="vrow"><span>Colour</span><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}"></label><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(p.note || "")}</textarea></label>${inAccount() ? `<label class="check"><input type="checkbox" name="watch" ${p.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : `<p class="mute small">Signed in, a ${word} can be watched: a message when a new capture covers it.</p>`}<div class="row" style="justify-content:start"><button class="primary">Save</button>${isPin(p) ? "" : `<button type="button" data-corners>Edit corners</button>`}<button type="button" data-here>Captures here</button><button type="button" data-del>Delete</button></div>${isPin(p) ? `<p class="mute small">Drag the pin on the map to move it.</p>` : ""}<p class="problem small" role="alert"></p></form></details>`).join("")}</div>
+      <div class="minefolds">${l.map(p => `<details class="minefold" data-id="${esc(String(p.id))}" ${mine.open.has(String(p.id)) ? "open" : ""}><summary><span class="sw" style="background:${esc(p.colour || MINE_COLOUR)}"></span><span class="nm">${esc(p.name)}</span>${p.watch ? '<span title="Watched: a message when a new capture covers it">🔔</span>' : ""}${p.locked ? '<span title="Locked: not moved">🔒</span>' : ""}<button type="button" class="x" data-fly title="Go there" aria-label="Go to ${esc(p.name)}">⌖</button></summary>
+        <form class="mineedit"><p class="mute small">${isPin(p) ? "" : SHAPE_WORDS[p.shape] + ": "}${placeWhere(p)}</p><label>Name <input name="name" maxlength="80" required value="${esc(p.name)}"></label><label class="vrow"><span>Colour</span><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}"></label><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(p.note || "")}</textarea></label>${inAccount() ? `<label class="check"><input type="checkbox" name="watch" ${p.watch ? "checked" : ""}> watch: a message when a new capture covers it</label>` : `<p class="mute small">Signed in, a ${word} can be watched: a message when a new capture covers it.</p>`}${lockBox(p)}<div class="row" style="justify-content:start"><button class="primary">Save</button>${isPin(p) ? "" : `<button type="button" data-corners ${p.locked ? 'disabled title="Locked: unlock it to edit its corners"' : ""}>Edit corners</button>`}<button type="button" data-here>Captures here</button><button type="button" data-del>Delete</button></div>${isPin(p) && !p.locked ? `<p class="mute small">Drag the pin on the map to move it; Ctrl+Z puts it back.</p>` : ""}<p class="problem small" role="alert"></p></form></details>`).join("")}</div>
       ${l.length ? "" : `<p class="mute small">${pins ? "None yet: + Pin, or a right click on the map, then Add a pin here." : "None yet: draw a rectangle or a polygon, or import GeoJSON under Pins and regions."}</p>`}
       <p class="small"><a href="#/account/places">Pins and regions</a>: all of them, import, export${inAccount() ? ", watching" : `; kept in this browser only${state.user ? "" : " (signed in, in your account, and they can be watched)"}`}.</p>`;
     box.querySelectorAll("details.minefold").forEach(d => {
@@ -802,6 +833,7 @@ function wireMineList(box, map) {               // each pin or region a fold: wh
       f.colour.oninput = () => { $(".sw", d).style.background = f.colour.value; };
       f.onsubmit = async e => { e.preventDefault(); try { await mineDo("change", { id: p.id, name: f.name.value, colour: f.colour.value, note: f.note.value, ...(f.watch ? { watch: f.watch.checked } : {}) }); } catch (x) { $(".problem", f).textContent = x.message; } };
       if ($("[data-corners]", f)) $("[data-corners]", f).onclick = () => editCorners(map, p);
+      wireLock(f, p);
       $("[data-here]", f).onclick = () => state.usePlace ? state.usePlace(p.id) : (location.hash = "#/captures?mine=" + encodeURIComponent(p.id));
       $("[data-del]", f).onclick = () => { if (confirm(`Delete ${p.name}?`)) mineDo("delete", { id: p.id }).catch(x => { $(".problem", f).textContent = x.message; }); };
       $("[data-fly]", d).onclick = e => { e.preventDefault(); e.stopPropagation(); fly(p); };
@@ -843,9 +875,6 @@ export function wireShow(box, outlines, sitesOn, dotsOn) {
   wireTerrain(d);
   const air = $("[data-air]", d); if (air) { air.value = extras().air; air.oninput = () => { save(EXTRAS.key, { ...extras(), air: +air.value }); state.maps.forEach(m => { m.skyKey = null; airFor(m); }); }; }
   const lo = $("[data-lineop]", d); if (lo) { lo.value = extras().outlineOpacity; lo.oninput = () => { save(EXTRAS.key, { ...extras(), outlineOpacity: +lo.value }); outlines && outlines(); }; }
-  const most = $("[data-rgbmost]", d), foc = $("[data-focus]", d), dep = () => { const f = extras().focus; if (most) most.disabled = f === "off"; const no = $("[data-show=noOverlap]", d); if (no) no.disabled = f === "off"; };
-  if (most) { most.value = String(extras().rgbMost); most.onchange = () => { save(EXTRAS.key, { ...extras(), rgbMost: +most.value }); state.maps.forEach(m => m.rgb && m.rgb.refocus()); }; }
-  if (foc) { foc.value = extras().focus; foc.onchange = () => { save(EXTRAS.key, { ...extras(), focus: foc.value }); dep(); state.maps.forEach(m => m.rgb && m.rgb.refocus()); }; dep(); }
   const mks = d.querySelectorAll("[data-zmark]"); mks.forEach(b => { b.checked = !!extras()[b.dataset.zmark]; b.onchange = () => { save(EXTRAS.key, { ...extras(), [b.dataset.zmark]: b.checked }); $("[data-colour=dotColour]", d)?.closest("label")?.classList.toggle("off", !extras().dots); $(".heatop", d)?.classList.toggle("off", !extras().heat); dotsOn && dotsOn(); }; });
   $(".heatop", d)?.classList.toggle("off", !extras().heat); const ho = $("[data-heatop]", d); if (ho) { ho.value = extras().heatOpacity ?? 1; ho.oninput = () => { save(EXTRAS.key, { ...extras(), heatOpacity: +ho.value }); outlines && outlines(); }; }
   const pn = $("[data-pins]", d); if (pn) { pn.value = extras().pins; pn.onchange = () => { save(EXTRAS.key, { ...extras(), pins: pn.value }); dotsOn && dotsOn(); outlines && outlines(); }; }

@@ -845,3 +845,89 @@ with downloads by script switched off, the links of single files still work with
   `cd ~/hypso_prod/hypso-portal && nohup nice ~/hypso_prod/.venv/bin/python -m portal.reports >> ~/HYPSO/logs/reports.log 2>&1 &`
   (one page at a time; check about 26 GB free first, the queue starts a capture only with 20 GB free; many hours).
   After: count the pages that failed (`*.log` without a folder in ~/HYPSO/reports/library) and why.
+- [ ] 148. **HYPSO RGB camera: support it, and check its direct georeferencing** (the user, 2026-12-09; goes with 129).
+  Example: sicilychannel_2026-12-09T10-27-34Z on the HYPSO-2 server
+  (`http://129.241.2.147:8009/sicilychannel/sicilychannel_2026-12-09T10-27-34Z/`): the camera image
+  (`-rgb/sicilychannel_2026_12_09T10_27_29.bmp`, 3840 x 2748, 8-bit Bayer, taken 5 s before the HSI start;
+  `processing-temp/rgb-camera-image-debayered.{png,tif}`) is almost all open sea, with a coast at the top left and an
+  island at the bottom: the kind of scene where SIFT registration to the HSI fails, so its own georeferencing is what we have.
+  - The server's direct georeferencing of the camera: `processing-temp/rgb-image-coordinates.bin`. As read here: a
+    32-byte header of int32 (`CBGR`, version 3, 2748, 3840 image rows and columns, 687, 960 grid rows and columns,
+    659520 points, 0), then float32 latitudes, then float32 longitudes, on every 4th pixel. This capture: 36.07 to
+    37.53 N, 11.75 to 13.48 E, corners (36.42, 11.75), (37.53, 12.05), (36.07, 13.13), (37.31, 13.48). Not read by
+    hypso-package yet; confirm the format (the header's 687 x 960 grid against the image's orientation) with whoever
+    writes it, or from the onboard/ground processing source.
+  - Fetch: take the camera files with a capture (`-rgb/`, the debayered image, `rgb-image-coordinates.bin`) into the
+    library folder, as `processing-temp/` already is.
+  - hypso-package: a reader for the coordinates (lat/lon grid, interpolated to every pixel), and the camera product
+    (129: `hypso.rgb.product.camera_product`) georeferenced from it when registration fails or is not run, marked as
+    "direct".
+  - Check the direct georeferencing: (a) against coastlines (the land/water edge of the image against a coastline
+    vector, where there is land in the frame: offset in km and direction); (b) against the HSI's indirect
+    georeferencing where both see the same features (SIFT on the overlap, as 129's registration); (c) the camera footprint
+    against the HSI swath (the camera should sit inside it, its time 5 s earlier). Record the offset per capture; over many
+    captures it gives the boresight to calibrate (129, geometric camera model, 4h).
+  - Portal: the camera image on the capture's map at its direct place, labelled "direct georeferencing, about N km" with
+    the checked offset when there is one; the registered one (129) replaces it when registration passes.
+- [ ] 149. **Management's Summary and the Processing queue page load slowly** (the user, 2026-12-09). Measured on the live
+  data: `logs.summary` (`api/admin/logs/summary`) takes 23.5 s the first time after a restart of portal.serve and 2.3 s
+  after: it reads every capture's state.json in the library (1610, over NFS; `_cached` only by mtime, in memory, lost at
+  each restart) and stats every job log. The queue view (`queue_view`) takes about 0.6 s: `system()` again, whose
+  analysis-page count globs every report folder (`capture_files(reports, "*", "report.json")`, 0.45 s), plus the
+  queue's job files. Ideas: the worker writes the summary to `reports/logs_summary.json` (it already scans the
+  state.json files every 30 s for AfterCapture: one scan for both), the page reads the file and says when it was made;
+  the page count from the catalog or a count the reports job writes; `api/admin` not to call `system()` for tabs that
+  do not show it. Check also the time in the browser (the Summary's tables) once the server side is fast.
+- [ ] 150. **Check that "Processed here" in Capture processing is backfilled** (the user, 2026-12-09). The column is the
+  catalog's `processed` (an L1C or more, hypso-workflow f0a1144). Checked 2026-12-09: 1238 of the 1239 library captures
+  with an L1C are processed in the catalog; the one not: skagerrakBloom_2025-06-11T10-31-27Z (HYPSO-1; L1A, L1C, L2A dps and
+  machi, but no state.json and no capture.json: copied in by hand?). To do: a record for it (`hypso-workflow` record step
+  from its files) or process it again; then check the other way (catalog processed without an L1C), and that a capture on
+  a server's list matches the library's by satellite (`here()` in processing.js compares `satellite` when the catalog has one).
+- [ ] 151. **A full layers sidebar, as more products come** (the user, 2026-12-09; needs planning first). Today the map's
+  layers are a fixed list (`LAYERS` in site/js/maps.js: captures, pictures, selected, my places, sites, HYPSO now) plus
+  View's switches, and a capture's product pictures are picked one at a time (renders, products.yaml). With more AC
+  methods, levels (L1C, L2A, L2B per method), OLCI/PACE matchups, the RGB camera (129, 148) and masks, one list will not
+  do. To plan before building:
+  - What a layer is: a product picture of one capture, the same product over many captures (a mosaic of the shown
+    ones), a mask or flag, a vector (footprints, sites, places, tracks), an outside source (OLCI, PACE, base maps).
+  - Grouping and order: by kind (base, imagery, water products, masks, vectors), by AC method, or by capture; drag to
+    reorder; opacity and visibility per layer; a legend (colour scale, units) per layer, from products.yaml's kinds.
+  - Where: a sidebar on Explore and on a capture's map (the same component, as "like Explore" means), folded to icons;
+    the on-map menus (base map, 2D/3D) stay as the quick ones.
+  - Config: driven by products.yaml (145), not hard-coded, so a new product or method appears without code changes;
+    defaults per audience (visitors see fewer).
+  - Kept per person (localStorage, or the account when signed in); shareable as part of a link.
+  - Speed: many layers over many captures (tiles or pictures loaded only when shown and in view).
+  - Look at how other EO viewers do it (e.g. layer trees with search) before choosing.
+- [ ] 152. **Orders "on a common grid"** (the user, 2026-12-09; instead of data mosaics made by the portal). An order
+  option: each capture's L2 products resampled onto one grid the person chooses (projection: UTM zone or lat/lon;
+  resolution; the area: a box, an own region, or the union of the captures), with hypso-package's `hypso.grid`
+  (`resample_product` / `regrid` onto a pyresample area; flags kept as flags, nearest for them). Files that share a
+  grid stack in a few lines of xarray, so a person makes their own mosaic or time series with their own rules (method,
+  quality flags, time window, median or best pixel). Plus a short recipe (one example notebook) that does that with
+  masking and "least cloud on top". Limits: area and resolution (pixels per file), single products or chosen bands
+  rather than all 120 Rrs bands; made by the worker like the analysis pages (memory check), delivered as an order.
+  Picture mosaics on the map (level 1) are in Explore since 2026-12-09 (Pictures of: Mosaic, Save as PNG); a data
+  mosaic made by the portal only if several people ask for the same kind.
+- [ ] 153. **Review the dropdowns: which should be value inputs** (the user, 2026-12-09, after "At most" of the mosaic was a
+  dropdown of 50/100/150/300 and is now a number). Go through every `<select>` of the site (site/js/*.js) and sort them:
+  a choice among named things stays a dropdown (base map, product, method, on top); a quantity becomes a value input
+  (number with min/max and step, or a slider with its number shown beside it, as Opacity): counts, limits, sizes, hours,
+  GB, km, zoom, time windows. Known examples: View's "At once" (5 to 150), HYPSO now's Track minutes, the gallery's
+  settings, Management's limits and rates. One style for value inputs everywhere (feedback: consistent UI elements);
+  check the keyboard and the clamping of out-of-range values.
+- [ ] 154. **Explore remembers its view** (the user, 2026-12-09). Coming back to Explore (another page and back, a reload,
+  the next day) should show the map where it was left: centre, zoom, bearing, pitch, 2D/3D, the open capture and the
+  side panels, with the filters as now (they are in the address). Kept in this browser (localStorage), per dataset
+  view (fixed=...) if they differ; a link to a capture or place still wins over the remembered view; a "reset view"
+  in Tools. Check what is remembered already (the product, the picture mode, View's settings, the mosaic) and what is
+  not (the map's camera, the open capture, the panels' scroll).
+- [ ] 155. **Improve the site's memory use** (the user, 2026-12-09, after the mosaic's Stack made a row for every capture
+  at once). Measure first (the browser's memory tools, a heap snapshot on Explore with a big dataset and a mosaic of
+  100), then fix the largest. Candidates: the map's image sources (one per picture drawn: all in view up to 40, a
+  mosaic up to 100; dropped when out of view?), the decoded pictures and value pictures kept for pixel values and
+  masks (valuesOf, maskedPicture: a cache with a limit?), lists that make every row at once (the right side bar's,
+  the table, the explode view and gallery strip; the Stack now makes 40 at a time), thumbnails kept after they scroll
+  away, the per-capture facts and footprints held for the whole library, and the mosaic export's arrays (a few hundred
+  MB at 50 MP). Goal: Explore stays well under 1 GB with the whole library and a mosaic on.

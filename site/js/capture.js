@@ -413,7 +413,7 @@ async function overview(el, c, dataset, made, from, base) {
   { const b = $("#regen"); if (b) b.onclick = () => { b.disabled = true; api("admin/regenerate", { captures: [c.name] }).then(() => { b.textContent = "Asked: being made again"; }).catch(e => { b.disabled = false; b.textContent = "Make figures again"; alert(e.message); }); }; }
   if (c.lon == null) { $(".latest").hidden = true; return; }
   const map = makeMap($(".map"), { day: true }); await ready(map); if (!document.body.contains(map.getContainer())) return;
-  const shown = rgbOverlay(map, dataset, rgbStart()); wireRgb(shown); let picNow = null, viewer = null; const pixels = pixelTools(map, shown, $(".maplegend"), dataset);
+  const shown = rgbOverlay(map, dataset, rgbStart("one")); wireRgb(shown); let picNow = null, viewer = null; const pixels = pixelTools(map, shown, $(".maplegend"), dataset);
   // Map or Picture: the picture of the product chosen, alone, to zoom into (north up or as recorded)
   const pics = k => hasPicture(c, k) ? [{ title: "North up", src: pictureUrl(c, k, dataset, true), note: `${productLabel(k)}: reprojected to Web Mercator, north up` }, ...(mapOnly && k !== "l1c" ? [] : [{ title: "As recorded", src: pictureUrl(c, k, dataset, false), note: `${productLabel(k)}: the swath as the instrument recorded it, in no map projection` }])] : null;
   const mode = m => { const pic = m === "pic" && !!pics(picNow || "l1c"); try { localStorage.setItem("hypso.ovmode", JSON.stringify(pic ? "pic" : "map")); } catch { /* */ }

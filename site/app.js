@@ -17,7 +17,7 @@ import { PAGES, datasetCite, home, infoPage, satPage, wireCopy } from "./js/page
 export const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 export function route() {
-  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.usePlace = null; mine.after = null; state.maps.forEach(m => m.drawOff && m.drawOff());
+  Object.assign(EXTRAS, { key: "extras", hidden: "outlinesHidden" }); state.mosaicOn = false; state.usePlace = null; mine.after = null; state.maps.forEach(m => m.drawOff && m.drawOff());
   pressed.clear(); $("#keyhelp")?.remove(); state.maps.forEach(m => m.remove()); state.maps = []; if (state.gallery) { state.gallery.stop(); state.gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = SITE; page.scrollTop = 0; window.scrollTo(0, 0);

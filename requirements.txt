@@ -6,6 +6,10 @@ xarray
 pandas
 matplotlib
 pyshp
+# the map's coast in the masks (portal.build.coast)
+pyogrio
+shapely
+rasterio
 PyYAML
 starlette>=1.10,<2
 uvicorn>=0.56,<1

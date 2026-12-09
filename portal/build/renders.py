@@ -234,7 +234,10 @@ def make(folder: Path, target: Path, products, stats: dict | None = None) -> lis
                     save(as_recorded(rgba), target / f"f_{key}.webp")
                     if grid is not None:
                         save(on_map(rgba, grid), target / f"f_{key}_map.webp")
-                        save_png(on_map(raw, grid), target / f"f_{key}_map.v.png")
+                        raw_map = on_map(raw, grid)
+                        if key == "flags":
+                            raw_map = with_coast(folder, raw_map)
+                        save_png(raw_map, target / f"f_{key}_map.v.png")
                     done.append(key)
                     if stats is not None:
                         stats[key] = said
@@ -243,10 +246,24 @@ def make(folder: Path, target: Path, products, stats: dict | None = None) -> lis
     return [k for k in FIELDS if k in done]
 
 
+def with_coast(folder: Path, rgba: np.ndarray) -> np.ndarray:
+    """The map's coast in the masks' values (portal.build.coast), when the land polygons are there."""
+    from portal.build import coast
+    corners = coast.map_corners(folder)
+    if corners is None or not coast.source().is_file():
+        return rgba
+    try:
+        return coast.put(rgba, coast.codes(corners, rgba.shape[:2]))
+    except Exception as error:  # noqa: BLE001   the masks without it, as before
+        print(f"{Path(folder).name}: no coast: {type(error).__name__}: {error}", flush=True)
+        return rgba
+
+
 def legend() -> dict:
     out = {k: {"title": t, "heading": h, "level": level, "group": group, "method": method, "kind": KIND.get(k), "units": u, "log": log, "min": low, "max": high, "stops": hexes(colours(cmap)) if cmap else []} for k, (t, h, level, group, method, _, u, log, low, high, cmap) in FIELDS.items()}
     out["flags"]["classes"] = [["water", WATER], *MASKS.items()]
     out["flags"]["bits"] = [[name, 1 << i] for i, name in enumerate(MASKS)]
+    out["flags"]["coast"] = {"shift": 8, "mask": 127, "zero": 64}   # the map's coast (portal.build.coast): signed distance in cells, 0: none
     for key, bits in QUALITY.items():
         out[key]["classes"] = [["no flag", GOOD], *[[name, colour] for name, _, colour in bits]]
         out[key]["bits"] = [[name, bit] for name, bit, _ in bits]

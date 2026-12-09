@@ -12,10 +12,10 @@ const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selec
 // masks (cloud, corrupted, saturated; land if asked) so the pictures under them show there. A view, not a product: each
 // picture is from its own day.
 export const MOSAIC_TOPS = { best: "fewest bad pixels (cloud, corrupted)", clear: "least cloud", water: "most clear water", newest: "newest", oldest: "oldest" };
-export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"], ["water", "water"]], MOSAIC_MAX = 100;   // drawn at once: up to 100 (the top ones); was At most, 5 at first
+export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"], ["water", "water"], ["mapland", "land (map)"], ["mapwater", "water (map)"]], MOSAIC_MAX = 100;   // drawn at once: up to 100 (the top ones); was At most, 5 at first
 // the mosaic is the selection (Explore's ticked captures), in the Stack's order: select to put one in, untick or remove to
 // take it out; new ones go on top; clicking only opens a capture (2026-12-09; "all in view", At most and clicked-to-front are gone)
-export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], outlines: true, ...read("mosaic", {}), front: mosaicFront() };
+export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], coast: 0, outlines: true, ...read("mosaic", {}), front: mosaicFront() };
   if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!Array.isArray(s.hide)) s.hide = []; return s; };
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
@@ -45,12 +45,19 @@ const ruleRank = (c, s) => {     // higher: more on top; without facts (or witho
 // a picture with the pixels of some masks left out (transparent): the picture as drawn and the capture's mask values
 // (f_flags_map.v.png, the same grid as its map pictures); an object URL, or null (no masks: as it is)
 const MASKED = new Map();
-// which flags pixels the names leave out: their bits, and "water" (no bit of its own): neither land nor cloud
+// which flags pixels the names leave out: their bits, and "water" (no bit of its own): neither land nor cloud; "mapland" and
+// "mapwater" by a map's coast (portal.build.coast: bits 8 to 14, the signed distance to it in cells, 0: not known, then
+// nothing is left out), moved by the mosaic's coast margin (+: the land grows into the sea)
+export const COAST_MARGIN = 30;
 export function maskTest(names) {
   const B = state.renders.fields.flags?.bits || [], bit = n => B.filter(([x]) => x === n).reduce((a, [, b]) => a | b, 0);
   const bits = B.filter(([n]) => names.includes(n)).reduce((a, [, b]) => a | b, 0), water = names.includes("water") ? bit("land") | bit("cloud") : -1;
-  if (!bits && water < 0) return null;
-  const test = v => !!(v & bits) || (water >= 0 && !(v & water)); test.key = `${bits}|${water}`; return test;
+  const ml = names.includes("mapland"), mw = names.includes("mapwater"), C = state.renders.fields.flags?.coast || { shift: 8, mask: 127, zero: 64 };
+  const m = ml || mw ? Math.max(-COAST_MARGIN, Math.min(COAST_MARGIN, Math.round(+mosaicSet().coast || 0))) : 0;
+  if (!bits && water < 0 && !ml && !mw) return null;
+  const land = code => { const d = code - C.zero; return m >= 0 ? d >= -m : d > -m; };
+  const test = v => { if (v & bits || (water >= 0 && !(v & water))) return true; if (!ml && !mw) return false; const code = (v >> C.shift) & C.mask; return !!code && (land(code) ? ml : mw); };
+  test.key = `${bits}|${water}|${ml ? "L" : ""}${mw ? "W" : ""}${m}`; return test;
 }
 export async function maskedPicture(c, src, names, dataset) {
   const hides = maskTest(names);

@@ -875,9 +875,6 @@ export function wireShow(box, outlines, sitesOn, dotsOn) {
   wireTerrain(d);
   const air = $("[data-air]", d); if (air) { air.value = extras().air; air.oninput = () => { save(EXTRAS.key, { ...extras(), air: +air.value }); state.maps.forEach(m => { m.skyKey = null; airFor(m); }); }; }
   const lo = $("[data-lineop]", d); if (lo) { lo.value = extras().outlineOpacity; lo.oninput = () => { save(EXTRAS.key, { ...extras(), outlineOpacity: +lo.value }); outlines && outlines(); }; }
-  const most = $("[data-rgbmost]", d), foc = $("[data-focus]", d), dep = () => { const f = extras().focus; if (most) most.disabled = f === "off"; const no = $("[data-show=noOverlap]", d); if (no) no.disabled = f === "off"; };
-  if (most) { most.value = String(extras().rgbMost); most.onchange = () => { save(EXTRAS.key, { ...extras(), rgbMost: +most.value }); state.maps.forEach(m => m.rgb && m.rgb.refocus()); }; }
-  if (foc) { foc.value = extras().focus; foc.onchange = () => { save(EXTRAS.key, { ...extras(), focus: foc.value }); dep(); state.maps.forEach(m => m.rgb && m.rgb.refocus()); }; dep(); }
   const mks = d.querySelectorAll("[data-zmark]"); mks.forEach(b => { b.checked = !!extras()[b.dataset.zmark]; b.onchange = () => { save(EXTRAS.key, { ...extras(), [b.dataset.zmark]: b.checked }); $("[data-colour=dotColour]", d)?.closest("label")?.classList.toggle("off", !extras().dots); $(".heatop", d)?.classList.toggle("off", !extras().heat); dotsOn && dotsOn(); }; });
   $(".heatop", d)?.classList.toggle("off", !extras().heat); const ho = $("[data-heatop]", d); if (ho) { ho.value = extras().heatOpacity ?? 1; ho.oninput = () => { save(EXTRAS.key, { ...extras(), heatOpacity: +ho.value }); outlines && outlines(); }; }
   const pn = $("[data-pins]", d); if (pn) { pn.value = extras().pins; pn.onchange = () => { save(EXTRAS.key, { ...extras(), pins: pn.value }); dotsOn && dotsOn(); outlines && outlines(); }; }

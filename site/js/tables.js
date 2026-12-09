@@ -47,7 +47,7 @@ export function radioScroll(el) {
 /* Explore's View, by thing: Captures (how they show; their look folded under Style), Pictures (the rarer options folded), Map (the
    grid's rows only with the grid, the globe's only on the globe). A dot on a section's heading when one of its settings is not the
    usual, and a reset for that section. The rows come from showParts, shared with the other maps; here they are only moved. */
-const XKEY = { pins: "pins", dense: "dense", density: "density", lineop: "outlineOpacity", strength: "shadeStrength", heatop: "heatOpacity", rgbmost: "rgbMost", focus: "focus", air: "air" };
+const XKEY = { pins: "pins", dense: "dense", density: "density", lineop: "outlineOpacity", strength: "shadeStrength", heatop: "heatOpacity", air: "air" };
 const keysIn = el => { const ks = new Set(); for (const i of el.querySelectorAll("input, select")) { const d = i.dataset; if (d.show) ks.add(d.show); else if (d.zmark) ks.add(d.zmark); else if (d.colour) ks.add(d.colour); else for (const a in XKEY) if (a in d) ks.add(XKEY[a]); } return ks; };
 export function viewLayout(pane, rewire) {
   const v = $(".viewshow", pane); if (!v) return () => {};
@@ -61,7 +61,6 @@ export function viewLayout(pane, rewire) {
     style.append(...[...caps.children].filter(x => x.tagName !== "SUMMARY")); caps.remove();
   }
   if (pics && main) main.after(pics);   // Captures, Pictures, then the map
-  if (pics) { const more = sub("view-picmore", "More picture options"); more.append(...[row($("[data-focus]", pics)), row($('[data-show="noOverlap"]', pics)), row($("[data-rgbmost]", pics))].filter(Boolean)); pics.append(more); }
   if (mapS) {
     for (const q of ["[data-density]", '[data-show="gridText"]']) row($(q, mapS))?.classList.add("forgrid");
     for (const q of ['[data-show="space"]', '[data-show="sun"]', "[data-air]"]) row($(q, mapS))?.classList.add("forglobe");

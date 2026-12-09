@@ -184,8 +184,7 @@ as seen, processed or still only on the servers. From there an order (processed 
 others, with the captures already chosen) is drafted for you to check and send.
 
 Map options (View menu of Explore): what to show zoomed out (dots, numbers, a heatmap, any of them together, or nothing, and
-whether to hide them while a capture is chosen), the opacity of the outlines, and "Toward the sides": pictures, outlines or both
-drawn fewer and fainter away from the centre of the view, at most a chosen number at once, optionally without overlap. The
+whether to hide them while a capture is chosen) and the opacity of the outlines. The
 gallery (slide show) can show all outlines, only the current one or none, labels and lines on arrival or all along, and keeps
 several captures shown at once from overlapping.
 Explore opens with outlines only (Pictures of, in the top bar); the right side bar (captures and details) stays closed until a

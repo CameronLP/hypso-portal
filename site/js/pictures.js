@@ -6,7 +6,6 @@ import { productName } from "./capture.js";
 // The captures' reprojected RGB in their true place, on map or globe. Modes: "outline" none, "one" the chosen capture's,
 // "all" those in view (at most RGB_MAX, nearest the centre first). The outlines stay in every mode.
 export const fpClear = (a, b) => { const fa = state.footprints.get(a.name), fb = state.footprints.get(b.name); return !fa || !fb || !ringsOf(fb).some(r => covers(fa, { type: "Polygon", coordinates: [[...r, r[0]]] })); };   // their footprints do not overlap
-const hash01 = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };   // the same for a name every time
 const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selected", all: "Pictures: all in view", mosaic: "Mosaic: all in view, stacked" };
 // Mosaic: every capture in view with a picture of the product (the list as filtered, also Only ticked), at full opacity,
 // none faded toward the sides, stacked by a rule (the one on top is seen where they overlap), and pixels left out by their
@@ -255,29 +254,10 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   const usable = c => c && c.map_corners && c.hasImages && (!o.has || o.has(c));
   o.urlOf = c => new URL(o.picture ? o.picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href;
   // how far from the middle of the view (0 there, 1 in the corners); and how much of a picture is left there
-  o.radial = c => { const box = map.getContainer(), W = box.clientWidth / 2 || 1, H = box.clientHeight / 2 || 1, p = map.project([c.lon, c.lat]); return Math.hypot((p.x - W) / W, (p.y - H) / H) / Math.SQRT2; };
-  // fewer and fainter toward the sides (View, Pictures: of the pictures, the outlines or both): which are kept is chosen when the
-  // map stops (from the middle out, thinner outward, none over another if so chosen); how faint, at every frame by the distance
-  const focusOf = what => { const f = extras().focus; return f === "both" || f === what; }, fixed = c => [o.chosen, o.peek, ...o.peeks, ...o.group].includes(c);
-  const fade = c => fixed(c) ? 1 : !o.kept.has(c.name) ? 0 : Math.max(0, Math.min(1, 1 - (o.radial(c) - 0.35) / 0.45));
-  const focusK = c => o.mode !== "all" || !focusOf("pictures") ? 1 : fade(c);
-  o.kept = new Set();
-  o.plan = () => {
-    const x = extras(); o.kept = new Set(); if (x.focus === "off") return; const kept = [], most = Math.max(1, Math.min(150, +x.rgbMost || RGB_MAX));   // At once: how many are kept
-
-    const cands = o.list.filter(c => c.lon != null && !fixed(c) && o.inView(c)).map(c => [c, o.radial(c)]).sort((a, b) => a[1] - b[1]);
-    for (const c of [o.chosen, o.peek, ...o.group]) if (c) kept.push(c);
-    for (const [c, r] of cands) {
-      if (r >= 0.8 || (r >= 0.35 && hash01(c.name) >= ((0.8 - r) / 0.45) ** 1.5)) continue;
-      if (x.noOverlap && kept.some(y => !fpClear(c, y))) continue;
-      kept.push(c); o.kept.add(c.name); if (o.kept.size >= most) break;
-    }
-  };
-  o.outlineFade = () => {                     // the outlines: their feature state fk (setOutlines multiplies by it)
-    if (!map.getSource("fp")) return; const on = focusOf("outlines");
-    if (!on) { if (o.faded) { for (const c of o.list) if (state.footprints.has(c.name)) map.removeFeatureState({ source: "fp", id: c.name }, "fk"); o.faded = false; } return; }
-    o.faded = true; for (const c of o.list) if (c.lon != null && state.footprints.has(c.name)) map.setFeatureState({ source: "fp", id: c.name }, { fk: o.inView(c) ? fade(c) : 0 });
-  };
+  // (Toward the sides, which thinned and faded pictures and outlines away from the middle, was removed on 2026-12-09)
+  const focusK = () => 1;
+  o.kept = new Set(); o.plan = () => {};
+  o.outlineFade = () => { if (!o.faded || !map.getSource("fp")) return; for (const c of o.list) if (state.footprints.has(c.name)) map.removeFeatureState({ source: "fp", id: c.name }, "fk"); o.faded = false; };
   map.rgb = o;
   function wanted() {
     if (o.sat) {                              // satellite view: the nearest to the centre first, at most satMost, without overlap if asked
@@ -305,7 +285,7 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       return [...seenNow, ...drawn];
     }
     const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
-    const focus = o.mode === "all" && focusOf("pictures"), most = focus ? Math.max(1, Math.min(120, +extras().rgbMost || RGB_MAX)) : RGB_MAX;   // Pictures at once: only with fewer toward the sides
+    const focus = false, most = RGB_MAX;   // Pictures at once: only with fewer toward the sides
     return [...one, ...o.list.filter(c => usable(c) && !one.includes(c) && seen(c) && (!focus || o.kept.has(c.name))).sort((x, y) => d(x) - d(y)).slice(0, Math.max(0, most - one.length))];
   }
   o.draw = () => {
@@ -355,7 +335,6 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
   o.refocus = () => { o.plan(); o.outlineFade(); o.draw(); };
   o.reset = () => { for (const n of [...have]) { drop(n); have.delete(n); } for (const [n, t] of leaving) { clearTimeout(t); drop(n); } leaving.clear(); };   // other pictures from now on
   o.inView = c => { const b = map.getBounds(), r = bounds([c]); return !r.isEmpty() && !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
-  let fk = 0; map.on("move", () => { if (extras().focus === "off" || fk) return; fk = requestAnimationFrame(() => { fk = 0; o.outlineFade(); if (o.mode !== "all" || !focusOf("pictures")) return; const some = o.peek || o.peeks.length; for (const n of have) { const c = state.byName.get(n), id = "rgb " + n; if (c && map.getLayer(id) && !leaving.has(n)) map.setPaintProperty(id, "raster-opacity", c === o.peek || o.peeks.includes(c) ? 1 : (some ? o.opacity * 0.5 : o.opacity) * focusK(c)); } }); });   // fading toward the sides while the map moves
   map.on("moveend", () => { const left = o.trail.filter(o.inView), gone = left.length !== o.trail.length; o.trail = left; o.plan(); o.outlineFade(); if (o.mode === "all" || o.mode === "mosaic" || gone) o.draw(); });   // earlier ones go once wholly out of view
   return o;
 }

@@ -923,3 +923,11 @@ with downloads by script switched off, the links of single files still work with
   view (fixed=...) if they differ; a link to a capture or place still wins over the remembered view; a "reset view"
   in Tools. Check what is remembered already (the product, the picture mode, View's settings, the mosaic) and what is
   not (the map's camera, the open capture, the panels' scroll).
+- [ ] 155. **Improve the site's memory use** (the user, 2026-12-09, after the mosaic's Stack made a row for every capture
+  at once). Measure first (the browser's memory tools, a heap snapshot on Explore with a big dataset and a mosaic of
+  100), then fix the largest. Candidates: the map's image sources (one per picture drawn: all in view up to 40, a
+  mosaic up to 100; dropped when out of view?), the decoded pictures and value pictures kept for pixel values and
+  masks (valuesOf, maskedPicture: a cache with a limit?), lists that make every row at once (the right side bar's,
+  the table, the explode view and gallery strip; the Stack now makes 40 at a time), thumbnails kept after they scroll
+  away, the per-capture facts and footprints held for the whole library, and the mosaic export's arrays (a few hundred
+  MB at 50 MP). Goal: Explore stays well under 1 GB with the whole library and a mosaic on.

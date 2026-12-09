@@ -442,16 +442,18 @@ export async function explorer(f, fixed, start = "map") {
   // the Stack (Mosaic tab): every capture of the mosaic, the one on top first; drag to reorder (the order is then kept as
   // set), untick to leave one out (it stays listed), ⤒ to the top; Sort by rule forgets the order set by hand. Rows are
   // the same as the side bar's list (☰): the tick is "in the mosaic", the buttons on the right reorder (⋮⋮) and lift (⤒)
-  const STACK_STEP = 40; let stackUpto = STACK_STEP, stackObs = null;     // rows made as the list is scrolled, STACK_STEP at a time
+  const STACK_STEP = 40; let stackUpto = STACK_STEP, stackObs = null, stackKey = null;     // rows made as the list is scrolled, STACK_STEP at a time
   const frontList = () => {
     const m = overlay.mosaic, box = $(".mosaicstack"); if (!box) return; const stack = m?.stack || [], out = new Set(mosaicOut()), manual = mosaicFront().length > 0;
     const keep = names => { setMosaicFront(names.slice().reverse()); overlay.draw(); };     // the whole order, as set by hand
     const row = name => {
-        const c = state.byName.get(name), left = out.has(name), over = !left && !m.drawn.has(name), away = over && !!c && !overlay.inView(c), tip = left ? "Left out: tick to put it back" : away ? "Not in view: drawn when the map shows it" : over ? `Not drawn: over At most (${m.drawn.size}); tick to draw it instead of the lowest one` : "In the mosaic: untick to leave it out";
-        return `<button type="button" class="thumb ${left || over ? "" : "ticked"} ${left || over ? "lacks" : ""} ${chosen?.name === name ? "on" : ""}" data-n="${esc(name)}" draggable="true" title="${esc(name)}"><div class="pic">${c ? thumb(c) : ""}<span class="tick" data-in role="checkbox" aria-checked="${!left && !over}" tabindex="-1" title="${tip}" aria-label="${esc(name)} in the mosaic"></span></div><span><span class="t">${esc(c ? place(c) || name : name)}</span><span class="w">${esc(c ? stamp(c) : "")}</span></span><span class="rowbtns"><span class="rowbtn mgrip" title="Drag to move it up or down" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.4"/><circle cx="10.5" cy="3.5" r="1.4"/><circle cx="5.5" cy="8" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="5.5" cy="12.5" r="1.4"/><circle cx="10.5" cy="12.5" r="1.4"/></svg></span><span class="rowbtn" data-top role="button" tabindex="-1" title="To the top" aria-label="Move ${esc(name)} to the top"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5h10M8 14V6M4.5 9.5 8 6l3.5 3.5"/></svg></span></span></button>`; };
+        const c = state.byName.get(name), left = out.has(name), over = !left && !m.drawn.has(name), away = over && !!c && !overlay.inView(c), tip = left ? "Left out: tick to put it back" : away ? "Not in view: drawn when the map shows it" : over ? `Not drawn: below the top ${mosaicSet().most} (At most); tick to move it up into the last of those places` : "In the mosaic: untick to leave it out";
+        return `<div class="thumb ${left || over ? "" : "ticked"} ${left || over ? "lacks" : ""} ${chosen?.name === name ? "on" : ""}" data-n="${esc(name)}" draggable="true" role="listitem" tabindex="0" title="${esc(name)}"><div class="pic">${c ? thumb(c) : ""}<span class="tick" data-in role="checkbox" aria-checked="${!left && !over}" tabindex="-1" title="${tip}" aria-label="${esc(name)} in the mosaic"></span></div><span><span class="t">${esc(c ? place(c) || name : name)}</span><span class="w">${esc(c ? stamp(c) : "")}</span></span><span class="rowbtns"><span class="rowbtn mgrip" title="Drag to move it up or down" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.4"/><circle cx="10.5" cy="3.5" r="1.4"/><circle cx="5.5" cy="8" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="5.5" cy="12.5" r="1.4"/><circle cx="10.5" cy="12.5" r="1.4"/></svg></span><span class="rowbtn" data-top role="button" tabindex="-1" title="To the top" aria-label="Move ${esc(name)} to the top"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5h10M8 14V6M4.5 9.5 8 6l3.5 3.5"/></svg></span></span></div>`; };
+    const key = [overlay.mode, stack.join(), [...(m?.drawn || [])].join(), [...out].join(), chosen?.name, mosaicSet().most, manual].join("|");
+    if (key === stackKey && box.firstChild) return; stackKey = key;
     stackObs?.disconnect(); stackObs = null;
     box.innerHTML = !stack.length ? `<p class="mute small">${overlay.mode === "mosaic" ? "No capture in the mosaic now." : "Turn the mosaic on to see its captures here."}</p>`
-      : `<div class="mfhead"><span class="mute small">${stack.length} capture${stack.length === 1 ? "" : "s"}, the top one first; ${manual ? "order set by hand" : "drag to reorder"}</span>${manual ? `<button type="button" class="small" data-sortrule title="Back to the order of On top">Sort by rule</button>` : ""}</div><div class="thumbs lines mstack">${stack.slice(0, stackUpto).map(row).join("")}</div><div class="stackmore" aria-hidden="true"></div>`;
+      : `<div class="mfhead"><span class="mute small">${stack.length} capture${stack.length === 1 ? "" : "s"}, the top one first; ${manual ? "order set by hand" : "drag to reorder"}</span>${manual ? `<button type="button" class="small" data-sortrule title="Back to the order of On top">Sort by rule</button>` : ""}</div><div class="thumbs lines mstack" role="list">${stack.slice(0, stackUpto).map(row).join("")}</div><div class="stackmore" aria-hidden="true"></div>`;
     const list = $(".mstack", box), more = $(".stackmore", box);
     if (list && more && stack.length > stackUpto) {
       stackObs = new IntersectionObserver(es => { if (!es.some(e => e.isIntersecting)) return; const from = stackUpto; stackUpto += STACK_STEP;
@@ -464,8 +466,8 @@ export async function explorer(f, fixed, start = "map") {
       if (e.target.closest("[data-in]")) {
         if (li.classList.contains("ticked")) { setMosaicOut([...mosaicOut().filter(n => n !== name), name]); overlay.draw(); return; }
         if (out.has(name)) setMosaicOut(mosaicOut().filter(n => n !== name));
-        const drawn = stack.filter(n => m.drawn.has(n) && n !== name);   // over At most: in, in place of the lowest drawn one
-        if (!out.has(name) && drawn.length >= mosaicSet().most) { const rest = stack.filter(n => n !== name); rest.splice(rest.indexOf(drawn.at(-1)), 0, name); keep(rest); } else overlay.draw();
+        const most = mosaicSet().most;   // below the At most places: moved up into the last of them, the one there one place down
+        if (stack.indexOf(name) >= most) { const rest = stack.filter(n => n !== name); rest.splice(most - 1, 0, name); keep(rest); } else overlay.draw();
         return; }
       if (e.target.closest("[data-top]")) { keep([name, ...stack.filter(n => n !== name)]); return; }
       const c = state.byName.get(name); if (c) { overlay.holdFront = true; try { choose(c, true); } finally { overlay.holdFront = false; } } };   // chosen from the Stack: it keeps its place
@@ -477,7 +479,7 @@ export async function explorer(f, fixed, start = "map") {
       const rest = stack.filter(x => x !== from); rest.splice(rest.indexOf(name) + (after ? 1 : 0), 0, from); keep(rest); };
     const sr = $("[data-sortrule]", box); if (sr) sr.onclick = () => { setMosaicFront([]); overlay.draw(); };
   };
-  overlay.onFront = frontList; overlay.ticked = () => { try { return ticked; } catch { return new Set(); } };   // (declared below: a mosaic drawn at the start finds none yet)
+  overlay.ticked = () => { try { return ticked; } catch { return new Set(); } };   // (declared below: a mosaic drawn at the start finds none yet)
   const mosaicMode = () => { const on = overlay.mode === "mosaic"; document.querySelectorAll(".mosaicon").forEach(b => { b.checked = on; }); mosaicUi(); if (!$("#mosaicpane")?.hidden) frontList(); };
   overlay.onDraw = () => { mosaicUi(); overlay.onExport?.(); if (!$("#mosaicpane")?.hidden) frontList(); }; $("#rgb").addEventListener("change", () => { overlay.reset(); overlay.draw(); mosaicMode(); }); mosaicForm(); mosaicMode();
   const hideOutlines = h => { try { localStorage.setItem("hypso." + EXTRAS.hidden, JSON.stringify(h)); } catch { /* */ } outlines(); document.querySelectorAll('[data-show="outlines"]').forEach(i => { i.checked = !h; }); mosaicForm(); };
@@ -625,6 +627,7 @@ export async function explorer(f, fixed, start = "map") {
   function ticks() {
     document.querySelectorAll("#list .thumb").forEach(b => { const on = ticked.has(b.dataset.n); b.classList.toggle("ticked", on); b.querySelector("[data-tick]")?.setAttribute("aria-checked", on); });
     $("#list").classList.toggle("ticking", ticked.size > 0); const L = tiles(), t = selList(), here = new Set(L.map(c => c.name)), off = t.filter(c => !here.has(c.name)).length;
+    if (overlay.mode === "mosaic" && mosaicSet().take === "ticked") overlay.draw();   // the mosaic of the ticked ones: at once
     $("#tickbar").hidden = !ticked.size; $("#tickn").textContent = `${t.length} selected` + (off ? ` (${off} not listed here)` : ""); addAllButton($("#add"), t.length ? t : L, () => update()); drawTicked(); drawSel(); tickTools();
   }
   // above the Captures list: what narrows it, each a chip that takes that away

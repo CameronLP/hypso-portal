@@ -196,9 +196,11 @@ outlines are hidden (the Mosaic tab can show them); turned off, both go back to 
 left out by the masks (cloud, corrupted, saturated, land, water: neither land nor cloud; the pictures under them show
 there), and at most how many drawn
 (1 to 100, 5 at first). The Stack lists every capture of the mosaic, the top one first, as the right side bar's list: drag to
-reorder (the order is then kept), untick to leave one out (those over At most are unticked; ticking one draws it in place of
-the lowest), to the top, Sort by rule. A capture clicked on the map or in the gallery comes to the top; one clicked in the Stack
-keeps its place. Export: the pixel size in ground metres (empty: the finest picture's own), the area (the view, all captures of
+reorder (the order is then kept), untick to leave one out, to the top, Sort by rule. At most is the top so many places of the
+Stack: one left out or out of view keeps its place (fewer are drawn), it is never passed down the list; those below are
+unticked, and ticking one moves it into the last place. A capture clicked on the map, in explode view or in the gallery comes
+to the top and back in; on the map it lies where the Stack puts it; one clicked in the Stack keeps its place. With "the ticked
+ones", ticking a capture anywhere changes the mosaic at once. Export: the pixel size in ground metres (empty: the finest picture's own), the area (the view, all captures of
 the mosaic, or a region of interest), a cap in megapixels, and for the PNG the base map (the screen as shown, without the dots, their numbers and the heatmap) and the caption
 with the colour scale, each on or off. The size of the file is said before saving. PNG: from the pictures themselves,
 transparent where none. GeoTIFF (EPSG:3857): the product's values (float32) or RGB (uint16), and a band saying which capture

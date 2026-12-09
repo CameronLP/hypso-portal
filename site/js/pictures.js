@@ -279,8 +279,8 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       const take = c => s.take === "front" ? front.has(c.name) : s.take === "ticked" ? ticked.has(c.name) : o.inView(c);   // ticked and clicked ones: also out of view
       const stack = (s.take === "view" ? [...new Set([...one, ...o.list])] : [...new Set([...one, ...o.list, ...[...(s.take === "front" ? front : ticked)].map(n => state.byName.get(n)).filter(Boolean)])])
         .filter(c => usable(c) && take(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s));          // the mosaic's captures, the top one first
-      // At most counts those that can be seen: the left-out and out-of-view ones give their places to the next ones
-      const drawn = stack.filter(c => !out.has(c.name) && o.inView(c)).slice(0, most), seenNow = one.filter(c => !stack.includes(c));   // seenNow: pointed at, not in the mosaic
+      // At most: the top so many places of the stack; a left-out or out-of-view one keeps its place (fewer drawn), never passed down the stack
+      const drawn = stack.slice(0, most).filter(c => !out.has(c.name) && o.inView(c)), seenNow = one.filter(c => !stack.includes(c));   // seenNow: pointed at, not in the mosaic
       o.mosaic = { total: stack.filter(c => !out.has(c.name)).length, shown: drawn.length, unmasked: s.hide.length ? drawn.filter(c => !maskable(c)).length : 0, stack: stack.map(c => c.name), drawn: new Set(drawn.map(c => c.name)) };
       return [...seenNow, ...drawn];
     }
@@ -319,7 +319,7 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       } else map.setPaintProperty(id, "raster-opacity", seen(c));
     }
     // below the outlines, except in front: the chosen one(s), then what is pointed at (only as long as it is)
-    const order = [...new Set([o.peek, ...o.peeks, o.chosen, ...o.group])].filter(c => c && have.has(c.name)).reverse(), top = new Set(order.map(c => c.name));
+    const order = [...new Set(o.mode === "mosaic" ? [o.peek, ...o.peeks] : [o.peek, ...o.peeks, o.chosen, ...o.group])].filter(c => c && have.has(c.name)).reverse(), top = new Set(order.map(c => c.name));
     const rest = [...have].filter(n => !top.has(n)); if (o.mode === "mosaic") { const r = n => { const c = state.byName.get(n); return c ? mosaicRank(c) : -Infinity; }; rest.sort((a, b) => r(a) - r(b)); }   // bottom first: each moved goes on top of the last
     for (const n of rest) map.moveLayer("rgb " + n, "fp-line");
     const above = map.getLayer("tick-line") ? "tick-line" : "cluster"; for (const c of order) map.moveLayer("rgb " + c.name, above);   /* over the light fill of the selected ones, under their outlines */
@@ -331,7 +331,7 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     maskedPicture(c, src, names, dataset).then(u => { const s = map.getSource("rgb " + c.name); if (u && s && have.has(c.name) && o.urlOf(c) === src && o.maskNames().join() === names.join()) s.updateImage({ url: u, coordinates: c.map_corners }); }); };
   o.shown = () => [...have].filter(n => !leaving.has(n)).map(n => state.byName.get(n)).filter(Boolean);
   o.set = change => { Object.assign(o, change);
-    if (change.chosen && o.mode === "mosaic" && !o.holdFront) { const l = mosaicFront().filter(n => n !== change.chosen.name); l.push(change.chosen.name); setMosaicFront(l); o.onFront?.(); } if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
+    if (change.chosen && o.mode === "mosaic" && !o.holdFront) { const n = change.chosen.name, l = mosaicFront().filter(x => x !== n); l.push(n); setMosaicFront(l); setMosaicOut(mosaicOut().filter(x => x !== n)); }   /* chosen on the map: on top of the mosaic, and in it */ if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
   o.refocus = () => { o.plan(); o.outlineFade(); o.draw(); };
   o.reset = () => { for (const n of [...have]) { drop(n); have.delete(n); } for (const [n, t] of leaving) { clearTimeout(t); drop(n); } leaving.clear(); };   // other pictures from now on
   o.inView = c => { const b = map.getBounds(), r = bounds([c]); return !r.isEmpty() && !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };

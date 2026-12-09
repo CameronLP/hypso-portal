@@ -190,7 +190,7 @@ several captures shown at once from overlapping.
 Explore opens with outlines only (Pictures of, in the top bar); the right side bar (captures and details) stays closed until a
 capture is selected and closes again when it is deselected (View, On the map: "captures side bar only while one is selected").
 
-Timeline playing: a switch says what Play moves, captures (one by one in time, from the cursor or from the start) or the
+Timeline playing (its settings in View, Timeline; the ⚙ on the timeline opens them): a switch says what Play moves, captures (one by one in time, from the cursor or from the start) or the
 period (the chosen one moves through time; greyed out until one is chosen), whether or not a cursor is set. "in view" (on at
 first) steps only through the captures the map shows now, the map staying where it is; "loop" starts again at the end.
 

@@ -845,3 +845,27 @@ with downloads by script switched off, the links of single files still work with
   `cd ~/hypso_prod/hypso-portal && nohup nice ~/hypso_prod/.venv/bin/python -m portal.reports >> ~/HYPSO/logs/reports.log 2>&1 &`
   (one page at a time; check about 26 GB free first, the queue starts a capture only with 20 GB free; many hours).
   After: count the pages that failed (`*.log` without a folder in ~/HYPSO/reports/library) and why.
+- [ ] 148. **HYPSO RGB camera: support it, and check its direct georeferencing** (the user, 2026-12-09; goes with 129).
+  Example: sicilychannel_2026-12-09T10-27-34Z on the HYPSO-2 server
+  (`http://129.241.2.147:8009/sicilychannel/sicilychannel_2026-12-09T10-27-34Z/`): the camera image
+  (`-rgb/sicilychannel_2026_12_09T10_27_29.bmp`, 3840 x 2748, 8-bit Bayer, taken 5 s before the HSI start;
+  `processing-temp/rgb-camera-image-debayered.{png,tif}`) is almost all open sea, with a coast at the top left and an
+  island at the bottom: the kind of scene where SIFT registration to the HSI fails, so its own georeferencing is what we have.
+  - The server's direct georeferencing of the camera: `processing-temp/rgb-image-coordinates.bin`. As read here: a
+    32-byte header of int32 (`CBGR`, version 3, 2748, 3840 image rows and columns, 687, 960 grid rows and columns,
+    659520 points, 0), then float32 latitudes, then float32 longitudes, on every 4th pixel. This capture: 36.07 to
+    37.53 N, 11.75 to 13.48 E, corners (36.42, 11.75), (37.53, 12.05), (36.07, 13.13), (37.31, 13.48). Not read by
+    hypso-package yet; confirm the format (the header's 687 x 960 grid against the image's orientation) with whoever
+    writes it, or from the onboard/ground processing source.
+  - Fetch: take the camera files with a capture (`-rgb/`, the debayered image, `rgb-image-coordinates.bin`) into the
+    library folder, as `processing-temp/` already is.
+  - hypso-package: a reader for the coordinates (lat/lon grid, interpolated to every pixel), and the camera product
+    (129: `hypso.rgb.product.camera_product`) georeferenced from it when registration fails or is not run, marked as
+    "direct".
+  - Check the direct georeferencing: (a) against coastlines (the land/water edge of the image against a coastline
+    vector, where there is land in the frame: offset in km and direction); (b) against the HSI's indirect
+    georeferencing where both see the same features (SIFT on the overlap, as 129's registration); (c) the camera footprint
+    against the HSI swath (the camera should sit inside it, its time 5 s earlier). Record the offset per capture; over many
+    captures it gives the boresight to calibrate (129, geometric camera model, 4h).
+  - Portal: the camera image on the capture's map at its direct place, labelled "direct georeferencing, about N km" with
+    the checked offset when there is one; the registered one (129) replaces it when registration passes.

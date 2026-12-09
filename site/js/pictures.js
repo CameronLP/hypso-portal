@@ -361,9 +361,9 @@ async function shot(map, overlay, key) {
   const lines = captionOf(overlay, key, caps, `HYPSO Data Portal, ${location.host}; ${[...map.getContainer().querySelectorAll(".maplibregl-ctrl-attrib-inner")].map(e => e.textContent.trim()).filter(Boolean).join(" ") || "base map: see the portal"}`);
   await pngWithStrip(src, key, lines, k, `hypso_${overlay.mode === "mosaic" ? "mosaic" : "map"}_${key}_${lastDay(caps)}.png`);
 }
-const day = ms => new Date(ms).toISOString().slice(0, 10), lastDay = caps => { const t = caps.map(timeOf).filter(Boolean).sort((a, b) => a - b); return t.length ? day(t.at(-1)) : day(Date.now()); };
+const isoDay = ms => new Date(ms).toISOString().slice(0, 10), lastDay = caps => { const t = caps.map(timeOf).filter(Boolean).sort((a, b) => a - b); return t.length ? isoDay(t.at(-1)) : isoDay(Date.now()); };
 function captionOf(overlay, key, caps, credit, extra = "") {
-  const times = caps.map(c => timeOf(c)).filter(Boolean).sort((a, b) => a - b), d = day, sats = [...new Set(caps.map(c => c.sat).filter(Boolean))].sort();
+  const times = caps.map(c => timeOf(c)).filter(Boolean).sort((a, b) => a - b), d = isoDay, sats = [...new Set(caps.map(c => c.sat).filter(Boolean))].sort();
   return [`${productLabel(key)}${overlay.mode === "mosaic" ? " · mosaic" : ""}`,
     `${caps.length} capture${caps.length === 1 ? "" : "s"}${sats.length ? ` (${sats.join(", ")})` : ""}${times.length ? `, ${d(times[0]) === d(times.at(-1)) ? d(times[0]) : `${d(times[0])} to ${d(times.at(-1))}`}` : ""}${overlay.mode === "mosaic" ? `; on top: ${MOSAIC_TOPS[mosaicSet().top]}${mosaicSet().hide.length ? `; left out: ${mosaicSet().hide.join(", ")}` : ""}` : ""}${extra}`,
     `Each picture is from its own day. ${credit}`];

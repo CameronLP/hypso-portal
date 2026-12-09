@@ -185,7 +185,8 @@ others, with the captures already chosen) is drafted for you to check and send.
 
 Explore's left side bar has four tabs: Captures (the filters), Look (how the map looks: Captures, Pictures, Map,
 Interaction), Tools (Timeline, Mosaic, HYPSO now, the gallery's settings) and Places (pins, regions, cal/val sites). Each setting
-has one home; the Layers menu links to the ones set elsewhere, and the ⚙ buttons open theirs.
+has one home; the Layers menu links to the ones set elsewhere, and the ⚙ buttons open theirs. Find a setting, at the top of Look and
+Tools, lists the settings matching a word with where each is (tab › section › group) and goes to the one clicked.
 
 Map options (Look, in Explore's side bar): what to show zoomed out (dots, numbers, a heatmap, any of them together, or nothing, and
 whether to hide them while a capture is chosen) and the opacity of the outlines. The

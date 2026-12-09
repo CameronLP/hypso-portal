@@ -8,16 +8,41 @@ import { productName } from "./capture.js";
 export const fpClear = (a, b) => { const fa = state.footprints.get(a.name), fb = state.footprints.get(b.name); return !fa || !fb || !ringsOf(fb).some(r => covers(fa, { type: "Polygon", coordinates: [[...r, r[0]]] })); };   // their footprints do not overlap
 const hash01 = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };   // the same for a name every time
 const RGB_MAX = 40, RGB_NAMES = { outline: "Outlines only", one: "Picture: selected", all: "Pictures: all in view", mosaic: "Mosaic: all in view, stacked" };
-// Mosaic: every capture in view with a picture of the product, at full opacity, none faded toward the sides, stacked by a rule
-// (the one on top wins where they overlap). A view, not a product: the pictures as they are, each from its own day.
-export const MOSAIC_MAX = 150, MOSAIC_TOPS = { newest: "newest", oldest: "oldest", clear: "least cloud", water: "most clear water" };
-export const mosaicTop = () => { const t = read("mosaicTop", "newest"); return t in MOSAIC_TOPS ? t : "newest"; };
+// Mosaic: every capture in view with a picture of the product (the list as filtered, also Only ticked), at full opacity,
+// none faded toward the sides, stacked by a rule (the one on top is seen where they overlap), and pixels left out by their
+// masks (cloud, corrupted, saturated; land if asked) so the pictures under them show there. A view, not a product: each
+// picture is from its own day.
+export const MOSAIC_TOPS = { best: "fewest bad pixels (cloud, corrupted)", clear: "least cloud", water: "most clear water", newest: "newest", oldest: "oldest" };
+export const MOSAIC_HIDE = [["cloud", "cloud"], ["corrupted", "corrupted"], ["saturated", "saturated"], ["land", "land"]], MOSAIC_MOSTS = [50, 100, 150, 300];
+export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corrupted", "saturated"], most: 150, ...read("mosaic", {}) };
+  if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!Array.isArray(s.hide)) s.hide = []; if (!MOSAIC_MOSTS.includes(+s.most)) s.most = 150; return s; };
+export const MOSAIC_MAX = 300;
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
-export const mosaicRank = (c, top = mosaicTop()) => {     // higher: more on top; without facts, under those with them
-  const k = composition(c);
-  return top === "oldest" ? -timeOf(c) : top === "clear" ? (k && k.cloud != null ? 1 - k.cloud : -1) : top === "water" ? (k && k.clear_water != null ? k.clear_water : -1) : timeOf(c);
+const maskable = c => !!state.renders.captures?.[c.name]?.values && hasPicture(c, "flags");
+export const mosaicRank = (c, s = mosaicSet()) => {     // higher: more on top; without facts (or without masks when pixels are left out), under the others
+  const k = composition(c), bad = k ? (k.cloud || 0) + (k.corrupted || 0) + (k.saturated || 0) : null;
+  const r = s.top === "oldest" ? -timeOf(c) / 1e13 : s.top === "newest" ? timeOf(c) / 1e13 : s.top === "clear" ? (k && k.cloud != null ? 1 - k.cloud : -1) : s.top === "water" ? (k && k.clear_water != null ? k.clear_water : -1) : (bad != null ? 1 - bad : -1);
+  return s.hide.length && !maskable(c) ? r - 10 : r;
 };
+// a picture with the pixels of some masks left out (transparent): the picture as drawn and the capture's mask values
+// (f_flags_map.v.png, the same grid as its map pictures); an object URL, or null (no masks: as it is)
+const MASKED = new Map();
+export async function maskedPicture(c, src, names, dataset) {
+  const bits = (state.renders.fields.flags?.bits || []).filter(([n]) => names.includes(n)).reduce((a, [, b]) => a | b, 0);
+  if (!bits || !maskable(c)) return null;
+  const key = `${src}|${bits}`; if (MASKED.has(key)) return MASKED.get(key);
+  const made = (async () => {
+    const [m, bm] = await Promise.all([valuesOf(c, "flags", dataset), fetch(src).then(r => r.ok ? r.blob() : null).then(b => b && createImageBitmap(b)).catch(() => null)]);
+    if (!m || !bm) return null;
+    const cv = document.createElement("canvas"); cv.width = bm.width; cv.height = bm.height; const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(bm, 0, 0);
+    const img = g.getImageData(0, 0, bm.width, bm.height), d = img.data, sx = m.w / bm.width, sy = m.h / bm.height;
+    for (let y = 0; y < bm.height; y++) { const my = Math.min(m.h - 1, Math.floor(y * sy)) * m.w; for (let x = 0; x < bm.width; x++) { const i = my + Math.min(m.w - 1, Math.floor(x * sx)); if (m.d[i * 4 + 3] && (((m.d[i * 4] << 8) | m.d[i * 4 + 1]) & bits)) d[(y * bm.width + x) * 4 + 3] = 0; } }
+    g.putImageData(img, 0, 0); const blob = await new Promise(r => cv.toBlob(r, "image/png")); return blob ? URL.createObjectURL(blob) : null;
+  })();
+  if (MASKED.size >= 400) { const [k0, v0] = MASKED.entries().next().value; MASKED.delete(k0); v0.then(u => u && setTimeout(() => URL.revokeObjectURL(u), 5000)); }
+  MASKED.set(key, made); return made;
+}
 export const fieldTitle = (k, f) => `${f.level || (k === "flags" ? "L1C" : /^(rrs|rhos|aod)/.test(k) ? "L2A" : "L2B")} ${f.title}`;
 // a picture made from a variant (other settings than the defaults, e.g. unmasked): its label, shown as a badge
 const variantOf = (c, k) => state.swaths[c.name]?.variants?.[k] || state.renders.captures[c.name]?.variants?.[k] || "";
@@ -121,7 +146,9 @@ const filterWords = (k, F) => { const f = state.renders.fields[k], u = f.units &
 // opts.edit()); without it the legend has its own.
 export function pixelTools(map, overlay, legend, dataset, opts = {}) {
   let key = null, made = new Map(), turn = 0, at = null, queued = false, sig = "";
-  const filterOf = k => opts.filterOf ? opts.filterOf(k) : pixFilter(k) || {};
+  const ownFilter = k => opts.filterOf ? opts.filterOf(k) : pixFilter(k) || {};
+  const filterOf = k => { const F = ownFilter(k), more = overlay.maskNames?.() || []; return filterOn(F) && more.length ? { ...F, hide: [...new Set([...(F.hide || []), ...more])] } : F; };
+  overlay.valueFiltered = c => !!key && filterOn(ownFilter(key)) && hasValues(c, key);
   const forget = () => { for (const u of made.values()) if (u) URL.revokeObjectURL(u); made = new Map(); };
   const apply = c => { const F = filterOf(key), k = key, n = turn; if (!filterOn(F) || !hasValues(c, k)) return;
     filteredPicture(c, k, dataset, F).then(u => { const s = map.getSource("rgb " + c.name); if (!u || n !== turn || !s) { if (u) URL.revokeObjectURL(u); return; } const old = made.get(c.name); made.set(c.name, u); s.updateImage({ url: u, coordinates: c.map_corners }); if (old) setTimeout(() => URL.revokeObjectURL(old), 2000); }); };
@@ -246,14 +273,14 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       return kept;
     }
     if (o.mode === "outline") return o.hoverRgb && usable(o.peek) ? [o.peek] : [];
-    if (o.alone && o.chosen) return [o.chosen, ...o.group].filter(usable);   /* Isolate: the selected capture only */      // RGB under the mouse: that one, also with outlines only
+    if (o.alone && o.chosen && o.mode !== "mosaic") return [o.chosen, ...o.group].filter(usable);   /* Isolate: the selected capture only */      // RGB under the mouse: that one, also with outlines only
     const one = [...new Set([o.peek, ...o.peeks.slice(0, 8), ...o.group, o.chosen, ...o.trail])].filter(usable);
     if (o.mode === "one" || (map.getZoom() < 3 && o.mode !== "mosaic")) return one;
     const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
     if (o.mode === "mosaic") {                // all in view, the ones on top first (kept when there are more than MOSAIC_MAX)
-      const all = o.list.filter(c => usable(c) && !one.includes(c) && o.inView(c)).sort((x, y) => mosaicRank(y) - mosaicRank(x));
-      o.mosaic = { total: all.length + one.length, shown: Math.min(MOSAIC_MAX, all.length + one.length) };
-      return [...one, ...all.slice(0, Math.max(0, MOSAIC_MAX - one.length))];
+      const s = mosaicSet(), all = o.list.filter(c => usable(c) && !one.includes(c) && o.inView(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s)), most = +s.most;
+      o.mosaic = { total: all.length + one.length, shown: Math.min(most, all.length + one.length), unmasked: s.hide.length ? [...one, ...all.slice(0, most)].filter(c => !maskable(c)).length : 0 };
+      return [...one, ...all.slice(0, Math.max(0, most - one.length))];
     }
     const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
     const focus = o.mode === "all" && focusOf("pictures"), most = focus ? Math.max(1, Math.min(120, +extras().rgbMost || RGB_MAX)) : RGB_MAX;   // Pictures at once: only with fewer toward the sides
@@ -285,7 +312,7 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
       if (leaving.has(c.name)) { clearTimeout(leaving.get(c.name)); leaving.delete(c.name); have.add(c.name); map.setPaintProperty(id, "raster-opacity", seen(c)); continue; }   // wanted again while fading out
       if (!have.has(c.name)) {
         map.addSource(id, { type: "image", url: new URL(o.picture ? o.picture(c) : url(c, "images/map.webp", dataset), location.href.split("#")[0]).href, coordinates: c.map_corners });
-        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.fade ? 0 : seen(c), "raster-opacity-transition": { duration: o.fade, delay: 0 } } }, "fp-line"); have.add(c.name); o.after?.(c);
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-fade-duration": 0, "raster-opacity": o.fade ? 0 : seen(c), "raster-opacity-transition": { duration: o.fade, delay: 0 } } }, "fp-line"); have.add(c.name); o.after?.(c); o.applyMask(c);
         if (o.fade) { const to = seen(c); requestAnimationFrame(() => { if (map.getLayer(id)) map.setPaintProperty(id, "raster-opacity", to); }); }
       } else map.setPaintProperty(id, "raster-opacity", seen(c));
     }
@@ -297,6 +324,9 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     if (o.mode !== "mosaic") o.mosaic = null; o.onDraw?.();
     map.getSource("peek").setData({ type: "FeatureCollection", features: [...new Set([o.peek, ...o.peeks])].filter(c => c && state.footprints.has(c.name)).map(c => ({ type: "Feature", properties: {}, geometry: state.footprints.get(c.name) })) });
   };
+  o.maskNames = () => o.mode === "mosaic" ? mosaicSet().hide : [];
+  o.applyMask = c => { const names = o.maskNames(); if (!names.length || o.valueFiltered?.(c)) return; const src = o.urlOf(c);
+    maskedPicture(c, src, names, dataset).then(u => { const s = map.getSource("rgb " + c.name); if (u && s && have.has(c.name) && o.urlOf(c) === src && o.maskNames().join() === names.join()) s.updateImage({ url: u, coordinates: c.map_corners }); }); };
   o.shown = () => [...have].filter(n => !leaving.has(n)).map(n => state.byName.get(n)).filter(Boolean);
   o.set = change => { Object.assign(o, change); if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
   o.refocus = () => { o.plan(); o.outlineFade(); o.draw(); };
@@ -324,7 +354,7 @@ export async function saveMapPng(map, overlay, key) {
   const caps = overlay.shown().filter(c => c), times = caps.map(c => timeOf(c)).filter(Boolean).sort((a, b) => a - b);
   const d = ms => new Date(ms).toISOString().slice(0, 10), sats = [...new Set(caps.map(c => c.sat).filter(Boolean))].sort();
   const lines = [`${productLabel(key)}${overlay.mode === "mosaic" ? " · mosaic" : ""}`,
-    `${caps.length} capture${caps.length === 1 ? "" : "s"}${sats.length ? ` (${sats.join(", ")})` : ""}${times.length ? `, ${d(times[0]) === d(times.at(-1)) ? d(times[0]) : `${d(times[0])} to ${d(times.at(-1))}`}` : ""}${overlay.mode === "mosaic" ? `; on top: ${MOSAIC_TOPS[mosaicTop()]}${overlay.mosaic && overlay.mosaic.shown < overlay.mosaic.total ? `; ${overlay.mosaic.shown} of ${overlay.mosaic.total} in view drawn` : ""}` : ""}`,
+    `${caps.length} capture${caps.length === 1 ? "" : "s"}${sats.length ? ` (${sats.join(", ")})` : ""}${times.length ? `, ${d(times[0]) === d(times.at(-1)) ? d(times[0]) : `${d(times[0])} to ${d(times.at(-1))}`}` : ""}${overlay.mode === "mosaic" ? `; on top: ${MOSAIC_TOPS[mosaicSet().top]}${mosaicSet().hide.length ? `; left out: ${mosaicSet().hide.join(", ")}` : ""}${overlay.mosaic && overlay.mosaic.shown < overlay.mosaic.total ? `; ${overlay.mosaic.shown} of ${overlay.mosaic.total} in view drawn` : ""}` : ""}`,
     `Each picture is from its own day. HYPSO Data Portal, ${location.host}; ${[...map.getContainer().querySelectorAll(".maplibregl-ctrl-attrib-inner")].map(e => e.textContent.trim()).filter(Boolean).join(" ") || "base map: see the portal"}`];
   const fs = Math.round(13 * k), pad = Math.round(10 * k), bar = f && !f.classes ? Math.round(14 * k) : 0, H = src.height + pad * 2 + fs * 1.4 * lines.length + (bar ? bar + fs * 1.8 : 0);
   const out = document.createElement("canvas"); out.width = W; out.height = Math.ceil(H); const g = out.getContext("2d");

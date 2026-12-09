@@ -12,7 +12,7 @@ from test_usage import Clock
 def ratings(tmp_path):
     accounts = Accounts(tmp_path / "a.sqlite", Clock())
     for name in ("ann", "bob", "cy"):
-        accounts.invite(name, "viewer")
+        accounts.invite(name, "view")
     return Ratings(accounts)
 
 
@@ -63,7 +63,7 @@ def test_favourites_are_a_private_dataset(ratings):
 def test_through_the_server(server, tmp_path):  # noqa: F811
     import http.client
     people = Accounts(tmp_path / "accounts.sqlite")
-    cookie = "session=" + people.join(people.invite("ann", "viewer"), "a long password")
+    cookie = "session=" + people.join(people.invite("ann", "view"), "a long password")
     (tmp_path / "catalog" / "captures.json").write_text(json.dumps({"captures": [{"name": "venice_1", "datasets": [{"dataset": "d"}]}]}))
 
     def post(action, data, **headers):

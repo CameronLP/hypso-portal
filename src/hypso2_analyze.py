@@ -801,7 +801,9 @@ def main():
             if qty == "BGC":
                 print(f"\n{'='*50}\n  Analyzing L2B BGC — {ac_name.upper()}\n{'='*50}")
                 try:
-                    bgc_stats[ac_name] = analyze_bgc(capture, subdirs["bgc"])
+                    bgc_ac_dir = subdirs["bgc"] / ac_name          # one folder per AC, as IOP: files of the same name
+                    bgc_ac_dir.mkdir(exist_ok=True)
+                    bgc_stats[ac_name] = analyze_bgc(capture, bgc_ac_dir, ac_name)
                     ac_registry.setdefault("L2B", {}).setdefault("BGC", {})[ac_name] = {
                         "stats_key": f"BGC_{ac_name}",
                         "prefix": None,

@@ -11,7 +11,7 @@ from portal.web.accounts import AccountError, Accounts
 from portal.web.runs import Runs
 from portal.web.usage import Usage
 
-ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2", "oslo_2025-03-05T10-38-05Z HYPSO-1"], "methods": ["dps"], "reason": "x"}
+ASK = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2", "oslo_2025-03-05T10-38-05Z HYPSO-1"], "methods": ["dps", "machi", "ocsmart"], "reason": "x"}
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def made(tmp_path, monkeypatch):
         os.chmod(tree / name, stat.S_IRWXU)
     root.mkdir()
     accounts = Accounts(tmp_path / "a.sqlite")
-    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "member"), ("pat", "member"))}
+    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request datasets feature"), ("pat", "view download order request datasets feature"))}
     accounts.set_approver("pat", ["processing"])
     monkeypatch.setattr(module, "free_gb", lambda: 40)
     outbox.beat(root)                                              # a worker is there
@@ -46,7 +46,8 @@ def called(root, name):
 def step(root, name, **steps):
     folder = root / "library/standard/captures" / name
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "state.json").write_text(json.dumps({k: {"status": v} for k, v in steps.items()}))
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 1))      # after the request's start
+    (folder / "state.json").write_text(json.dumps({k: {"status": v, "time_utc": now} for k, v in steps.items()}))
 
 
 def test_who_may_start_and_only_once(made):
@@ -68,7 +69,9 @@ def test_queue_follow_cancel(made):
     r = accounts.add_request(who("ann"), "processing", ASK)
     accounts.decide(who("pat"), r, True, "")
     request, _ = accounts.claim_start(who("boss"), r, "queue")
-    runs.start(request, "queue")
+    assert runs.started_by(r) == ("", "")
+    runs.start(request, "queue", "boss")
+    assert runs.started_by(r)[0] == "boss" and runs.started_by(r)[1][:2] == "20"
     job, = (root / "queue").glob("*.job")
     assert job.read_text().split() == [f"request-{r}", "0"] and called(root, "queue.sh") == ["run"]
     assert (root / f"requests/{r}/captures.txt").read_text().splitlines() == ["oslo_2025-03-05T10-38-05Z HYPSO-1", "venice_2025-03-04T10-38-05Z HYPSO-2"]
@@ -85,16 +88,17 @@ def test_queue_follow_cancel(made):
         runs.cancel(r)
     runs.follow()
     assert accounts.request(r)["status"] == "running"
-    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done", finished="done")
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
     (root / f"requests/{r}/state").write_text("failed\n")
     runs.follow()
-    assert accounts.request(r)["status"] == "failed" and "1 of 2 captures" in accounts.inbox(who("ann"))[0]["text"]
+    assert accounts.request(r)["status"] == "partial" and "1 of 2 captures" in accounts.inbox(who("ann"))[0]["text"]   # some done, some not
+    assert "ended partly" in accounts.inbox(who("ann"))[0]["text"]
     assert runs.with_progress(accounts.requests(who("ann")))[0]["progress"] == {"venice_2025-03-04T10-38-05Z": "done", "oslo_2025-03-05T10-38-05Z": "failed"}
     request, before = accounts.claim_start(who("boss"), r, "queue")      # it can be tried again
-    assert before == "failed"
+    assert before == "partial"
     runs.start(request, "queue")
-    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", record="done")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", record="done", finished="done")
     (root / f"requests/{r}/state").write_text("done\n")
     runs.follow()
     assert accounts.request(r)["status"] == "done"
@@ -107,7 +111,7 @@ def test_now_has_limits(made, monkeypatch):
     with pytest.raises(AccountError, match="memory"):
         runs.start(r, "now")
     monkeypatch.setattr(module, "free_gb", lambda: 40)
-    for bad in ({**r, "kind": "target"}, {**r, "data": {**ASK, "mask": False}}, {**r, "data": {**ASK, "captures": ["x; rm -rf / HYPSO-2"]}}, {**r, "data": {**ASK, "captures": ["a_1 HYPSO-2"] * 11}}):
+    for bad in ({**r, "kind": "target"}, {**r, "data": {**ASK, "captures": ["x; rm -rf / HYPSO-2"]}}, {**r, "data": {**ASK, "captures": ["a_1 HYPSO-2"] * 11}}):
         with pytest.raises(AccountError):
             runs.start(bad, "now")
     assert not (root / "requests/7/state").exists()
@@ -150,7 +154,7 @@ def test_counted_at_start_given_back_when_not_processed(made):
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     usage.charge_process("ann", *runs.units(request), f"request {r}", "boss")
     runs.start(request, "queue")
-    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done", finished="done")
     step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
     (root / f"requests/{r}/state").write_text("failed\n")
     runs.follow()
@@ -172,11 +176,12 @@ def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
     threading.Thread(target=s.serve_forever, daemon=True).start()
     session = {n: accounts.login(n, "a long password") for n in ("ann", "pat", "boss")}
     post = lambda n, action, data: (lambda r: (r[0], json.loads(r[1])))(call(s, "POST", "/api/" + action, data, session[n]))  # noqa: E731
-    want = {"captures": ASK["captures"], "methods": ["dps"], "mask": True}
+    want = {"captures": ASK["captures"], "methods": ["dps", "machi", "ocsmart"], "mask": True}
     assert post("ann", "process", {"data": want}) == (400, {"error": "your account cannot process directly: send a request"})
     accounts.set_permissions("ann", accounts.permissions("ann") | {"process"})
+    assert "process_now" in post("ann", "process", {"data": want, "mode": "now"})[1]["error"]       # at once: its own permission
     status, out = post("ann", "process", {"data": want, "mode": "queue"})
-    assert status == 200 and out["started"] == "queue"
+    assert status == 200 and out["started"] == "queue", out
     r = accounts.request(out["id"])
     assert (r["status"], r["direct"], r["decided_by"], r["data"]["reason"]) == ("queued", 1, "ann", "processed directly") and called(root, "queue.sh") == ["run"]
     assert Usage(accounts).used("ann", 0)["units"] == 6 and any(a["action"] == "process directly" for a in accounts.audit())
@@ -194,6 +199,8 @@ def test_process_directly_within_the_allocation_else_a_request(made, tmp_path):
     assert status == 400 and err["over"] is True and accounts.request(out["id"])["status"] == "accepted"
     assert post("pat", "requests/start", {"id": out["id"], "mode": "queue", "over": True})[0] == 200       # asked, and started anyway
     assert Usage(accounts).used("ann", 0)["units"] == 12 and accounts.request(out["id"])["status"] == "queued"
+    assert post("boss", "admin/default_setup", {"name": "standard"}) == (200, {"default_setup": "standard"}) and accounts.default_setup() == "standard"
+    assert post("boss", "admin/default_setup", {"name": "nothing"})[0] == 400 and post("ann", "admin/default_setup", {"name": "standard"})[0] == 403
     s.shutdown()
 
 
@@ -216,3 +223,151 @@ def test_the_server_only_writes_a_job(made):
     runs.start(request, "now")
     assert not (root / "run_request.sh.called").exists()                     # nothing started by the server
     assert [j for _, j in outbox.waiting(root)][0]["kind"] == "request" and called(root, "run_request.sh") == [str(r)]
+
+
+def test_told_when_taken_out_or_cleared(made):
+    runs, accounts, who, root = made
+    usage = Usage(accounts)
+    runs.usage = usage
+    inbox = lambda: [m["text"] for m in accounts.inbox(who("ann"))]  # noqa: E731
+    numbers = []
+    for _ in range(2):
+        r = accounts.add_request(who("ann"), "processing", ASK)
+        accounts.decide(who("pat"), r, True, "")
+        request, _ = accounts.claim_start(who("boss"), r, "queue")
+        usage.charge_process("ann", *runs.units(request), f"request {r}", "boss")
+        runs.start(request, "queue")
+        numbers.append(r)
+    first, second = numbers
+    assert sorted(runs.in_queue()) == sorted(numbers)
+    runs.cancel(first, "boss")
+    runs.follow()
+    assert any(f"Your request {first}" in t and "taken out of the queue by boss" in t for t in inbox())
+    for job in (root / "queue").glob(f"*_request-{second}.job"):     # queue.sh clear
+        job.unlink()
+    assert not runs.cleared(second)                                 # not yet: it may just be being queued
+    old = time.time() - 120
+    os.utime(root / f"requests/{second}/state", (old, old))
+    assert runs.cleared(second)
+    runs.follow()
+    assert accounts.request(second)["status"] == "accepted" and runs.state(second) == "cancelled"
+    assert any(f"Your request {second}" in t and "cleared from the processing queue" in t for t in inbox())
+    assert usage.used("ann", 0)["units"] == 0                       # both given back
+
+
+def test_told_about_the_queue(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    accounts.run_status(r, "queued", "")
+    assert runs.in_queue() == [r]
+    (runs.folder(r) / "mode").write_text("now")                     # run beside the queue: not concerned
+    assert runs.in_queue() == []
+    (runs.folder(r) / "mode").write_text("queue")
+    accounts.tell_requests(runs.in_queue(), "The processing queue was paused by boss.")
+    assert any(m["text"].startswith("The processing queue was paused by boss. Your request") and f"request {r} " in m["text"] for m in accounts.inbox(who("ann")))
+    accounts.tell_requests([], "nothing")                            # none: no error
+
+
+def test_the_default_setup_for_who_may_not_choose(tmp_path):
+    from types import SimpleNamespace
+
+    from portal.web.serve import Handler
+    accounts = Accounts(tmp_path / "a.sqlite")
+    setup = SimpleNamespace(available=lambda: False, profile_text=lambda name: name,
+                            check=lambda text: {"ok": True, "settings": {"methods": [{"method": "polymer" if text == "paper" else "dps", "masked": True}]}})
+    me = SimpleNamespace(runs=SimpleNamespace(setup=setup), accounts=accounts)
+    ask = {"captures": ASK["captures"], "methods": ["dps"], "setup": "methods: [polymer]", "reason": "x"}
+    assert Handler.with_setup(me, {"permissions": ["request"]}, dict(ask)).get("setup") is None          # standard (no profile)
+    accounts.set_default_setup("paper")
+    out = Handler.with_setup(me, {"permissions": ["request"]}, {**ask, "setup": None, "profile": "full"})
+    assert out["profile"] == "paper" and out["methods"] == ["polymer"] and "setup" not in out
+    before = {"data": {"profile": "full"}}                                       # someone else's request, changed: its setup stays
+    assert Handler.with_setup(me, {"permissions": ["approve_processing"]}, {**ask, "setup": None, "profile": "x"}, before)["profile"] == "full"
+    assert Handler.with_setup(me, {"permissions": ["request", "choose_setup"]}, {**ask, "setup": None, "profile": "x"})["profile"] == "x"   # chosen
+
+
+def test_analysis_pages_after_a_request_that_asked(made, monkeypatch):
+    import portal.worker as worker_module
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", {**ASK, "pages": True})
+    plain = accounts.add_request(who("ann"), "processing", ASK)
+    assert accounts.request(r)["data"]["pages"] is True and "pages" not in accounts.request(plain)["data"]
+    for n in (r, plain):
+        accounts.decide(who("pat"), n, True, "")
+        request, _ = accounts.claim_start(who("boss"), n, "queue")
+        runs.start(request, "queue")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done", finished="done")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
+    assert runs.pages_due() == []                                                # not ended yet
+    for n in (r, plain):
+        (root / f"requests/{n}/state").write_text("failed\n")
+    runs.follow()
+    due = runs.pages_due()
+    assert [(x["id"], c) for x, c in due] == [(r, ["venice_2025-03-04T10-38-05Z"])]  # only what was processed, only who asked
+    # the worker makes them (here a stand-in for portal.reports), once, and tells the person
+    w = worker_module.Worker.__new__(worker_module.Worker)
+    w.runs, w.people, w.catalog, w.reports = runs, accounts, root / "catalog", root / "reports"
+    w.jobs = type("J", (), {"python": "true"})()
+    monkeypatch.setattr(worker_module, "reports_running", lambda: False)
+    monkeypatch.setattr(worker_module, "free_gb", lambda: 10)
+    w.request_pages()
+    assert not (root / f"requests/{r}/pages").exists()                          # not enough memory: later
+    monkeypatch.setattr(worker_module, "free_gb", lambda: 100)
+    monkeypatch.setattr(worker_module.subprocess, "run", lambda cmd, **k: type("R", (), {"returncode": 0})())
+    w.request_pages()
+    for _ in range(100):
+        if (root / f"requests/{r}/pages").read_text().startswith("done"):
+            break
+        time.sleep(0.02)
+    assert (root / f"requests/{r}/pages").read_text().startswith("done") and runs.pages_due() == []
+    assert any(m["text"].startswith(f"The analysis pages of your request {r}") for m in accounts.inbox(who("ann")))
+
+
+def test_paused_between_captures_is_queued_again(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    accounts.run_status(r, "running", "")
+    (root / f"requests/{r}/state").write_text("waiting\n")                    # run_request.sh after queue.sh pause-after
+    runs.follow()
+    assert accounts.request(r)["status"] == "queued"
+    assert any("paused between captures" in m["text"] for m in accounts.inbox(who("ann")))
+
+
+def test_none_processed_is_failed_not_partial(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", l1c="failed")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="failed")
+    (root / f"requests/{r}/state").write_text("failed\n")
+    runs.follow()
+    assert accounts.request(r)["status"] == "failed"
+    assert "partial" in accounts.FINISHED and "partial" in __import__("portal.web.accounts", fromlist=["STATUSES"]).STATUSES
+
+
+def test_done_only_when_finished_in_this_run(made):
+    """A capture is done when its processing is over (the step "finished") in this request's run: not after the fetch
+    and its L1A record, not with a record written after a product, not finished in an earlier run."""
+    runs, root = made[0], made[3]
+    folder = root / "library/standard/captures" / "venice_2025-03-04T10-38-05Z"
+    folder.mkdir(parents=True, exist_ok=True)
+    def state(**steps):
+        (folder / "state.json").write_text(json.dumps({k: {"status": s, "time_utc": t} for k, (s, t) in steps.items()}))
+        return runs.status(folder.name, "2026-12-09T08:00:00Z")
+    old, t1, t2, t3 = "2026-11-01T00:00:00Z", "2026-12-09T08:10:00Z", "2026-12-09T08:20:00Z", "2026-12-09T08:30:00Z"
+    assert state(fetch=("done", t1), record=("done", t1)) == "waiting"
+    assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2)) == "done"                       # older state.json
+    assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2), finished=("done", old)) == "started"
+    assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2), finished=("done", t3)) == "done"
+    assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", old)}, finished=("done", t2)) == "done"   # an old failure
+    assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", t2)}) == "failed"
+    assert state(l1c=("done", old), finished=("done", old)) == "waiting"
+    assert runs.status(folder.name) == "done"                                                               # ever done

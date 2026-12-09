@@ -225,7 +225,7 @@ def write_page(outdir, meta, granule_name, products, product_metadata, product_v
     sections["provenance"]["blocks"] = text(h._build_provenance_page, meta, product_metadata, products)
     keep = [s for s in sections.values() if any(v for k, v in s.items() if k not in ("id", "title"))]
     path = outdir / "page.json"
-    path.write_text(json.dumps({"format": FORMAT, "capture": granule_name, "sections": keep,
-                                "downloads": sorted(p.name for p in outdir.iterdir() if p.suffix in (".geojson", ".wkt") and p.name.startswith(granule_name))},
-                               allow_nan=False))
+    page = {"format": FORMAT, "capture": granule_name, "sections": keep,
+            "downloads": sorted(p.name for p in outdir.iterdir() if p.suffix in (".geojson", ".wkt") and p.name.startswith(granule_name))}
+    path.write_text(json.dumps(plain(page), allow_nan=False))   # plain: a statistic that is inf or NaN becomes null
     return path

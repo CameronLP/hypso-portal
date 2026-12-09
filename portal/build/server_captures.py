@@ -23,19 +23,27 @@ def update(reports: Path, servers: dict, crawl) -> list[str]:
         captures = json.loads(path.read_text())["captures"]
     except (OSError, ValueError, KeyError):
         captures = {}
+    try:
+        dirs = json.loads(path.read_text()).get("dirs", {})
+    except (OSError, ValueError, AttributeError):
+        dirs = {}
     failed = []
     for satellite, url in servers.items():
         try:
-            names = sorted({c.name for c in crawl(url, satellite)})
+            found = crawl(url, satellite)
+            names = sorted({c.name for c in found})
             if not names:
                 raise OSError("no captures listed")
             captures[satellite] = names
+            # the target folder where it is not the name's target (airglow_minusZ_... in airglow/): links and previews need it
+            folder = lambda c: (getattr(c, "url", "") or "").rstrip("/").split("/")[-2] if (getattr(c, "url", "") or "").count("/") >= 4 else ""  # noqa: E731
+            dirs[satellite] = {c.name: folder(c) for c in found if folder(c) and folder(c) != c.name.rsplit("_", 1)[0]}
         except (OSError, ValueError) as error:
             failed.append(satellite)
             print(f"{satellite}: {error}", flush=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     new = path.with_name(f".{FILE}.{os.getpid()}")
-    new.write_text(json.dumps({"made": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "captures": captures}))
+    new.write_text(json.dumps({"made": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "captures": captures, "dirs": dirs}))
     new.replace(path)
     return failed
 

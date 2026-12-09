@@ -12,7 +12,9 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 2. **HYPSO location on the maps**, maybe on a page of its own: where HYPSO-1 and HYPSO-2 are now (position, ground track
    before and after, day and night side), updated live from current TLEs. On a capture's map: the satellite's position at the
    capture time, its ground track and the line of sight to the target, from the TLE of item 1. Check against the positions in
-   the captures' own files. Same as item 10 of hypso-prod's `PLAN.md`.
+   the captures' own files. Same as item 10 of hypso-prod's `PLAN.md`. Live part done 2026-12-06 (HYPSO-1 re-entered 2026-11-02, so
+   HYPSO-2 only): Explore's HYPSO now layer (2D/3D, track times on hover), the front page's HYPSO Status, `#/hypso/<name>` (orbit
+   elements, TLE download). Open: the position at the capture time on a capture's map (needs item 1).
 
 3. **Requests**: batches from a dataset and from a search; splitting large batches; unmasked processing (needs a profile); only the
    methods asked for; notices by e-mail (now: inbox; needs a mail server).
@@ -308,8 +310,11 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
    paths from `HYPSO_ROOT`/`HYPSO_PROD`, the sign-in limit per visitor behind a proxy (step 1; part of item 35); analysis
    figures as lossless WebP beside the PNGs (`portal.webp`, step 2b); the package in parts, `portal/web`, `portal/build`,
    `portal/common`, with the `python -m portal.<name>` commands kept (step 2); the worker, `python -m portal.worker`, which
-   starts what the site asks for and does the background work, so the server starts nothing (step 3). Next: Starlette (4),
-   Caddy in front (5), `app.js` as ES modules (6).
+   starts what the site asks for and does the background work, so the server starts nothing (step 3); Caddy in front (5,
+   2026-12-06); `app.js` as ES modules (6, 2026-12-08, item 128); Starlette under uvicorn for the server (4, 2026-12-08:
+   one function per route in `GETS`, per action in `ACTIONS`, the shared objects in `Portal`; `tests/test_old_new.py` calls
+   every route on the old server, frozen as `tests/old_serve.py`, and the new one and compares the answers; both go once the
+   new one has run a while). The server now runs with hypso-prod's `.venv` (the `ac` environment has no Starlette).
 84. **Explode view: a bar at the top of the map** (the user, 2026-12-03; done 2026-12-03): the breadcrumbs and Dismiss were
    a small pill floating near the bottom, hard to find and over the pictures on a phone. Now a bar in the accent colour
    across the top of the map while it is open: "‹ Back" (one level up, also Backspace), the path in the middle
@@ -373,6 +378,353 @@ Next: items 21 and 22 (phones, many users). Podman is TODO 13 of hypso-prod's `P
 - [x] 106. Explode view: the number of pictures before grouping scales with the map (8 to 60, about 30 on a desktop, 12 on a phone); "N with <product>" and the outlines follow the bin shown; an Others button hides or shows the other outlines while it is open. Its bar's toggles look as the top bar's, in both themes.
 - [x] 107. Isolate (top bar, I): only the selected capture on the map (no other outlines, dots, pictures or explode view); off when deselected. Top bar: Isolate and Deselect after the view's tools.
 - [x] 108. A dataset shown to admins only hides only itself (the list of datasets, its name on capture pages), like a private playlist; its captures, pictures, reports and files are there for everyone. Footer: "LLM Disclaimer".
+- [x] 109. Stars behind the globe move wrongly in some gallery views (satellite view with its own camera every frame, orbit around a
+  capture, turned or tilted views): make the star field follow the camera the same way in every view. Done (rewritten 2026-12-04): a real star sphere,
+  directions fixed to the Earth, drawn on a canvas through the map camera (centre, bearing, pitch, field of view), so it turns, tilts and moves exactly
+  as the view does, with no jump at the bearing flip. Flying forward, the stars ahead rise, as an orbital sunrise does. In satellite view the map's
+  own W A S D / + - keys no longer pause the gallery or pan the map (satellite view uses them for its own view).
+- [x] 110. Gallery, Satellite view (map, 3D globe): flies at a set height (zoom from it) over each capture along its own track, gliding on
+  between them, or on an own circular orbit (height, inclination, ascending node, start). Off nadir ahead or to the side; speeds up to
+  1000 times; ◀◀ ▶▶ slower and faster; the view turned and tilted by dragging (or A D W S, C back) while it flies. Own orbit: one capture
+  at a time, only one scanned whole (along the track within 15°, at most 30° off nadir, nearer than half the way to the next orbit's
+  track): its picture revealed behind the swath line (or faded in whole), the swath line sweeping, then faded out. Ground without
+  captures: fly on, speed up, or a short fade to black to the next. HYPSO-1/-2 drawn in CSS 3D (HYPSO-2 with its panels) above the point
+  below it, the imager end turned smoothly toward the swath with a fan to its ends. Orbit facts and a note that it is an animation for
+  illustration only, not an accurate simulation. The local radio follows the captures and the ground.
+  Later (2026-12-04): starts at 10 times the real speed; the scan line runs a little faster than the satellite, which swings from
+  looking about 6° back at the start of a capture to about 6° ahead at its end; "Slow down before" from 10 km.
+- [x] 111. Night side and the sun: two options in every map's Show menu (off by default): the night side, darker through twilight (the
+  sun 0° to 12° below the horizon), at the time now; the sun in space behind the globe. Satellite view has its own two choices (shown by
+  default) at the satellite's time. Own orbit: over local noon by default (sun-synchronous, the day side going south at noon, the clock
+  starting now) or at a fixed node; scans only captures in daylight (the sun at least 5° up); between scans, in sunlight, the satellite
+  turns its cells to the sun (straight down in the Earth's shadow). The info box gives the time (UTC and local) and the sun's height.
+  City lights on the night side: NASA Black Marble (VIIRS 2016) from GIBS, shown once the sun is about 3° down.
+- [ ] 112. Satellite view, more realistic: real orbits from TLEs (HYPSO-1 and HYPSO-2; CelesTrak now, Space-Track for the past, so
+  stored with the portal's data rather than fetched live) propagated with SGP4 (satellite.js), so tracks, times and noon crossings are
+  the satellites' own. Live part done 2026-12-06: "With HYPSO-2 now" flies the real orbit in real time (CelesTrak via
+  `portal.build.tle`, propagated in `orbitOf`, SGP4's secular terms, not satellite.js). Open: past orbits (Space-Track).
+- [x] 113. Satellite view, HYPSO's own pointing: a slew manoeuvre, as in HYPSO's concept of operations. It begins slightly before the
+  start of the capture looking a little ahead (6°, SLEW in app.js), pitches back as it flies over, and ends slightly after its end looking
+  a little back; the scan line goes over the capture slower than the satellite. The model's long axis points at the scan line as seen,
+  the view fan out of its imager end with its corners on the line's ends. Left: HYPSO's real slew range (6° is a guess).
+- [ ] 114. Satellite view, the swath and length of each capture from its own geometry (start and end times of the scan, the real
+  footprint) rather than the long axis of its outline.
+- [ ] 115. Satellite view, real attitude: if the captures' metadata has quaternions or the attitude log, the model shows the real
+  pointing during each capture.
+- [ ] 116. Satellite view, looks: the sun's glint on the ocean; the air only on the lit limb; the satellite darker in the Earth's shadow.
+- [x] 117. Satellite view, "When they were taken" (History): the captures in time order, each at its real time (night, sun, lights of
+  that moment), on an orbit fitted through it (its middle, time and direction; sun-synchronous at HYPSO's height), a short fade between
+  them with the time jumped. Later, with TLEs (112): the real orbit, and flying on between captures of the same day.
+  Done 2026-12-04 (fitted version; the TLE part stays with 112). Also: the view of the imager is a fan fixed to the satellite, out
+  of the lens along its slit (wing to wing), as wide as the capture seen straight down; the swath line is where it meets the ground,
+  and while imaging the satellite yaws so its slit lies along the capture's scan line. It turns in about 2 s of its own time.
+- [ ] 119. **DEM, self-hosted**: the terrain and hillshade (View, Terrain, and the Terrain menu of the other maps; off by default; the "Copernicus GLO-30" choice of its Heights menu is there, greyed out, to be switched on with this; done 2026-12-06 with AWS Terrain Tiles,
+  Terrarium) from our own tiles made from Copernicus GLO-30 (land) and a bathymetry (GEBCO), so no third party sees the visitors'
+  addresses and the land is better. Terrarium PNG, 256 px, the same layout: only `DEM_TILES` and `DEM_CREDIT` in `site/app.js` (and `DEM` in `portal/common/security.py`, or none when same-origin)
+  change, and the AWS line goes from the privacy page. Size: a few GB to zoom 8 or 9, much more for full detail; maybe full
+  detail only over the places with captures.
+- [x] 120. `python -m portal.build.tle` in `refresh.sh` (hypso_prod): it was running when the builder came (2026-12-06), so
+  `reports/tle.json` is only made by hand until then; the site uses elements up to 30 days old.
+  Done 2026-12-08 in the worker instead (refresh.sh runs only while the queue does): the part `tle` every 6 hours, in a thread
+  of its own (CelesTrak may be slow; `portal.build.tle` itself keeps a file younger than 2 hours, and the old one when
+  CelesTrak cannot be reached).
+- [x] 121. **A mail when the portal is down**: the worker cannot report its own end, and the server cannot report its own. A
+  small check from outside both (a cron line every 10 minutes: `/api/health` through Caddy, the worker's heartbeat in
+  `~/HYPSO/portal/worker.json`) that mails the admins, once per outage and once when it is back, through the same mail settings
+  (`HYPSO_MAIL_CONFIG`, `portal.common.mail`). Its own topic ("Portal down") under Account, Settings, for admins.
+  Done 2026-12-08: `python -m portal.watchdog` (README, The watchdog), from the crontab every 10 minutes. Down = two failed
+  checks in a row (a restart is not an outage); told once down, once back (with how long), by mail sent directly to the admins
+  with the topic "The portal is down or back" on, and in every admin's Inbox (kind "Portal status"). When the accounts cannot be
+  read, it tries again at the next check.
+
+### Processing, queue and permissions (the user, 2026-12-07)
+
+The user's list of 2026-12-07, in three phases. Decisions: jobs stay bundles (one job per dataset or request, not one per
+capture); old requests are hidden or deleted; hypso2_random stays out of the queue for now (in `queue/cleared/`, about 640
+of 1000 done); fewer checkboxes for permissions; one queue page whose actions depend on the permissions, with Management
+keeping only a link.
+
+- [x] 122. **Phase 1, done 2026-12-07** (b37bc26 and before):
+  - One Processing queue page (`#/queue`). With the permission queue: the controls (pause, stop, resume, move, take out,
+    running job included), who asked for each job and who queued it and when (`requests/N/started_by`), its captures and
+    setup, a download of its files (credentials-looking lines left out), done and taken-out jobs with Clear, and the
+    datasets' runs (moved from Management, Status). With request or processing permissions only: the order of the waiting
+    jobs, one's own in full and taking one's own waiting request out, others' as "a request of another person".
+  - Finished requests hidden (not deleted) from My requests per person and from Processing requests per approver, with
+    Show hidden; "Remove" there is now "Delete" with a clearer warning.
+  - Permissions as grouped chips (Data, Processing, Approving, Datasets and front page, Running the portal; admin first)
+    with Save permissions and Undo; confirmation before adding admin or start_processing.
+  - Processing setups page with its own permission setups; Saved in green; reload offer when the site changes; the stop
+    and take-out of a running job (needed a worker restart).
+  - Not known for requests queued before 2026-12-07 who queued them: the approver is shown instead.
+- [x] 123. **Phase 1, rest** (done 2026-12-07):
+  - Colours: news in green (the message box gets class info through `inform()`, a form's line through `okText()`:
+    Saved, Deleted, Sent as request, queued or started), problems and warnings stay red ("Approved, but not started" too).
+  - Inbox texts as whole sentences per status (`Accounts._said`): approved, declined, in the processing queue (who put it
+    there), being processed, done, failed, not being processed (stays approved); queue news (paused, stopped, resumed by
+    whom) start with what happened to the queue. Queued and running ones link to the Processing queue page.
+  - Management, Rescan: a line under each rescan saying what it does (`DESCRIPTIONS` in `portal/web/admin.py`); there was
+    no dropdown, this list is what was meant.
+  - Capture processing: the buttons at the top right all the same height and size.
+  - The green bar in My requests is the progress of the request's captures: now headed "Progress" with a key (done,
+    being processed, a step failed, waiting).
+- [x] 124. **Phase 2, permissions for processing** (done 2026-12-07):
+  - request (needs approval), process (without approval, queued), process_now (also at once beside the queue, and Urgent;
+    urgent is gone), choose_setup (otherwise the default setup), plus setups, reprocess, approve_processing as before.
+  - Default setup in Management, Overview (`admin/default_setup`, option default_setup; standard at first). Without
+    choose_setup the Setup menu shows it fixed and the server puts it into the request (`with_setup`); a request changed by
+    someone else keeps its setup.
+  - Without request or process: no Capture processing links or home cards; without process_now no "Process now" or "Run now"
+    (approvers with start_processing still have it); without reprocess Capture processing lists only captures not processed here.
+  - Live accounts moved once (option perm_split), as the user chose ("keep behaviour"): process gives process, process_now and
+    choose_setup; urgent becomes process_now; request also gives choose_setup. Backup of the accounts before it.
+- [x] 125. **Phase 3, following and linking the runs** (done 2026-12-07):
+  - [x] Logs of processing (2026-12-07): "Log of the processing" in each processing request (My requests, Processing
+    requests) and in request jobs on the queue page, read when opened, "Read again" while it runs. `GET
+    /api/requests/N/log`: its person, or who has queue or start_processing; the end of `requests/N/run.log` (64 KB), lines
+    that look like credentials left out, the home folder as ~.
+  - [x] Pause after the current capture (2026-12-07): hypso-workflow 8b5e6eb (HYPSO_STOP_FILE checked before each capture in
+    fetch, process and discover update; exit 4), hypso-prod ed715a0 (`queue.sh pause-after`; the job stays in the queue, a
+    request is "waiting" again, matchups and tables are left for the next run), the portal's "Pause after the capture".
+  - [x] The queue page laid out like Capture processing (the user, 2026-12-07): a bar (title, tabs In the queue, Done, Taken
+    out, All jobs, Dataset runs; Columns, CSV), on the left the queue's state and buttons, its log, Find, and tidying up; one
+    full-height sheet in the middle; on the right the chosen job or run with its buttons (below each other on phones).
+  - [x] Old jobs (2026-12-07): ticks in Done and Taken out with "Remove the ticked", "Those that ended more than 7/30/90/365
+    days ago" (`forget` with `older_days`, also jobs older than listed), "Clear all of"; the totals are shown and the newest
+    500 of each listed (was 15). Files move to queue/forgotten/, nothing is deleted. A job name with an impossible time no
+    longer breaks the whole queue view.
+  - [x] A job's or a request's captures as a list that scales (hundreds): counts per state in the heading, one line each in
+    a box that scrolls, a find box from 10 on. Request details: a facts table (methods, setup, priority, afterwards, reason,
+    state) beside progress, captures and log; the doubled raw capture list is gone. Analysis pages on by default.
+  - [x] Analysis pages on request (2026-12-07): "Also make the analysis pages of these captures afterwards" in Capture
+    processing and the basket (data pages). When the request has ended, the worker runs `portal.reports --capture` for
+    the captures it processed, one request at a time, only when no pages are being made and 26 GB are free; marked in
+    `requests/N/pages` (log `pages.log`), and the person is told.
+  - [x] Requests linked to their captures (2026-12-07): "Its captures" in a request is a table (capture, processing state,
+    a link to the capture once it is in the catalog). The way back (2026-12-07): under a capture's name "Processing requests
+    with this capture: request N (state, yours / whose)", from `GET /api/requests/of/<capture>` (one's own; all for admins,
+    queue, start_processing, approve_processing); the link opens that request in My requests or Processing requests.
+- [x] 126. **Docs** (done 2026-12-07): the hypso-architecture pages and SVGs for the queue page, setups, the permissions and pause after capture; a new sequence diagram of a processing request (06-portal, first picture).
+- [x] 127. **NTNU view-only copy:** after the viewer build, swap `hypso-viewer.new` in and give the user the rsync commands
+  (check the quota: the last build was 6.5 GB).
+  - Found 2026-12-07: `~/demo_build/hypso-viewer` is the complete 2026-12-06 build (1011 captures, 805 analysis pages,
+    6.5 GB); inside it, `hypso-viewer/hypso-viewer` (5.9 GB) is the morning's rebuild, unusable. `mv hypso-viewer.new
+    hypso-viewer` ran while `hypso-viewer` still existed, so the folder went inside it instead of replacing it, and the
+    build still writing to `.new` crashed (FileNotFoundError in `portal/build/webp.py`). No catalog in it.
+  - Running since 2026-12-07 afternoon: a fresh build, log `~/demo_build/viewer-20261207b-build.log`:
+    `nice -n 10 python3 -m portal.demo ~/demo_build/hypso-viewer.new --view-only --name hypso-viewer --analysis 999
+    --accounts ~/HYPSO/portal/accounts.sqlite --moved-from hypso-portal-view` (the ac env's python3).
+  - Over the folk.ntnu.no quota at 6.5 GB (the user, 2026-12-07; the quota itself not known). The user chose: analysis
+    figures as lossy WebP (quality 80, about half; the portal keeps lossless) and only the north-up product pictures (the
+    swath as recorded is 1.3 of the 2.1 GB of swaths). New `portal.demo --lossy Q --map-only`, and `--slim` to apply them to a
+    finished copy: run `--slim --lossy 80 --map-only` on `hypso-viewer.new` before the swap; expected about 3.3 GB. Not
+    chosen, if still too big: datasets only (without library-only captures, about 2 GB less), fewer analysis pages.
+  - Stopped here 2026-12-07 evening. Left running: the build, and after it (a background shell waiting for the build's
+    process) `portal.demo ~/demo_build/hypso-viewer.new --slim --lossy 80 --map-only`, only if the build log has no
+    traceback. To resume: (1) check the end of `~/demo_build/viewer-20261207b-build.log` (the build's summary line) and
+    that `hypso-viewer.new/reports/lossy.json` exists and `index.html` has `name="hypso-swaths"`, else run the slim
+    command by hand; (2) copy the current `site/app.js`, `site/style.css`, `site/theme.js` into `hypso-viewer.new` (the
+    build copied the site before `mapOnly` was added; keep its `index.html`); (3) `du -sh`, then the swap and the upload below.
+  - Later on 2026-12-07: the build ended without a traceback (1221 captures, 999 analysis, 45138 figures, 8258 MB before
+    slimming). Two waiting shells both started the slim; the second was stopped after a few seconds (figures are replaced
+    atomically, so at worst a few were re-encoded twice). The slim was still running at the end of the day. Also check for
+    stray `.*.webp.part` files under `hypso-viewer.new/reports` (delete them) and that no slim process is left; a slim that
+    crashed (a swath deleted under it) is simply run again (it skips what `reports/lossy.json` lists). Step (2) is needed
+    again: the site files were copied while `app.js` was half edited.
+  - When it has ended without a traceback: swap in two steps, never `mv .new` onto an existing folder:
+    `mv hypso-viewer hypso-viewer.old && mv hypso-viewer.new hypso-viewer`; delete `hypso-viewer.old` (about 13 GB) only
+    after asking the user.
+  - Upload (the user runs it, with their NTNU login; `--delete-before` frees the old files first, for the quota):
+    `rsync -a --delete-before --info=progress2 ~/demo_build/hypso-viewer/ <user>@<NTNU login server>:/web/folk/<user>/hypso-viewer/`,
+    and, if the old name was ever uploaded, `rsync -a --delete-before ~/demo_build/hypso-portal-view-redirect/
+    <user>@<NTNU login server>:/web/folk/<user>/hypso-portal-view/` (replaces the old copy with a page that sends visitors on).
+  - Done 2026-12-08: the slim had ended (reports/lossy.json, map-only mark) and the swap was made; no `.old` left. The copy is
+    4.2 GB (reports 3.0, swaths 0.96, files 0.2), not the 3.3 GB estimated; the data are of 2026-12-07 (1221 captures, 999
+    analysis pages). New `portal.demo OUT --site`: renews only the website's files in a finished copy (view-only and
+    map-only kept), run on it to bring the interface to today's (the ES modules). Checked in a browser through a static
+    server at /hypso-viewer/ (1366 px and phone): no errors, no missing files. Upload: the user, with the rsync above.
+
+- [x] 128. **Refactor `site/app.js`** (the user, 2026-12-07): one file of about 5,500 lines. Split it into ES modules
+  loaded by the browser as they are (no build step, the site is served as files): the base (state, `api`, `esc`, tables,
+  `requestTable`, messages), maps, Explore and the gallery and satellite view, capture pages, basket and requests, Capture
+  processing and setups, the queue page, Management, accounts. Move texts that are settings (the contact address, the lab's
+  name) into a small JSON the server sends, so the code holds no personal data (a privacy hook blocks reading app.js in
+  shell commands because of the address). Keep the view-only and demo builds working (they copy `site/`), and check every
+  page in a browser after each step; do it in steps, one area at a time, each its own commit.
+  - Done 2026-12-08 (re-architecture step 6, branch `arch-6-modules`): `app.js` (start, routing, keys, side bars, menus,
+    theme) and 13 modules in `site/js/` (core, basket, maps, pictures, explore, capture, session, tables, processing,
+    slides, requests, account, pages), split by a script along the file's sections with the imports worked out from a
+    scope analysis (acorn, eslint-scope), not by hand; the code itself unchanged. `core` imports nothing so it runs first;
+    the eleven variables several parts change became properties of `state`. The settings texts are in `js/settings.js`
+    (a module, not JSON from the server: no extra request, and the view-only copy keeps them). Checked: every page loads
+    without a script error (38 pages, signed in and out), screenshots the same as before, the view-only copy works; tests
+    that imports match exports and that no name is declared twice. Also fixed: inline event handlers on the setup form and
+    the sign-in page, which the content security policy blocked. Caddy serves `js/*` (regenerate the Caddyfile).
+  - Next, by hand where it helps: smaller modules for the biggest (explore 1,000 lines, slides, maps, requests).
+
+- [ ] 129. **RGB camera: co-registration in production and viewing on the map** (the user, 2026-12-07). HYPSO-2 captures
+  can have an image from the RGB camera (about 30 m, 108 x 78 km, in `<capture id>-rgb/` and
+  `processing-temp/rgb-camera-image*`). hypso-package already has the pieces (REFACTOR_PROGRESS 4e, x72/x84/x85):
+  `hypso.rgb.product.camera_product`, `hypso.rgb.registration.register_camera` (SIFT + RANSAC homography to the HSI,
+  quality check: 30 inliers, 25% coverage, RMS 500 m), `hypso.rgb.maps.regrid_camera`; never run on reading, never run
+  in production.
+  - hypso-workflow: a step for HYPSO-2 captures with a camera image: register, write `HYPSO2_RGB.<time>.<target>.L1A.nc`
+    into the capture's library folder, record a failed registration with its reason (no file is still an answer).
+  - Low-texture scenes (open water, Galata 2025-01-02, Venice 2026-01-10) fail feature matching: the fallback is the
+    planned geometric camera model on the ADCS pose (REFACTOR_PROGRESS 4h; boresight and exposure time to calibrate,
+    leave-one-out 1-4 km today), marked as such and less exact.
+  - Portal: the registered camera image as a picture layer on the capture's map and in Explore beside the HSI RGB
+    (switch and opacity), a thumbnail on the capture page, the file in the capture's downloads; "no camera image" or
+    "registration failed" said plainly. Pictures made by `portal.reports` like the other quicklooks.
+  - Later: the camera image for cloud and glint checks of matchups; fusion (4g) only after a tighter registration.
+- [x] 130. **Why a capture failed, told to its person** (the user, 2026-12-07). Today a request's capture only shows "a step
+  failed"; the reason is somewhere in run.log (the person can read and copy it since 2026-12-07) or in the capture's
+  capture.log. Wanted: for each failed capture, the step and a short reason in plain words (no space on the disk, no
+  ancillary data for the date, L1A unreadable, an AC method crashed, HYPSO-1 has no AC yet ...), as:
+  - a reason column in the request's progress (runs.progress reads the step and the last error line of the capture's log);
+  - a short table of known failures with a plain text and whether trying again can help (then "Again for the not
+    processed" is offered, see below), the raw line kept under it for admins;
+  - the person told: the ended mail and the Inbox line of a failed or partial request list the failed captures with their
+    reasons; the admins get the same, with the log's path.
+  - Done on 2026-12-07 beside it: "Copy" on the log of the processing; "Again for the N not processed" in My requests
+    (tick the failed or not done captures of a failed or partial request, even out of a bundle; sent as a new request
+    with the same methods and setup: queued at once for who may process, else for an approver).
+  - Done 2026-12-08: `portal/common/failures.py` explains each failed step of a capture's state.json (rules from the
+    library's 268 failures: HYPSO-1 without AC, OC-SMART sun too low, no position without indirect georeferencing, no L1A
+    on the server, ACOLITE no clear water, POLYMER no weather data yet, busy machine, disk, memory; else the tool and the
+    first line), with whether trying again helps. Requests carry `failures` (raw error only for who answers them); the
+    request's Captures and "Again" list say why under each failed capture, and those where trying again will not help are
+    not ticked; the ended note (Inbox, admins) adds "Why: <step>: <short reason> (n)", the ended mail one line per failed
+    capture. Administration, Log, Processing: columns "Why it failed" and "Again helps"; the Overview's failures show why.
+    Also fixed: the processing log read only library/*/captures (per profile), not the one library.
+- [x] 131. **Basket and My requests laid out like the queue page** (2026-12-07): tabs Basket / My requests in the bar;
+  the basket's summary, Find, Keep these captures and Saved orders on the left, its captures in the middle (target, time,
+  place, files), downloading and processing on the right; the requests with Find on the left and the clicked one on the
+  right (requestTable got a side option for this). Register no longer asks which permissions (view and download are
+  asked for; the admin decides when approving). The worker indexes the catalog within a minute of a request's capture
+  being processed (refresh.sh's 5-minute index stops when the queue was idle, and its last report run holds its lock).
+- [x] 132. **Permissions in Administration, Accounts: reorganize** (the user, 2026-12-07: the current organization is
+  unacceptable). Today a person's permissions are a truncated comma list in the Permissions column ("view, download,
+  order, reques..."), changed only inside the expanded row of the sheet (grouped chips, Save); an invite chooses them in
+  a separate "Permissions ▸" popover; an account request shows "Has now" and "Asks for" as two more comma lists, answered
+  elsewhere. Seventeen permissions, three places, three looks. To do, with the user before building:
+  - the Accounts tab in the queue page's layout: the people on the left or in the middle, the chosen person on the right
+    with their details and their permissions as one clear grouped panel (what each group is for, what each permission
+    allows, which ones need another: process_now needs process, start_processing needs approving), Save and Undo;
+  - an overview matrix: people as rows, permissions as columns grouped (Data, Processing, Approving, Datasets, Running
+    the portal), ticks, changes saved together, filter by "who may X";
+  - the same panel for an invite and for answering an account request (what is asked for pre-ticked and marked), so
+    permissions are chosen one way everywhere;
+  - presets: done 2026-12-07 (the user: "yes, add presets"): Data user, Requester, Processor (queue processing without
+    approval, within the allocation), Approver, Operator, as buttons above the chips in an account's permissions and in
+    Invite; each sets the data, processing, approving and running groups, the datasets group stays; the matching one is
+    marked. The chips now say "order downloads", "request (approved by a person)", "queue processing without approval".
+  - done 2026-12-08 (the user: "yes, please do 132", and "account permissions need to work on mobile"): `site/js/people.js`.
+    The Accounts tab is a queue-style page with four tabs: People (the sheet; the chosen person on the right with details,
+    one grouped permissions panel with Save and Undo, order limits, expiry, reset link, disable, remove), Permissions (the
+    matrix: people x permissions in groups, changed cells marked, Save changes and Undo, a name opens the person), Requests
+    (the account requests; the same panel without what the person has, the asked ones ticked and marked "asked", Approve
+    or Deny) and Settings (expiry, passwords, orders and scripts). The left side has Find, "Who may" (filters People and
+    the matrix by a permission), Invite (the same panel) and whether people may ask. Each group says what it is for, each
+    permission what it allows; a permission whose prerequisite is not ticked says so (process_now needs process or queue,
+    start_processing needs approve, ...). Adding admin or a whole group asks first. On phones the left and right sides are
+    drawers ("Find and invite", "Details"), a row opens the details.
+- [x] 133. **Indirect georeferencing on the capture servers, as a filter** (the user, 2026-12-07). When the captures of
+  the HYPSO servers are indexed (`portal.server_captures` lists the folders, `portal.server_places` keeps each capture's
+  meta file), also find out whether a capture has indirect georeferencing there, and offer it as a filter in Capture
+  processing (and a column; Explore later).
+  - The meta file's `georeferencing` field does not tell: in `reports/server_places.json` (2026-12-07) it is "direct" for
+    all 5700 captures that have it (HYPSO-2 3034, HYPSO-1 2666) and missing for 488. The indirect result lives in the
+    capture's `processing-temp/` on the server (the same files hypso-workflow fetches with the L1A; without them stage 2
+    falls back to direct georeferencing, which is km off: see the memory note on processing-temp).
+  - Find which file(s) mark it (GCP/indirect georef output in `processing-temp/`), and check them with a folder listing
+    only (no downloads), at the polite rate of the existing rescans (`fetch_rate_1/2`); record `ig: true/false` beside the
+    other facts, rechecked for recent captures since it can appear later.
+  - Capture processing: a "Georeferencing" filter (any, indirect available, direct only) and the column showing it; the
+    portal's own processed captures already carry `georeferencing` in the catalog (which one was used).
+  - Done 2026-12-08: `processing-temp/latitudes_indirectgeoref.dat` marks it. `portal.server_places` lists each capture's
+    folder and its `processing-temp/` (kept as `server_previews/<sat>/<name>.files`; each request in its turn at
+    `fetch_rate_1/2`), lists again once a day a capture without it until 30 days old, and keeps more of the meta file
+    (cloud %, star tracker blinded %, pointing off Earth, flags, actual centre). Facts: `ig`, `slc` (labels), `gcp`,
+    `rgbc` (RGB camera picture), `l1a`, `bip`, `cl`, `stb`, `poe`, `flags`, `dc` (km of the centre from the target).
+    Capture processing: filters Georeferencing (indirect available, direct only so far, not known yet) and Cloud at most;
+    columns Georeferencing (on at first; "direct here, indirect on server" when worth processing again), Files on the
+    server, Centre from target, Star tracker blinded, Pointed off Earth, Flags. Explore, Products: Georeferencing
+    indirect, direct, or "direct here, indirect on the server" (loads server_places.json when chosen). The fetch jobs
+    may run 24 h. The first full pass (every meta asked again for the new keys, ~3 requests a capture) takes ~7 h a
+    satellite at 30 a minute.
+- [x] 134. **Partly processed captures in the library and Explore; a product level filter** (the user, 2026-12-07).
+  - When a capture's processing fails part way, what was made (L1A fetched, L1C, L1D / after the L1 levels merge L1B,
+    L1C) should still count: the capture in the library and in Explore with the levels it has, not shown as "not
+    processed". Today (hypso-workflow): `processed` in the catalog means a footprint, which comes from capture.json, which
+    `record.make_record` makes from the capture's main L1C only (`process._record`, run after the methods, also when a
+    method failed). So a capture whose L1C failed, or with only L1A, has no record: it is listed (the library is indexed
+    whole) but as not processed, with no footprint, so not on the map. To do: a record from the best level there is
+    (L1C, else L1B / L1A with the direct-georeferencing footprint from the ADCS, marked as such); `processed` replaced
+    or joined by the highest level reached (`level: L1A | L1B | L1C | L2A | L2B`); check that a failed request's
+    captures keep what they made (not cleaned away), and that the portal's "processed" logic (basket download or
+    process, Capture processing's "Only captures not processed", the request progress) uses the level.
+  - A product level filter in Explore (Filters panel), Capture processing, Browse and a dataset's page: "has at least"
+    L1A / L1B / L1C / L2A / L2B, and per AC method for L2 (dps, machi, ocsmart, ...); the levels as a column in the
+    tables. Follows the L1 levels merge names (L1_LEVELS_PLAN.md).
+  - Step 1 done 2026-12-08 (hypso-workflow 9b58e8d): capture.json from the main L1C, else a georeferenced L1B, else the
+    L1A (the ground segment's indirect coordinates when processing-temp was fetched, direct georeferencing otherwise;
+    the angles at 12 frames, within 0.02 degrees of the L1C's on two captures, the same footprints), with
+    `hypso:level` and `hypso:geometry_from`. Fetching makes the record when there is none, processing makes it also
+    when the L1C failed. Catalog schema 3: `captures.level` and `geometry_from` (also in captures.json). A failed
+    request's captures keep their products (only an AC step's work/ is removed, and only after success).
+    `hypso-workflow-catalog index --missing-records` makes the missing records (368 library captures with an L1A
+    and no record, about 20 s each).
+  - Step 2 done 2026-12-08: the catalog's `processed` is now `level` L1C or more (hypso-workflow f0a1144), the same
+    meaning as before, so the basket, "Only captures not processed", the request progress and the counts keep working
+    and a capture that stopped at L1A or L1B can be requested again; an L1A-only capture now has its outline on the map.
+    A capture's About shows the centre, georeferencing ("from the L1A") and angles whenever there is a record, and a
+    Processing line with the level; Capture processing's "Here" column says "L1A here" / "L1B here".
+  - Step 3 done 2026-12-08: Explore (and the dataset pages, which are Explore) Filters, Products: "Level at least"
+    (L1A raw ... L2B water products, from the capture's level; before: has a file of exactly that level), the Search word
+    `level: L1C` the same; per AC method with the Atmospheric correction filter beside it. A Level column in the tables
+    (on at first). Capture processing: a "Here" filter (any, nothing here, a level or more). Not in Files (a folder tree)
+    nor in the front page's tables (processed captures only).
+- [x] 135. **Capture processing: the preview picture and the map at fixed heights** (the user, 2026-12-07). Pointing at
+  rows changes the picture's size (a wide swath, a tall one, "No picture on the server", loading) and the map card below
+  moves with it. The picture box gets a fixed height (the picture fitted inside, `object-fit: contain`, the note under it
+  in a line of its own) and the map card the rest, at 1920, 1366 and on phones (there a fixed height for each).
+  Done 2026-12-08: the picture box `clamp(140px, 26vh, 320px)` high (200 px on phones), the picture fitted inside; the name
+  in two lines (cut with … and whole in its tooltip), the note on a line of its own; the map card never smaller than its
+  contents (the side scrolls instead of the map covering its caption), the map 300 px on phones. Measured over 12 rows of
+  each kind at 1920, 1366 and 400 px: the same heights. Also: the marker of the capture before is removed when a capture's
+  place is not known.
+- [x] 136. **Inbox (messages) as a sheet** (the user, 2026-12-07: "more like a spreadsheet"). The messages in a table like
+  the other lists: columns date, kind (request, account, new captures at a place, processing ended, ...), subject, from,
+  read; sorting by a click on a column, Find, a filter per kind and read/unread, ticks with Mark read and Delete for the
+  ticked, and the message opened on the right (the queue page's layout) instead of in the list.
+  Done 2026-12-08: the request lists' sheet (`requestTable`, now with a column of ticks and per-row classes): Find, Kind and
+  Read on the left with Mark read and Delete for the ticked, the message on the right (Open, Mark unread, Delete; opening
+  marks it read). Messages store their kind and who they are from (`messages.kind`, `sender`); older ones get their kind
+  from their link and are from "the portal".
+- [x] 137. **hypso-workflow fetches captures from the wrong folder when the folder is not the name's target**
+  (found 2026-12-07). On the servers 175 captures sit in a target folder that is not their name's target (HYPSO-2:
+  airglow_minusZ/plusZ_... in `airglow/` (133), and one each in andaman, congo, hooghly, tanzania; HYPSO-1:
+  bodyglow_... in `bodyglow/` (32), 6 in `aurora/`). `hypso_workflow.captures.capture_url` builds
+  `<server>/<name's target>/<name>/`, so a request or dataset with one of them fails at the fetch (no L1A). The portal
+  now records the real folder (`dirs` in reports/server_captures.json, from the listing) and uses it for links and
+  previews; hypso-workflow should do the same: use the URL `crawl` found, or look the folder up when it is not where the
+  name says (`locate` with a listing of the server). Change it in a worktree and deploy when no queue job runs (the
+  queue imports hypso-workflow).
+  Done 2026-12-08 (hypso-workflow df653bd): `locate` keeps a URL only when its L1A is there, else tries the folders
+  `folders` lists (the target, then cut at each underscore, longest first) on the satellite's server; checked on the servers
+  with airglow_plusZ and congo_basin_west captures. Some HYPSO-1 bodyglow captures have no L1A at all (only the `.bip`):
+  those still fail at the fetch, as they must.
+- [x] 138. **Checksums of the library verified by themselves, a part each night** (the user, 2026-12-08: manual for now,
+  an automatic one later). The job Verify checksums (`portal.build.library_checksums`) reads every recorded product and
+  compares its sha256 (about 1.1 TB, hours at about 84 MB/s on the shared disk); it already keeps when each file was last
+  verified and takes `--most-gb` (those verified longest ago first). To do: the worker runs it with `--most-gb` every
+  night (an admin setting, e.g. 80 GB: the whole library in about two weeks), not while the queue is processing; a mismatch
+  tells the admins (inbox and mail), not only the Library section of Administration, System.
+  Done 2026-12-08: the job `checksums_night` (`--most-gb`), started by the worker from the hour set (`checksum_hour`, 2)
+  until 07:00 local time, at most once in 20 hours, not while the queue processes nor beside a full run; `checksum_gb` (80,
+  0: off) on Administration, Rescan. After any run, damaged, missing or unreadable products are told once to the admins
+  (Inbox kind "Library check", mail topic "Damaged files in the library").
 
 ## Public repository
 
@@ -400,3 +752,96 @@ pictures on pointing, tables on the home and dataset pages, roles viewer and dow
 
 Known gaps: order limits of visitors without an account are only in their browser; the limits do not stop downloads file by file;
 with downloads by script switched off, the links of single files still work with any program where visitors may download.
+- [x] 118. Satellite view as a view of its own (Map, Table, Gallery, Satellite; #/satellite, mode=sat for datasets) on the gallery's
+  stage: its own settings (the Camera tab becomes Satellite, the gallery-only rows hidden), its own player (− ◀◀ ❚❚ ▶▶ +), starting on
+  "When they were taken". The gallery lost its Satellite look (a saved one falls back to North up). The radio moved from the gallery's
+  settings to a Radio tab of the left side bar, shown only in the gallery and the satellite view.
+- [ ] 139. **Satellite view reconstructed from historical TLEs and the ADCS** (the user, 2026-12-08). "When they were taken"
+  today flies each capture on an orbit fitted through it (sun-synchronous at HYPSO's height) with a guessed slew (113). To do:
+  the real orbit at each capture's time from historical TLEs (Space-Track's archive; CelesTrak keeps only the current ones;
+  stored with the portal's data, not fetched live), and the real pointing during the capture from the capture's own ADCS
+  telemetry (`metadata/adcs` in the L1A: position and quaternions; hypso-package's `interpolate_at_frame_nc` gives the pose
+  per frame). Made by a `portal.build` step into a small file per capture (times, positions, attitude, subsampled), not by
+  loading L1As in the browser. Takes in the open parts of 112 (past orbits), 114 (the swath and length from the capture's own
+  geometry) and 115 (real attitude). Seen 2026-12-08: ADCS sampling varies (0.25 s during some captures, 30 s in others),
+  and some captures' telemetry points off the Earth (no direct georeferencing): fall back to the fitted orbit and slew.
+- [ ] 140. **Containers and a setup script** (the user, 2026-12-08). Production in containers and a new machine set up by one
+  script, so the portal and the processing can move to an IT server or VM (flatsat is a lab machine: hypso_prod PLAN.md item
+  15, on hold). The plan is hypso_prod PLAN.md item 13 (Podman, rootless; a `hypso-processing` image with the package,
+  hypso-workflow, hypso-calval, the analysis and the AC tools' conda environments; one container per job, a memory limit
+  instead of `min_free_gb`) and the portal's split kept ready for it (re-architecture, item 14). `setup.sh` /
+  `prod_setup.py` already install and check a tree (clone at the pins, .venv, AC/ac_tools.yaml, data folders, lock). To do:
+  Containerfiles for processing and for the portal (server, worker; Caddy beside them), and the setup script extended to a
+  whole machine: the images, the data root, the portal's settings (mail, Caddyfile), and the services that are started by
+  hand today (portal.serve, portal.worker, Caddy, queue.sh, refresh.sh, the cron lines) as systemd user units, with a check
+  that reports what runs.
+- [ ] 141. **OC-SMART skipped, not crashed, when the sun is too low everywhere** (the user, 2026-12-09, request 17).
+  bayofkotor_2026-09-07T22-14-36Z has solar zenith 70.06 to 75.5° over the whole scene; OC-SMART drops every pixel at
+  solz >= 70 (its `solz_limit`) and then fails `assert(l1_data.cos_solar_zenith.size != 0)` in
+  `gas_corrections.ozone_transmittance`, which hypso-workflow reports as "ocsmart subprocess failed (exit 1): no structured
+  error reported". The georeference step already warns about it. To do: before running OC-SMART, check whether any unmasked
+  pixel is below the limit and, if none is, skip it like "no unmasked pixels" (a warning with the reason, not a failure).
+  Change in hypso-package or hypso-workflow in a worktree, deploy when no queue job runs. Ties in with 130 (failure reasons).
+- [ ] 142. **Solar zenith limit for machi and dps** (the user, 2026-12-09). On the same capture machi and dps each reported
+  58217 "valid" pixels, all at solz 70 to 75°. Decide on a limit (the same 70° as OC-SMART, or a setting in the profile or
+  ac_tools.yaml) and mask pixels above it, so low-sun output is not given as valid.
+- [ ] 143. **Captures whose position is not their name's target** (the user, 2026-12-09). bayofkotor_2026-09-07T22-14-36Z
+  is not in the Bay of Kotor: its meta.json has an empty target_latitude/target_longitude and a position of 76.4°N,
+  125.5°W (Canadian Arctic; the L1C gives 74.5 to 79.9°N), downlinked 24 days after acquisition (pc_dbufffileid4).
+  Probably an unrelated buffer dump given the bayofkotor name. To do: (a) a check (hypso-workflow at ingest, or a
+  portal.build report) that flags captures with an empty target or a meta position far from the target's coordinates,
+  shown to admins; (b) for this capture, remove it from the library or rename it, and drop it from the Bay of Kotor set
+  (its machi/dps products are now in the library under the bayofkotor name). Also seen in request 17:
+  bayofkotor_2026-09-07T09-36-05Z has 546 of 598 lines corrupted, so all its L2 were skipped (correct behaviour).
+- [x] 144. **Pins can be seen through the globe** (the user, 2026-12-09). On the globe projection, pins (and other markers
+  drawn as HTML elements, not as map layers) on the far side of the Earth still show through it. To do: hide those
+  behind the globe, either by drawing them as a symbol/circle layer (MapLibre then hides the far side by itself) or, for
+  HTML markers, by hiding each when its point is on the far side (as explore.js already tests with `map.getProjection`
+  for its box selection), updated on move. The HTML markers: the own pins and their region handles (maps.js, around
+  `new maplibregl.Marker` near line 717), the markers of Capture processing (processing.js: the preview and the near
+  point) and the radio pin of the satellite view (slides.js).
+  Done 2026-12-09: MapLibre (5.24) already marks a marker behind the globe `maplibregl-marker-covered` and gives it the
+  opacity `opacityWhenCovered`, 0.2 by default; style.css hides covered markers (and their clicks) for all of them.
+- [x] 145. **Product pictures and BGC plots for every AC method, from a setting, not hard-coded** (the user, 2026-12-09:
+  "why are there no BGC plots from POLYMER, ACOLITE if available?"; "generalize, maybe a config file for the portal or
+  an admin page"). Found 2026-12-09: the products are there (profile full, e.g. draugen_2026-04-15T11-00-41Z:
+  L2B.BGC.polymer (`chla`, `SPM`), L2B.BGC.acolite (`chl_re_mishra`, `chl_re_moses3b`, `chl_re_moses3b740`, `ndci`,
+  `SPM_Nechad2010_664`), L2B.BGC.ocsmart (`chlor_a_oci`, `chlor_a_yoc`, `tsm_yoc`)), but `portal/build/renders.py`
+  lists its pictures by hand (`RENDERS`: chl/tsm/IOP/Rrs/AOD/flags all from OC-SMART; of the others only `chl_polymer`),
+  and the analysis page (`src/hypso2_analyze.py`, `analysis.bgc.analyze_bgc`) to check: whether it reads OC-SMART's
+  variable names only. Also: no profile asks for the package's own L2B algorithms (`derive`, e.g. `BGC:oci`, `BGC:ndci`,
+  `BGC:nechad2010`, `IOP:qaa`; they take any Rrs L2A), so MACHI and DPS (rhos) and POLYMER/ACOLITE have no OCI chl to
+  compare with OC-SMART's. To plan:
+  (a) pictures made from rules, not a list: per variable kind (chl, SPM/TSM, Rrs at a wavelength, IOP, AOD, flags) its
+  title, unit, log scale, range and colour map, matched to whatever L2A/L2B files a capture has (each method's names
+  mapped to the kind: `chla`, `chl_*`, `chlor_a_*` -> chlorophyll-a), so a new method or variable needs no code;
+  (b) where the setting lives: a YAML in hypso_prod (e.g. `portal_products.yaml`, versioned, reviewed) as the source,
+  with an admin page later to switch pictures on and off and change ranges (written back to the YAML or an override);
+  (c) the analysis page the same: one BGC section per method that has an L2B.BGC (side by side, same colour scale);
+  (d) whether profiles standard/full add `derive: [BGC:oci]` for the Rrs methods (POLYMER, ACOLITE, OC-SMART), so that
+  one algorithm compares the AC methods;
+  (e) the pictures of captures made before: rebuilt once (renders only does new or changed products).
+  Done 2026-12-09 (6a7cffd): (a, b) the pictures are in portal/build/products.yaml (scales by name; a picture per
+  method from `methods`; the keys of before kept, checked equal to the old list), plus POLYMER `chla`/`SPM` and ACOLITE
+  `chl_re_mishra`/`chl_re_moses3b`/`SPM_Nechad2010_664`; an admin page to edit it: not yet (the YAML is the source).
+  (c) analyze_bgc read OC-SMART's file for every method: now bgc_products/<method>/ per method, units by kind; the
+  portal page puts them in each method's section. Also found: 106 pages failed on an inf in page.json (now null).
+  (e) reports VERSION 3: every page is made again once (by the page rescans, refresh.sh and after each capture; about
+  1200 pages); renders: the new pictures are tried once on captures that have the products.
+  (d) open, a decision: the package's derive names its L2B by the algorithm (`L2B.BGC.oci.nc`) and hypso-workflow adds
+  the method only with a release label, so `BGC:oci` from two methods writes the same file. Needs the method in the
+  name (e.g. label = method) and renders/catalog to read it, before profiles get `derive`.
+- [x] 146. **Regenerate a capture's figures by hand** (the user, 2026-12-09). An admin button on a capture's page (and
+  for a selection, in Explore or Administration): its analysis pages (`portal.reports --capture NAME --force`), its
+  pictures of products (renders, needs a `--capture` and `--force`), RGBs (swaths) and facts made again, as a job of
+  the worker (outbox), with its log in Administration, Rescan. Useful after 145 and after a change of the analysis.
+  Done 2026-12-09 (6a7cffd): "Make figures again" on a capture's page (admins, processed captures) and a list in
+  Administration, Rescan; `admin/regenerate` checks the names against the catalog and leaves a job for the worker
+  (portal.worker.after): renders `--capture --force` at once, then `portal.reports --capture --force` when the memory is
+  there. Not done: swaths and facts again (they only redo changed products; add a --force when needed).
+- [ ] 147. **Tonight (2026-12-09): make every analysis page again** (the user, 2026-12-09). reports VERSION 3 (6a7cffd:
+  BGC per AC method, inf in page.json) made all about 1200 pages out of date; the old ones are shown until made again,
+  their BGC section OC-SMART only. Run when the queue is idle and no other pages are made, e.g.
+  `cd ~/hypso_prod/hypso-portal && nohup nice ~/hypso_prod/.venv/bin/python -m portal.reports >> ~/HYPSO/logs/reports.log 2>&1 &`
+  (one page at a time; check about 26 GB free first, the queue starts a capture only with 20 GB free; many hours).
+  After: count the pages that failed (`*.log` without a folder in ~/HYPSO/reports/library) and why.

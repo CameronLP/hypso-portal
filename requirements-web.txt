@@ -1,2 +1,4 @@
 # the web server only (portal/web, portal/common): python -m portal.serve; the makers (portal/build) need requirements.txt
 PyYAML
+starlette>=1.10,<2
+uvicorn>=0.56,<1

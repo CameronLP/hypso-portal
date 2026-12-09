@@ -22,6 +22,14 @@ def root(tmp_path):
     return root
 
 
+@pytest.fixture(autouse=True)
+def no_celestrak(monkeypatch):
+    """The worker's orbit elements part (tle) asks CelesTrak: not from the tests."""
+    calls = []
+    monkeypatch.setattr("portal.build.tle.main", lambda argv=None, **k: calls.append(argv) or 0)
+    return calls
+
+
 def fake(jobs, monkeypatch):
     monkeypatch.setattr(jobs, "commands", lambda: {n: FAIL if n == "facts" else OK for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance", "pages")})
 
@@ -100,3 +108,58 @@ def test_layout_jobs(root, tmp_path, monkeypatch):
     (root / "reports/layout.json").write_text(json.dumps({"in_order": True, "roots": {}, "checked": "2026-12-04T12:00:00Z"}))
     from portal.web.admin import system
     assert system(root, root / "catalog", root / "reports")["layout"]["in_order"] is True
+
+
+def test_checksums_a_part_each_night(tmp_path, monkeypatch):
+    """TODO 138: from the hour set until 07:00, once in 20 hours, not while the queue processes, never beside the full run."""
+    import portal.web.admin as admin
+    j = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs")
+    hour = lambda h: time.mktime((2026, 12, 9, h, 30, 0, 0, 0, -1))  # noqa: E731   (local time)
+    assert "checksums_night" not in j.due(hour(3))                           # 0 GB at first: off
+    j.setting = lambda k: {"checksum_gb": 80, "checksum_hour": 2}.get(k, 0)
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": False})
+    assert "checksums_night" in j.due(hour(3)) and "checksums_night" not in j.due(hour(1)) and "checksums_night" not in j.due(hour(8))
+    assert j.commands()["checksums_night"][-2:] == ["--most-gb", "80"]
+    j.setting = lambda k: {"checksum_gb": 80, "checksum_hour": 23}.get(k, 0)    # across midnight
+    assert "checksums_night" in j.due(hour(23)) and "checksums_night" in j.due(hour(4)) and "checksums_night" not in j.due(hour(12))
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": True})
+    assert "checksums_night" not in j.due(hour(4))                            # the queue is processing
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": False})
+    j.jobs["checksums"] = {"state": "running"}
+    assert "checksums_night" not in j.due(hour(4)) and j.busy("checksums_night", j.jobs)
+    j.jobs.clear()
+    (tmp_path / "logs").mkdir()
+    assert "checksums_night" in j.due(hour(4))
+    (tmp_path / "logs" / "x_checksums_night.log").write_text("")             # ran now, hours before 04:30 tomorrow
+    assert "checksums_night" not in j.due(hour(4))
+
+
+def test_damaged_files_are_told_to_the_admins_once(root, tmp_path):
+    w = Worker(root / "catalog", root / "reports", tmp_path / "a.sqlite", tree=tmp_path)
+    (root / "portal").mkdir(exist_ok=True)
+    boss = w.people.user(w.people.join(w.people.invite("boss", "admin"), "a long password"))
+    run = {"started": "2026-12-09T02:00:00Z", "done": True, "checked": 40, "differs": ["a/x.nc"], "missing": [], "unreadable": []}
+    (root / "reports" / "library_checksums.json").write_text(json.dumps({"run": run}))
+    assert w.checksum_news() is True
+    m = w.people.inbox(boss)
+    assert len(m) == 1 and m[0]["kind"] == "library" and "1 differ from their record of 40" in m[0]["text"] and m[0]["link"] == "#/admin/system"
+    assert w.checksum_news() is False and len(w.people.inbox(boss)) == 1      # the same run: not again
+    (root / "reports" / "library_checksums.json").write_text(json.dumps({"run": {**run, "started": "2026-12-10T02:00:00Z", "differs": []}}))
+    assert w.checksum_news() is False and len(w.people.inbox(boss)) == 1      # a clean run: nothing to tell
+
+
+def test_orbit_elements_every_six_hours(root, tmp_path, no_celestrak):
+    worker = Worker(root / "catalog", root / "reports", tmp_path / "a.sqlite", tree=tmp_path)
+    worker.tick(now=1_000_000)
+    worker.tick(now=1_000_000 + 3600)
+    for _ in range(100):
+        if no_celestrak:
+            break
+        time.sleep(0.02)
+    assert no_celestrak == [["--reports", str(root / "reports")]]       # once, in its own thread
+    worker.tick(now=1_000_000 + 6 * 3600)
+    for _ in range(100):
+        if len(no_celestrak) == 2:
+            break
+        time.sleep(0.02)
+    assert len(no_celestrak) == 2

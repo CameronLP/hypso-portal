@@ -204,7 +204,7 @@ class OwnPlaces:
             text = f"New capture over your {what} {r['name']}: {new[0]}" if len(new) == 1 else f"{len(new)} new captures over your {what} {r['name']}"
             link = f"#/captures/{new[0]}" if len(new) == 1 else f"#/captures?mine={r['id']}"
             with self.accounts._db() as db:
-                self.accounts._tell(db, [r["user"]], text, link)
+                self.accounts._tell(db, [r["user"]], text, link, "places")
                 db.execute("UPDATE own_places SET told = ? WHERE id = ?", (json.dumps(sorted(told | set(new))), r["id"]))
             sent += 1
         return sent

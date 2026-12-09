@@ -89,7 +89,7 @@ class Usage:
         """A person's own quotas; None: the default holds."""
         clean = {k: _number(k, values.get(k), SETTINGS[k][1]) for k in PERSONAL}
         with self.accounts._db() as db:
-            row = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()
+            row = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
             if row is None:
                 raise AccountError(f"no account {name}")
             db.execute("INSERT INTO usage_limits (user, quota_process_units, quota_download_gb) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET "
@@ -97,7 +97,7 @@ class Usage:
                        (row["id"], clean["quota_process_units"], clean["quota_download_gb"]))
 
     def _own(self, db, name: str) -> dict:
-        row = db.execute("SELECT l.quota_process_units, l.quota_download_gb FROM usage_limits l JOIN users u ON u.id = l.user WHERE u.name = ?", (name,)).fetchone()
+        row = db.execute("SELECT l.quota_process_units, l.quota_download_gb FROM usage_limits l JOIN users u ON u.id = l.user WHERE u.name = ? COLLATE NOCASE", (name,)).fetchone()
         return {k: row[k] for k in PERSONAL} if row else {k: None for k in PERSONAL}
 
     # ---- the ledger
@@ -105,7 +105,7 @@ class Usage:
         if kind not in KINDS:
             raise AccountError("no such kind of usage")
         with self.accounts._db() as db:
-            row = db.execute("SELECT id FROM users WHERE name = ?", (who,)).fetchone()
+            row = db.execute("SELECT id FROM users WHERE name = ? COLLATE NOCASE", (who,)).fetchone()
             db.execute("INSERT INTO usage (time, user, who, kind, units, bytes, captures, ref, detail, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (self.clock(), row and row["id"], who, kind, float(units), int(bytes), int(captures), str(ref)[:200], str(detail)[:500], by))
 

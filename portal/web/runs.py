@@ -2,13 +2,15 @@
 
 Nothing from a request gets into a command: the only argument is the request's number; its captures are checked names in
 ``<root>/requests/<id>/captures.txt``, its ``workflow.yaml`` is written here. The scripts are hypso-prod's ``run_request.sh``
-and ``queue.sh``. Every request is processed with the profile ``standard`` (OC-SMART, MACHI and DPS, masked).
+and ``queue.sh``. A request is processed with the profile it names, its own setup (``request-<id>.yaml`` in its folder),
+or the profile ``standard`` (OC-SMART, MACHI and DPS, masked): see portal.web.setup. Its priority orders the queue.
 """
 from __future__ import annotations
 
 import fcntl
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -17,9 +19,10 @@ from pathlib import Path
 import yaml
 
 from portal.web.accounts import CAPTURE, AccountError
-from portal.common import outbox
+from portal.common import failures, outbox
 from portal.web.admin import free_gb
 from portal.common.paths import capture_folder
+from portal.web.setup import PRIORITY_PREFIX, Setup
 
 NOW_CAPTURES, NOW_MEMORY_GB, QUEUE_CAPTURES = 10, 26, 500
 WORKFLOW = """# Request {id} of the portal; written by portal.runs.
@@ -27,7 +30,7 @@ dataset: requested
 data_dir: {root}/datasets/requested
 captures: {folder}/captures.txt
 library: {root}/library
-profile: {tree}/profiles/standard.yaml
+profile: {profile}
 processing:
   ac_config: {tree}/AC/ac_tools.yaml
   workers: 1
@@ -38,6 +41,7 @@ class Runs:
     def __init__(self, tree: Path, root: Path, accounts, usage=None):
         self.tree, self.root, self.accounts, self.usage = Path(tree), Path(root), accounts, usage
         self.lock = threading.Lock()
+        self.setup = Setup(tree, root)
 
     def folder(self, request: int) -> Path:
         return self.root / "requests" / str(int(request))
@@ -48,6 +52,23 @@ class Runs:
         except OSError:
             return ""
 
+    def log_tail(self, request: int, most: int = 65536) -> str:
+        """The end of a request's run log (run.log), for its person and who runs the queue: lines that look like
+        credentials left out, this machine's home folder shown as ~."""
+        from portal.web.admin import SECRETISH
+        path = self.folder(request) / "run.log"
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - most))
+                text = f.read().decode(errors="replace")
+        except OSError:
+            return ""
+        lines = text.split("\n")[1:] if size > most else text.split("\n")       # from the first whole line
+        home = str(Path.home())
+        return "\n".join(line.replace(home, "~") for line in lines if not SECRETISH.search(line))
+
     def progress(self, request: int) -> dict:
         """{capture: "done" | "failed" | "started" | "waiting"}."""
         out = {}
@@ -55,28 +76,61 @@ class Runs:
             lines = (self.folder(request) / "captures.txt").read_text().split("\n")
         except OSError:
             return out
-        return {line.split()[0]: self.status(line.split()[0]) for line in lines if line.strip()}
+        since = self.since(request)
+        return {line.split()[0]: self.status(line.split()[0], since) for line in lines if line.strip()}
 
-    def status(self, name: str) -> str:
-        """Of one capture in the library: "done" | "failed" | "started" | "waiting"."""
+    def since(self, request: int) -> str:
+        """When the request was started (its workflow.yaml written, UTC as in state.json): steps before it are of other runs."""
         try:
-            # one folder per capture (hypso-workflow's one library); the folder per profile of before, until it is moved
-            path = next((p for p in (capture_folder(self.root / "library/captures", name) / "state.json",
-                                     capture_folder(self.root / "library/standard/captures", name) / "state.json") if p.is_file()),
-                        capture_folder(self.root / "library/captures", name) / "state.json")
-            steps = json.loads(path.read_text())
-            statuses = {k: v.get("status") for k, v in steps.items()}
-            return "failed" if "failed" in statuses.values() else "done" if statuses.get("record") == "done" else "started"
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((self.folder(request) / "workflow.yaml").stat().st_mtime))
+        except OSError:
+            return ""
+
+    def capture_folder(self, name: str) -> Path:
+        # one folder per capture (hypso-workflow's one library); the folder per profile of before, until it is moved
+        here = (capture_folder(self.root / "library/captures", name), capture_folder(self.root / "library/standard/captures", name))
+        return next((p for p in here if (p / "state.json").is_file()), here[0])
+
+    def failures(self, request: int, raw: bool = False) -> dict[str, list[dict]]:
+        """{capture: its failed steps explained (portal.common.failures)} of a request's failed captures; the raw
+        error only for who answers requests (it has the machine's paths)."""
+        out = {}
+        for name, state in self.progress(request).items():
+            if state == "failed":
+                steps = failures.of_capture(self.capture_folder(name))
+                out[name] = steps if raw else [{k: v for k, v in x.items() if k != "raw"} for x in steps]
+        return out
+
+    def status(self, name: str, since: str = "") -> str:
+        """Of one capture in the library: "done" | "failed" | "started" | "waiting". ``since``: the request's start; only
+        its steps count (a capture done before it and processed again is "started" until its processing is over).
+
+        Done: hypso-workflow's step "finished" (the last of a capture's processing). A record alone does not say it: one
+        is written after the fetch and after each product. States from before "finished": the record written after
+        every processing step. Failed: a step failed (shown at once, while the others still run)."""
+        try:
+            steps = json.loads((self.capture_folder(name) / "state.json").read_text())
+            at = {k: (v.get("time_utc") or "") for k, v in steps.items()}
+            ok = {k: v.get("status") for k, v in steps.items()}
         except (OSError, ValueError, AttributeError):
             return "waiting"
+        mine = {k for k in steps if not at[k] or at[k] >= since}    # this run's steps (all without a since; a step without time counts)
+        work = [k for k in steps if k not in ("fetch", "record", "images", "maps", "finished")]
+        if "finished" in steps:
+            finished = ok["finished"] == "done" and "finished" in mine
+        else:
+            finished = ok.get("record") == "done" and "record" in mine and bool(work) and all(at[k] <= at["record"] for k in work)
+        if any(ok[k] == "failed" for k in mine):
+            return "failed"
+        if finished:
+            return "done"
+        return "started" if any(k in mine for k in work) else "waiting"
 
     def prepare(self, request: dict) -> Path:
         """The request's folder, ready to run."""
         data = request["data"]
         if request["kind"] != "processing":
             raise AccountError("only processing requests can be started")
-        if not data.get("mask", True):
-            raise AccountError("unmasked processing needs a profile of its own: start it by hand")
         captures = data["captures"]
         if not captures or not all(CAPTURE.fullmatch(c) for c in captures):
             raise AccountError("the captures of this request are not valid")
@@ -86,14 +140,19 @@ class Runs:
         folder = self.folder(request["id"])
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "captures.txt").write_text("\n".join(captures) + "\n")
-        (folder / "workflow.yaml").write_text(WORKFLOW.format(id=int(request["id"]), root=self.root, folder=folder, tree=self.tree))
+        name, text = self.setup.profile_of(data)
+        profile = self.tree / "profiles" / f"{name}.yaml"
+        if not name:                                     # its own: next to its workflow.yaml, named after the request
+            profile = folder / f"request-{int(request['id'])}.yaml"
+            profile.write_text(f"# The processing setup of request {int(request['id'])}; written by portal.runs.\n" + text)
+        (folder / "workflow.yaml").write_text(WORKFLOW.format(id=int(request["id"]), root=self.root, folder=folder, tree=self.tree, profile=profile))
         (folder / "cancel").unlink(missing_ok=True)
         return folder
 
     def running_now(self) -> bool:
         return any((p / "mode").is_file() and (p / "mode").read_text() == "now" and self.state(p.name) == "running" for p in (self.root / "requests").glob("[0-9]*"))
 
-    def start(self, request: dict, mode: str) -> None:
+    def start(self, request: dict, mode: str, by: str = "") -> None:
         """(the server) mode: now (beside the queue) or queue (after the jobs that wait). Checks, prepares the request's
         folder (and its queue job), then hands the start to the worker (``launch``)."""
         if not outbox.alive(self.root):
@@ -115,13 +174,15 @@ class Runs:
                 raise AccountError("this request is waiting or running already")
             folder = self.prepare(request)
             (folder / "mode").write_text(mode)
+            (folder / "started_by").write_text(f"{by}\n{time.strftime('%Y-%m-%d %H:%M:%S')}\n")   # for the queue page
             (folder / "state").write_text("running\n" if mode == "now" else "waiting\n")
             try:
                 if mode == "queue":
                     queue = self.root / "queue"
                     queue.mkdir(parents=True, exist_ok=True)
                     name = f"request-{int(request['id'])}"
-                    job = queue / f"{time.strftime('%Y%m%dT%H%M%S')}_{os.getpid()}_{name}.job"
+                    first = PRIORITY_PREFIX.get(request["data"].get("priority", "normal"), "")
+                    job = queue / f"{first}{time.strftime('%Y%m%dT%H%M%S')}_{os.getpid()}_{name}.job"
                     part = job.with_suffix(".part")
                     part.write_text(f"{name}\n0\n\n")
                     part.rename(job)
@@ -146,15 +207,176 @@ class Runs:
             (self.folder(request) / "state").write_text("failed\n")
             print(f"request {int(request)} could not be started: {error}", flush=True)
 
-    def cancel(self, request: int) -> None:
-        """Only while it waits in the queue."""
+    def cancel(self, request: int, by: str = "") -> None:
+        """Only while it waits in the queue. by: who took it out (told to its person)."""
         with self.lock:
             if self.state(request) != "waiting":
                 raise AccountError("it is not waiting in the queue")
-            (self.folder(request) / "cancel").touch()
+            (self.folder(request) / "cancel").write_text(f"taken out of the queue{f' by {by}' if by else ''}\n")
             for job in (self.root / "queue").glob(f"*_request-{int(request)}.job"):
                 job.unlink(missing_ok=True)
             (self.folder(request) / "state").write_text("cancelled\n")
+
+    def _current_job(self) -> str:
+        """The job file queue.sh is at now: never renamed (queue.sh would take it as cleared and start it again)."""
+        try:
+            return (self.root / "queue" / ".current").read_text().strip()
+        except OSError:
+            return ""
+
+    JOB_PREFIX = re.compile(r"((?:[019]_)?\d{8}T\d{6}_)(.+\.job)")
+
+    def queue_move(self, job: str, where: str) -> list[str]:
+        """A waiting job one place up or down, or next (first of the waiting ones). The queue takes jobs by name, so the
+        job and those it passes swap their name's start (priority and time); the running job is never touched. The new order."""
+        if where not in ("up", "down", "next", "last"):
+            raise AccountError("move: up, down, next or last")
+        q = self.root / "queue"
+        with self.lock:
+            current = self._current_job()
+            waiting = [p.name for p in sorted(q.glob("*.job")) if p.name != current]
+            if job not in waiting:
+                raise AccountError("no such waiting job (the running one cannot be moved)")
+            parts = [self.JOB_PREFIX.fullmatch(n) for n in waiting]
+            if not all(parts):
+                raise AccountError("a job in the queue has a name this cannot move")
+            heads, tails = [m[1] for m in parts], [m[2] for m in parts]
+            i = waiting.index(job)
+            order = list(range(len(waiting)))
+            j = {"up": max(i - 1, 0), "down": min(i + 1, len(order) - 1), "next": 0, "last": len(order) - 1}[where]
+            order.insert(j, order.pop(i))
+            new = [heads[k] + tails[order[k]] for k in range(len(order))]         # the k-th place keeps its name start
+            if len(set(new)) != len(new):
+                raise AccountError("two jobs would get the same name")
+            moves = [(waiting[order[k]], new[k]) for k in range(len(order)) if waiting[order[k]] != new[k]]
+            try:
+                for old, _ in moves:                                             # out of the queue's sight first (not *.job)
+                    (q / old).rename(q / (old + ".moving"))
+            finally:
+                for old, name in moves:
+                    if (q / (old + ".moving")).exists():
+                        (q / (old + ".moving")).rename(q / name)
+            return new
+
+    def queue_forget(self, where: str, jobs=None, older_days=None) -> int:
+        """Done or taken-out jobs out of their list (the Processing queue page): moved to queue/forgotten/<where>/, not deleted.
+        jobs: their file names, or None for the whole list; older_days: instead, those ended more than so many days ago.
+        How many were moved."""
+        if where not in ("done", "cleared"):
+            raise AccountError("the list: done or cleared")
+        folder = self.root / "queue" / where
+        if older_days is not None:
+            if not isinstance(older_days, int) or isinstance(older_days, bool) or not 1 <= older_days <= 3650:
+                raise AccountError("older than: 1 to 3650 days")
+            limit = time.time() - older_days * 86400
+            names = [p.name for p in folder.glob("*.job") if p.stat().st_mtime < limit]
+        elif jobs is None:
+            names = [p.name for p in folder.glob("*.job")]
+        elif isinstance(jobs, list) and len(jobs) <= 1000 and all(isinstance(j, str) and re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", j) for j in jobs):
+            names = jobs
+        else:
+            raise AccountError("job files, as the list shows them")
+        out = self.root / "queue" / "forgotten" / where
+        out.mkdir(parents=True, exist_ok=True)
+        n = 0
+        with self.lock:
+            for name in names:
+                try:
+                    (folder / name).rename(out / name)
+                    n += 1
+                except FileNotFoundError:
+                    pass
+        return n
+
+    def started_by(self, request: int) -> tuple[str, str]:
+        """(who, when) put the request into the queue or started it; ("", "") when not recorded (before this was kept)."""
+        try:
+            who, when = ((self.folder(request) / "started_by").read_text().splitlines() + ["", ""])[:2]
+            return who, when
+        except OSError:
+            return "", ""
+
+    def set_priority(self, request: int, priority: str) -> None:
+        """Its job moved in the queue (renamed: the queue goes by name), while it waits."""
+        with self.lock:
+            current = self._current_job()
+            for job in (self.root / "queue").glob(f"*_request-{int(request)}.job"):
+                if job.name == current:                  # running: renaming it would make queue.sh run it again
+                    continue
+                bare = job.name.split("_", 1)[1] if job.name[:2] in {v for v in PRIORITY_PREFIX.values() if v} else job.name
+                new = job.with_name(PRIORITY_PREFIX.get(priority, "") + bare)
+                if new != job:
+                    try:
+                        job.rename(new)
+                    except FileNotFoundError:            # taken up by the queue meanwhile
+                        pass
+
+    QUEUE_ACTIONS = ("pause", "pause-after", "stop", "resume", "clear", "remove")   # remove: the running job (stop, clear it, resume);
+    # pause-after: no further capture (hypso-workflow stops between captures), the running job stays in the queue
+
+    def queue_control(self, action, job=None) -> None:
+        """(the server, admins) hypso-prod's queue: pause (the running job finishes), stop (now), resume, or clear a waiting
+        job; checked here, done by the worker (``queue_launch``). Only these words and a job file there go into the command."""
+        if action not in self.QUEUE_ACTIONS:
+            raise AccountError("the queue: " + ", ".join(self.QUEUE_ACTIONS))
+        if action in ("clear", "remove"):
+            if not isinstance(job, str) or not re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", job) or not (self.root / "queue" / job).is_file():
+                raise AccountError("no such job in the queue")
+        else:
+            job = None
+        if not outbox.alive(self.root):
+            raise AccountError("the portal's worker is not running (python -m portal.worker): nothing can be done now")
+        if not (self.tree / "queue.sh").is_file():
+            raise AccountError("queue.sh is missing: the portal is not in a hypso-prod tree")
+        extra = {}
+        if action == "remove":                           # only if paused before is it paused after
+            extra["resume"] = not (self.root / "queue" / "paused").exists()
+        outbox.put(self.root, "queue", action=action, **({"job": job} if job else {}), **extra)
+
+    def queue_launch(self, action: str, job: str | None = None, resume: bool = False) -> None:
+        """(the worker) queue.sh ACTION [JOB], in a thread of its own (stop waits for the job to end, up to a minute).
+        remove: stop, clear JOB, and resume when the queue was not paused before."""
+        if action not in self.QUEUE_ACTIONS or (job is not None and not re.fullmatch(r"[0-9A-Za-z_.-]{1,200}\.job", job)):
+            print(f"queue: not done: {action} {job}", flush=True)
+            return
+        env = {**os.environ, "HYPSO_ROOT": str(self.root)}
+
+        steps = [("stop", None), ("clear", job)] + ([("resume", None)] if resume else []) if action == "remove" else [(action, job)]
+
+        def run():
+            for step, arg in steps:
+                try:
+                    done = subprocess.run([str(self.tree / "queue.sh"), step, *([arg] if arg else [])], stdin=subprocess.DEVNULL,
+                                          capture_output=True, text=True, timeout=180, env=env)
+                    print(f"queue {step}{' ' + arg if arg else ''}: {(done.stdout + done.stderr).strip()}", flush=True)
+                    if done.returncode:
+                        return
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    print(f"queue {step}: {error}", flush=True)
+                    return
+        threading.Thread(target=run, daemon=True, name=f"queue {action}").start()
+
+    def in_queue(self) -> list[int]:
+        """The processing requests that wait or run in the queue (not those run beside it)."""
+        out = []
+        for r in self.accounts.requests():
+            if r["kind"] == "processing" and r["status"] in ("queued", "running"):
+                try:
+                    if (self.folder(r["id"]) / "mode").read_text() == "queue":
+                        out.append(r["id"])
+                except OSError:
+                    pass
+        return out
+
+    def cleared(self, request: int) -> bool:
+        """Waiting for the queue, but its job is not there any more (cleared), for a minute already (not just being queued)."""
+        folder = self.folder(request)
+        try:
+            if (folder / "mode").read_text() != "queue" or self.state(request) != "waiting" or time.time() - (folder / "state").stat().st_mtime < 60:
+                return False
+        except OSError:
+            return False
+        return not any((self.root / "queue").glob(f"*_request-{int(request)}.job"))
 
     def died(self, request: int) -> bool:
         """Started beside the queue, but nobody holds its lock any more (a job of the queue is taken up again by queue.sh)."""
@@ -173,8 +395,8 @@ class Runs:
         (captures already done, by an earlier try or for someone else, are not charged)."""
         captures = sum(self.status(c.split()[0]) != "done" for c in request["data"].get("captures", []))
         try:
-            methods = len(yaml.safe_load((self.tree / "profiles/standard.yaml").read_text()).get("methods") or [])
-        except (OSError, yaml.YAMLError, AttributeError):
+            methods = self.setup.methods_of(self.setup.profile_of(request["data"])[1])
+        except (AccountError, OSError, yaml.YAMLError, AttributeError):
             methods = 3
         return captures * max(methods, 1), captures
 
@@ -185,21 +407,56 @@ class Runs:
                 continue
             if self.state(r["id"]) == "running" and self.died(r["id"]):
                 (self.folder(r["id"]) / "state").write_text("failed\n")
+            if self.cleared(r["id"]):                          # its job taken out of the queue (queue.sh clear): as cancelled
+                (self.folder(r["id"]) / "cancel").write_text("taken out of the queue (cleared from the processing queue)\n")
+                (self.folder(r["id"]) / "state").write_text("cancelled\n")
             state, done = self.state(r["id"]), self.progress(r["id"])
             n = {k: sum(v == k for v in done.values()) for k in ("done", "failed")}
             if state == "running" and r["status"] == "queued":
                 self.accounts.run_status(r["id"], "running", "")
             elif state in ("done", "failed"):
                 good = n["done"] == len(done) and done
-                self.accounts.run_status(r["id"], "done" if good else "failed", "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step")
+                status = "done" if good else "partial" if n["done"] else "failed"       # partial: some processed, the others not
+                failed = self.failures(r["id"]) if n["failed"] else {}
+                why = failures.summary(failed)
+                reasons = {c: "; ".join(f"{x['name']}: {x['reason']}" for x in steps) for c, steps in failed.items() if steps}
+                self.accounts.run_status(r["id"], status, "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step" + (f". Why: {why}" if why else ""), reasons)
                 total = len(r["data"].get("captures", []))
                 lost = total - n["done"]
                 if lost > 0 and self.usage is not None:             # the captures that were not processed: given back
                     self.usage.refund_process(r["user"], lost, f"request {r['id']}", f"{lost} of {total} captures not processed")
+            elif state == "waiting" and r["status"] == "running":     # stopped between captures (queue.sh pause-after)
+                self.accounts.run_status(r["id"], "queued", "paused between captures: it goes on with the others when the queue is resumed")
             elif state == "cancelled":
-                self.accounts.run_status(r["id"], "accepted", "taken out of the queue")
+                try:
+                    why = (self.folder(r["id"]) / "cancel").read_text().strip() or "taken out of the queue"
+                except OSError:
+                    why = "taken out of the queue"
+                self.accounts.run_status(r["id"], "accepted", why)
                 if self.usage is not None:
                     self.usage.refund_process(r["user"], None, f"request {r['id']}", "taken out of the queue")
 
-    def with_progress(self, requests: list[dict]) -> list[dict]:
-        return [{**r, "progress": self.progress(r["id"])} if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "failed") else r for r in requests]
+    def pages_due(self) -> list[tuple[dict, list[str]]]:
+        """Requests that asked for analysis pages (pages), ended, and whose pages are not made yet: (request, its captures
+        that were processed). Marked in the request's folder (pages: started, done or failed) so each is made once."""
+        out = []
+        for r in self.accounts.requests():
+            if r["kind"] != "processing" or r["status"] not in ("done", "partial", "failed") or not r["data"].get("pages") or (self.folder(r["id"]) / "pages").exists():
+                continue
+            done = sorted(c for c, k in self.progress(r["id"]).items() if k == "done")
+            if done:
+                out.append((r, done))
+            else:
+                (self.folder(r["id"]) / "pages").write_text("none: no capture was processed\n")
+        return out
+
+    def with_progress(self, requests: list[dict], raw: bool = False) -> list[dict]:
+        """The requests with what became of each capture (progress), and why the failed ones failed (failures)."""
+        out = []
+        for r in requests:
+            if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "partial", "failed"):
+                r = {**r, "progress": self.progress(r["id"])}
+                if "failed" in r["progress"].values():
+                    r["failures"] = self.failures(r["id"], raw)
+            out.append(r)
+        return out

@@ -10,12 +10,14 @@ SITE = Path(__file__).resolve().parents[1] / "site"
 
 def test_tiles_match_the_base_maps():
     """Every place app.js loads base-map tiles from is allowed by the policy, and nothing more."""
-    js = (SITE / "app.js").read_text()
+    js = "\n".join(p.read_text() for p in [SITE / "app.js", *sorted((SITE / "js").glob("*.js"))])
     bases = js[js.index("const BASES = {"):js.index("};", js.index("const BASES = {"))]
     hosts = set(re.findall(r"https://([a-z0-9.\-]+)/", bases))
     hosts |= {f"{k}.{rest}" for letters, rest in re.findall(r'\[((?:"[a-z]",? ?)+)\]\.map\(k => `https://\$\{k\}\.([a-z.\-]+)/', bases)
               for k in re.findall(r'"([a-z])"', letters)}
     assert {h.removeprefix("https://") for h in security.TILES} == hosts
+    dem = re.search(r'const DEM_TILES = "https://([a-z0-9.\-]+)/', js).group(1)
+    assert {h.removeprefix("https://") for h in security.DEM} == {dem}
 
 
 def test_no_inline_scripts():
@@ -39,6 +41,7 @@ def test_health(server):  # noqa: F811
 
 class _Fake:
     address = Handler.address
+    proxy_files = False
 
     def __init__(self, secure, forwarded=None):
         self.secure, self.client_address = secure, ("10.0.0.1", 1)

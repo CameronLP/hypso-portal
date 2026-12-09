@@ -26,7 +26,8 @@ By itself (Python 3.11 or newer):
 
     ssh -L 8123:localhost:8123 <machine>      # then open http://localhost:8123
 
-After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/` (any `.py`): start the server again.
+The server is a Starlette application under uvicorn (both in `requirements-web.txt`); the Python that runs it needs them
+(hypso-prod's `.venv` has them). After an update of the site: reload the page with Ctrl+Shift+R; after an update of `portal/` (any `.py`): start the server again.
 
 ### In the background (keeps running after the terminal closes)
 
@@ -40,11 +41,27 @@ stop it, then start it again. A server started by a version before `--stop` has 
 `fuser -k 8123/tcp`. Don't stop it with `pkill -f portal.serve`: that name also matches the other portal jobs
 (`portal.server_captures`, `portal.server_places`) and the shell that started them.
 
+### Caddy in front (the way it runs on aulus2)
+
+Caddy sends the site's own files itself, passes the rest to the server, and sends the files the server has checked (catalog,
+reports, pictures, data files: ranges, ETag, gzip) when the server's answer names them (`X-Accel-Redirect`). The server then
+moves to port 8124 and Caddy takes 8123, so the address and the ssh tunnel stay the same:
+
+    nohup setsid .venv/bin/python -m portal.serve --port 8124 --behind-caddy > portal.log 2>&1 < /dev/null &
+    nohup setsid .venv/bin/python -m portal.caddy run > caddy.log 2>&1 < /dev/null &     # writes <root>/portal/Caddyfile, starts Caddy
+    .venv/bin/python -m portal.caddy status|stop
+    .venv/bin/python -m portal.caddy file                                                # only print the Caddyfile
+
+`caddy` is taken from `$HYPSO_CADDY`, the PATH, or hypso-prod's `bin/` (the official binary from caddyserver.com, one file).
+Caddy sends files only from `library/`, `catalog/`, `reports/` and `site/`, never from `portal/` (the accounts); its admin
+interface is a socket in `<root>/portal/`. With Caddy a data file is counted for the bytes asked for when it is handed over,
+also when the download breaks off. Without `--behind-caddy` the server sends everything itself, as before.
+
 ### The worker (needed for rescans, requests and watched places)
 
 The server starts nothing itself. What the site starts (rescans from Management, processing requests) and the background work
 (following the requests that run, the rescans due every so many hours, telling people about new captures at their watched pins
-and regions, cleaning up old sessions and logs) is done by a second process, the worker. The server hands it jobs as small files
+and regions, the satellites' orbit elements every 6 hours, cleaning up old sessions and logs) is done by a second process, the worker. The server hands it jobs as small files
 in `~/HYPSO/portal/outbox/`; the worker writes a heartbeat (`~/HYPSO/portal/worker.json`), and without one the site refuses to
 start anything and says so on the Management pages.
 
@@ -54,6 +71,18 @@ start anything and says so on the Management pages.
 
 One worker per data folder (a lock). It runs as the user that may start processing (hypso-prod's `run_request.sh`,
 `queue.sh`); the server needs no such right. Stopped during a rescan, that rescan shows as failed and can be started again.
+
+### The watchdog (a mail when the portal is down)
+
+Neither the server nor the worker can report its own end. `portal.watchdog`, run by cron, checks both from outside: the
+website's `/api/health` through Caddy, and the worker's heartbeat. A part that fails two checks in a row is down; the admins
+are told once when something goes down and once when all is back, by mail sent directly (not through the worker's queue) to
+those with e-mail notices on for the topic "The portal is down or back", and in every admin's Inbox (kind "Portal status").
+State in `~/HYPSO/portal/watchdog.json`, output in `watchdog.log`. The crontab line (every 10 minutes):
+
+    */10 * * * * cd ~/hypso_prod/hypso-portal && HYPSO_MAIL_CONFIG=$HOME/HYPSO/portal/mail.conf ~/hypso_prod/.venv/bin/python -m portal.watchdog >> ~/HYPSO/portal/watchdog.log 2>&1
+
+`--url` (or `HYPSO_PORTAL_LOCAL`) is the website as visitors reach it (default `http://127.0.0.1:8123`, Caddy).
 
 ## What it shows, and what makes it
 
@@ -82,11 +111,11 @@ can be downloaded. Everything is bundled; only the base maps of others (OpenStre
 
 ## Demo without a server
 
-`python -m portal.demo OUT [--analysis N] [--zip]` writes a static copy for any web server that only serves files: the site, the
+`python -m portal.demo OUT [--analysis N] [--zip] [--lossy Q] [--map-only]` writes a static copy for any web server that only serves files: the site, the
 catalog of processed captures, the pictures, and the analysis of the N newest captures that have one. No NetCDF or CSV files,
 accounts or server lists; paths are taken out, and it refuses to finish when any are found. What is copied becomes public where it is put.
 
-`--view-only` makes a copy for looking only, for example for a university web space: map, gallery, datasets and capture pages with
+`--view-only` makes HYPSO Viewer, a copy for looking only, for example for a university web space: map, gallery, datasets and capture pages with
 their pictures and analysis, but no accounts, basket, orders, requests or downloads (those pages lead back home, and the download
 lists say why). `--analysis 999` includes the analysis of every capture; `--newest N` keeps only the N newest captures (for a
 quick test). A `README.txt` in the folder says how to put it on a web server. Copy the whole folder as it is.
@@ -95,16 +124,23 @@ The site says on its About page and in the footer that it was created using an L
 
 ## Accounts
 
-By invitation; looking needs none unless the server runs with `--require-login`. What someone may do is a set of permissions:
-view, download, order, request, datasets (make them), publish (datasets for everyone), approve_processing, approve_target,
-start_processing, process (directly, see below), admin (everything). The roles are presets of them: viewer (view), downloader (also download), member (also order,
-request, datasets), admin; publish, approve and start processing are given on top, and any other mix is shown as custom. Visitors without an account may download unless the server runs with
-`--visitors view` (or `--require-login`): without one of these a viewer only has to sign out to download.
+By invitation; looking needs none unless the server runs with `--require-login`. There are two kinds of account, user and
+admin; what a user may do is only its permissions: view, download, order, request, datasets (make them), feature (choose the
+front page's featured captures), publish (datasets for everyone), approve_processing, approve_target, start_processing, process
+(directly, without approval, through the queue; see below), process_now (also at once beside the queue, and the Urgent priority),
+choose_setup (choose the processing setup; without it the default setup of Management, Overview is used), reprocess (without it,
+processed captures are not offered in Capture processing), experimental, queue, setups (add, change and delete processing
+profiles), and admin (everything, including managing accounts; an account with it is an admin). On 2026-12-07 urgent became
+process_now and the accounts were moved once so nobody lost anything: process also gave process_now and choose_setup, request also
+choose_setup (the option perm_split in the accounts database marks it as done). There are no roles or templates: each permission is ticked on its own. A new account gets view and download
+unless others are given. Signed-in users see their own permissions on their account page, and may ask for more there; an admin
+answers by ticking the ones to give (admin itself cannot be asked for). Names may have capitals and are kept as given; the same
+name in other capitals is the same account. Visitors without an account may download unless the server runs with `--visitors view`
+(or `--require-login`): without one of these a user with view only has to sign out to download.
 
-    python -m portal.accounts invite NAME [--role viewer|downloader|member|admin]   # prints a one-time link to give to that person
+    python -m portal.accounts invite NAME [--permissions PERM ...]      # default view download; prints a one-time link to give to that person
     python -m portal.accounts list
     python -m portal.accounts disable|enable|reset NAME
-    python -m portal.accounts role NAME ROLE
     python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
     python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]  # show or set what someone may do
 
@@ -155,24 +191,108 @@ several captures shown at once from overlapping.
 Signed in they are kept in the account (up to 200) and can be watched: a message in the inbox when a capture new to the
 catalog covers one (checked when `catalog/footprints.json` changes). Without an account they are kept in the browser.
 
-Members can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
+Users with the datasets permission can make datasets of captures: private, shared with named people (to look, or to add and remove captures), and with the
 privilege "publish datasets" (admins have it) visible to everyone.
 Every account has Favourites (the hearts); it cannot be renamed or deleted. The datasets of hypso-prod are separate and are not changed here.
 
-The first admin is made with `invite NAME --role admin`. Admins have a management page (from their account): invite, role,
-disable, reset and remove accounts, and their privileges; rescans (library, server lists, sites, places, facts, RGBs,
+The first admin is made with `invite NAME --permissions admin`. Admins have a management page (from their account): invite,
+disable, reset, expire and remove accounts, edit their details and permissions, force password resets (one account, all users,
+all admins, or everyone); rescans (library, server lists, sites, places, facts, RGBs,
 a few analysis pages) and the state of the processing. Rescans only read and describe; they never start processing. What admins
 do is logged.
 
+A banner for everyone at the top of every page (Management, Status, Banner; plain text, at most 500 characters; empty: none),
+for example where a temporary server runs. It is kept in `banner.txt` beside the accounts database, not in the code, and
+changes without a restart.
+
+Processing queue (`#/queue`, permission queue): pause after the job, pause after the capture (`queue.sh pause-after`: hypso-workflow starts no further capture, the job stays in the queue with its other captures), stop, resume; one sheet of jobs with tabs (in the queue, done, taken out, all) and the chosen job's details and buttons in a panel beside it; a waiting job moves Next, Up, Down or Last (the job files
+swap the start of their names, which queue.sh goes by; the running job is never renamed) or is taken out; done and taken-out
+jobs can be removed from their lists (moved to `queue/forgotten/`). Management, Status only links to it. One page for
+everyone who may submit processing: with the permission queue it shows who asked for and who queued each job (kept in
+`requests/N/started_by`), its captures and setup, a download of its files (job file, workflow.yaml without lines that look
+like credentials, request setup, captures.txt), done and taken-out jobs and the datasets' runs; without it, the order of the
+waiting jobs, one's own requests in full and others' without who or which captures, and one's own waiting request can be
+taken out. Finished requests can be hidden from My requests (each person) and from Processing requests (who answers them),
+and shown again; nothing is deleted by hiding.
+
+A processing request shows its progress (done, being processed, a step failed, waiting), a table of its captures with links
+once they are in the catalog, and the log of its run (`GET /api/requests/N/log`: its person, or who has queue or
+start_processing). It may ask for the analysis pages of its captures afterwards (pages): the worker makes them when the
+request has ended, one request at a time and only with enough free memory, and tells the person.
+
+Permissions are edited as grouped chips (Data, Processing, Approving, Datasets and front page, Running the portal) and
+saved with a Save button; admin includes everything.
+
+Processing setups (`#/setups`): every profile with its methods and what uses it (datasets, unfinished requests). With the
+permission setups: new ones (Processing setup page), and changing or deleting those nothing uses; the old text goes to
+`profiles/.old/`, and standard is never deleted.
+
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
+
+## Security
+
+- Passwords: each person chooses their own on the page of a one-time link (an invitation, a mailed reset); nobody else sees
+  it, it is never mailed or logged, and admins can only clear it (`force_reset`, which also ends sessions and links). 10 to
+  200 characters. Kept as scrypt (N = 2^15, r = 8, p = 1, 32 bytes) with a 16-byte random salt per password; a check takes as
+  long for an unknown name (`check_password`), comparisons in constant time.
+- Sessions: `secrets.token_urlsafe(32)` in a cookie `HttpOnly; SameSite=Strict` (`Secure` with `--behind-https`), 30 days;
+  only the SHA-256 of the token is stored. A new password, a reset, disabling, expiry or removal end all of an account's sessions.
+- One-time links (invitation 7 days, sign-in 30 minutes, reset 2 hours, address 48 hours) and download keys (7 days) are
+  stored as SHA-256 only. Sign-in failures: 5 per name or 20 per network address in 15 minutes pause signing in (in memory).
+- Requests: POST only from the site's own pages (the Origin must match the Host, JSON bodies only, at most 1 MiB); security
+  headers and a content security policy on every answer (`portal.common.security`), no inline scripts, no framing.
+- Files: `accounts.sqlite` is owner-only (0600, its folder 0700) and Caddy knows only the library, catalog, reports and site
+  folders, never `portal/`.
+- User accounts expire (`account_days`, 365 at first; a notice 14 days before); admins' do not.
+- Not yet: a second factor. Without https (`auto_https off` and plain HTTP on :8123, as on the lab machine now) passwords and
+  session cookies cross the network readable: the About page says so to visitors on http.
+
+## Mail
+
+The accounts put mail in a queue (table `mails` of the accounts database) and the worker sends it every few seconds, so a slow
+mail server never holds up a page. What is mailed: invitations (when an admin gives an address), the link to confirm an address
+(Account, Settings), a forgotten password, sign-in links (below), and notices for those who switch them on (requests, watched
+places) to a confirmed address. Limits: 300 messages a day in all, 5 an hour to one address, failed ones tried again 5 times,
+the record kept 90 days. No mail server set: nothing is sent, each message is saved as a file in `<root>/portal/mail/` (readable
+by its owner only), and the site leaves out "Forgot your password?"; invitations and resets then go by the links that
+Management and `python -m portal.accounts invite|reset NAME` print, as before.
+
+The settings come from the environment or from a file named by `HYPSO_MAIL_CONFIG` (`KEY=VALUE` lines; `chmod 600`, never in a
+repository): `HYPSO_PORTAL_URL` (the address people use, for the links), `HYPSO_MAIL_HOST`, `HYPSO_MAIL_PORT`,
+`HYPSO_MAIL_SECURITY` (starttls, ssl, or none for a relay in the same network), `HYPSO_MAIL_USER` and `HYPSO_MAIL_PASSWORD` if
+the server asks for a login, `HYPSO_MAIL_FROM` and `HYPSO_MAIL_REPLY_TO` (where answers go, e.g. the person who looks after the
+portal). Both the server and the worker need the same settings. Check them with
+
+    python -m portal.mail settings          # what is in use, without the password
+    python -m portal.mail test ADDRESS      # one message, sent now
+
+At a university the simplest is usually the institution's own mail relay for machines inside its network (ask IT for the host
+and whether it takes mail from this machine without a login); a personal Microsoft 365 address mostly cannot send by SMTP with a
+password. Answers then reach a person through `HYPSO_MAIL_REPLY_TO`.
+
+## Inside an institution (sign in by e-mail)
+
+For a server used only inside one institution, nobody needs a password: anyone may look and download, and to order or ask for
+processing one signs in with a link mailed to an address of the institution. The first sign-in makes a user account with view, download, order,
+request, datasets and feature, named from the address; admins change its permissions as usual.
+
+    python -m portal.serve --port 8124 --behind-caddy --behind-https --visitors download --email-signin ntnu.no,stud.ntnu.no
+    python -m portal.caddy run --https NAME --listen :443 --cert CERT --key KEY
+    python -m portal.worker                 # beside them, with the same HYPSO_MAIL_CONFIG
+
+NAME, the certificate and an open port come from IT (port 443 needs `setcap cap_net_bind_service=+ep` on the caddy binary, or
+another port above 1024); without `--cert` Caddy asks Let's Encrypt, which needs a public name. Set `HYPSO_PORTAL_URL` to
+`https://NAME`. Sign-in links are
+valid 30 minutes and once; a few are sent per address and per visitor an hour. Without mail the same server works with accounts
+given by admins (`invite NAME --permissions ...`). Accounts with a password keep working beside sign-in by e-mail.
 
 ## Code
 
 | | |
 |---|---|
-| `site/` | the website: `index.html`, `app.js`, `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
+| `site/` | the website: `index.html`, `app.js` (the start) and its ES modules in `js/` (no build step), `style.css`; `vendor/` MapLibre, topojson, Natural Earth (land, names in `labels.json`), tz-lookup |
 | `portal/worker/` | the worker: takes the server's jobs (rescans, requests) and does the background work; `python -m portal.worker` |
-| `portal/web/` | the server and what it answers: accounts, usage, ratings, pins and regions, requests, admin jobs. Needs only `requirements-web.txt` (no numpy, matplotlib or netCDF4; `tests/test_layout.py` checks) |
+| `portal/web/` | the server (Starlette under uvicorn: `serve.py` lists its routes in `GETS` and its actions in `ACTIONS`) and what it answers: accounts, usage, ratings, pins and regions, requests, admin jobs. Needs only `requirements-web.txt` (no numpy, matplotlib or netCDF4; `tests/test_layout.py` checks) |
 | `portal/build/` | the makers of what the site shows: analysis pages and their WebP figures, RGBs, pictures, facts, places, sites, provenance, server lists, the static copies |
 | `portal/common/` | shared by both: paths from the environment (`HYPSO_ROOT`, `HYPSO_PROD`), security headers, where an analysis is, the HYPSO servers |
 | `portal/*.py` | the command names (`python -m portal.serve`, `portal.reports`, ...): each one line pointing to its module above |

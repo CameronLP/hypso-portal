@@ -2,6 +2,13 @@
 
 ``--view-only``: a copy only for looking at the library (no accounts, simulated or not; no basket, orders, requests, processing or
 downloads), for example for a university web space. ``--newest N``: only the N newest captures, for a smaller copy.
+``--name NAME``: the folder's name in the address, when it is built under another (e.g. OUT.new, renamed when done).
+``--moved-from OLD``: also a folder OLD-redirect beside it, to be uploaded as OLD: its page sends visitors (and bookmarks, with the
+place in the page) on to NAME.
+Smaller, for a web space with a quota: ``--lossy Q`` writes the analysis figures as lossy WebP of quality Q (80: about half the
+size, hard to tell apart on screen; the portal keeps them lossless), ``--map-only`` keeps only the north-up picture of each
+product (not the swath as recorded, about 40% of the swath pictures; the copy then offers only north up). ``--slim`` applies
+them to a copy made before instead of making one.
 
 Copied: the site, the catalog (processed captures only, without folders and checksums), the RGB pictures, the swath pictures, and
 the analysis (figures as WebP) of the N newest captures that have one. Not copied: products (NetCDF), CSV files, accounts, orders,
@@ -17,6 +24,9 @@ from pathlib import Path
 from portal.common.paths import MARKER, PAGE, report_dir      # MARKER: finished; it names the source files, so it is not copied
 from portal.common import config, security
 from portal.build.webp import figure_names, save_webp
+from portal.web.hides import site_hides
+from portal.web.featured import featured_list
+from portal.web.popular import popular_list
 
 DEMO = config.CODE / "demo/demo.js"
 SITE = config.CODE / "site"
@@ -64,15 +74,92 @@ def copy_report(source: Path, target: Path) -> int:
     return done
 
 
-VIEW_README = """HYPSO Data Portal, view-only copy
-================================
-A static copy for looking at the data library: Explore, Browse, Datasets, the pictures and analysis pages. No accounts, orders,
+MOVED = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="hypso-moved" content="1">
+<title>{title} has moved</title>
+<link rel="canonical" href="../{name}/">
+<script>location.replace("../{name}/" + location.hash);</script>
+<meta http-equiv="refresh" content="0; url=../{name}/">
+<style>body {{ font:16px/1.5 system-ui, sans-serif; margin:3rem auto; max-width:32rem; padding:0 1rem; color:#1c2430; }} a {{ color:#1a7fb0; }}</style>
+</head>
+<body>
+<h1>{title} has moved</h1>
+<p>This page is now at <a href="../{name}/">{name}</a>. Please update your bookmark.</p>
+</body>
+</html>
+"""
+
+
+def moved(folder: Path, name: str, title: str) -> Path:
+    """The page at an old name that sends visitors on to the new one, the place in the page (#/...) kept. Only a folder that is
+    new, or holds such a page only, is written."""
+    page = folder / "index.html"
+    if folder.exists() and ([p.name for p in folder.iterdir()] != ["index.html"] or 'name="hypso-moved"' not in page.read_text() and "has moved</title>" not in page.read_text()):
+        raise SystemExit(f"{folder} holds something else than a moved page: not touched")
+    folder.mkdir(parents=True, exist_ok=True)
+    page.write_text(MOVED.format(name=name, title=title))
+    return page
+
+
+VIEW_README = """HYPSO Viewer: a view-only copy of the HYPSO Data Portal
+=======================================================
+A static copy for looking at the data library: Explore, Files, Datasets, the pictures and analysis pages. No accounts, orders,
 requests or downloads. Open index.html through a web server (not by double-clicking the file); no PHP, database or other setup.
 """
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0) -> dict:
-    shutil.copytree(SITE, out)
+MAP_ONLY = '<meta name="hypso-swaths" content="map">\n'                   # the copy has only the north-up product pictures
+
+
+def slim(out: Path, lossy: int = 0, map_only: bool = False) -> dict:
+    """A copy made smaller: the analysis figures as lossy WebP of quality ``lossy`` (a figure that would not get smaller is kept),
+    and with ``map_only`` the swath pictures as recorded removed (the north-up ``*_map.webp`` kept, and the page told). Run again
+    it changes nothing more (lossy figures are marked by a list in reports/lossy.json)."""
+    from PIL import Image
+    told = {"figures": 0, "swaths": 0, "saved_mb": 0.0}
+    saved = 0
+    if map_only:
+        index = out / "index.html"
+        text = index.read_text()
+        if MAP_ONLY not in text:
+            index.write_text(text.replace("<title>", MAP_ONLY + "<title>", 1))
+        for f in (out / "swaths").rglob("*.webp"):
+            if not f.stem.endswith("_map"):
+                saved += f.stat().st_size
+                f.unlink()
+                told["swaths"] += 1
+    if lossy:
+        mark = out / "reports/lossy.json"
+        done = set(json.loads(mark.read_text())) if mark.is_file() else set()
+        for f in sorted((out / "reports").rglob("*.webp")):
+            key = str(f.relative_to(out))
+            if key in done:
+                continue
+            part = f.with_name("." + f.name + ".part")
+            with Image.open(f) as image:
+                image.convert("RGBA" if image.mode in ("RGBA", "LA", "P") else "RGB").save(part, "WEBP", quality=lossy, method=6)
+            if part.stat().st_size < f.stat().st_size:
+                saved += f.stat().st_size - part.stat().st_size
+                part.chmod(0o644)
+                part.replace(f)
+                told["figures"] += 1
+            else:
+                part.unlink()
+            done.add(key)
+        write(mark, sorted(done))
+        mark.chmod(0o644)
+    told["saved_mb"] = round(saved / 1e6)
+    return told
+
+
+def site_files(out: Path, view_only: bool) -> None:
+    """The website itself (the portal's site/, its index.html made for a copy) into OUT; the data stay as they are."""
+    shutil.copytree(SITE, out, dirs_exist_ok=True)
     index = (out / "index.html").read_text()
     script = '<script src="app.js" type="module"></script>'
     if script not in index:
@@ -81,11 +168,20 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     head = ('<meta name="robots" content="noindex, nofollow">\n'                     # web space sends no headers: the policy as a tag
             f'<meta http-equiv="Content-Security-Policy" content="{security.policy(meta=True)}">\n'
             + ('<meta name="hypso-view" content="1">\n' if view_only else ""))
-    (out / "index.html").write_text(index.replace("<title>", head + "<title>", 1).replace(script, first + script))
+    index = index.replace("<title>", head + "<title>", 1).replace(script, first + script)
+    if view_only:                                                                     # its name: HYPSO Viewer (before app.js runs too)
+        index = index.replace("<title>HYPSO Data Portal</title>", "<title>HYPSO Viewer</title>").replace('>HYPSO Data Portal</a>', '>HYPSO Viewer</a>', 1)
+    (out / "index.html").write_text(index)
     if not view_only:
         shutil.copyfile(DEMO, out / "demo.js")
+    for p in SITE.rglob("*"):                                          # readable on the web space
+        (out / p.relative_to(SITE)).chmod(0o755 if p.is_dir() else 0o644)
+
+
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "") -> dict:
+    site_files(out, view_only)
     data = json.loads((catalog / "captures.json").read_text())
-    captures = [c for c in data["captures"] if c["processed"]]
+    captures = [c for c in data["captures"] if c["processed"] or unprocessed]       # unprocessed: as in the portal, with their outline and facts only
     if newest:
         captures = sorted(captures, key=lambda c: c["time"], reverse=True)[:newest]
     names = {c["name"] for c in captures}
@@ -123,7 +219,10 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     outlines["features"] = [f for f in outlines["features"] if (f.get("properties") or {}).get("name", f.get("id")) in names]
     write(out / "catalog/footprints.json", outlines)
     write(out / "reports/available.json", made)
-    for name in ("places", "sites", "facts", "swaths", "renders", "provenance"):
+    write(out / "reports/hidden.json", {"site": {k: v for k, v in (hidden or {}).items() if k in names}})   # hidden as bad quality by an admin, as in the portal
+    write(out / "reports/featured.json", {"featured": [f for f in (featured or []) if f["capture"] in names]})   # the front page's featured ones
+    write(out / "reports/popular.json", {"popular": [f for f in (popular or []) if f["capture"] in names]})     # and its Popular, as it was when made
+    for name in ("places", "sites", "facts", "swaths", "renders", "provenance", "stats", "tle"):
         if not (reports / f"{name}.json").is_file():
             continue
         value = json.loads((reports / f"{name}.json").read_text())
@@ -135,7 +234,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
         servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])
     if not view_only:
         write(out / "reports/server_captures.json", {"captures": servers})
-    (out / "README.txt").write_text((VIEW_README + "\n" + README.split("\n", 3)[3] if view_only else README).format(name=out.name))
+    (out / "README.txt").write_text((VIEW_README + "\n" + README.split("\n", 3)[3] if view_only else README).format(name=site_name or out.name))
     for p in out.rglob("*"):
         p.chmod(0o755 if p.is_dir() else 0o644)
     out.chmod(0o755)
@@ -161,11 +260,47 @@ def main() -> None:
     parser.add_argument("--zip", action="store_true", help="also OUT.zip")
     parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")
     parser.add_argument("--newest", type=int, default=0, metavar="N", help="only the N newest processed captures (default: all)")
+    parser.add_argument("--accounts", type=Path, default=config.accounts(), help="the portal's accounts: only the captures hidden for everyone (and why) are taken from it")
+    parser.add_argument("--name", default="", help="the folder's name in the address (default: OUT's name); for building under another name")
+    parser.add_argument("--moved-from", action="append", default=[], metavar="OLD", help="also OLD-redirect/index.html beside OUT, to upload as OLD: it sends visitors on to NAME (may be given more than once)")
+    parser.add_argument("--unprocessed", action="store_true", help="also the captures not processed yet, as the portal lists them (without pictures)")
+    parser.add_argument("--lossy", type=int, default=0, metavar="Q", help="the analysis figures as lossy WebP of quality Q (1-100; 80 about halves them)")
+    parser.add_argument("--map-only", action="store_true", help="only the north-up picture of each product, not the swath as recorded")
+    parser.add_argument("--site", action="store_true", help="only renew the website's files in OUT, a copy made before (its data stay); view-only as it was made")
+    parser.add_argument("--slim", action="store_true", help="apply --lossy and --map-only to OUT, a copy made before, instead of making one")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
+    if not 0 <= args.lossy <= 100:
+        sys.exit("--lossy: a quality from 1 to 100")
+    if args.site:
+        if not (out / "catalog/captures.json").is_file():
+            sys.exit(f"{out} is not a finished copy")
+        before = (out / "index.html").read_text()
+        site_files(out, 'name="hypso-view"' in before)
+        if MAP_ONLY in before:                                         # slimmed before: keep saying so
+            index = out / "index.html"
+            index.write_text(index.read_text().replace("<title>", MAP_ONLY + "<title>", 1))
+        print(f"the site files of {out} are now those of {SITE}")
+        return
+    if args.slim:
+        if not (out / "catalog/captures.json").is_file():
+            sys.exit(f"{out} is not a finished copy")
+        told = slim(out, args.lossy, args.map_only)
+        size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+        print(f"{told['figures']} figures made lossy, {told['swaths']} swath pictures removed, {told['saved_mb']} MB saved; {size / 1e6:.0f} MB in {out}")
+        return
     if out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest)
+    name, title = args.name or out.name, "HYPSO Viewer" if args.view_only else "HYPSO Data Portal demo"
+    for old in args.moved_from:                                       # checked before the long part
+        folder = out.parent / f"{old}-redirect"
+        if old == name or (folder.exists() and [p.name for p in folder.iterdir()] != ["index.html"]):
+            sys.exit(f"--moved-from {old}: {folder} holds other files, or it is the new name itself")
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name)
+    if args.lossy or args.map_only:
+        print(slim(out, args.lossy, args.map_only), flush=True)
+    for old in args.moved_from:
+        print(f"{moved(out.parent / f'{old}-redirect', name, title)}  (upload this folder as {old})")
     found = leaks(out)
     if found:
         sys.exit("private information in the copy, do not publish it:\n" + "\n".join(found))

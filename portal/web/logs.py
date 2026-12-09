@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from portal.common import failures
 from portal.common.paths import capture_files
 
 JOB = re.compile(r"(\d{8}T\d{6})_([A-Za-z0-9._-]+?)(?:_(\d+))?\.log")
@@ -46,11 +47,19 @@ def _utc(local: str) -> str:
     return local
 
 
+def _read_state(path: Path) -> tuple[dict, dict]:
+    """A capture's state.json, and its failed steps explained (portal.common.failures)."""
+    state = json.loads(path.read_text())
+    failed = any(isinstance(v, dict) and v.get("status") == "failed" for v in state.values()) if isinstance(state, dict) else False
+    return state, {x["step"]: x for x in failures.of_capture(path.parent)} if failed else {}
+
+
 def steps(root: Path) -> list[dict]:
-    """Every step of every capture, newest first."""
+    """Every step of every capture, newest first; a failed one with why, in plain words."""
     out = []
-    for path in capture_files(root, "library/*/captures", "state.json"):
-        state = _cached(path, lambda p: json.loads(p.read_text()))
+    paths = [*capture_files(root, "library/captures", "state.json"), *capture_files(root, "library/*/captures", "state.json")]   # the one library; per profile, of before
+    for path in paths:
+        state, why = _cached(path, _read_state) or ({}, {})
         for step, v in (state.items() if isinstance(state, dict) else ()):
             if not isinstance(v, dict):
                 continue
@@ -59,9 +68,23 @@ def steps(root: Path) -> list[dict]:
                 note = f"{v['valid_pixels']} valid pixels"
             if v.get("corrupted_pixels"):
                 note += f"{', ' if note else ''}{v['corrupted_pixels']} corrupted pixels"
-            out.append({"time": str(v.get("time_utc", "")).replace("T", " ").rstrip("Z"), "capture": path.parent.name, "profile": path.parents[2].name, "step": step,
-                        "status": str(v.get("status", "")), "seconds": v.get("seconds"), "note": note[:500]})
+            row = {"time": str(v.get("time_utc", "")).replace("T", " ").rstrip("Z"), "capture": path.parent.name, "profile": "" if path.parents[2].name == "library" else path.parents[2].name,
+                   "step": step, "status": str(v.get("status", "")), "seconds": v.get("seconds"), "note": note[:500]}
+            if step in why:
+                row.update(why=why[step]["reason"], again=why[step]["again"])
+            out.append(row)
     return sorted(out, key=lambda r: r["time"], reverse=True)
+
+
+def summary(root: Path, failures_shown: int = 8) -> dict:
+    """For the overview: each step's counts (done, failed, skipped, other) and last time, and the latest failures."""
+    by: dict = {}
+    rows = steps(root)
+    for r in rows:
+        o = by.setdefault(r["step"], {"done": 0, "failed": 0, "skipped": 0, "other": 0, "last": ""})
+        o[r["status"] if r["status"] in ("done", "failed", "skipped") else "other"] += 1
+        o["last"] = max(o["last"], r["time"])
+    return {"steps": by, "failures": [r for r in rows if r["status"] == "failed"][:failures_shown]}
 
 
 def runs(root: Path) -> list[dict]:

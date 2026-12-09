@@ -661,7 +661,7 @@ export async function mineDo(action, data) {          // add (one, or {places: [
   }
   await loadMine(true); redrawMine(); return out;
 }
-const redrawMine = () => { state.maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); if (mine.after) mine.after(); };
+const redrawMine = () => { state.maps.forEach(drawMine); document.querySelectorAll(".minelist").forEach(b => b.redraw && b.redraw()); if (mine.after) mine.after(); dispatchEvent(new Event("hypso-places")); };
 // geometry: a footprint covers a point, or overlaps an area (as the server's watch does)
 export const ringsOf = g => (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]).map(p => p[0].slice(0, -1));
 export function inRing(ring, x, y) { let odd = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) odd = !odd; } return odd; }

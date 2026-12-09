@@ -23,8 +23,11 @@ const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
 const maskable = c => !!state.renders.captures?.[c.name]?.values && hasPicture(c, "flags");
 // captures brought to the front by a click in a mosaic: kept (this browser), the latest click on top, above the rule's order
-export const MOSAIC_FRONT_MOST = 100, mosaicFront = () => { const l = read("mosaicFront", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-MOSAIC_FRONT_MOST) : []; };
+export const MOSAIC_FRONT_MOST = 500, mosaicFront = () => { const l = read("mosaicFront", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-MOSAIC_FRONT_MOST) : []; };
 export const setMosaicFront = l => { try { localStorage.setItem("hypso.mosaicFront", JSON.stringify(l.slice(-MOSAIC_FRONT_MOST))); } catch { /* */ } };
+// captures left out of the mosaic by hand (unticked in its Stack): still listed there, not drawn
+export const mosaicOut = () => { const l = read("mosaicOut", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-2000) : []; };
+export const setMosaicOut = l => { try { localStorage.setItem("hypso.mosaicOut", JSON.stringify(l.slice(-2000))); } catch { /* */ } };
 const frontRank = (c, s) => { const i = (s.front || []).indexOf(c.name); return i < 0 ? null : 100 + i; };
 export const mosaicRank = (c, s = mosaicSet()) => frontRank(c, s) ?? ruleRank(c, s);
 const ruleRank = (c, s) => {     // higher: more on top; without facts (or without masks when pixels are left out), under the others
@@ -285,12 +288,13 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     if (o.mode === "one" || (map.getZoom() < 3 && o.mode !== "mosaic")) return one;
     const centre = map.getCenter(), b = map.getBounds(), d = c => centre.distanceTo(new maplibregl.LngLat(c.lon, c.lat));
     if (o.mode === "mosaic") {                // all in view, the ones on top first (kept when there are more than MOSAIC_MAX)
-      const s = mosaicSet(), front = new Set(s.front), ticked = o.ticked?.() || new Set(), most = s.most;
+      const s = mosaicSet(), front = new Set(s.front), ticked = o.ticked?.() || new Set(), most = s.most, out = new Set(mosaicOut());
       const take = c => s.take === "front" ? front.has(c.name) : s.take === "ticked" ? ticked.has(c.name) : o.inView(c);   // ticked and clicked ones: also out of view
-      const all = (s.take === "view" ? o.list : [...new Set([...o.list, ...[...(s.take === "front" ? front : ticked)].map(n => state.byName.get(n)).filter(Boolean)])])
-        .filter(c => usable(c) && !one.includes(c) && take(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s));
-      o.mosaic = { total: all.length + one.length, shown: Math.min(most, all.length + one.length), unmasked: s.hide.length ? [...one, ...all.slice(0, most)].filter(c => !maskable(c)).length : 0 };
-      return [...one, ...all.slice(0, Math.max(0, most - one.length))];
+      const stack = (s.take === "view" ? [...new Set([...one, ...o.list])] : [...new Set([...one, ...o.list, ...[...(s.take === "front" ? front : ticked)].map(n => state.byName.get(n)).filter(Boolean)])])
+        .filter(c => usable(c) && take(c)).sort((x, y) => mosaicRank(y, s) - mosaicRank(x, s));          // the mosaic's captures, the top one first
+      const drawn = stack.filter(c => !out.has(c.name)).slice(0, most), seenNow = one.filter(c => !stack.includes(c));   // seenNow: pointed at, not in the mosaic
+      o.mosaic = { total: stack.filter(c => !out.has(c.name)).length, shown: drawn.length, unmasked: s.hide.length ? drawn.filter(c => !maskable(c)).length : 0, stack: stack.map(c => c.name), drawn: new Set(drawn.map(c => c.name)) };
+      return [...seenNow, ...drawn];
     }
     const seen = c => { const f = state.footprints.get(c.name); if (!f) return false; const r = bounds([c]); return !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };
     const focus = o.mode === "all" && focusOf("pictures"), most = focus ? Math.max(1, Math.min(120, +extras().rgbMost || RGB_MAX)) : RGB_MAX;   // Pictures at once: only with fewer toward the sides

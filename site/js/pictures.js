@@ -344,10 +344,11 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
 }
 export const rgbSelect = modes => `<select id="rgb" aria-label="Captures as">${modes.map(m => `<option value="${m}">${modes.length === 2 && m === "one" ? "RGB" : modes.length === 2 ? "Outline" : RGB_NAMES[m]}</option>`).join("")}</select>`, RGB_OPACITY = `<input type="range" id="opacity" min="0" max="100" aria-label="RGB opacity">`;
 export const rgbControls = modes => `${rgbSelect(modes)}<label class="fade">opacity ${RGB_OPACITY}</label>`;
-export function wireRgb(o) {
-  const s = $("#rgb"), f = $("#opacity"), save = () => { try { localStorage.setItem("hypso.rgb", JSON.stringify({ mode: o.mode, opacity: o.opacity })); } catch { /* */ } };
-  const show = () => { s.value = o.mode; f.value = Math.round(o.opacity * 100); f.disabled = o.mode === "outline"; };
-  if (![...s.options].some(x => x.value === o.mode)) o.mode = "one";
+export function wireRgb(o, extra = []) {     // extra: modes set elsewhere (Explore's Mosaic section), not in this menu; while one is on, the menu waits
+  const s = $("#rgb"), f = $("#opacity"), save = () => { try { localStorage.setItem("hypso.rgb", JSON.stringify({ mode: o.mode, opacity: o.opacity, before: o.before })); } catch { /* */ } };
+  const show = () => { const other = extra.includes(o.mode); s.value = other ? (o.before || "all") : o.mode; s.disabled = other; s.title = other ? "A mosaic is on (View, Mosaic): turn it off there" : ""; f.value = Math.round(o.opacity * 100); f.disabled = o.mode === "outline"; };
+  o.before ??= read("rgb", {}).before; o.saveRgb = save; o.showRgb = show;
+  if (!extra.includes(o.mode) && ![...s.options].some(x => x.value === o.mode)) o.mode = "one";
   s.onchange = () => { o.set({ mode: s.value }); show(); save(); };
   f.oninput = () => o.set({ opacity: f.value / 100 }); f.onchange = save; show();
 }

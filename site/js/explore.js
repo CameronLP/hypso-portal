@@ -468,7 +468,7 @@ export async function explorer(f, fixed, start = "map") {
         if (!out.has(name) && drawn.length >= mosaicSet().most) { const rest = stack.filter(n => n !== name); rest.splice(rest.indexOf(drawn.at(-1)), 0, name); keep(rest); } else overlay.draw();
         return; }
       if (e.target.closest("[data-top]")) { keep([name, ...stack.filter(n => n !== name)]); return; }
-      const c = state.byName.get(name); if (c) choose(c, true); };
+      const c = state.byName.get(name); if (c) { overlay.holdFront = true; try { choose(c, true); } finally { overlay.holdFront = false; } } };   // chosen from the Stack: it keeps its place
     const clear = () => list.querySelectorAll(".dropbefore, .dropafter").forEach(x => x.classList.remove("dropbefore", "dropafter"));
     list.ondragstart = e => { const name = nameOf(e); if (!name) return; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); e.target.closest(".thumb").classList.add("dragging"); };
     list.ondragend = e => { e.target.closest(".thumb")?.classList.remove("dragging"); clear(); };

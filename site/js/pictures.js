@@ -343,7 +343,7 @@ export function rgbOverlay(map, dataset, { mode, opacity, picture }) {
     maskedPicture(c, src, names, dataset).then(u => { const s = map.getSource("rgb " + c.name); if (u && s && have.has(c.name) && o.urlOf(c) === src && o.maskNames().join() === names.join()) s.updateImage({ url: u, coordinates: c.map_corners }); }); };
   o.shown = () => [...have].filter(n => !leaving.has(n)).map(n => state.byName.get(n)).filter(Boolean);
   o.set = change => { Object.assign(o, change);
-    if (change.chosen && o.mode === "mosaic") { const l = mosaicFront().filter(n => n !== change.chosen.name); l.push(change.chosen.name); setMosaicFront(l); o.onFront?.(); } if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
+    if (change.chosen && o.mode === "mosaic" && !o.holdFront) { const l = mosaicFront().filter(n => n !== change.chosen.name); l.push(change.chosen.name); setMosaicFront(l); o.onFront?.(); } if ("list" in change) { o.plan(); o.outlineFade(); } o.draw(); };
   o.refocus = () => { o.plan(); o.outlineFade(); o.draw(); };
   o.reset = () => { for (const n of [...have]) { drop(n); have.delete(n); } for (const [n, t] of leaving) { clearTimeout(t); drop(n); } leaving.clear(); };   // other pictures from now on
   o.inView = c => { const b = map.getBounds(), r = bounds([c]); return !r.isEmpty() && !(r.getEast() < b.getWest() || r.getWest() > b.getEast() || r.getNorth() < b.getSouth() || r.getSouth() > b.getNorth()); };

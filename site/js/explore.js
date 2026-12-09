@@ -480,7 +480,10 @@ export async function explorer(f, fixed, start = "map") {
   overlay.onFront = frontList; overlay.ticked = () => { try { return ticked; } catch { return new Set(); } };   // (declared below: a mosaic drawn at the start finds none yet)
   const mosaicMode = () => { const on = overlay.mode === "mosaic"; document.querySelectorAll(".mosaicon").forEach(b => { b.checked = on; }); mosaicUi(); if (!$("#mosaicpane")?.hidden) frontList(); };
   overlay.onDraw = () => { mosaicUi(); overlay.onExport?.(); if (!$("#mosaicpane")?.hidden) frontList(); }; $("#rgb").addEventListener("change", () => { overlay.reset(); overlay.draw(); mosaicMode(); }); mosaicForm(); mosaicMode();
+  const hideOutlines = h => { try { localStorage.setItem("hypso." + EXTRAS.hidden, JSON.stringify(h)); } catch { /* */ } outlines(); document.querySelectorAll('[data-show="outlines"]').forEach(i => { i.checked = !h; }); mosaicForm(); };
   document.querySelectorAll(".mosaicon").forEach(b => { b.onchange = e => { const on = e.target.checked; if (on && overlay.mode !== "mosaic") overlay.before = overlay.mode;   // off: back to what Pictures of was
+    if (on && overlay.mode !== "mosaic") { try { localStorage.setItem("hypso.mosaicOutlinesBefore", JSON.stringify(outlinesHidden())); } catch { /* */ } hideOutlines(true); }   // the outlines too: none while on, then as they were
+    else if (!on && overlay.mode === "mosaic") hideOutlines(read("mosaicOutlinesBefore", false));
     overlay.reset(); overlay.set({ mode: on ? "mosaic" : overlay.before || "outline" }); overlay.saveRgb(); overlay.showRgb(); mosaicMode(); e.target.blur(); }; });
   $("#left-mosaic").addEventListener("click", () => { frontList(); exportForm(); });
   document.querySelectorAll("[data-mosaic], [data-mosaichide]").forEach(x => { x.onchange = () => { mosaicSave(x); x.blur(); }; });

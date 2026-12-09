@@ -364,8 +364,12 @@ export function wireRgb(o, extra = []) {     // extra: modes set elsewhere (Expl
 export const rgbStart = (mode = "outline") => ({ mode, opacity: 1, ...read("rgb", {}) });   // Explore: outlines only at first
 // The map as a PNG, with a strip under it: what it shows (product, how many captures, their dates, which is on top), the
 // colour scale of the product and the credits. The map keeps its drawing (preserveDrawingBuffer), so it is read as drawn.
+const MARK_LAYERS = ["point", "cluster", "cluster-count", "heat", "peek-halo", "peek-line"];   // dots, their numbers, the heatmap: not in a saved picture
 export async function saveMapPng(map, overlay, key) {
-  await new Promise(r => { map.once("render", r); map.triggerRepaint(); });
+  const was = MARK_LAYERS.filter(id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none"); was.forEach(id => map.setLayoutProperty(id, "visibility", "none"));
+  try { await new Promise(r => { map.once("render", r); map.triggerRepaint(); }); await shot(map, overlay, key); } finally { was.forEach(id => map.setLayoutProperty(id, "visibility", "visible")); }
+}
+async function shot(map, overlay, key) {
   const src = map.getCanvas(), k = (src.width / (src.clientWidth || src.width)) || 1, caps = overlay.shown().filter(c => c);
   const lines = captionOf(overlay, key, caps, `HYPSO Data Portal, ${location.host}; ${[...map.getContainer().querySelectorAll(".maplibregl-ctrl-attrib-inner")].map(e => e.textContent.trim()).filter(Boolean).join(" ") || "base map: see the portal"}`);
   await pngWithStrip(src, key, lines, k, `hypso_${overlay.mode === "mosaic" ? "mosaic" : "map"}_${key}_${lastDay(caps)}.png`);

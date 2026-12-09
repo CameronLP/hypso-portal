@@ -900,3 +900,13 @@ with downloads by script switched off, the links of single files still work with
   - Kept per person (localStorage, or the account when signed in); shareable as part of a link.
   - Speed: many layers over many captures (tiles or pictures loaded only when shown and in view).
   - Look at how other EO viewers do it (e.g. layer trees with search) before choosing.
+- [ ] 152. **Orders "on a common grid"** (the user, 2026-12-09; instead of data mosaics made by the portal). An order
+  option: each capture's L2 products resampled onto one grid the person chooses (projection: UTM zone or lat/lon;
+  resolution; the area: a box, an own region, or the union of the captures), with hypso-package's `hypso.grid`
+  (`resample_product` / `regrid` onto a pyresample area; flags kept as flags, nearest for them). Files that share a
+  grid stack in a few lines of xarray, so a person makes their own mosaic or time series with their own rules (method,
+  quality flags, time window, median or best pixel). Plus a short recipe (one example notebook) that does that with
+  masking and "least cloud on top". Limits: area and resolution (pixels per file), single products or chosen bands
+  rather than all 120 Rrs bands; made by the worker like the analysis pages (memory check), delivered as an order.
+  Picture mosaics on the map (level 1) are in Explore since 2026-12-09 (Pictures of: Mosaic, Save as PNG); a data
+  mosaic made by the portal only if several people ask for the same kind.

@@ -57,6 +57,34 @@ def test_add_change_delete_and_limits(places):
         assert db.execute("SELECT count(*) FROM own_places").fetchone()[0] == 0
 
 
+def test_a_locked_place_is_not_moved(places):
+    ann = places.accounts.person("ann")
+    one = places.add(ann, {"name": "Buoy", "shape": "point", "geometry": POINT})
+    assert places.list(ann)[0]["locked"] is False
+    places.change(ann, {"id": one, "locked": True})
+    with pytest.raises(AccountError, match="locked"):
+        places.change(ann, {"id": one, "geometry": {"type": "Point", "coordinates": [11.2, 61.1]}})
+    places.change(ann, {"id": one, "name": "Buoy 2", "colour": "#112233", "geometry": POINT})      # the same place: fine
+    got = places.list(ann)[0]
+    assert got["locked"] is True and got["name"] == "Buoy 2" and got["geometry"] == POINT
+    places.change(ann, {"id": one, "locked": False, "geometry": {"type": "Point", "coordinates": [11.2, 61.1]}})   # unlocked and moved at once
+    assert places.list(ann)[0]["geometry"]["coordinates"] == [11.2, 61.1]
+
+
+def test_a_database_from_before_the_lock(tmp_path):
+    accounts = Accounts(tmp_path / "a.sqlite", Clock())
+    accounts.invite("ann", "view")
+    with accounts._db() as db:
+        db.executescript(OLD_SCHEMA)
+    places = OwnPlaces(accounts)
+    assert places.add(accounts.person("ann"), {"name": "x", "shape": "point", "geometry": POINT}) and places.list(accounts.person("ann"))[0]["locked"] is False
+
+
+OLD_SCHEMA = """CREATE TABLE own_places (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, shape TEXT NOT NULL, geometry TEXT NOT NULL, colour TEXT NOT NULL DEFAULT '#e4572e', note TEXT NOT NULL DEFAULT '',
+    watch INTEGER NOT NULL DEFAULT 0, told TEXT NOT NULL DEFAULT '[]', created REAL NOT NULL, changed REAL NOT NULL);"""
+
+
 def test_watch_tells_once_of_new_captures_seen(places):
     ann, bob = places.accounts.person("ann"), places.accounts.person("bob")
     known = {"old": SQUARE}

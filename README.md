@@ -190,6 +190,11 @@ several captures shown at once from overlapping.
 Explore opens with outlines only (Pictures of, in the top bar); the right side bar (captures and details) stays closed until a
 capture is selected and closes again when it is deselected (View, On the map: "captures side bar only while one is selected").
 
+View, Captures style, is in groups by what a capture is: Opened (the one whose Details are open: its outline and colour,
+yellow at first), Selected (Explore only, the ticked ones: outline and colour, light blue at first, and a tint, never in a
+mosaic), Pointed at (outline, colour, name and picture), Other captures (outlines, colour, opacity, shading, pins, dense
+areas) and Zoomed out (dots, numbers, heatmap).
+
 Mosaics (Explore, the Mosaic tab of the left side bar; nothing of it is on the map): the pictures of the product in the top bar
 from the selected captures, stacked. The mosaic is the selection: select captures to put them in (tick them in the list,
 Ctrl/Cmd-click on the map or in explode view, a box in Select mode), untick them to take them out; it changes at once, and
@@ -199,7 +204,7 @@ its place; Sort by On top orders them by the rule (best, clearest, most water, n
 100. Clicking a capture anywhere (the map, explode view, the gallery, the lists, the Stack) only opens it: Details, and its
 row in the Stack is marked; on the map it lies where the Stack puts it. While it is on, Pictures of says all in view and the
 outlines are hidden (the Mosaic tab can show them); turned off, both go back to what was set. Leave out: pixels left out by the
-masks (cloud, corrupted, saturated, land, water: neither land nor cloud; the pictures under them show there). The selected captures are never tinted blue in a mosaic; elsewhere View has "selected captures tinted blue" (on at first). Export: the pixel size in ground metres (empty: the finest picture's own), the area (the view, all captures of
+masks (cloud, corrupted, saturated, land, water: neither land nor cloud; the pictures under them show there). The selected captures are never tinted blue in a mosaic; elsewhere it is set in View. Export: the pixel size in ground metres (empty: the finest picture's own), the area (the view, all captures of
 the mosaic, or a region of interest), a cap in megapixels, and for the PNG the base map (the screen as shown, never with the dots, their numbers, the heatmap, the HYPSO orbit and satellite or the night side; place names and grid on, your places and the cal/val sites off, and outlines off at first, each with its own switch) and the caption
 with the colour scale, each on or off. The size of the file is said before saving. PNG: from the pictures themselves,
 transparent where none. GeoTIFF (EPSG:3857): the product's values (float32) or RGB (uint16), and a band saying which capture

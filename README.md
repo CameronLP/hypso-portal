@@ -69,6 +69,17 @@ start anything and says so on the Management pages.
     .venv/bin/python -m portal.worker --status                                      # running? (pid, last heartbeat)
     .venv/bin/python -m portal.worker --stop                                        # stop it and wait
 
+What the worker runs by itself (none of it is in cron; it checks every 5 minutes what is due, so nothing runs while the
+worker is stopped): the places of the captures on each HYPSO server (Management, Jobs, every `fetch_every_1` / `fetch_every_2`
+hours, 0: by hand; 24 since 2026-12-10), the library's usage (`library_every` hours), the check of the library's folders
+(daily) and a part of the checksums each night. The list of the captures on the HYPSO servers (`portal.server_captures`,
+seconds) has no schedule: start it on Management, Jobs ("List the captures on the HYPSO servers"), with "Rescan everything",
+or from hypso-prod's `refresh.sh`.
+
+The Queue and admin pages show the number of analysis pages and the captures being processed (their `.lock` files); both
+walk the library on the network disk (about 5 s), so the server keeps the last values and makes them again in a thread
+(pages every 10 minutes, locks every 20 s). A page never waits for the walk, except the first one after a restart.
+
 One worker per data folder (a lock). It runs as the user that may start processing (hypso-prod's `run_request.sh`,
 `queue.sh`); the server needs no such right. Stopped during a rescan, that rescan shows as failed and can be started again.
 

@@ -221,7 +221,7 @@ const LAYERS = [["captures", "Captures", "outlines, shading, dots, numbers, pins
 // set elsewhere: in the Layers menu only a shortcut to their home (one place per setting), saying whether they are on
 const VIEW_LAYERS = [["tip", "Name and picture", "Look › Captures", "view", '[data-show="tip"]', () => !!extras().tip], ["labels", "Place names", "Look › Map", "view", '[data-show="labels"]', () => !!extras().labels],
   ["grid", "Grid", "Look › Map", "view", '[data-show="grid"]', () => !!extras().grid], ["night", "Night side", "Look › Map", "view", '[data-show="night"]', () => !!extras().night],
-  ["satnow", "HYPSO now", "Tools", "mosaic", "[data-satnowon]", () => !layersOff().has("satnow")]];
+  ["satnow", "HYPSO now", "Tools", "mosaic", "[data-satnowon]", () => !layersOff().has("satnow")], ["targets", "Capture targets", "Places", "places", '[data-tg="on"]', () => !!read("targetsOn", false)]];
 export const layersOff = () => new Set(read("layersOff", [])), capsOff = () => layersOff().has("captures");
 function orbitOf(s) {                          // where a satellite is at a time (ms), from its TLE: SGP4's secular J2/J4 terms and the drag of line 1; a few km off
   const f = (l, a, b) => +s[l].slice(a, b), D = Math.PI / 180, J2 = 1.082616e-3, J4 = -1.65597e-6, XKE = 60 / Math.sqrt(6378.135 ** 3 / 398600.8), RE = 6378.135;

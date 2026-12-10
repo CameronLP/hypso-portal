@@ -214,6 +214,13 @@ dataset of users as `set=<id>`, or `#/datasets/<name>`), the opened capture (`op
 (`at=lat,lon,zoom[,bearing,pitch]`); the link button of the top bar copies it. A link with `at` opens there instead of fitting
 the map to the captures. A link to a dataset of users that one may not see says so in the yellow bar (signed out: sign in).
 
+Capture targets (Explore, Places, Capture targets; also in the Layers menu): the targets captured in the last 90, 180 (at
+first) or 365 days, worked out in the browser from `reports/server_places.json` (every capture on the HYPSO servers, with the
+point it was aimed at; Management, Jobs, Places of the captures). A target is placed at its latest capture's point. Leave out
+bad pointing (on at first) drops captures processed here whose centre lies more than 100 km from that point, and those with
+an off-nadir angle over 80°; a target with only such captures is not shown. Its list is a Go to card like the cal/val sites;
+the count filters Explore to its captures here. No file from git.ntnu.no is needed.
+
 Polar view (Look, Map, Shape: North polar or South polar; also Places, North pole and South pole): the globe straight down over
 the pole, the pole in the middle. A drag turns the map about the pole, the wheel and the zoom buttons zoom about it. It is for
 the overview: zoomed in further, or on opening a capture or Go to, it gives way to the usual globe. MapLibre keeps the centre

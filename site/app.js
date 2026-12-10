@@ -6,7 +6,7 @@ import { $, SITE, api, demo, esc, fail, keep, load, loadSets, mayProcess, mayReq
 import { basketPage } from "./js/basket.js";
 import { EXTRAS, css, darkBase, mine, showColours } from "./js/maps.js";
 import { explorer } from "./js/explore.js";
-import { capturePage, datasetsPage, setPage } from "./js/capture.js";
+import { capturePage, datasetsPage, setPage, setByPath } from "./js/capture.js";
 import { askPage, forgotPage, inboxPage, join, kindOf, linkPage, resetPage, signIn, whoAmI } from "./js/session.js";
 import { TB, tbl } from "./js/tables.js";
 import { editRequest, requestProcessing, requestTarget, setupPage } from "./js/processing.js";
@@ -34,6 +34,7 @@ export function route() {
   else if (p[0] === "satellite") explorer(f, undefined, "sat");
   else if (p[0] === "hypso") satPage(p[1] || "HYPSO-2");
   else if (p[0] === "sets") setPage(p[1]);
+  else if (p[0] === "user" && p[1] && p[2]) { const x = setByPath(p[1], p[2]); explorer({ ...f, set: x ? String(x.id) : `user:${p[1]}/${p[2]}` }, undefined, f.mode || "map"); }   /* a dataset of users by its owner and name; not found: Explore says so */
   else if (p[0] === "inbox") inboxPage();
   else if (p[0] === "decide" || (p[0] === "admin" && p[1] === "requests")) location.replace(state.user && manages(state.user).includes("processing") ? "#/queue" : "#/account/answer");
   else if (p[0] === "admin") adminPage(p[1], p[2]);

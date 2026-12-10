@@ -931,3 +931,10 @@ with downloads by script switched off, the links of single files still work with
   the table, the explode view and gallery strip; the Stack now makes 40 at a time), thumbnails kept after they scroll
   away, the per-capture facts and footprints held for the whole library, and the mosaic export's arrays (a few hundred
   MB at 50 MP). Goal: Explore stays well under 1 GB with the whole library and a mosaic on.
+- [ ] 156. **Pull the planned targets from git.ntnu.no** (the user, 2026-12-10). `targets.json` of
+  NTNU-SmallSatLab/capture-targets (private; aulus2 has no access: 404 without signing in, `gh` not signed in, no SSH key).
+  Access: a read-only deploy key on that repository (preferred: not tied to a person; its admin adds the public key) or a
+  one-time `gh auth login --hostname git.ntnu.no` on aulus2 (the worker reuses the token, with all of that person's access).
+  Then a worker job (Management, Jobs, every N hours) fetches it into `reports/targets_planned.json`, and Explore, Places,
+  Capture targets shows the planned targets beside those derived from the captures (site/js/targets.js): planned and not
+  captured lately, captured and no longer planned. Read the file's fields first.

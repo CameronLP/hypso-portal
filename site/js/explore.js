@@ -2,7 +2,7 @@
 import { $, LEVELS, LEVEL_NAMES, METHODS, SITE, addAllButton, atLeast, api, basket, bounds, copyText, day, esc, fail, hasPicture, heading, hideOf, loadSets, netClass, page, pictureUrl, place, productNow, rateOf, rates, read, stamp, state, tags, thumb, title, url, levelOf } from "./core.js";
 import { CRAFT, EXTRAS, mineBar, polarView, showBits, setOutlinesHidden, setTickLine, syncOutlineBoxes, tickLineOn, FS_IN, FS_OUT, GOTO_FORM, MARK_PARTS, PINS, ROIS, baseControl, byTouch, capsOff, colourBox, covers, denseView, extras, fillColours, fsButton, groupsOf, isPin, layerControl, layerGate, layersOff, loadMine, makeMap, mapAway, mine, mineOf, outlinesHidden, placeBounds, ready, satNow, satNowSet, setColour, setOutlines, showColours, showExtras, showMe, showNight, showOn, showSpace, tabButton, wireBase, wireGlobe, wireGoto, wireShow, zoomButton } from "./maps.js";
 import { EXPORT_CAP_MAX, COAST_MARGIN, MOSAIC_HIDE, MOSAIC_MAX, MOSAIC_TOPS, sortStack, RGB_OPACITY, STATS, exportPlan, exportSet, mosaicFront, mosaicSet, saveMosaicPng, saveMosaicTiff, setMosaicFront, mosaicOut, setMosaicOut, dimmed, fieldTitle, haveCount, lackMark, lackMode, lacks, loadStats, pictureOf, pixBoxes, pixFilter, pixRead, pixelTools, productOptions, pvMatch, pvNew, pvParts, pvRead, pvReadRow, pvRow, pvText, rgbOverlay, rgbSelect, rgbStart, setPixFilter, wireRgb, withCount } from "./pictures.js";
-import { datasetMenu, panel, productName, setOf, setSections, wireFolds, wirePanel, wirePicture, wireSetMenu, wireSetSections } from "./capture.js";
+import { datasetMenu, panel, productName, setOf, setSections, wireFolds, wirePanel, wirePicture, wireSetMenu, wireSetSections, setPath } from "./capture.js";
 import { COLUMNS, MODES, TB, factOf, fitTopbar, saveCsv, tableView, tbl, viewLayout } from "./tables.js";
 import { GEOREF_NAMES, loadServerPlaces, serverFx } from "./processing.js";
 import { slideView } from "./slides.js";
@@ -729,10 +729,11 @@ export async function explorer(f, fixed, start = "map") {
   // the address says what is searched for and how it is shown, so that it can be shared
   let view = null, placed = false;   /* placed: the first view is set (a link's position or the fit), so the address may say where the map is */
   function address() {
-    const q = new URLSearchParams(FILTERS.filter(k => f[k] && !(fixed && k === "dataset") && !(k === "corrupt" && f[k] === CORRUPT)).map(k => [k, f[k]])); if (fixed && view !== "map") q.set("mode", view); if (view === "table") { q.set("sort", table.key); q.set("dir", table.down ? "down" : "up"); }
+    const sx = !fixed && f.set && setOf(f.set), sp = sx ? setPath(sx) : !fixed && String(f.set || "").startsWith("user:") ? "user/" + f.set.slice(5) : null;   // a dataset of users: #/user/<owner>/<name>
+    const q = new URLSearchParams(FILTERS.filter(k => f[k] && !(fixed && k === "dataset") && !(sp && k === "set") && !(k === "corrupt" && f[k] === CORRUPT)).map(k => [k, f[k]])); if ((fixed || sp) && view !== "map") q.set("mode", view); if (view === "table") { q.set("sort", table.key); q.set("dir", table.down ? "down" : "up"); }
     if (chosen) q.set("open", chosen.name);
     if (view === "map" && placed && !map.polarCtl?.side()) { const c = map.getCenter(), b = map.getBearing(), t = map.getPitch(); q.set("at", [c.lat.toFixed(4), c.lng.toFixed(4), map.getZoom().toFixed(2), ...(b || t ? [b.toFixed(0), t.toFixed(0)] : [])].join(",")); }   // where the map is: lat,lon,zoom[,bearing,pitch]
-    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : { map: "captures", table: "list", show: "gallery", sat: "satellite" }[view]}${String(q) ? "?" + String(q).replace(/%2C/g, ",") : ""}`); state.lastExplore = location.hash;
+    history.replaceState(null, "", `#/${fixed ? "datasets/" + encodeURIComponent(fixed) : sp ? sp : { map: "captures", table: "list", show: "gallery", sat: "satellite" }[view]}${String(q) ? "?" + String(q).replace(/%2C/g, ",") : ""}`); state.lastExplore = location.hash;
   }
   const show = () => { pick(); draw(); };
   let fitted = null;

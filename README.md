@@ -209,8 +209,9 @@ several captures shown at once from overlapping.
 Explore opens with the opened capture's picture (Look, Captures, Opened, Picture); the right side bar (captures and details) stays closed until a
 capture is selected and closes again when it is deselected (Look, Interaction: "captures side bar only while one is open").
 
-Links: the address of Explore says what is shown, so that it can be shared: the filters (a dataset as `dataset=`, a
-dataset of users as `set=<id>`, or `#/datasets/<name>`), the opened capture (`open=`) and where the map is
+Links: the address of Explore says what is shown, so that it can be shared: the filters (a dataset as `dataset=` or
+`#/datasets/<name>`; a dataset of users as `#/user/<owner>/<name in small letters, words joined by ->`, or `set=<id>` when its
+owner has two of that name; old `set=` links still work and are rewritten), the opened capture (`open=`) and where the map is
 (`at=lat,lon,zoom[,bearing,pitch]`); the link button of the top bar copies it. A link with `at` opens there instead of fitting
 the map to the captures. A link to a dataset of users that one may not see says so in the yellow bar (signed out: sign in).
 

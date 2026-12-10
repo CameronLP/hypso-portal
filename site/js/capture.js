@@ -31,6 +31,12 @@ function fileTable(c, dataset) {
 }
 // datasets of users
 export const setOf = id => state.sets.find(x => String(x.id) === String(id));
+// a readable address for a dataset of users: #/user/<owner>/<name in small letters, words joined by ->; set=<id> when its
+// owner has two of that name
+export const setSlug = n => String(n).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "dataset";
+export const setByPath = (owner, slug) => { const l = state.sets.filter(x => x.owner === owner && setSlug(x.name) === slug); return l.length === 1 ? l[0] : null; };
+export const setPath = x => x.owner && setByPath(x.owner, setSlug(x.name)) === x ? `user/${encodeURIComponent(x.owner)}/${setSlug(x.name)}` : null;
+export const setHref = x => { const p = setPath(x); return p ? `#/${p}` : `#/captures?set=${x.id}`; };
 const mayMakeSets = () => state.user && state.may === "order";
 export function datasetMenu(names, label = "Add to dataset") { // a menu that adds captures to a dataset one may edit, or makes a new one
   if (!mayMakeSets() || !names) return "";
@@ -49,7 +55,7 @@ export function wireSetMenu(el, names) {
 }
 export async function setPage(id) {
   const x = setOf(id); if (!x) { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This dataset does not exist or is not shared with you.${state.user ? "" : ' <a href="#/account">Sign in</a>'} <a href="#/datasets">Datasets</a></p></div>`; return; }
-  location.replace(`#/captures?set=${x.id}`);     /* a dataset of users is shown in Explore: its captures, and the dataset itself at the top of Filters */
+  location.replace(setHref(x));     /* a dataset of users is shown in Explore: its captures, and the dataset itself at the top of Filters */
 }
 /* the sections of a dataset of users in Explore's Filters, while it is shown: about it, managing it (its owner), citing it */
 export function setSections(x) {
@@ -65,7 +71,7 @@ export function wireSetSections(box, x, redo) {           // redo(): drawn again
   box.querySelectorAll("details[data-fold]").forEach(d => { d.open = read("fold." + d.dataset.fold, !d.hasAttribute("data-shut")); }); wireFolds(box); wireCopy(box);
   const on = (s, fn) => { const b = $(s, box); if (b) b.onclick = fn; };
   on("[data-setbasket]", e => { const n = x.captures.map(k => state.byName.get(k)).filter(c => c && basketable(c)).map(c => c.name); if (toggleBasket(n, true)) e.target.textContent = `${n.length} in the basket`; });
-  on("[data-setcopy]", () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { location.hash = `#/captures?set=${r.id}`; }));
+  on("[data-setcopy]", () => act("add", { name: `${x.name} (copy)`.slice(0, 80), description: x.description, captures: x.captures }, r => { const y = setOf(r.id); location.hash = y ? setHref(y) : `#/captures?set=${r.id}`; }));
   box.querySelectorAll("[data-setdel]").forEach(b => b.onclick = () => { if (confirm(`Delete the dataset ${x.name}? Captures and their files stay.`)) act("delete", { id: x.id }, () => { location.hash = "#/datasets"; }); });
   if (!x.mine) return;
   onForm($("[data-setedit]", box), async f => { await api("sets/change", { id: x.id, name: f.name, description: f.description, everyone: $("[data-setedit] [name=everyone]", box) ? !!f.everyone : x.everyone }); await loadSets(); redo(); okText($("[data-setedit] .problem", box), "Saved."); });
@@ -73,7 +79,7 @@ export function wireSetSections(box, x, redo) {           // redo(): drawn again
   box.querySelectorAll("[data-person]").forEach(i => i.onchange = () => act("share", { id: x.id, user: i.dataset.person, edit: i.value === "edit" }));
   box.querySelectorAll("[data-off]").forEach(b => b.onclick = () => act("share", { id: x.id, user: b.dataset.off, off: true }));
 }
-const setCard = x => `<div class="card"><h3><a href="#/sets/${x.id}">${esc(x.name)}</a></h3><p>${esc(x.description.slice(0, 200))}</p><p class="mute">${x.captures.length} captures, ${x.mine ? (x.everyone ? "yours, for everyone" : x.people.length ? `yours, shared with ${x.people.length}` : "yours, private") : `by ${esc(x.owner)}${x.edit ? ", you may edit" : ""}`}</p></div>`;
+const setCard = x => `<div class="card"><h3><a href="${setHref(x)}">${esc(x.name)}</a></h3><p>${esc(x.description.slice(0, 200))}</p><p class="mute">${x.captures.length} captures, ${x.mine ? (x.everyone ? "yours, for everyone" : x.people.length ? `yours, shared with ${x.people.length}` : "yours, private") : `by ${esc(x.owner)}${x.edit ? ", you may edit" : ""}`}</p></div>`;
 export function datasetsPage() {
   const mine = state.sets.filter(x => x.mine), shared = state.sets.filter(x => !x.mine && x.shared), open = state.sets.filter(x => !x.mine && !x.shared), part = (t, l, none = "") => l.length || none ? `<h2>${t}</h2>${l.length ? `<div class="cards">${l.map(setCard).join("")}</div>` : `<p class="mute">${none}</p>`}` : "";
   page.innerHTML = `<div class="home"><div class="row"><h1>Datasets</h1>${asPair("sets")}</div><div id="setcards"><div class="cards">${state.datasets.map(datasetCard).join("")}</div>${part("For everyone, by users", open)}${part("Shared with me", shared)}${state.user ? part("My datasets", mine, "None yet.") : ""}</div><div id="settable"></div>${state.user ? "" : state.demo ? "" : `<p class="mute"><a href="#/account">Sign in</a> to make your own datasets.</p>`}

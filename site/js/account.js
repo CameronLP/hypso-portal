@@ -5,6 +5,7 @@ import { LOCAL_MOST, MINE_COLOUR, lockBox, wireLock, SHAPE_WORDS, SITES_TOO, dis
 import { kindOf, myPermissions, onForm, signIn, whoAmI } from "./session.js";
 import { serverCaptures } from "./processing.js";
 import { PROFILE_FIELDS, manageTable, requestTable, usageTab } from "./requests.js";
+import { setHref } from "./capture.js";
 state.answerPick = null;
 // all one's pins and regions of interest: a map to draw and change them, two tables, import and export (Account, Pins and
 // regions; also without an account)
@@ -103,7 +104,7 @@ export async function minePage(el) {
 }
 export async function favouritesPage() {               // the captures one keeps a heart on (64)
   await loadRates();
-  location.replace(favSet() ? `#/captures?set=${favSet().id}` : "#/captures?fav=1");     /* in Explore: signed in, the dataset Favourites; else the hearts kept in this browser */
+  location.replace(favSet() ? setHref(favSet()) : "#/captures?fav=1");     /* in Explore: signed in, the dataset Favourites; else the hearts kept in this browser */
 }
 // the person's pages (the user menu, in this order): Basket and requests (#/basket); Pins and regions; Answer requests (who
 // approves); My account: Usage, Profile, Account settings; Administration (admins)

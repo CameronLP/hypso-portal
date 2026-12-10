@@ -1,5 +1,5 @@
 // HYPSO Data Portal, explore.js: Explore: the timeline, grouping and exploding, search and filters, the explorer itself.
-import { $, LEVELS, LEVEL_NAMES, METHODS, SITE, addAllButton, atLeast, api, basket, bounds, copyText, day, esc, fail, hasPicture, heading, hideOf, loadSets, netClass, page, pictureUrl, place, productNow, rateOf, rates, read, stamp, state, tags, thumb, title, url } from "./core.js";
+import { $, LEVELS, LEVEL_NAMES, METHODS, SITE, addAllButton, atLeast, api, basket, bounds, copyText, day, esc, fail, hasPicture, heading, hideOf, loadSets, netClass, page, pictureUrl, place, productNow, rateOf, rates, read, stamp, state, tags, thumb, title, url, levelOf } from "./core.js";
 import { CRAFT, EXTRAS, mineBar, polarView, showBits, setOutlinesHidden, setTickLine, syncOutlineBoxes, tickLineOn, FS_IN, FS_OUT, GOTO_FORM, MARK_PARTS, PINS, ROIS, baseControl, byTouch, capsOff, colourBox, covers, denseView, extras, fillColours, fsButton, groupsOf, isPin, layerControl, layerGate, layersOff, loadMine, makeMap, mapAway, mine, mineOf, outlinesHidden, placeBounds, ready, satNow, satNowSet, setColour, setOutlines, showColours, showExtras, showMe, showNight, showOn, showSpace, tabButton, wireBase, wireGlobe, wireGoto, wireShow, zoomButton } from "./maps.js";
 import { EXPORT_CAP_MAX, COAST_MARGIN, MOSAIC_HIDE, MOSAIC_MAX, MOSAIC_TOPS, sortStack, RGB_OPACITY, STATS, exportPlan, exportSet, mosaicFront, mosaicSet, saveMosaicPng, saveMosaicTiff, setMosaicFront, mosaicOut, setMosaicOut, dimmed, fieldTitle, haveCount, lackMark, lackMode, lacks, loadStats, pictureOf, pixBoxes, pixFilter, pixRead, pixelTools, productOptions, pvMatch, pvNew, pvParts, pvRead, pvReadRow, pvRow, pvText, rgbOverlay, rgbSelect, rgbStart, setPixFilter, wireRgb, withCount } from "./pictures.js";
 import { datasetMenu, panel, productName, setOf, setSections, wireFolds, wirePanel, wirePicture, wireSetMenu, wireSetSections } from "./capture.js";
@@ -258,7 +258,7 @@ const inRegion = (c, name) => { const sea = SEAS.find(x => x[0] === name); retur
 export const CORRUPT = "20";                        // per cent of corrupted lines at most, unless something else is asked for; 100: all
 // how captures were processed: "field=value" joined by "|"; a capture passes when one of its products has the value
 export const provOf = (c, k) => state.prov.captures[c.name]?.values[k] || [], provParts = t => (t || "").split("|").filter(Boolean).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]);
-const FILTERS = ["pv", "prov", "pfrom", "pto", "corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "matchup", "site", "atsite", "set", "bbox", "mine", "stars", "fav", "hidden"];
+const FILTERS = ["pv", "prov", "pfrom", "pto", "corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "top", "matchup", "site", "atsite", "set", "bbox", "mine", "stars", "fav", "hidden"];
 // the search box: words it knows set a filter (satellite, level, method, network, matchups, cloud, dates); the others are
 // looked for in the name, target, place, satellite and sites. A word found in no capture is taken as the nearest one that is
 // (a typo: one letter off, two in long words). parseQuery says what it understood, for the chips under the box.
@@ -325,6 +325,7 @@ function matches(c, f) {
   if (f.pto && !(provOf(c, "processed")[0] <= f.pto)) return false;
   if (f.region && !f.region.split("|").some(r => inRegion(c, r))) return false;
   if (f.level && !atLeast(c, f.level)) return false;
+  if (f.top && (f.top === "below" ? LEVELS.indexOf(levelOf(c)) >= LEVELS.indexOf("L1C") : levelOf(c) !== f.top)) return false;   // the highest level here; below: only raw data, to process again
   if (f.method && !c.methods.has(f.method)) return false;
   if (f.georef === "redo") { if (!(c.georeferencing === "direct" && serverFx(c).ig === 1)) return false; } else if (f.georef && c.georeferencing !== f.georef) return false;
   if (f.processed && !c.processed) return false;
@@ -376,8 +377,9 @@ export async function explorer(f, fixed, start = "map") {
       <label class="check"><input type="checkbox" name="fav" value="1" ${f.fav ? "checked" : ""}> My favourites only (♥)</label>
       <p class="mute small">Ratings are given on a capture's page or in its details (☆ Rate); the heart keeps it in your Favourites.</p>
       </details>
-      <details class="regions fsec" data-fold="flt-products" data-active="${f.level || f.method || f.georef || f.processed ? 1 : ""}"><summary>Products</summary>
+      <details class="regions fsec" data-fold="flt-products" data-active="${f.level || f.top || f.method || f.georef || f.processed ? 1 : ""}"><summary>Products</summary>
       <label for="level" title="Captures processed here at least to this level">Level at least</label><select id="level" name="level">${options(LEVELS, f.level, LEVEL_NAMES)}</select>
+      <label for="top" title="The highest level processed here. Below L1C: only the raw data (L1A) is here, so the capture is not on the map as a picture and can be processed again (select them, then the basket, Download or process; or Capture processing)">Highest level</label><select id="top" name="top">${options(["below", ...LEVELS], f.top, { below: "Below L1C: to process again", ...LEVEL_NAMES })}</select>
       <label for="method">Atmospheric correction</label><select id="method" name="method">${options(uniq(all, c => [...c.methods]), f.method, METHODS)}</select>
       <label for="georef">Georeferencing</label><select id="georef" name="georef" title="Indirect: matched to a map by the ground processing, accurate. Direct: from the satellite's position and attitude only, can be km off.">${options(["indirect", "direct", "redo"], f.georef, GEOREF_NAMES)}</select><p class="mute small" id="georefnote"></p>
       <label class="check"><input type="checkbox" name="processed" value="1" ${f.processed ? "checked" : ""}> Processed only</label>

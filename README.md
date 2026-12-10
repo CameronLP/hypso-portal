@@ -293,6 +293,11 @@ permission setups: new ones (Processing setup page), and changing or deleting th
 
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
 
+Captures with only raw data here (the highest level below L1C: L1A only, or no product at all) are found with Explore's
+Captures, Products, Highest level: "Below L1C: to process again" (`top=below` in the link), and the same choice under Level
+here in Capture processing; to process them again, select them and order processing from the basket, or pick them in
+Capture processing.
+
 Capture processing keeps Processed here current while it is open: it asks for the open requests every 30 s, and when one
 changed (a capture done, a request ended) it loads the catalog again until it was rebuilt (at most 10 minutes), then
 redraws. The column is hidden while Only captures not processed is on and none of the listed captures is in a request (it

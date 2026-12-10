@@ -27,6 +27,7 @@ after it.
 | Reset of a value | `↺` (`.colreset`), muted, just before the swatch it resets |
 | Sub-row (`.sub`) | Indented with a line on the left; only for a setting that depends on the row above |
 | Number with a unit | Input and unit in `.unitin` (the unit column has a fixed width) |
+| Slider with its value | The value (with its unit) at the right end of the name line (`span.rvname` with `b.rv`), updated while dragging; a wide range (km) is logarithmic |
 | Note | `p.mute.small`, one size; under the row it explains |
 | Count beside a choice | Muted, right-aligned in a column just left of the check box |
 | Place in a list (`.placerow`) | Pins, regions, cal/val sites alike, each list in a "Go to a ..." card with In view only (one choice for all) and its filter: colour dot, bold name over a muted line, a round count of captures (a click filters), then the action (✎); a click on the row goes there |

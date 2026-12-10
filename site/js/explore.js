@@ -723,6 +723,7 @@ export async function explorer(f, fixed, start = "map") {
     const c = map.getCenter(), r = extras().nearKm / 6371, la = c.lat * Math.PI / 180, lo = c.lng * Math.PI / 180, pts = [];
     if (nearOn()) for (let i = 0; i <= 96; i++) { const b = i / 96 * 2 * Math.PI, la2 = Math.asin(Math.sin(la) * Math.cos(r) + Math.cos(la) * Math.sin(r) * Math.cos(b)), lo2 = lo + Math.atan2(Math.sin(b) * Math.sin(r) * Math.cos(la), Math.cos(r) - Math.sin(la) * Math.sin(la2)); pts.push([lo2 * 180 / Math.PI, la2 * 180 / Math.PI]); }
     map.getSource("nearring").setData({ type: "FeatureCollection", features: pts.length ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts } }] : [] }); };
+  map.nearRing = () => { if (nearOn()) nearRing(); };
   map.nearRedraw = () => { const l = near(shown); showOn(map, l); dense.set(isShow(view) || extras().pins === "always" ? [] : l); nearRing(); };
   map.on("move", () => { if (nearOn()) nearRing(); }); map.on("moveend", () => { if (nearOn()) map.nearRedraw(); });
   document.addEventListener("change", e => { if (e.target.matches?.("[data-show=nearOnly]") && document.body.contains(map.getContainer())) map.nearRedraw(); });

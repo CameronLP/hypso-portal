@@ -672,7 +672,7 @@ function parseCoords(text) {                   // [lat, lon] or null
   let [a, b] = found.map(one); if (/[EWØV]/.test(a.h) || /[NS]/.test(b.h)) [a, b] = [b, a]; if ((a.h && !/[NS]/.test(a.h)) || (b.h && !/[EWØV]/.test(b.h))) return null;
   return Math.abs(a.v) <= 90 && Math.abs(b.v) <= 360 ? [a.v, ((b.v + 540) % 360) - 180] : null;
 }
-export const MINE_COLOUR = "#e4572e", LOCAL_MOST = 50, SHAPE_WORDS = { point: "Pin", box: "Rectangle", polygon: "Polygon" };
+export const MINE_COLOUR = "#e4572e", LOCAL_MOST = 50, MINE_FIND = 10, SHAPE_WORDS = { point: "Pin", box: "Rectangle", polygon: "Polygon" };
 export const isPin = p => p.geometry.type === "Point", newName = shape => shape === "point" ? `Pin ${mine.list.filter(isPin).length + 1}` : `Region ${mine.list.filter(p => !isPin(p)).length + 1}`;
 export const mine = { list: [], who: undefined, open: new Set(), after: null };
 export const inAccount = () => !!state.user && !state.demo;
@@ -682,9 +682,10 @@ function localPlaces() {                      // the old markers (hypso.marks) b
   return l.filter(p => p && p.geometry && SHAPE_WORDS[p.shape]).slice(0, LOCAL_MOST).map((p, i) => ({ colour: MINE_COLOUR, note: "", ...p, id: "b" + i, local: true, watch: false }));
 }
 const keepLocal = l => { try { localStorage.setItem("hypso.mine", JSON.stringify(l.slice(0, LOCAL_MOST).map(({ id, local, watch, ...p }) => p))); } catch { /* */ } };
+const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: "base" });
 export async function loadMine(force) {
   const who = inAccount() ? state.user.name : null; if (!force && mine.who === who) return mine.list;
-  mine.list = who ? (await api("places").catch(() => ({ places: [] }))).places : localPlaces(); mine.who = who; return mine.list;
+  mine.list = (who ? (await api("places").catch(() => ({ places: [] }))).places : localPlaces()).sort(byName); mine.who = who; return mine.list;   // by name, so every list and menu of them is too
 }
 export const mineOf = id => mine.list.find(p => String(p.id) === String(id));
 export async function mineDo(action, data) {          // add (one, or {places: [...]}), change ({id, ...}), delete ({id})
@@ -859,12 +860,14 @@ function wireMineList(box, map) {               // each pin or region a fold: wh
   const pins = box.dataset.kind !== "rois", word = pins ? "pin" : "region";
   box.redraw = () => {
     const l = mine.list.filter(p => isPin(p) === pins), local = inAccount() && pins ? localPlaces() : [];
-    box.innerHTML = `<div class="row minetools" role="group" aria-label="New ${word}">${pins ? `<button type="button" data-new="point" title="A pin: then click on the map (or a right click on the map: Add a pin here)">+ Pin</button>` : `<button type="button" data-new="box" title="A rectangle: then click two opposite corners">▭ Rectangle</button><button type="button" data-new="polygon" title="A polygon: then click its corners">⬠ Polygon</button>`}${l.length > 1 ? `<button type="button" class="small" data-fold-all title="Fold all">▴</button>` : ""}</div>
+    box.innerHTML = `<div class="row minetools" role="group" aria-label="New ${word}">${pins ? `<button type="button" data-new="point" title="A pin: then click on the map (or a right click on the map: Add a pin here)">+ Pin</button>` : `<button type="button" data-new="box" title="A rectangle: then click two opposite corners">▭ Rectangle</button><button type="button" data-new="polygon" title="A polygon: then click its corners">⬠ Polygon</button>`}${l.length > 1 ? `<button type="button" class="small" data-fold-all title="Fold all">▴</button>` : ""}</div>${l.length > MINE_FIND ? `<input type="search" class="minefind" placeholder="Find a ${word}" aria-label="Find a ${word} by name or note"><p class="mute small minenone" hidden>No ${word} matches that.</p>` : ""}
       ${local.length ? `<p class="small">${local.length} pin${local.length > 1 ? "s" : ""} or region${local.length > 1 ? "s" : ""} kept in this browser only. <button type="button" class="small" data-move>Move to your account</button></p>` : ""}
       <div class="minefolds">${l.map(p => `<details class="minefold" data-id="${esc(String(p.id))}" ${mine.open.has(String(p.id)) ? "open" : ""}><summary><span class="sw" style="background:${esc(p.colour || MINE_COLOUR)}"></span><span class="nm">${esc(p.name)}</span>${p.watch ? '<span title="Watched: a message when a new capture covers it">🔔</span>' : ""}${p.locked ? '<span title="Locked: not moved">🔒</span>' : ""}<button type="button" class="x" data-fly title="Go there" aria-label="Go to ${esc(p.name)}">⌖</button></summary>
         <form class="mineedit"><p class="mute small">${isPin(p) ? "" : SHAPE_WORDS[p.shape] + ": "}${placeWhere(p)}</p><label>Name <input name="name" maxlength="80" required value="${esc(p.name)}"></label><label class="vrow"><span>Colour</span><input type="color" name="colour" value="${esc(p.colour || MINE_COLOUR)}"></label><label>Note <textarea name="note" rows="2" maxlength="1000">${esc(p.note || "")}</textarea></label>${inAccount() ? `<label class="check"><input type="checkbox" name="watch" ${p.watch ? "checked" : ""}> Watch: a message when a new capture covers it</label>` : `<p class="mute small">Signed in, a ${word} can be watched: a message when a new capture covers it.</p>`}${lockBox(p)}<div class="row" style="justify-content:start"><button class="primary">Save</button>${isPin(p) ? "" : `<button type="button" data-corners ${p.locked ? 'disabled title="Locked: unlock it to edit its corners"' : ""}>Edit corners</button>`}<button type="button" data-here>Captures here</button><button type="button" data-del>Delete</button></div>${isPin(p) && !p.locked ? `<p class="mute small">Drag the pin on the map to move it; Ctrl+Z puts it back.</p>` : ""}<p class="problem small" role="alert"></p></form></details>`).join("")}</div>
       ${l.length ? "" : `<p class="mute small">${pins ? "None yet: + Pin, or a right click on the map, then Add a pin here." : "None yet: draw a rectangle or a polygon, or import GeoJSON under Pins and regions."}</p>`}
       <p class="small"><a href="#/account/places">Pins and regions</a>: all of them, import, export${inAccount() ? ", watching" : `; kept in this browser only${state.user ? "" : " (signed in, in your account, and they can be watched)"}`}.</p>`;
+    const q = $(".minefind", box);   // with many: a filter by name or note, kept over redraws
+    if (q) { q.value = box.q || ""; const run = () => { box.q = q.value; const w = q.value.toLowerCase().trim(); let n = 0; box.querySelectorAll("details.minefold").forEach(d => { const p = mineOf(d.dataset.id), hit = !w || `${p?.name} ${p?.note || ""}`.toLowerCase().includes(w); d.hidden = !hit; n += hit; }); $(".minenone", box).hidden = n > 0; }; q.oninput = run; run(); }
     box.querySelectorAll("details.minefold").forEach(d => {
       const p = mineOf(d.dataset.id), f = $("form", d);
       d.ontoggle = () => d.open ? mine.open.add(String(p.id)) : mine.open.delete(String(p.id));

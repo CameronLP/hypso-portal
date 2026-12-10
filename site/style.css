@@ -1229,3 +1229,5 @@ aside.filters .setfound > button:last-child { border-bottom:0; } aside.filters .
 aside.filters .setfound > button b { font-size:.85rem; font-weight:600; } aside.filters .setfound > button span { font-size:.74rem; color:var(--mute); } aside.filters .setfound > p { margin:.4rem .6rem; }
 /* Countries and seas: the number of captures in a column just left of the check box */
 aside.filters .regpick label.check > span.mute { order:8; margin:0 0 0 auto; font-size:.78rem; line-height:1; align-self:center; min-width:2rem; text-align:right; } aside.filters .regpick label.check > input[type=checkbox] { margin-left:.5rem; }
+/* the filter over a long list of pins or regions, as Find a country or sea */
+.minelist .minefind { display:block; width:100%; height:var(--rowh); box-sizing:border-box; margin:.1rem 0 .3rem; font-size:.85rem; } .minelist .minenone { margin:.3rem 0; }

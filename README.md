@@ -139,7 +139,7 @@ By invitation; looking needs none unless the server runs with `--require-login`.
 admin; what a user may do is only its permissions: view, download, order, request, datasets (make them), feature (choose the
 front page's featured captures), publish (datasets for everyone), approve_processing, approve_target, start_processing, process
 (directly, without approval, through the queue; see below), process_now (also at once beside the queue, and the Urgent priority),
-choose_setup (choose the processing setup; without it the default setup of Management, Overview is used), reprocess (without it,
+choose_setup (choose the processing setup; without it the default setup of Administration, Processing is used), reprocess (without it,
 processed captures are not offered in Capture processing), experimental, queue, setups (add, change and delete processing
 profiles), and admin (everything, including managing accounts; an account with it is an admin). On 2026-12-07 urgent became
 process_now and the accounts were moved once so nobody lost anything: process also gave process_now and choose_setup, request also
@@ -312,7 +312,7 @@ Captures, Products, Highest level: "Below L1C: to process again" (`top=below` in
 here in Capture processing; to process them again, select them and order processing from the basket, or pick them in
 Capture processing.
 
-Captures of one request processed at once: an admin setting on the Processing queue page ("Captures at once in a request",
+Captures of one request processed at once: an admin setting in Administration, Processing ("Captures processed at once",
 1 to 4, 1 at first; option `request_workers`). The portal writes it into each request's `workflow.yaml` (`processing:
 workers:`), and hypso-prod's `run_request.sh` no longer forces one; it applies from the next request written. Each worker
 needs 7 to 11 GB, so Process now asks for 10 GB more free memory per further worker; OC-SMART still runs one capture at a

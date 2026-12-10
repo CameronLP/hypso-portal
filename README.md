@@ -197,7 +197,7 @@ Account, Places lists **new captures at your places**: captures within 50 km of 
 as seen, processed or still only on the servers. From there an order (processed captures, to the basket) or a request (the
 others, with the captures already chosen) is drafted for you to check and send.
 
-Explore's left side bar has four tabs: Captures (the filters), Look (how the map looks: Captures, Pictures, Map,
+Explore's left side bar has four tabs: Captures (the filters), Look (how the map looks: Captures, Map,
 Interaction), Tools (Timeline, Mosaic, HYPSO now, the gallery's settings) and Places (pins, regions, cal/val sites). Each setting
 has one home; the Layers menu links to the ones set elsewhere, and the ⚙ buttons open theirs. Find a setting, at the top of Look and
 Tools, lists the settings matching a word with where each is (tab › section › group) and goes to the one clicked.
@@ -206,8 +206,13 @@ Map options (Look, in Explore's side bar): what to show zoomed out (dots, number
 whether to hide them while a capture is chosen) and the opacity of the outlines. The
 gallery (slide show) can show all outlines, only the current one or none, labels and lines on arrival or all along, and keeps
 several captures shown at once from overlapping.
-Explore opens with outlines only (Pictures of, in the top bar); the right side bar (captures and details) stays closed until a
+Explore opens with the opened capture's picture (Look, Captures, Opened, Picture); the right side bar (captures and details) stays closed until a
 capture is selected and closes again when it is deselected (Look, Interaction: "captures side bar only while one is open").
+
+Links: the address of Explore says what is shown, so that it can be shared: the filters (a dataset as `dataset=`, a
+dataset of users as `set=<id>`, or `#/datasets/<name>`), the opened capture (`open=`) and where the map is
+(`at=lat,lon,zoom[,bearing,pitch]`); the link button of the top bar copies it. A link with `at` opens there instead of fitting
+the map to the captures. A link to a dataset of users that one may not see says so in the yellow bar (signed out: sign in).
 
 Polar view (Look, Map, Shape: North polar or South polar; also Places, North pole and South pole): the globe straight down over
 the pole, the pole in the middle. A drag turns the map about the pole, the wheel and the zoom buttons zoom about it. It is for
@@ -222,10 +227,10 @@ Timeline playing (its settings in Tools, Timeline; the ⚙ on the timeline opens
 period (the chosen one moves through time; greyed out until one is chosen), whether or not a cursor is set. "in view" (on at
 first) steps only through the captures the map shows now, the map staying where it is; "loop" starts again at the end.
 
-Look, Captures, is in groups by what a capture is: Opened (the one whose Details are open: its outline and colour,
-yellow at first), Selected (Explore only, the ticked ones: outline and colour, light blue at first, and a tint, never in a
-mosaic), Pointed at (outline, colour, name and picture), Other captures (outlines, colour, opacity, shading, pins, dense
-areas) and Zoomed out (dots, numbers, heatmap).
+Look, Captures, is in groups by what a capture is, after Pictures (opacity, captures without the product): Opened (the one
+whose Details are open: its picture, on at first, and its outline and colour, yellow at first), Selected (Explore only, the ticked ones: outline and colour, light blue at first, and a tint, never in a
+mosaic), Pointed at (outline, colour, name and picture), Other captures (their pictures, at most 40 nearest the middle, off
+at first; outlines, colour, opacity, shading, pins, dense areas) and Zoomed out (dots, numbers, heatmap).
 
 Mosaics (Explore, the Tools tab of the left side bar; nothing of it is on the map): the pictures of the product in the top bar
 from the selected captures, stacked. The mosaic is the selection: select captures to put them in (tick them in the list,
@@ -234,7 +239,7 @@ while it is on the selection is kept over a reload. New ones go on top. The Stac
 side bar's list: drag to reorder, to the top, out of the mosaic (unselects it), and its tick shows or hides one without losing
 its place; Sort by On top orders them by the rule (best, clearest, most water, newest, oldest). Those in view are drawn, up to
 100. Clicking a capture anywhere (the map, explode view, the gallery, the lists, the Stack) only opens it: Details, and its
-row in the Stack is marked; on the map it lies where the Stack puts it. While it is on, Pictures of says all in view (turned off, back to what was set), and the two outline switches (selected captures'
+row in the Stack is marked; on the map it lies where the Stack puts it. While it is on, the Picture and Pictures boxes of Look, Captures are greyed out (turned off, back to what was set), and the two outline switches (selected captures'
 and other captures' outlines, the same in Look and in Tools, Mosaic) have the mosaic's own values, both off at first; turned
 off, the usual ones are back. Leave out: pixels left out by the
 masks (cloud, corrupted, saturated, land, water: neither land nor cloud; the pictures under them show there). Land (map) and water (map) leave out by OpenStreetMap's coast instead of the capture's own land mask (the ground classifier's):

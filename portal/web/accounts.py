@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, kind TEXT NOT NULL, u
 KINDS = ("processing", "target")
 OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
            "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720), "account_days": (365, 3650), "library_every": (24, 720),
-           "checksum_gb": (80, 2000), "checksum_hour": (2, 23)}   # the library's checksums: GB verified a night (0: none), the hour it starts   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
+           "checksum_gb": (80, 2000), "checksum_hour": (2, 23), "request_workers": (1, 4)}   # the library's checksums: GB verified a night (0: none), the hour it starts   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
 KEY_DAYS, KEYS = 7, 200                                                # a download key of a script: valid for days, at most per person
 ASK_DAYS, ASK_OPEN, ASK_HOUR = 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 EXPIRY_WARN_DAYS = 14                                                  # the warning before an account expires

@@ -631,7 +631,7 @@ def api_queue(h: Handler) -> Response:
     user = h.user()
     perms = set(user["permissions"]) if user else set()
     if "queue" in perms:
-        return h.send_json({**h.queue_view(), "manage": True})
+        return h.send_json({**h.queue_view(), "manage": True, **({"request_workers": h.accounts.option("request_workers")} if user["role"] == "admin" else {})})
     if perms & SEES_QUEUE:
         return h.send_json(h.queue_public(user))
     return h.send_json({"error": "You do not have permission to see the processing queue: it needs a permission to request or run processing." if user else "sign in first"}, 403 if user else 401)

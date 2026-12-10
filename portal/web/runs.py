@@ -33,7 +33,7 @@ library: {root}/library
 profile: {profile}
 processing:
   ac_config: {tree}/AC/ac_tools.yaml
-  workers: 1
+  workers: {workers}
 """
 
 
@@ -42,6 +42,13 @@ class Runs:
         self.tree, self.root, self.accounts, self.usage = Path(tree), Path(root), accounts, usage
         self.lock = threading.Lock()
         self.setup = Setup(tree, root)
+
+    def workers(self) -> int:
+        """Captures of a request processed at once (an admin setting, 1 to 4); each worker needs 7 to 11 GB, OC-SMART runs one at a time."""
+        try:
+            return max(1, int(self.accounts.option("request_workers")))
+        except (AttributeError, TypeError, ValueError):
+            return 1
 
     def folder(self, request: int) -> Path:
         return self.root / "requests" / str(int(request))
@@ -145,7 +152,7 @@ class Runs:
         if not name:                                     # its own: next to its workflow.yaml, named after the request
             profile = folder / f"request-{int(request['id'])}.yaml"
             profile.write_text(f"# The processing setup of request {int(request['id'])}; written by portal.runs.\n" + text)
-        (folder / "workflow.yaml").write_text(WORKFLOW.format(id=int(request["id"]), root=self.root, folder=folder, tree=self.tree, profile=profile))
+        (folder / "workflow.yaml").write_text(WORKFLOW.format(id=int(request["id"]), root=self.root, folder=folder, tree=self.tree, profile=profile, workers=self.workers()))
         (folder / "cancel").unlink(missing_ok=True)
         return folder
 
@@ -162,8 +169,9 @@ class Runs:
             if mode == "now":
                 if number > NOW_CAPTURES:
                     raise AccountError(f"at most {NOW_CAPTURES} captures can be run at once: queue this one")
-                if free_gb() < NOW_MEMORY_GB:
-                    raise AccountError(f"not now: {free_gb():.0f} GB of memory free, {NOW_MEMORY_GB} GB needed beside the running processing. Queue it, or try later")
+                need = NOW_MEMORY_GB + 10 * (self.workers() - 1)   # about 10 GB more for each further worker
+                if free_gb() < need:
+                    raise AccountError(f"not now: {free_gb():.0f} GB of memory free, {need} GB needed beside the running processing. Queue it, or try later")
                 if self.running_now():
                     raise AccountError("another request is running now: queue this one")
             elif mode != "queue":

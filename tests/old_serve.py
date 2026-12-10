@@ -242,7 +242,7 @@ class Handler(SimpleHTTPRequestHandler):
             user = self.user()
             perms = set(user["permissions"]) if user else set()
             if "queue" in perms:
-                self.send_json({**self.queue_view(), "manage": True}, body)
+                self.send_json({**self.queue_view(), "manage": True, **({"request_workers": self.accounts.option("request_workers")} if user["role"] == "admin" else {})}, body)   # kept in step: request_workers (2026-12-10)
             elif perms & SEES_QUEUE:
                 self.send_json(self.queue_public(user), body)
             else:

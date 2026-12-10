@@ -298,6 +298,12 @@ Captures, Products, Highest level: "Below L1C: to process again" (`top=below` in
 here in Capture processing; to process them again, select them and order processing from the basket, or pick them in
 Capture processing.
 
+Captures of one request processed at once: an admin setting on the Processing queue page ("Captures at once in a request",
+1 to 4, 1 at first; option `request_workers`). The portal writes it into each request's `workflow.yaml` (`processing:
+workers:`), and hypso-prod's `run_request.sh` no longer forces one; it applies from the next request written. Each worker
+needs 7 to 11 GB, so Process now asks for 10 GB more free memory per further worker; OC-SMART still runs one capture at a
+time per installation (hypso-prod PERFORMANCE.md), so more than 2 or 3 gains little.
+
 Capture processing keeps Processed here current while it is open: it asks for the open requests every 30 s, and when one
 changed (a capture done, a request ended) it loads the catalog again until it was rebuilt (at most 10 minutes), then
 redraws. The column is hidden while Only captures not processed is on and none of the listed captures is in a request (it

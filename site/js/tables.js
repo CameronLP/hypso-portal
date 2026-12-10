@@ -2,7 +2,7 @@
 import { $, METHODS, addAllButton, levelOf, basket, basketable, esc, filesOf, hideOf, localTime, orderId, page, percent, place, rateOf, rates, read, size, stamp, state } from "./core.js";
 import { saveText } from "./basket.js";
 import { EXTRAS, EXTRA_DEFAULTS, kept } from "./maps.js";
-import { provOf } from "./explore.js";
+import { provOf, processedAt } from "./explore.js";
 // ---------------------------------------------------------------- list: all captures as a table, sortable, and as CSV
 export const factOf = (c, k) => state.facts[c.name]?.composition?.[k];
 // columns in the order chosen (dragging their heads), kept in this browser
@@ -15,7 +15,7 @@ export const COLUMNS = [                             // key, title, value (numbe
   ["clear", "Water", c => factOf(c, "clear_water"), percent, true], ["usable", "Water usable", c => state.facts[c.name]?.usable, percent, false], ["cloud", "Cloud", c => factOf(c, "cloud") ?? c.cloud, percent, true], ["land", "Land", c => factOf(c, "land") ?? c.land, percent, false], ["saturated", "Saturated", c => factOf(c, "saturated") ?? c.saturated, percent, false], ["corrupted", "Corrupted", c => factOf(c, "corrupted") ?? c.corrupted, percent, true],
   ["sun", "Sun zenith", c => c.solar_zenith, v => v.toFixed(1) + "°", true], ["view", "View zenith", c => c.sensor_zenith, v => v.toFixed(1) + "°", true], ["georef", "Georeferencing", c => c.georeferencing, null, false],
   ["chl", "Chl-a median (mg m⁻³)", c => state.facts[c.name]?.water?.chlor_a_yoc?.median, v => +v.toPrecision(3), false], ["tsm", "TSM median (g m⁻³)", c => state.facts[c.name]?.water?.tsm_yoc?.median, v => +v.toPrecision(3), false], ["aod", "AOD 560 median", c => state.facts[c.name]?.water?.aod_560?.median, v => +v.toPrecision(3), false],
-  ["calibration", "Calibration", c => provOf(c, "calibration").join(", "), null, false], ["package", "HYPSO package", c => provOf(c, "package").join(", "), null, false], ["vocsmart", "OC-SMART version", c => provOf(c, "ocsmart").join(", "), null, false], ["masking", "Masking", c => provOf(c, "masking").join("; "), null, false], ["profile", "Profile", c => provOf(c, "profile").join(", "), null, false], ["processedon", "Processed on", c => provOf(c, "processed")[0] || "", null, false],
+  ["calibration", "Calibration", c => provOf(c, "calibration").join(", "), null, false], ["package", "HYPSO package", c => provOf(c, "package").join(", "), null, false], ["vocsmart", "OC-SMART version", c => provOf(c, "ocsmart").join(", "), null, false], ["masking", "Masking", c => provOf(c, "masking").join("; "), null, false], ["profile", "Profile", c => provOf(c, "profile").join(", "), null, false], ["processedon", "Processed on", c => processedAt(c) || "", null, false],
   ["levels", "Levels", c => [...c.levels].sort().join(" "), null, false], ["methods", "Methods", c => [...c.methods].map(m => METHODS[m] || m).sort().join(", "), null, false], ["files", "Files", c => c.files.length, null, false], ["bytes", "Size", c => c.processed ? filesOf(c).reduce((n, p) => n + p.size, 0) : null, size, true],
 ];
 export const blank = v => v == null || v === "" || (typeof v === "number" && !isFinite(v));

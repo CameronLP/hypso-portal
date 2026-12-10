@@ -257,6 +257,7 @@ const country = c => { const name = state.sitePlaces[c.name] || state.places[c.n
 const inRegion = (c, name) => { const sea = SEAS.find(x => x[0] === name); return sea ? inBox(c, sea[1]) && !(sea[2] && inBox(c, sea[2])) : country(c) === name; };
 export const CORRUPT = "20";                        // per cent of corrupted lines at most, unless something else is asked for; 100: all
 // how captures were processed: "field=value" joined by "|"; a capture passes when one of its products has the value
+export const processedAt = c => { const fs = Object.values(state.prov.captures[c.name]?.files || {}).filter(Boolean).sort(); const t = fs.at(-1); return t ? `${t.slice(0, 10)} ${t.slice(11, 16)} UTC` : provOf(c, "processed")[0] || ""; };   // when the newest file was made, to the minute
 export const provOf = (c, k) => state.prov.captures[c.name]?.values[k] || [], provParts = t => (t || "").split("|").filter(Boolean).map(x => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]);
 const FILTERS = ["pv", "prov", "pfrom", "pto", "corrupt", "region", "q", "sat", "dataset", "from", "to", "cloud", "level", "method", "georef", "processed", "top", "matchup", "site", "atsite", "set", "bbox", "mine", "stars", "fav", "hidden"];
 // the search box: words it knows set a filter (satellite, level, method, network, matchups, cloud, dates); the others are

@@ -210,7 +210,7 @@ function hideForm(d, box) {
     try { takeHides(await api("hidden/set", { capture: name, hide: on === "on", everyone: who === "all", reason: form.elements[who].value })); d.open = false; showHides(); } catch (e) { $(".problem", form).textContent = e.message; } });
 }
 document.addEventListener("toggle", e => { const d = e.target; if (d.matches?.("details.hidemenu") && d.open) fillHide(d); }, true);
-document.addEventListener("click", e => { for (const d of document.querySelectorAll("details.hidemenu[open]")) if (!d.contains(e.target)) d.open = false; }, true);
+document.addEventListener("click", e => { for (const d of document.querySelectorAll("details.hidemenu[open], details.linkmenu[open]")) if (!d.contains(e.target)) d.open = false; }, true);
 
 export function read(key, other) { try { return JSON.parse(localStorage.getItem("hypso." + key)) ?? other; } catch { return other; } }
 export function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); } catch { /* private window */ } const n = $("#basket-count"); n.textContent = basket.items.size; n.hidden = !basket.items.size; }

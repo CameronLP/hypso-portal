@@ -51,6 +51,9 @@ accent fill with a ✓ when on. No switches/sliders for on/off. Never restyle on
 - A small helper button next to a wide one (fold all) is a square of `--rowh`.
 - Buttons name the action ("Save PNG", "Add a pin there"), never the state.
 - A choice between states is a select or check box, never a button labelled with the other state.
+- Page bars (`.procbar`): title, then tabs; the side bars' buttons are plain icon squares at the two edges (labels only on a
+  phone). Several ways to start something new go in one menu (`details.linkmenu`, "New request ▾"), not a row of buttons.
+- Status badges and the values of a facts table start with a capital (CSS `::first-letter`), whatever the server sends.
 
 ## Where settings live
 

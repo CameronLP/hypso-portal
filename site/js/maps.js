@@ -796,7 +796,7 @@ function drawMine(map) {
   if (map.editing && map.editing.id == null) areas.push({ type: "Feature", properties: { id: "", name: "", colour: MINE_COLOUR }, geometry: map.editing.geometry });
   const src = map.getSource && map.getSource("mine"); if (src) src.setData({ type: "FeatureCollection", features: areas });
 }
-function mineBar(map, html) {
+export function mineBar(map, html) {
   let bar = map.getContainer().querySelector(".minebar"); if (!html) { bar?.remove(); return null; }
   if (!bar) { bar = document.createElement("div"); bar.className = "minebar"; map.getContainer().appendChild(bar); }
   bar.className = "minebar"; bar.innerHTML = html; return bar;

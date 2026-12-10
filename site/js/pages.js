@@ -177,6 +177,9 @@ export function homeTable(el, cols, rows) {          // cols: [title, value, sho
 }
 const captureTable = (el, list) => homeTable(el, HOME_COLUMNS.map(k => COLUMNS.find(c => c[0] === k)).map(c => [c[1], c[2], c[3], c[0] === "name" ? r => `#/captures/${encodeURIComponent(r.name)}` : null]), list);
 const datasetTable = (el, list) => homeTable(el, [["Dataset", d => d.title, null, d => `#/datasets/${encodeURIComponent(d.name)}`], ["Captures", d => d.captures], ["First", d => d.first && day(d.first)], ["Last", d => d.last && day(d.last)], ["Matchups", d => d.matchups], ["Profile", d => d.profile], ["Description", d => d.description]], list);
+// the last card of the front page's datasets: one's own datasets (and those shared with one), or, signed out, those of users for everyone
+const myDatasetsCard = () => { const mine = state.sets.filter(x => x.mine).length, shared = state.sets.filter(x => !x.mine && x.shared).length, open = state.sets.filter(x => !x.mine && !x.shared).length;
+  return `<div class="card mydscard"><h3><a href="#/datasets?mine">${state.user ? "My datasets" : "Datasets by users"}</a></h3><p>${state.user ? "The datasets you made, and those shared with you: on the map, to share, to order." : "Datasets made by users of the portal for everyone. Sign in to make your own."}</p><p class="mute">${state.user ? `${mine} yours${shared ? `, ${shared} shared with you` : ""}${open ? `, ${open} for everyone` : ""}` : `${open} for everyone`}</p></div>`; };
 export const datasetCard = d => `<div class="card"><h3><a href="#/datasets/${encodeURIComponent(d.name)}">${esc(d.title)}</a></h3><p>${esc(d.description)}</p><p class="mute">${d.captures} captures${d.first ? `, ${day(d.first)} to ${day(d.last)}` : ""}${d.matchups ? `, ${d.matchups} matchups` : ""} · <a href="#/datasets/${encodeURIComponent(d.name)}/cite">Cite</a></p></div>`;
 function tleElements(s) {                      // what the two lines say, and what follows from them
   const l1 = s.line1, l2 = s.line2, ex = t => { t = t.trim(); const m = t.match(/^([+-]?)(\d+)([+-]\d)$/); return m ? +(m[1] + "0." + m[2]) * 10 ** +m[3] : +t || 0; };
@@ -265,10 +268,10 @@ export function home() {
     if (name === "top" && !list.length) { el.innerHTML = `<p class="mute">No capture is rated yet${prod.top === "l1c" ? "" : " with this picture"}. Rate one on its page or in Explore's details: ☆ Rate.</p>`; return; }
     if (name === "popular" && !list.length) { el.innerHTML = `<p class="mute">${state.popular ? `Nothing used in the last 30 days${prod.popular === "l1c" ? "" : " with this picture"}.` : "Loading…"}</p>`; return; }
     if (name === "featured" && !list.length) { el.innerHTML = `<p class="mute">Nothing featured yet.${state.featuredMay ? ` Choose one from a capture's ⋯ menu: ★ Feature on the front page.` : ""}</p>`; return; }
-    if (table) (name === "datasets" ? datasetTable : captureTable)(el, list);
+    if (table) { (name === "datasets" ? datasetTable : captureTable)(el, list); if (name === "datasets") el.insertAdjacentHTML("beforeend", `<p class="small"><a href="#/datasets?mine">${state.user ? "My datasets" : "Datasets by users"}</a></p>`); }
     else if (name !== "datasets" && how[name] === "carousel") carousel(el, list, prod[name]);
     else if (name !== "datasets" && how[name] === "large") el.innerHTML = `<div class="bigtiles">${list.map(bigTile(prod[name])).join("")}</div>`;
-    else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}</div>`;
+    else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}${name === "datasets" ? myDatasetsCard() : ""}</div>`;
   };
   page.querySelectorAll("[data-home] button").forEach(b => b.onclick = () => { const n = b.parentElement.dataset.home; how[n] = b.dataset.as; try { localStorage.setItem("hypso.homeAs", JSON.stringify(how)); } catch { /* */ } put(n); }); put("datasets");
   // with a product chosen on the map, only the captures that have it: no mix of products and RGBs

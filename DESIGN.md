@@ -29,7 +29,7 @@ after it.
 | Number with a unit | Input and unit in `.unitin` (the unit column has a fixed width) |
 | Note | `p.mute.small`, one size; under the row it explains |
 | Count beside a choice | Muted, right-aligned in a column just left of the check box |
-| Place in a list (`.placerow`) | Pins, regions, cal/val sites alike: colour dot, bold name over a muted line, a round count of captures (a click filters), then the action (✎); a click on the row goes there |
+| Place in a list (`.placerow`) | Pins, regions, cal/val sites alike, each list in a "Go to a ..." card with In view only (one choice for all) and its filter: colour dot, bold name over a muted line, a round count of captures (a click filters), then the action (✎); a click on the row goes there |
 
 ## Check boxes
 

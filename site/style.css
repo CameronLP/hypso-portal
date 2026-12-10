@@ -1247,3 +1247,7 @@ aside.filters .regpick label.check > span.mute { order:8; margin:0 0 0 auto; fon
 /* a place's form: its buttons two by two, one size */
 .minebtns { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; margin:.5rem 0 .3rem; } .minebtns > button { width:100%; height:var(--rowh); margin:0; padding:0 .4rem; font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 aside.filters .minefolds .minefold { margin:0; padding:0; } aside.filters .minefolds .minefold > summary.placerow { padding:.35rem .4rem; margin:0; }
+/* the place lists' cards: the dot level with the name line in every list */
+.placerow > .sw { align-self:flex-start; margin-top:.32rem; }
+aside.filters .placegroup .minefolds { margin-top:.2rem; } aside.filters .placegroup ul { margin:.2rem 0 0; padding:0; }
+.minefolds { grid-template-columns:minmax(0, 1fr); } .minefolds .minefold { min-width:0; }   /* a long name is cut with …, never pushes ✎ out */

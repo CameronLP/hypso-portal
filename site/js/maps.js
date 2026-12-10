@@ -72,7 +72,7 @@ function chooseBase(map, key) { setBase(map, key); try { localStorage.setItem("h
 export function wireBase(map) { setBase(map, baseStart()); $("#base").onchange = e => chooseBase(map, e.target.value); baseButton(map); }
 // the base maps also from a button on the map itself (under the zoom buttons), as on most map sites; the same choice as View, Map
 function baseButton(map) {
-  if (map.baseBox) return;
+  if (map.baseBox || $(".topbar .tlayers")) return;   /* Explore: in the Layers menu instead (its top bar) */
   const box = map.baseBox = document.createElement("div"); box.className = "maplibregl-ctrl maplibregl-ctrl-group basectl";
   box.innerHTML = `<button type="button" title="Base map; 2D map or 3D globe" aria-label="Base map; 2D map or 3D globe" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg></button><div class="basepick" role="menu" hidden></div>`;
   const btn = box.firstChild, list = box.lastChild;
@@ -352,8 +352,13 @@ export function layerControl(map, changed) {           // the Layers button in t
   const btn = $(".layerbtn", box), panel = $(".layerpanel", box), view = k => $(`#viewpane [data-show="${k}"]`);
   const row = (k, t, note, on, own) => `<label class="layerrow${on ? "" : " off"}"><input type="checkbox" data-layer="${k}" data-own="${own ? 1 : ""}" ${on ? "checked" : ""}><span><b>${esc(t)}</b>${note ? `<span class="mute small"> ${esc(note)}</span>` : ""}</span></label>`;
   const link = l => `<button type="button" class="layerrow layerlink" data-goto="${l[3]}" data-sel='${l[4]}'><span><b>${esc(l[1])}</b><span class="mute small"> ${esc(l[2])}</span></span><span class="mute small">${l[5]() ? "on" : "off"} ›</span></button>`;
-  const fill = () => { const off = layersOff(), links = map.goSetting ? VIEW_LAYERS.filter(l => document.querySelector(`#${l[3] === "view" ? "viewpane" : "mosaicpane"} ${l[4]}`)) : [];
-    $(".layerrows", panel).innerHTML = LAYERS.filter(l => !links.some(x => x[0] === l[0])).map(l => row(l[0], l[1], l[2], !off.has(l[0]), true)).join("") + (links.length ? `<p class="vsubhead">Set elsewhere</p>${links.map(link).join("")}` : ""); };
+  const PANE = { view: "#viewpane", mosaic: "#mosaicpane", places: "#placespane" };
+  /* the base map and the shape first: the same choices as Look, Map (Base map, Shape), kept in step both ways */
+  const copy = (id, k, t) => { const src = $(id); return src ? `<label class="vrow"><span>${t}</span><select data-mirror="${id}" aria-label="${t}">${src.innerHTML}</select></label>` : ""; };
+  const fill = () => { const off = layersOff(), links = map.goSetting ? VIEW_LAYERS.filter(l => document.querySelector(`${PANE[l[3]] || "#viewpane"} ${l[4]}`)) : [];
+    const base = copy("#base", "base", "Base map") + copy("#shapesel", "shape", "Shape");
+    $(".layerrows", panel).innerHTML = (base ? `<div class="layerbase"><p class="vsubhead">Base map</p>${base}</div><p class="vsubhead">On the map</p>` : "") + LAYERS.filter(l => !links.some(x => x[0] === l[0])).map(l => row(l[0], l[1], l[2], !off.has(l[0]), true)).join("") + (links.length ? `<p class="vsubhead">Set elsewhere</p>${links.map(link).join("")}` : "");
+    panel.querySelectorAll("[data-mirror]").forEach(m => { m.value = $(m.dataset.mirror).value; }); };
   const eye = $(".eyebtn", box), PEEK = ["captures", "pictures", "selected"], hiddenAll = () => { const off = layersOff(); return PEEK.every(k => off.has(k)); };
   /* the eye: all that comes from the captures (outlines, dots, pictures, the selected) hidden at once, to see the map under them; again: all shown */
   map.toggleShown = () => { const off = layersOff(), show = hiddenAll(); for (const k of PEEK) show ? off.delete(k) : off.add(k); try { localStorage.setItem("hypso.layersOff", JSON.stringify([...off])); } catch { /* */ } map.layersNow(); changed?.("captures"); };
@@ -365,8 +370,10 @@ export function layerControl(map, changed) {           // the Layers button in t
   addEventListener("resize", () => { if (!panel.hidden) place(); });
   btn.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) place(); btn.setAttribute("aria-expanded", String(!panel.hidden)); if (!panel.hidden) fill(); };
   panel.onclick = e => { const b = e.target.closest("[data-goto]"); if (!b) return; panel.hidden = true; btn.setAttribute("aria-expanded", "false"); map.goSetting?.(b.dataset.goto, b.dataset.sel); };
-  panel.onchange = e => { const i = e.target.closest("[data-layer]"); if (!i) return; if (i.dataset.own) map.toggleLayer(i.dataset.layer, i.checked); else { const v = view(i.dataset.layer); if (v) { v.checked = i.checked; v.dispatchEvent(new Event("change", { bubbles: true })); } } fill(); };
-  document.addEventListener("click", function out(e) { if (!document.body.contains(box)) return document.removeEventListener("click", out); if (!panel.hidden && !box.contains(e.target)) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } });
+  panel.onchange = e => { const mr = e.target.closest("[data-mirror]"); if (mr) { const src = $(mr.dataset.mirror); src.value = mr.value; src.dispatchEvent(new Event("change", { bubbles: true })); setTimeout(fill, 50); return; }
+    const i = e.target.closest("[data-layer]"); if (!i) return; if (i.dataset.own) map.toggleLayer(i.dataset.layer, i.checked); else { const v = view(i.dataset.layer); if (v) { v.checked = i.checked; v.dispatchEvent(new Event("change", { bubbles: true })); } } fill(); };
+  document.addEventListener("click", function out(e) { if (!document.body.contains(box)) return document.removeEventListener("click", out); if (e.isTrusted && !panel.hidden && !box.contains(e.target)) {   /* isTrusted: not a click made by the code (Shape clicks the globe button) */ panel.hidden = true; btn.setAttribute("aria-expanded", "false"); } });
+  map.baseBox?.remove(); map.baseBox = null;   /* the button on the map is not needed beside the Layers menu */
   map.layersNow();
 }
 function padControl(map) {

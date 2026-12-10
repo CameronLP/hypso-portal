@@ -222,6 +222,10 @@ bad pointing (on at first) drops captures processed here whose centre lies more 
 an off-nadir angle over 80°; a target with only such captures is not shown. Its list is a Go to card like the cal/val sites;
 the count filters Explore to its captures here. No file from git.ntnu.no is needed.
 
+Explore's Layers menu (top bar) starts with Base map: the base map and the shape (globe, flat, north or south polar), the
+same choices as Look, Map, kept in step; then the layers on the map and the shortcuts to what is set elsewhere. Explore has no
+base-map button on the map; the capture page and the front page, which have no Layers menu, keep theirs.
+
 Polar view (Look, Map, Shape: North polar or South polar; also Places, North pole and South pole): the globe straight down over
 the pole, the pole in the middle. A drag turns the map about the pole, the wheel and the zoom buttons zoom about it. It is for
 the overview: zoomed in further, or on opening a capture or Go to, it gives way to the usual globe. MapLibre keeps the centre

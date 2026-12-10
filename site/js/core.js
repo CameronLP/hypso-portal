@@ -292,3 +292,13 @@ export function fail(e, good = false) {
   const box = $("#error"), text = String((e && e.message) || e || "unknown error"); box.classList.toggle("info", good); box.setAttribute("role", good ? "status" : "alert");
   box.innerHTML = `<span>${esc(text)}</span><button type="button" aria-label="Dismiss">×</button>`; box.hidden = false; $("button", box).onclick = () => { box.hidden = true; };
 }
+// a drop-down menu (details > div, absolutely placed) opened near an edge: moved sideways so it stays inside the panel that
+// clips it (the side bar, its scroll box) or the window, and never wider than that
+const clipOf = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") return p.getBoundingClientRect(); return { left: 0, right: innerWidth }; };
+export function keepInside(box) {
+  box.style.translate = ""; box.style.maxWidth = "";
+  const c = clipOf(box), room = c.right - c.left - 12; if (box.getBoundingClientRect().width > room) box.style.maxWidth = `${Math.max(160, room)}px`;
+  const r = box.getBoundingClientRect(); if (!r.width) return; const dx = r.left < c.left + 6 ? c.left + 6 - r.left : r.right > c.right - 6 ? Math.max(c.left + 6 - r.left, c.right - 6 - r.right) : 0;
+  if (dx) box.style.translate = `${Math.round(dx)}px 0`;
+}
+document.addEventListener("toggle", e => { const d = e.target; if (!(d instanceof HTMLDetailsElement) || !d.open) return; const box = d.querySelector(":scope > div"); if (box && getComputedStyle(box).position === "absolute") requestAnimationFrame(() => keepInside(box)); }, true);

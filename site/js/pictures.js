@@ -360,7 +360,7 @@ export function wireRgb(o, extra = []) {     // extra: modes set elsewhere (Expl
   s.onchange = () => { o.set({ mode: s.value }); show(); save(); };
   f.oninput = () => o.set({ opacity: f.value / 100 }); f.onchange = save; show();
 }
-export const rgbStart = (mode = "outline") => ({ mode, opacity: 1, ...read("rgb", {}) });   // Explore: outlines only at first
+export const rgbStart = (mode = "one") => ({ mode, opacity: 1, ...read("rgb", {}) });   // Explore: the selected capture's picture at first (kept: what one chose)
 // The map as a PNG, with a strip under it: what it shows (product, how many captures, their dates, which is on top), the
 // colour scale of the product and the credits. The map keeps its drawing (preserveDrawingBuffer), so it is read as drawn.
 // a PNG of the screen: never the dots, their numbers, the heatmap, the HYPSO orbit and satellite, the night side or what is

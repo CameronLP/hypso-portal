@@ -225,7 +225,7 @@ document.addEventListener("click", e => { if (e.target.closest("header nav a")) 
 const dark = matchMedia("(prefers-color-scheme: dark)"), picker = $("#theme");
 function setTheme(mode) {
   document.documentElement.dataset.theme = mode === "auto" ? (dark.matches ? "dark" : "light") : mode;
-  for (const m of state.maps) if (m.getLayer("sea")) { darkBase(m); showColours(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); }
+  for (const m of state.maps) if (m.getLayer("sea")) { darkBase(m); showColours(m); m.setPaintProperty("sea", "background-color", css("--sea")); m.setPaintProperty("land", "fill-color", css("--land")); m.setPaintProperty("land", "fill-outline-color", css("--line")); m.polarCtl?.refresh(); }
 }
 const THEMES = ["auto", "light", "dark"], THEME_ICON = { auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>', light: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.500v2.500M2 12h2.500M19.5 12H22M4.9 4.900l1.8 1.800M17.3 17.300l1.8 1.800M4.9 19.100l1.8-1.800M17.3 6.700l1.8-1.8"/>', dark: '<path d="M20 14.200A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.200z"/>' };
 const THEME_TEXT = { auto: "as the device", light: "light", dark: "dark" };

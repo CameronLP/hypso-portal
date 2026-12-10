@@ -64,6 +64,7 @@ function setBase(map, key) {
   if (b.tiles) { map.addSource("base", { type: "raster", tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.by }); map.addLayer({ id: "base", type: "raster", source: "base" }, map.getLayer("night") ? "night" : "fp-fill"); darkBase(map); }
   showColours(map);   // below everything else
   if (map.nightCanvas && nightOn(map)) showNight(map);   // the city lights: with Blue Marble only
+  map.polarCtl?.refresh();
 }
 const baseStart = () => BASES[read("base", "plain")] ? read("base", "plain") : "plain";
 export const baseControl = () => `<select id="base" aria-label="Base map">${Object.entries(BASES).map(([k, b]) => `<option value="${k}" ${k === baseStart() ? "selected" : ""}>${b.title}</option>`).join("")}</select>`;
@@ -201,7 +202,7 @@ export async function showExtras(map) {
 }
 export const empty = () => ({ type: "FeatureCollection", features: [] });
 export const ready = map => map.isStyleLoaded() ? Promise.resolve() : new Promise(r => map.once("load", r));
-function project(map, globe) { map.setProjection({ type: globe ? "globe" : "mercator" }); map.isGlobe = globe; showSpace(map); }
+function project(map, globe) { if (!globe) map.polarCtl?.off(); map.setProjection({ type: globe ? "globe" : "mercator" }); map.isGlobe = globe; showSpace(map); }
 function setGlobe(map, on) { project(map, on); try { localStorage.setItem("hypso.globe", JSON.stringify(on)); } catch { /* */ } dispatchEvent(new Event("hypso-globe")); }
 // the same button on every map: globe or flat, kept for all
 // the view options on a map can be folded; kept for all maps
@@ -857,9 +858,51 @@ export function drawNew(map, shape) {                  // a click: a point; two 
   map.drawOff = () => { map.off("click", click); map.off("mousemove", move); map.off("dblclick", dbl); document.removeEventListener("keydown", key); };
   $("[data-no]", bar).onclick = () => stopEditing(map); if ($("[data-ok]", bar)) $("[data-ok]", bar).onclick = () => pts.length >= 3 ? finish() : ($(".problem", bar).textContent = "At least 3 corners.");
 }
-function toPole(map, north) {
-  if (!map.isGlobe) { const b = document.querySelector("#globe, #lglobe"); if (b) b.click(); else setGlobe(map, true); }
-  map.flyTo({ center: [0, north ? 85 : -85], zoom: Math.min(map.getZoom(), 2.2), bearing: 0, pitch: 0, duration: 1200 });
+function toPole(map, north) { polarView(map).on(north); }   // the poles: the polar view
+// Polar view (Shape: North or South polar): the globe straight down over a pole, the pole in the middle. MapLibre keeps the
+// centre within ±85.05°, so the centre stays there with north up: the pole is straight above it (below, in the south), and
+// padding moves the view so the pole is in the middle; a change of the centre's longitude turns the map about the pole. A
+// drag turns it, the wheel and the zoom buttons zoom about the pole. It is for the polar overview: zoomed in until the pole
+// would need more padding than the map has, or any other move (opening a capture, Go to, the arrow keys), it gives way to
+// the usual globe as it is.
+const POLE_LAT = 85.051129, ZOOM_ONLY = new Set(["zoom", "duration", "easing", "animate", "essential", "around", "offset"]), NO_PAD = { top: 0, bottom: 0, left: 0, right: 0 };
+export function polarView(map) {
+  if (map.polarCtl) return map.polarCtl;
+  let side = 0, drag = null; const cam = {};
+  for (const n of ["flyTo", "easeTo", "jumpTo"]) { const f = cam[n] = map[n].bind(map);
+    map[n] = (o = {}, ...r) => { if (side) { if (o.zoom != null && Object.keys(o).every(k => ZOOM_ONLY.has(k))) { const { around, offset, ...z } = o; return f(z, ...r); } off(); } return f(o, ...r); }; }
+  const box = map.getCanvasContainer(), selecting = () => map.getContainer().classList.contains("selecting");
+  const gap = () => Math.abs(map.project([0, side * 90]).y - map.project(map.getCenter()).y);   // pole to centre, in pixels (the same with any padding)
+  // the tiles end at 85.05°: past it the globe shows the background (the sea's colour). Fine over the Arctic Ocean; over
+  // Antarctica a disc of the base map's land colour covers it (its radius: the pole's gap to the centre)
+  const cap = document.createElement("div"); cap.className = "polecap"; cap.hidden = true; box.insertBefore(cap, map.getCanvas().nextSibling);
+  const capColour = () => map.baseKey === "osm" ? (isDark() ? "#272c31" : "#f2f2f2") : map.baseKey && map.baseKey !== "plain" ? "#eef2f5" : getComputedStyle(document.documentElement).getPropertyValue("--land").trim() || "#eef2f5";
+  const capAt = g => { cap.hidden = side >= 0; if (cap.hidden) return; const d = g + 8, p = map.project([0, -90]); Object.assign(cap.style, { left: `${p.x - d}px`, top: `${p.y - d}px`, width: `${2 * d}px`, height: `${2 * d}px`, background: capColour() }); };
+  const pad = () => { if (!side) return; const d = gap(); if (2 * d > 0.85 * map.getContainer().clientHeight) return off();
+    map.transform.setPadding(side > 0 ? { ...NO_PAD, top: 2 * d } : { ...NO_PAD, bottom: 2 * d }); map.triggerRepaint(); capAt(d); };
+  addEventListener("resize", () => pad());
+  const angle = e => { const r = map.getContainer().getBoundingClientRect(), p = map.project([0, side * 90]); return Math.atan2(e.clientY - r.top - p.y, e.clientX - r.left - p.x); };
+  box.addEventListener("pointerdown", e => { if (!side || e.button !== 0 || !e.isPrimary || e.shiftKey || selecting() || map.placing) return; drag = { a: angle(e), lon: map.getCenter().lng, x: e.clientX, y: e.clientY, on: false, id: e.pointerId }; });
+  addEventListener("pointermove", e => { if (!drag || e.pointerId !== drag.id) return; if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return; drag.on = true;
+    let d = angle(e) - drag.a; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.jumpTo({ center: [drag.lon + side * d * 180 / Math.PI, side * POLE_LAT], bearing: 0, pitch: 0 }); pad(); });
+  addEventListener("pointerup", e => { if (drag && e.pointerId === drag.id) drag = null; }); addEventListener("pointercancel", () => { drag = null; });
+  map.on("zoom", pad);
+  const keep = v => { try { localStorage.setItem("hypso.polar", JSON.stringify(v)); } catch { /* */ } };
+  function on(north) {
+    if (!map.isGlobe) { const b = document.querySelector("#globe, #lglobe"); if (b) b.click(); else setGlobe(map, true); }
+    const was = side; side = north ? 1 : -1; map.dragPan.disable(); map.dragRotate.disable(); map.touchPitch.disable(); map.keyboard.disable();
+    map.scrollZoom.disable(); map.scrollZoom.enable({ around: "center" }); map.touchZoomRotate.disable(); map.touchZoomRotate.enable({ around: "center" }); map.touchZoomRotate.disableRotation();
+    map.transform.setPadding(NO_PAD); cam.jumpTo({ center: [was ? map.getCenter().lng : 0, side * POLE_LAT], bearing: 0, pitch: 0 });
+    const h = map.getContainer().clientHeight, d = gap(); if (d > 0) cam.jumpTo({ zoom: Math.max(map.getMinZoom(), map.getZoom() + Math.log2(0.09 * h / d)) });   // down to some 60° in view
+    pad(); map.getContainer().classList.add("polar"); keep(north ? "n" : "s"); dispatchEvent(new Event("hypso-globe"));
+  }
+  function off() {
+    if (!side) return; side = 0; drag = null; cap.hidden = true; map.transform.setPadding(NO_PAD); map.triggerRepaint();
+    if (!selecting()) map.dragPan.enable(); map.dragRotate.enable(); map.touchPitch.enable(); map.keyboard.enable();
+    map.scrollZoom.disable(); map.scrollZoom.enable(); map.touchZoomRotate.disable(); map.touchZoomRotate.enable();
+    map.getContainer().classList.remove("polar"); keep(""); dispatchEvent(new Event("hypso-globe"));
+  }
+  return map.polarCtl = { on, off, side: () => side, refresh: pad };   // refresh: after a change of theme or base map (the disc's colour)
 }
 // the list of one's places (Places tab of Explore, Go to of the other maps)
 function wireMineList(box, map) {               // each pin or region a fold: what it is, change it, go there

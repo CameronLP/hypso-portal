@@ -1253,3 +1253,4 @@ aside.filters .placegroup .minefolds { margin-top:.2rem; } aside.filters .placeg
 .minefolds { grid-template-columns:minmax(0, 1fr); } .minefolds .minefold { min-width:0; }   /* a long name is cut with …, never pushes ✎ out */
 .tickbox.out { border-color:#e4572e; background:#e4572e22; }   /* Alt-drag in Select: the box takes out */
 .minebar > .mute.small { flex:1 1 12rem; }
+.polecap { position:absolute; z-index:0; border-radius:50%; pointer-events:none; }   /* the polar view: covers the globe past 85.05°S, where no tile reaches */

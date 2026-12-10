@@ -198,6 +198,12 @@ several captures shown at once from overlapping.
 Explore opens with outlines only (Pictures of, in the top bar); the right side bar (captures and details) stays closed until a
 capture is selected and closes again when it is deselected (Look, Interaction: "captures side bar only while one is open").
 
+Polar view (Look, Map, Shape: North polar or South polar; also Places, North pole and South pole): the globe straight down over
+the pole, the pole in the middle. A drag turns the map about the pole, the wheel and the zoom buttons zoom about it. It is for
+the overview: zoomed in further, or on opening a capture or Go to, it gives way to the usual globe. MapLibre keeps the centre
+within 85.05°, so the centre stays there and padding moves the pole to the middle (`polarView` in maps.js); past 85.05° no tile
+reaches, so over Antarctica a disc of the base map's land colour covers that gap. Kept over a reload.
+
 Select (the button beside the map's views, map only): a click or tap adds a capture or takes it out, a drag adds all in a box,
 Alt (Option) and a drag takes them out (the box turns red); a bar on the map says so while it is on, with Done (or Esc).
 

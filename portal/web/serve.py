@@ -52,6 +52,7 @@ from portal.web.popular import Popular
 from portal.web.usage import KINDS, SETTINGS, OverAllocation, Usage
 from portal.common import config, mail, security
 from portal.common.servers import SERVERS
+from portal.common import failures
 from portal.web import logs
 from portal.web.admin import Jobs, system
 from portal.common.previews import preview
@@ -637,6 +638,41 @@ def api_queue(h: Handler) -> Response:
     return h.send_json({"error": "You do not have permission to see the processing queue: it needs a permission to request or run processing." if user else "sign in first"}, 403 if user else 401)
 
 
+def _latest_requests(h: Handler, names) -> dict[str, dict]:
+    """{capture: the latest processing request it was in}."""
+    names, latest = set(names), {}
+    for q in sorted(h.accounts.requests(), key=lambda q: q["created"]):
+        if q["kind"] == "processing":
+            for name in {str(x).split(" ")[0] for x in q["data"].get("captures", [])} & names:
+                latest[name] = q
+    return latest
+
+
+def api_queue_failed(h: Handler) -> Response:
+    """For who manages the queue: every capture whose processing has a failed step now (its state.json), why, whether trying again
+    can help, the latest processing request it was in (its setup is used to try again) and whether a waiting or running job will
+    still take it."""
+    user = h.user()
+    if not (user and "queue" in user["permissions"]):
+        return h.send_json({"error": "You do not have permission to manage the processing queue." if user else "sign in first"}, 403 if user else 401)
+    caps: dict[str, dict] = {}
+    for r in logs.steps(h.root):
+        if r["status"] != "failed" or r.get("profile"):                      # the one library only (not the per-profile ones of before)
+            continue
+        c = caps.setdefault(r["capture"], {"capture": r["capture"], "time": r["time"], "steps": []})
+        c["steps"].append({"step": r["step"], "why": r.get("why") or r["note"][:200], "again": r.get("again")})
+        c["time"] = max(c["time"], r["time"])
+    latest = _latest_requests(h, caps.keys())
+    for name, c in caps.items():
+        again = [x["again"] for x in c["steps"]]
+        c["again"] = True if True in again else False if again and all(a is False for a in again) else None
+        q = latest.get(name)
+        if q:
+            pending = q["status"] in ("queued", "running") and h.runs.progress(q["id"]).get(name) in ("waiting", "started")
+            c["request"] = {"id": q["id"], "status": q["status"], "user": q["user"], "pending": pending}
+    return h.send_json({"captures": sorted(caps.values(), key=lambda c: c["time"], reverse=True)})
+
+
 def api_request_log(h: Handler) -> Response:
     """A request's run log: its own person's, or staff's."""
     user, parts = h.user(), h.parts
@@ -815,7 +851,7 @@ def files(h: Handler) -> Response:
 
 GETS = [("/api/health", api_health), ("/api/me", api_me), ("/api/admin", api_admin), ("/api/admin/{rest:path}", api_admin),
         ("/api/ratings", api_ratings), ("/api/ratings/{capture}", api_ratings), ("/api/featured", api_featured), ("/api/popular", api_popular),
-        ("/api/hidden", api_hidden), ("/api/places", api_places), ("/api/usage", api_usage), ("/api/sets", api_sets), ("/api/queue", api_queue),
+        ("/api/hidden", api_hidden), ("/api/places", api_places), ("/api/usage", api_usage), ("/api/sets", api_sets), ("/api/queue", api_queue), ("/api/queue/failed", api_queue_failed),
         ("/api/requests/of/{capture}", api_requests_of), ("/api/requests/open", api_requests_open), ("/api/requests/{id:int}/log", api_request_log),
         ("/api/queue/file/{where}/{name}", api_queue_file), ("/api/setup", api_setup), ("/api/setups", api_setups), ("/api/decide", api_decide),
         *((f"/api/{what}", api_own) for what in ("orders", "requests", "inbox", "profile", "my_data")),
@@ -1155,6 +1191,39 @@ def act_process(h, data, user):
     return h.send_json(h.process_directly(user, data))
 
 
+def act_queue_again(h, data, user):
+    """Failed captures processed again, as new requests queued at once: one per request they were last in (with its setup, methods
+    and options), and one with the default setup for those in no request. Also while that request still runs."""
+    if "queue" not in user["permissions"]:
+        raise AccountError("managing the queue needs the permission queue")
+    names = data.get("captures")
+    if not isinstance(names, list) or not names or len(names) > 2000 or not all(isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9_.-]{3,120}", n) for n in names):
+        raise AccountError("captures: a list of capture names")
+    latest, groups = _latest_requests(h, names), {}
+    for name in dict.fromkeys(names):
+        q = latest.get(name)
+        groups.setdefault(q["id"] if q else None, []).append(name)
+    out = []
+    for rid, group in groups.items():
+        q = latest[group[0]] if rid else None
+        sats = {str(x).split(" ")[0]: str(x) for x in (q["data"].get("captures", []) if q else [])}
+        def entry(n):
+            if n in sats:
+                return sats[n]
+            sat = failures._satellite(h.runs.capture_folder(n), {})
+            if not sat:
+                raise AccountError(f"{n}: its satellite is not known")
+            return f"{n} {sat}"
+        base = {k: v for k, v in q["data"].items() if k not in ("captures", "reason")} if q else {"profile": h.accounts.default_setup()}
+        wanted = {**base, "captures": [entry(n) for n in group], "reason": f"Again, failed captures{f' of request {rid}' if rid else ''}"}
+        try:
+            r = h.process_directly(user, {"data": wanted, "mode": "queue"})
+            out.append({"from": rid, "captures": len(group), **r})
+        except AccountError as error:
+            out.append({"from": rid, "captures": len(group), "error": str(error)})
+    return h.send_json({"made": out})
+
+
 def act_requests_start(h, data, user):
     h.start_request(user, data.get("id"), word(data, "mode"), data.get("over") is True)
     return h.send_json({"ok": True})
@@ -1206,7 +1275,7 @@ ACTIONS = {"password": act_password, "orders": act_orders, "orders/delete": act_
            "hidden/set": act_hidden_set, "featured/set": lambda h, d, u: act_featured(h, d, u, "set"), "featured/order": lambda h, d, u: act_featured(h, d, u, "order"),
            "setup/check": act_setup_check, "setup/save": lambda h, d, u: act_setup(h, d, u, "save"), "setup/change": lambda h, d, u: act_setup(h, d, u, "change"),
            "setup/delete": lambda h, d, u: act_setup(h, d, u, "delete"), "requests/priority": act_requests_priority, "requests/hide": act_requests_hide,
-           "queue": act_queue}                                                                                       # signed in
+           "queue": act_queue, "queue/again": act_queue_again}                                                                                       # signed in
 
 
 def act(h: Handler, raw: bytes) -> Response:

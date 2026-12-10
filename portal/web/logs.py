@@ -54,6 +54,13 @@ def _read_state(path: Path) -> tuple[dict, dict]:
     return state, {x["step"]: x for x in failures.of_capture(path.parent)} if failed else {}
 
 
+def _profile(path: Path) -> str:
+    """The profile of a per-profile library of before (library/<profile>/captures/...), "" for the one library (library/captures/...)."""
+    parts = path.parts
+    i = len(parts) - 1 - parts[::-1].index("captures") if "captures" in parts else 0
+    return "" if i < 2 or parts[i - 1] == "library" else parts[i - 1]
+
+
 def steps(root: Path) -> list[dict]:
     """Every step of every capture, newest first; a failed one with why, in plain words."""
     out = []
@@ -68,7 +75,7 @@ def steps(root: Path) -> list[dict]:
                 note = f"{v['valid_pixels']} valid pixels"
             if v.get("corrupted_pixels"):
                 note += f"{', ' if note else ''}{v['corrupted_pixels']} corrupted pixels"
-            row = {"time": str(v.get("time_utc", "")).replace("T", " ").rstrip("Z"), "capture": path.parent.name, "profile": "" if path.parents[2].name == "library" else path.parents[2].name,
+            row = {"time": str(v.get("time_utc", "")).replace("T", " ").rstrip("Z"), "capture": path.parent.name, "profile": _profile(path),
                    "step": step, "status": str(v.get("status", "")), "seconds": v.get("seconds"), "note": note[:500]}
             if step in why:
                 row.update(why=why[step]["reason"], again=why[step]["again"])

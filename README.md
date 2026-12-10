@@ -237,8 +237,10 @@ first) steps only through the captures the map shows now, the map staying where 
 
 Look, Captures, is in groups by what a capture is, after Pictures (opacity, captures without the product): Opened (the one
 whose Details are open: its picture, on at first, and its outline and colour, yellow at first), Selected (Explore only, the ticked ones: outline and colour, light blue at first, and a tint, never in a
-mosaic), Pointed at (outline, colour, name and picture), Other captures (their pictures, at most 40 nearest the middle, off
-at first; outlines, colour, opacity, shading, pins, dense areas) and Zoomed out (dots, numbers, heatmap).
+mosaic), Pointed at (outline, colour, name and picture), Other captures (Only near the middle of the map: only
+those whose middle lies within a circle of 100 to 2,000 km around the map's middle are drawn, a dashed ring shows it and it
+follows the map, the opened and selected ones always, the lists and counts unchanged, off at first; their pictures, at most
+40 nearest the middle, off at first; outlines, colour, opacity, shading, pins, dense areas) and Zoomed out (dots, numbers, heatmap).
 
 Mosaics (Explore, the Tools tab of the left side bar; nothing of it is on the map): the pictures of the product in the top bar
 from the selected captures, stacked. The mosaic is the selection: select captures to put them in (tick them in the list,

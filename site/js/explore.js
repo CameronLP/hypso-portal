@@ -714,8 +714,20 @@ export async function explorer(f, fixed, start = "map") {
   let spanned = [];                            // in the time span, before captures without the chosen product are hidden
   const pick = () => { spanned = found.filter(c => (span.from == null || c.ms >= span.from) && (span.to == null || c.ms <= span.to)); shown = lackMode() === "hide" ? spanned.filter(c => !lacks(c)) : spanned; if (onlyTicked) shown = shown.filter(c => ticked.has(c.name)); lackNote(); lackOutlines(); };   // onlyTicked: Only ticked in the top bar
   const lackNote = () => { const n = $("#lacknote"); if (!n) return; const off = spanned.length - shown.length; n.innerHTML = off ? `${off} hidden: without ${esc(productName(productNow()))}. <button type="button">Show them</button>` : ""; if (off) $("button", n).onclick = () => { $("#lacking").value = "dim"; $("#lacking").dispatchEvent(new Event("change")); }; };
+  // Only near the middle of the map (Look, Captures, Other captures): the captures drawn are those whose middle is within the
+  // circle, and the opened and selected ones; the lists and counts stay as they are. A ring shows the circle; it follows the map.
+  const kmTo = (a, b) => { const r = Math.PI / 180, h = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 12742 * Math.asin(Math.min(1, Math.sqrt(h))); };
+  const nearOn = () => !!extras().nearOnly && view === "map";
+  const near = list => { if (!nearOn()) return list; const c = map.getCenter(), m = [c.lng, c.lat], r = extras().nearKm; return list.filter(x => x === chosen || ticked.has(x.name) || (x.lon != null && kmTo(m, [x.lon, x.lat]) <= r)); };
+  const nearRing = () => { if (!map.getSource("nearring")) { map.addSource("nearring", { type: "geojson", data: { type: "FeatureCollection", features: [] } }); map.addLayer({ id: "nearring", type: "line", source: "nearring", paint: { "line-color": "#94a3b8", "line-width": 1.5, "line-dasharray": [3, 3], "line-opacity": 0.8 } }); }
+    const c = map.getCenter(), r = extras().nearKm / 6371, la = c.lat * Math.PI / 180, lo = c.lng * Math.PI / 180, pts = [];
+    if (nearOn()) for (let i = 0; i <= 96; i++) { const b = i / 96 * 2 * Math.PI, la2 = Math.asin(Math.sin(la) * Math.cos(r) + Math.cos(la) * Math.sin(r) * Math.cos(b)), lo2 = lo + Math.atan2(Math.sin(b) * Math.sin(r) * Math.cos(la), Math.cos(r) - Math.sin(la) * Math.sin(la2)); pts.push([lo2 * 180 / Math.PI, la2 * 180 / Math.PI]); }
+    map.getSource("nearring").setData({ type: "FeatureCollection", features: pts.length ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts } }] : [] }); };
+  map.nearRedraw = () => { const l = near(shown); showOn(map, l); dense.set(isShow(view) || extras().pins === "always" ? [] : l); nearRing(); };
+  map.on("move", () => { if (nearOn()) nearRing(); }); map.on("moveend", () => { if (nearOn()) map.nearRedraw(); });
+  document.addEventListener("change", e => { if (e.target.matches?.("[data-show=nearOnly]") && document.body.contains(map.getContainer())) map.nearRedraw(); });
   function draw() {
-    showOn(map, shown); dense.set(isShow(view) || extras().pins === "always" ? [] : shown); overlay.set({ list: shown }); if (spot) spotFill(); badges(); burst.refresh(); drawList(); step(); if (view === "table") table.draw(); if (isShow(view)) slides.refresh();
+    { const l = near(shown); showOn(map, l); dense.set(isShow(view) || extras().pins === "always" ? [] : l); nearRing(); } overlay.set({ list: shown }); if (spot) spotFill(); badges(); burst.refresh(); drawList(); step(); if (view === "table") table.draw(); if (isShow(view)) slides.refresh();
   }
   function drawList() {
     const here = tiles(); line.part(spot ? here.map(c => c.ms).filter(Number.isFinite) : null); if (spot) $("#spotname").textContent = spot.label(spot.all.length);

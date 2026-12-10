@@ -366,7 +366,7 @@ export const rgbStart = (mode = "one") => ({ mode, opacity: 1, ...read("rgb", {}
 // a PNG of the screen: never the dots, their numbers, the heatmap, the HYPSO orbit and satellite, the night side or what is
 // pointed at; the outlines (all, the selected and the opened one's), the place names and grid, and the user's places and the
 // cal/val sites only when ticked under Export
-const MARK_LAYERS = ["point", "cluster", "cluster-count", "heat", "pins", "peek-halo", "peek-line", "night", "satnow-past", "satnow-next", "satnow-dot", "satnow-hit", "satnow-3d", "satnow-name", "satsweep", "satsweep-glow", "satreveal", "sattrack", "fp-fill", "tick-fill", "tick-pt"];
+const MARK_LAYERS = ["nearring", "point", "cluster", "cluster-count", "heat", "pins", "peek-halo", "peek-line", "night", "satnow-past", "satnow-next", "satnow-dot", "satnow-hit", "satnow-3d", "satnow-name", "satsweep", "satsweep-glow", "satreveal", "sattrack", "fp-fill", "tick-fill", "tick-pt"];
 const PNG_PARTS = { outlines: ["fp-line", "one-line", "one-halo", "oneout-line", "tick-line"], names: ["name-sea", "name-country", "name-place", "place-dot", "grid", "grid-text"], places: ["mine-fill", "mine-line", "mine-name", "sites"] };
 export async function saveMapPng(map, overlay, key) {
   const ex = exportSet(), off = [...MARK_LAYERS, ...Object.entries(PNG_PARTS).filter(([k]) => !ex[k]).flatMap(([, l]) => l)];

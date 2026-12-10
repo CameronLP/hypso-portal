@@ -1,5 +1,7 @@
 # Agent Guide: hypso-portal
 
+**UI work:** read `DESIGN.md` first. One look and behaviour per kind of element across the whole site; copy the existing element, never invent a variant.
+
 ## Overview
 
 Web portal for browsing and visualising HYPO hyperspectral imagery captures. Generates interactive HTML reports from processed HYPSO-1/2 satellite capture ZIP files, with modular analysis and report generation.

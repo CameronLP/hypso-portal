@@ -178,7 +178,9 @@ never changed.
 
 Pins and regions of interest: points, rectangles and polygons drawn on the maps (Explore, side bar, Places; a right click on
 any map offers to set a pin), with a name, colour and note, listed under Account, Pins and regions (a map to draw and change them, links to Explore, CSV, GeoJSON import and export).
-They are listed by name everywhere (side bar, menus); with more than 10 of a kind, the side bar's list gets a filter by name or note.
+They are listed by name everywhere (side bar, menus). In Places each is one row as the cal/val sites are: its colour, name, where
+(a pin) or kind and size (a region), the number of captures whose footprint covers it (a click: only those) and ✎ to change it;
+a click on the row goes there. In view only (kept) lists those on the map as it is; past 10 of a kind, a filter by name or note.
 Explore filters by them (Filters, Over a pin or region: captures whose footprint covers the pin or overlaps the region).
 Account, Places lists **new captures at your places**: captures within 50 km of a pin or over a region that you have not marked
 as seen, processed or still only on the servers. From there an order (processed captures, to the basket) or a request (the

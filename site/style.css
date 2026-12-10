@@ -1231,3 +1231,19 @@ aside.filters .setfound > button b { font-size:.85rem; font-weight:600; } aside.
 aside.filters .regpick label.check > span.mute { order:8; margin:0 0 0 auto; font-size:.78rem; line-height:1; align-self:center; min-width:2rem; text-align:right; } aside.filters .regpick label.check > input[type=checkbox] { margin-left:.5rem; }
 /* the filter over a long list of pins or regions, as Find a country or sea */
 .minelist .minefind { display:block; width:100%; height:var(--rowh); box-sizing:border-box; margin:.1rem 0 .3rem; font-size:.85rem; } .minelist .minenone { margin:.3rem 0; }
+/* places in lists (pins, regions, cal/val sites): one row each, the same everywhere: a dot of its colour, its name over a
+   muted line (where, or what), the number of captures over it (a click: only those), then its action; a click on the row goes there */
+.placerow { display:flex; align-items:center; gap:.5rem; padding:.35rem .4rem; border-radius:6px; cursor:pointer; list-style:none; }
+.placerow:hover { background:color-mix(in srgb, var(--accent) 9%, transparent); } .placerow::-webkit-details-marker { display:none; } .minefold > summary.placerow::before { content:none; }
+.placerow > .sw { flex:none; width:.75rem; height:.75rem; padding:0; border-radius:50%; border:1px solid #0004; }
+.placerow .pname { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:.05rem; border:0; background:none; padding:0; text-align:left; color:var(--ink); cursor:pointer; height:auto; }
+.placerow .pname b, .placerow .pname .nm { font-size:.9rem; font-weight:600; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .placerow .pname small { display:block; font-size:.74rem; line-height:1.3; }
+.placerow .count { flex:none; min-width:2.1rem; height:1.5rem; padding:0 .4rem; border:1px solid var(--line); border-radius:999px; background:var(--card); font-size:.74rem; color:var(--ink); }
+.placerow .count:hover { border-color:var(--accent); color:var(--accent); }
+.placerow .edit { flex:none; width:1.5rem; height:1.5rem; padding:0; border:0; background:none; color:var(--mute); font-size:.9rem; } .placerow .edit:hover, .placerow .edit[aria-expanded=true] { color:var(--accent); }
+.minefolds .minefold { border:0; background:none; } .minefolds .minefold[open] { background:color-mix(in srgb, var(--ink) 5%, transparent); border-radius:8px; }
+.minefolds .minefold .mineedit { margin:0 .5rem .5rem; }
+.sitebox li.placerow > .pname:hover { background:none; }
+/* a place's form: its buttons two by two, one size */
+.minebtns { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; margin:.5rem 0 .3rem; } .minebtns > button { width:100%; height:var(--rowh); margin:0; padding:0 .4rem; font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+aside.filters .minefolds .minefold { margin:0; padding:0; } aside.filters .minefolds .minefold > summary.placerow { padding:.35rem .4rem; margin:0; }

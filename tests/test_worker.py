@@ -117,14 +117,14 @@ def test_checksums_a_part_each_night(tmp_path, monkeypatch):
     hour = lambda h: time.mktime((2026, 12, 9, h, 30, 0, 0, 0, -1))  # noqa: E731   (local time)
     assert "checksums_night" not in j.due(hour(3))                           # 0 GB at first: off
     j.setting = lambda k: {"checksum_gb": 80, "checksum_hour": 2}.get(k, 0)
-    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": False})
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"queue_running": False})
     assert "checksums_night" in j.due(hour(3)) and "checksums_night" not in j.due(hour(1)) and "checksums_night" not in j.due(hour(8))
     assert j.commands()["checksums_night"][-2:] == ["--most-gb", "80"]
     j.setting = lambda k: {"checksum_gb": 80, "checksum_hour": 23}.get(k, 0)    # across midnight
     assert "checksums_night" in j.due(hour(23)) and "checksums_night" in j.due(hour(4)) and "checksums_night" not in j.due(hour(12))
-    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": True})
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"queue_running": True})
     assert "checksums_night" not in j.due(hour(4))                            # the queue is processing
-    monkeypatch.setattr(admin, "queue_state", lambda root: {"running": False})
+    monkeypatch.setattr(admin, "queue_state", lambda root: {"queue_running": False})
     j.jobs["checksums"] = {"state": "running"}
     assert "checksums_night" not in j.due(hour(4)) and j.busy("checksums_night", j.jobs)
     j.jobs.clear()

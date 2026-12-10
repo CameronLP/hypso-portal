@@ -232,7 +232,7 @@ class Jobs:
             return False
         if self.busy("checksums_night", self.jobs) or (self.last("checksums_night") or 0) > now - 20 * 3600:
             return False
-        return not queue_state(self.root)["running"]
+        return not queue_state(self.root)["queue_running"]
 
     def view(self) -> list[dict]:
         """(the server) Every job with its last run and its state."""
@@ -353,13 +353,44 @@ def dataset_run(path: Path, current: str = "") -> dict:
     return out
 
 
+_SLOW: dict = {}
+_SLOW_LOCK = threading.Lock()
+
+
+def slow(key, ttl: float, make):
+    """A value that is slow to make (a walk of the library on the network disk): made once, then the last one at once while
+    a thread makes it again when it is older than ttl seconds, so a page that shows it never waits for the walk again."""
+    with _SLOW_LOCK:
+        have = _SLOW.get(key)
+        if have and (time.time() - have[0] < ttl or have[2]):
+            return have[1]
+        if have:
+            have[2] = True
+
+    def again():
+        try:
+            value = make()
+            with _SLOW_LOCK:
+                _SLOW[key] = [time.time(), value, False]
+        except Exception:                                   # noqa: BLE001 - the last value stays, tried again next time
+            with _SLOW_LOCK:
+                _SLOW[key][2] = False
+    if have:
+        threading.Thread(target=again, daemon=True).start()
+        return have[1]
+    value = make()
+    with _SLOW_LOCK:
+        _SLOW[key] = [time.time(), value, False]
+    return value
+
+
 def system(root: Path, catalog: Path, reports: Path) -> dict:
     """A picture of the processing and of the website; only reading."""
     beat = outbox.heartbeat(root)
     out: dict = {"worker": {**(beat or {}), "alive": outbox.alive(root)}, "memory_gb": round(free_gb(), 1), "disk_tb": None, "queue": [], "datasets": {}, "pages": 0, "captures": 0, "processed": 0, "catalog": ""}
     try:
         out["disk_tb"] = round(shutil.disk_usage(root).free / 1e12, 1)
-        out["pages"] = sum(1 for _ in capture_files(reports, "*", "report.json"))
+        out["pages"] = slow(("pages", reports), 600, lambda: sum(1 for _ in capture_files(reports, "*", "report.json")))
         out.update(queue_info(root))
         current = next((j["dataset"] for j in out["jobs"] if j["file"] == out.get("queue_current")), "") if out.get("queue_running") else ""
         if out.get("queue_running") and not current and out.get("queue_current"):
@@ -374,7 +405,7 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
             out["datasets"][status.parent.name] = out["runs"][-1]["tail"][-4:]
         data = json.loads((catalog / "captures.json").read_text())
         out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
-        out["locked"] = sorted(p.parent.name for p in capture_files(root / "library", "captures", ".lock"))
+        out["locked"] = slow(("locked", root), 20, lambda: sorted(p.parent.name for p in capture_files(root / "library", "captures", ".lock")))
         try:
             out["library"] = json.loads((reports / "library_usage.json").read_text())   # portal.library_usage, once a day
         except (OSError, ValueError):

@@ -24,6 +24,9 @@ def test_the_known_failures_in_plain_words(tmp_path):
     x = e("l2a.ocsmart", "ACRunError: ocsmart subprocess failed (exit 1): no structured error reported", sza=78.4)
     assert "solar zenith 78°" in x["reason"] and x["short"] == "sun too low" and x["again"] is False
     assert e("l2a.ocsmart", "ACRunError: ocsmart subprocess failed (exit 1): no structured error reported", sza=40)["short"] == "no usable pixel"
+    log = "OC-SMART: FileNotFoundError: [Errno 2] No such file or directory: '/x/OC-SMART/anc/GMAO_IT.20250712T230000.MET.NRT.nc'"
+    x = e("l2a.ocsmart", "ACRunError: ocsmart subprocess failed (exit 1): no structured error reported", sza=40, log=log)
+    assert x["short"] == "weather data download failed" and x["again"] is True
     assert e("l2a.acolite", "RuntimeError: expected one ACOLITE *_L2W.nc in /a/b, found 0", sza=40)["short"] == "no clear water"
     assert e("l2a.polymer.unmasked", "AssertionError: Error: no valid product was found for 2026-11-19 (offline=False)")["again"] is True
     assert e("l2a.polymer.unmasked", "x")["name"] == "POLYMER (unmasked)"

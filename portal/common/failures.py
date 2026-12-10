@@ -62,6 +62,9 @@ def explain(step: str, error: str, sza: float | None = None, satellite: str = ""
         return {**say("No L1C was made, so this could not be done.", None, "no L1C"), "follows": True}
     if tool and satellite == "HYPSO-1":
         return say(f"{tool} is not set up for HYPSO-1 yet: its atmospheric correction is only developed for HYPSO-2.", False, "not for HYPSO-1 yet")
+    if tool == "OC-SMART" and re.search(r"FileNotFoundError.*/anc/\S*\.nc", e + log):
+        return say("OC-SMART could not download its weather and ozone data (ancillary) from NASA's ocean data server (NASA OBPG) at that moment. "
+                   "The data exist, so trying again should work.", True, "weather data download failed")
     if tool == "OC-SMART" and ("cos_solar_zenith.size" in e + log or "no structured error" in e):
         if sza is not None and sza > SUN_LIMIT:
             return say(f"The sun was too low (solar zenith {sza:.0f}°): OC-SMART needs it under about {SUN_LIMIT}°, so no pixel was left.", False, "sun too low")

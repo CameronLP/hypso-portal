@@ -31,6 +31,22 @@ export const state = { captures: [], datasets: [], byName: new Map(), footprints
 state.maps = [];
 
 // ---------------------------------------------------------------- data
+function prepCapture(x) {
+  x.ms = Date.parse(x.time);
+  x.files = x.products.filter(p => p.role === "data" || p.role === "source");
+  x.levels = new Set(x.files.map(p => p.level));
+  x.methods = new Set(x.files.map(p => p.method).filter(Boolean));
+  x.matchups = x.datasets.reduce((n, m) => n + m.matchups, 0);
+  x.hasImages = x.products.some(p => p.file === "images/thumb.webp");
+  state.byName.set(x.name, x);
+}
+/* the catalog again, when it was rebuilt since (a request done while a page is open): only the captures, each new or changed
+   one taking the place of the old; true when something changed */
+export async function reloadCatalog() {
+  const c = await fetch("catalog/captures.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!c || c.built === state.built) return false;
+  state.built = c.built; state.captures = c.captures; state.byName.clear(); for (const x of state.captures) prepCapture(x); return true;
+}
 export async function load() {
   /* all at once (each was asked after the one before: 11 round trips in a row); the reports may be missing */
   const opt = (u, other) => fetch(u).then(r => r.ok ? r.json() : other).catch(() => other);
@@ -38,15 +54,7 @@ export async function load() {
   const [c, d, f, w] = await Promise.all(["catalog/captures.json", "catalog/datasets.json", "catalog/footprints.json", "vendor/world-110m.json"]
     .map(u => fetch(u).then(r => { if (!r.ok) throw Error(`${u}: ${r.status}`); return r.json(); })));
   Object.assign(state, { captures: c.captures, datasets: d.datasets, built: c.built });
-  for (const x of state.captures) {
-    x.ms = Date.parse(x.time);
-    x.files = x.products.filter(p => p.role === "data" || p.role === "source");
-    x.levels = new Set(x.files.map(p => p.level));
-    x.methods = new Set(x.files.map(p => p.method).filter(Boolean));
-    x.matchups = x.datasets.reduce((n, m) => n + m.matchups, 0);
-    x.hasImages = x.products.some(p => p.file === "images/thumb.webp");
-    state.byName.set(x.name, x);
-  }
+  for (const x of state.captures) prepCapture(x);
   for (const x of f.features) state.footprints.set(x.id, x.geometry);
   const [available, places, sites, facts, renders, prov, swaths] = await extra;     // a site without reports still works
   state.reports = new Set(Array.isArray(available) ? available : []);

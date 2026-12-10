@@ -293,6 +293,11 @@ permission setups: new ones (Processing setup page), and changing or deleting th
 
 For other machines put https in front of the server and add `--host ADDRESS --behind-https`.
 
+Capture processing keeps Processed here current while it is open: it asks for the open requests every 30 s, and when one
+changed (a capture done, a request ended) it loads the catalog again until it was rebuilt (at most 10 minutes), then
+redraws. The column is hidden while Only captures not processed is on and none of the listed captures is in a request (it
+would be empty); it is back when that is off.
+
 ## Security
 
 - Passwords: each person chooses their own on the page of a one-time link (an invitation, a mailed reset); nobody else sees

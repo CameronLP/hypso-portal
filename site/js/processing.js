@@ -1,6 +1,6 @@
 // HYPSO Data Portal, processing.js: Capture processing, processing setups, requesting a target.
 import { LAB } from "./settings.js";
-import { $, LEVELS, LEVEL_NAMES, METHODS, api, atLeast, levelOf, basket, copyText, esc, fail, may, mayProcess, mayRequest, page, place, read, state, url, when } from "./core.js";
+import { $, LEVELS, LEVEL_NAMES, METHODS, api, atLeast, levelOf, basket, copyText, esc, fail, may, mayProcess, mayRequest, page, place, read, state, url, when, reloadCatalog } from "./core.js";
 import { OPEN_STATE, saveText, serverUrl } from "./basket.js";
 import { SITES_TOO, covers, distanceKm, empty, inRing, isPin, loadMine, makeMap, mapBox, mine, mineOf, placeBounds, placeCentre, ready, showSites, wireBase, wireGlobe, wireGoto, wireShow } from "./maps.js";
 import { DAY } from "./explore.js";
@@ -49,9 +49,10 @@ const PROC_COLUMNS = [["target", "Target", true], ["dist", "Distance (km)", fals
   ["poe", "Pointed off Earth", false], ["flags", "Flags", false]];
 const SERVER_FILES = [["l1a", "L1A", "The raw cube as L1A (-l1a.nc)"], ["bip", "raw", "The raw cube (.bip)"], ["slc", "labels", "Sea-land-cloud labels of the ground processing"], ["gcp", "GCPs", "Ground control points of the indirect georeferencing"], ["rgbc", "RGB camera", "A picture of the RGB camera"]];
 const GEOREF_TIPS = { indirect: "Indirect georeferencing: matched to a map by the ground processing, accurate", direct: "Only direct georeferencing so far: from position and attitude, can be km off; the indirect one can come some days later", "direct here, indirect on server": "Processed here with direct georeferencing; the server has the indirect one now: processing again places it better" };
-let near = null;                                 // [lon, lat] of Near in Capture processing: the distance column shows, nearest first
+let near = null, hereQuiet = false;   /* hereQuiet: Only captures not processed is on and none listed is in a request: Processed here would be empty, so it is hidden */
+                                // [lon, lat] of Near in Capture processing: the distance column shows, nearest first
 const procColOk = k => k[0] !== "server" || !!state.user?.servers;    /* the server column only for who holds the permission servers */
-const procCols = () => { const on = new Set(read("procCols", PROC_COLUMNS.filter(k => k[2]).map(k => k[0]))), o = read("procOrder", []), at = k => { const i = o.indexOf(k[0]); return i < 0 ? 1000 + PROC_COLUMNS.indexOf(k) : i; }; on.add("target"); if (near) on.add("dist"); if (!read("procServerSeen", false)) on.add("server"); return PROC_COLUMNS.filter(k => on.has(k[0]) && procColOk(k)).sort((a, b) => at(a) - at(b)); };
+const procCols = () => { const on = new Set(read("procCols", PROC_COLUMNS.filter(k => k[2]).map(k => k[0]))), o = read("procOrder", []), at = k => { const i = o.indexOf(k[0]); return i < 0 ? 1000 + PROC_COLUMNS.indexOf(k) : i; }; on.add("target"); if (near) on.add("dist"); if (!read("procServerSeen", false)) on.add("server"); if (hereQuiet) on.delete("here"); return PROC_COLUMNS.filter(k => on.has(k[0]) && procColOk(k)).sort((a, b) => at(a) - at(b)); };
 const procKeep = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
 export async function requestProcessing(first, edit) {
   if (!mayRequest() && !mayProcess() && !edit) return needAccount("Capture processing");
@@ -88,6 +89,11 @@ export async function requestProcessing(first, edit) {
   };
   state.serverPlaces = await fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => x?.captures || null).catch(() => null); if (location.hash !== at) return;
   state.openReqs = state.user ? await api("requests/open").then(x => x.captures || {}).catch(() => ({})) : {}; if (location.hash !== at) return;
+  if (state.user) { let until = 0;   // while the page is open: the requests every 30 s; one changed (a capture done, a request ended): the catalog again, until it was rebuilt (at most 10 minutes)
+    const watch = setInterval(async () => { if (!document.body.contains($("#find"))) return clearInterval(watch); if (document.hidden) return;
+      const now = await api("requests/open").then(x => x.captures || {}).catch(() => null); if (!now) return;
+      const moved = JSON.stringify(now) !== JSON.stringify(state.openReqs); state.openReqs = now; if (moved) until = Date.now() + 600000;
+      const rebuilt = until > Date.now() && await reloadCatalog(); if (rebuilt) until = 0; if (moved || rebuilt) draw(); }, 30000); }
   const here = c => { const x = state.byName.get(c.name); return x && (!x.satellite || x.satellite === c.sat) ? x : null; };
   const placeText = c => { const q = spot(c); return q ? `${q[1].toFixed(2)}, ${q[0].toFixed(2)}` : ""; };
   const fx = c => state.serverPlaces?.[c.sat]?.[c.name]?.[3] || {}, georefOn = c => fx(c).ig === 1 ? "indirect" : fx(c).ig === 0 ? "direct" : "", pct = v => v == null ? null : Math.round(v * 1000) / 10, num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -146,6 +152,7 @@ export async function requestProcessing(first, edit) {
     const within = near && +v("nearkm"); $("#find [name=nearkm]").disabled = !near;
     const gf = v("georef"), cf = v("cloud"), hl = v("herelv");
     hits = all.filter(c => (!gf || georefOf(c) === (gf === "unknown" ? "" : gf)) && (!cf || (colOf.cloud(c) ?? Infinity) <= +cf) && (!within || (distOf(c) ?? Infinity) <= within) && (!fresh || !here(c)?.processed) && (!hl || (hl === "none" ? !levelOf(here(c)) : atLeast(here(c), hl))) && (!over || nearMine(c, over, km)) && (!v("sat") || c.sat === v("sat")) && (!v("from") || c.time.slice(0, 10) >= v("from")) && (!v("to") || c.time.slice(0, 10) <= v("to")) && words.every(w => (c.name + " " + c.time + " " + place(here(c) || { name: c.name, target: c.target })).toLowerCase().includes(w)));
+    { const q = fresh && !hits.some(c => state.openReqs[c.name]); if (q !== hereQuiet) { hereQuiet = q; heads(); pcolsSync(); } }
     document.querySelectorAll("[data-pm]").forEach(b => b.classList.toggle("on", b.dataset.pm === pm));
     if (pm === "folders") {                     // target, year, then the captures: choose a whole folder at once
       const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)], inside = hits.filter(c => fpath.every((v, i) => level[i](c) === v)); folderHits = inside;
@@ -206,7 +213,7 @@ export async function requestProcessing(first, edit) {
   $("#none2").onclick = () => { chosen.clear(); draw(); };
   $(".proctable thead").onclick = e => { const b = e.target.closest("[data-psort]"); if (!b) return; const k = b.dataset.psort; srt = { k, down: k === srt.k ? !srt.down : k === "time" }; room = 300; $("#prand").classList.remove("on"); draw(); };
   $("#prand").onclick = () => { srt = { k: "random", seed: crypto.getRandomValues(new Uint32Array(1))[0], down: false }; room = 300; $("#prand").classList.add("on"); draw(); };
-  const pcolsSync = () => { const on = new Set(procCols().map(k => k[0])); document.querySelectorAll("[data-pcol]").forEach(i => { i.checked = on.has(i.dataset.pcol); }); };
+  function pcolsSync() { const on = new Set(procCols().map(k => k[0])); document.querySelectorAll("[data-pcol]").forEach(i => { i.checked = on.has(i.dataset.pcol); const q = hereQuiet && i.dataset.pcol === "here"; i.disabled = q; const l = i.closest("label"); if (l) { l.dataset.tip ??= l.title || ""; l.title = q ? "Hidden while Only captures not processed is on and none of them is in a request" : l.dataset.tip; } }); }
   pcolsSync(); document.querySelectorAll("[data-pcol]").forEach(i => i.onchange = () => { procKeep("procCols", [...document.querySelectorAll("[data-pcol]")].filter(x => x.checked).map(x => x.dataset.pcol)); procKeep("procServerSeen", true); draw(); });
   $("#pcolreset").onclick = () => { for (const k of ["procCols", "procOrder"]) localStorage.removeItem("hypso." + k); pcolsSync(); draw(); };
   function pickAll(e) { if (folderHits && fpath.length < 2) { folderHits.slice(0, 500).forEach(c => e.target.checked ? chosen.add(key(c)) : chosen.delete(key(c))); return draw(); } $("#hitlist").querySelectorAll("[data-k]").forEach(x => e.target.checked ? chosen.add(x.dataset.k) : chosen.delete(x.dataset.k)); draw(); };

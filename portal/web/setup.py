@@ -74,9 +74,11 @@ class Setup:
     def check(self, text) -> dict:
         return self._run(["check"], self._text(text))
 
-    def todo(self, text, names: list[str], up_to: str = "L2") -> dict:
-        """{capture: the steps it still needs} for this profile (up to L2: its methods; up to L1C: its L1C); [] = done already."""
-        out = self._run(["done", "--library", str(self.root / "library")], json.dumps({"profile": self._text(text), "names": names, **({"up_to": up_to} if up_to != "L2" else {})}))
+    def todo(self, text, names: list[str], up_to: str = "L2", georeferencing: str = "auto") -> dict:
+        """{capture: the steps it still needs} for this profile (up to L2: its methods; up to L1C: its L1C); [] = done already.
+        georeferencing indirect: also what was made with direct coordinates; direct: the .direct variants."""
+        out = self._run(["done", "--library", str(self.root / "library")], json.dumps({"profile": self._text(text), "names": names, **({"up_to": up_to} if up_to != "L2" else {}),
+                                                                                       **({"georeferencing": georeferencing} if georeferencing != "auto" else {})}))
         if not out.get("ok"):
             raise AccountError(f"the processing setup: {out.get('error')}")
         return out["todo"]

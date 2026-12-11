@@ -175,6 +175,12 @@ captures". A request's folder is `<root>/requests/<number>`; its status follows 
 Process up to (on the request forms): L2 (the default, with the setup's atmospheric corrections) or L1C only (calibrated
 top-of-atmosphere reflectance, no correction; one unit a capture). It goes into the request's workflow.yaml as
 hypso-workflow's `processing.up_to`; a later L2 run keeps that L1C and adds the corrections.
+Georeferencing (on the request forms, beside Process up to): Auto (the default: the indirect georeferencing when the capture
+server has it, else direct), Indirect only (a capture without it fails, Retry Recommended once the server has it; an L1C made
+here with direct positions is made again, with its corrections) or Direct (from position and attitude only; the files get
+`.direct` in their names and sit beside the others). It goes into workflow.yaml as hypso-workflow's
+`processing.georeferencing` (kept in the request only when not Auto), and the check of what is already done follows it.
+Needs a hypso-workflow with `processing.georeferencing` (branch georef-choice): an older one refuses the key.
 
 With the permission process (given on top, like publish; admins have it) the page becomes Process captures: the captures are
 queued (or run now, with the same limits) at once, without anybody approving. Within one's allocation (Usage, below) this is kept as
@@ -301,7 +307,7 @@ taken out. Finished requests can be hidden from My requests (each person) and fr
 and shown again; nothing is deleted by hiding.
 Failed captures (tab of who holds the permission queue, `/api/queue/failed`): every capture of the library with a failed step now (its state.json), why and whether trying again can help (portal.common.failures), and the latest processing request it was in. Ticked captures (or one, from its panel) are processed again by `queue/again`: a new request queued at once per request they were last in, with its data (setup, methods, options), and one with the default setup for those in no request; also while that request still runs.
 The Retry verdict (Recommended, Unclear, Not recommended) leaves out steps that failed only because an earlier one did. No position: Recommended only for a capture at most 30 days old (the server may still add the indirect georeferencing), Unclear after. An L1A in the old format (rad_matrix, spec_coeffs, no wavelengths; old HYPSO-1 files) is Recommended: hypso-package reads it since 2026-12-11 (PR #110); one lacking part of its metadata is Unclear. When a capture folder has no products yet, its satellite is read from the input L1A's instrument attribute.
-A retry always fetches again (the L1A when missing, and the indirect georeferencing the server added since) and reruns every failed step. For captures that failed for want of a file on the capture server (no L1A, or no position without indirect georeferencing), the tab asks the server again (HEAD, answers kept 30 minutes): Retry is Recommended only when the server has it now, else Not recommended, with the time of the check.
+A retry always fetches again (the L1A when missing, and the indirect georeferencing the server added since) and reruns every failed step. Its Georeferencing (in the side bar of the tab, for the ticked captures and for Process again of one) is As in their request by default, or Auto, Indirect only or Direct for all of them (`georeferencing` of `/api/queue/again`). For captures that failed for want of a file on the capture server (no L1A, or no position without indirect georeferencing), the tab asks the server again (HEAD, answers kept 30 minutes): Retry is Recommended only when the server has it now, else Not recommended, with the time of the check.
 
 A processing request shows its progress (done, being processed, a step failed, waiting), a table of its captures with links
 once they are in the catalog, and the log of its run (`GET /api/requests/N/log`: its person, or who has queue or
@@ -331,7 +337,9 @@ time per installation (hypso-prod PERFORMANCE.md), so more than 2 or 3 gains lit
 Library reprocess (Administration, Processing; `portal/web/reprocess.py`, hypso-prod `REPROCESS_PLAN.md`): Estimate reads
 every capture's `state.json` and shows how many have something to redo and how long it takes with 1 to 4 captures at once
 (the library's own median step times; OC-SMART one at a time). What is redone (L1C only, up to L2A, everything) and
-which corrections are chosen there; the estimate follows (`/api/admin/reprocess/plan?up_to=&methods=`). Start writes `~/HYPSO/reprocess/<N>/` and a queue job after
+which corrections are chosen there, and the Georeferencing (Auto, Indirect only: those without it fail, an L1C made direct
+is made again; Direct: `.direct` variants beside the products; a capture's `.direct` products stay direct whatever is chosen;
+`processing.georeferencing` in its workflow.yaml); the estimate follows (`/api/admin/reprocess/plan?up_to=&methods=`). Start writes `~/HYPSO/reprocess/<N>/` and a queue job after
 every other job; each capture is processed again with what it has now and its products are replaced. While it runs the
 card shows its state (running, waiting for other jobs, paused), captures done of all, failed, the rate (last 6 hours and
 since the start), the estimated end, the captures being processed and recent failed steps, read again every 30 s (the

@@ -6,7 +6,7 @@ import { csvText, dataSheet, foldBox, wireFolds, setHref } from "./capture.js";
 import { onForm, signIn, whoAmI } from "./session.js";
 import { accountsTab } from "./people.js";
 import { blank, colResize } from "./tables.js";
-import { PRIORITIES, editButton, loadSetup, mayNow, requestText, setupInfo } from "./processing.js";
+import { GEOREF_CHOICES, GEOREF_TIP, PRIORITIES, editButton, georefText, loadSetup, mayNow, requestText, setupInfo } from "./processing.js";
 import { account, manages } from "./account.js";
 import { ext } from "./pages.js";
 import { inform, okText } from "../app.js";
@@ -58,7 +58,7 @@ document.addEventListener("click", e => { const b = e.target.closest?.("[data-lo
 /* a request opened in a list: on the left what was asked and what became of it, on the right (below on phones) its progress,
    its captures and the log of its processing */
 export const requestDetail = r => { const d = r.data, answer = r.status !== "new" || r.note ? `${r.status}${r.decided_by ? `; answered by ${r.decided_by}` : ""}${r.note ? `: ${r.note}` : ""}` : "";
-  const facts = r.kind === "processing" ? [["Methods", `${d.methods.map(m => METHODS[m]).join(", ")}; ${d.mask ? "masked" : "not masked"}`], ["Setup", d.setup ? "its own (below)" : d.profile ? `the profile ${d.profile}` : "standard"], ["Up to", d.up_to === "L1C" ? "L1C only: no atmospheric correction" : "L2"], ["Priority", d.priority || "normal"], ["Afterwards", [d.notify ? "an e-mail" : "", d.pages ? "the analysis pages of its captures" : ""].filter(Boolean).join(" and ") || "nothing more"]]
+  const facts = r.kind === "processing" ? [["Methods", `${d.methods.map(m => METHODS[m]).join(", ")}; ${d.mask ? "masked" : "not masked"}`], ["Setup", d.setup ? "its own (below)" : d.profile ? `the profile ${d.profile}` : "standard"], ["Up to", d.up_to === "L1C" ? "L1C only: no atmospheric correction" : "L2"], ["Georeferencing", georefText(d.georeferencing)], ["Priority", d.priority || "normal"], ["Afterwards", [d.notify ? "an e-mail" : "", d.pages ? "the analysis pages of its captures" : ""].filter(Boolean).join(" and ") || "nothing more"]]
     : [["Place", `${d.lat}, ${d.lon}`], ["Cloud", `at most ${d.cloud}%`]];
   const left = `${personLine(r)}<div class="reqfacts">${table([...facts, ["Reason", d.reason || ""], ...(answer ? [["State", answer]] : []), ...(r.edited_by ? [["Changed", `by ${r.edited_by}, ${ago(r.edited)}`]] : [])])}</div>${d.setup ? `<details class="sub"><summary>Its setup (YAML)</summary><pre class="logtail">${esc(d.setup)}</pre></details>` : ""}`;
   return r.kind === "processing" ? `<div class="reqgrid"><div>${left}</div><div>${progressBlock(r)}${requestCaptures(r)}${runLogFold(r.id, r.status)}</div></div>` : left; };
@@ -320,7 +320,7 @@ const PUBLIC_JOB_COLUMNS = [["id", "#", r => r.id], ["what", "Job", r => r.mine 
 const QUEUE_ABOUT = { waiting: "In the order they are taken: Urgent and High first, then by the time they were added.", manage: " To run another first: Stop now, move it to Next, then Resume.", done: "Jobs the queue has finished, the newest first.", "taken out": "Jobs taken out before they finished (queue/cleared/), the newest first.", "": "Every job: waiting, done and taken out.", failed: "Captures with a failed step now, the newest first. For those that failed for want of a file on the capture server (the L1A, or the indirect georeferencing), the server is asked again: Retry is Recommended only once it has it. Tick them and process them again: as new requests queued at once, with the setup of the request they were last in (or the default setup), also while that request still runs.", runs: "The newest run of each dataset, from hypso-prod's run_dataset.sh logs." };
 let queueWatch = 0, queueFind = null;   /* the queue read again every 10 s while its page is open and seen; the page drawn again only when it changed */
 const queueSig = s => JSON.stringify([s.queue_running, s.queue_paused, s.queue_current, s.queue_stopping, (s.jobs || []).map(j => [j.file, j.run_state, j.request_status, j.last_run?.state]), (s.done || []).length, (s.cleared || []).length, (s.runs || []).map(r => [r.dataset, r.state, r.changed])]);
-let queuePick = null, queueTicked = new Set(), queueAllRuns = false;   /* the job or run on the right ({list, file}), ticked old jobs, cleared runs shown: kept when the page is read again */
+let queuePick = null, queueTicked = new Set(), queueAllRuns = false, failGeoref = "";   /* the job or run on the right ({list, file}), ticked old jobs, cleared runs shown: kept when the page is read again */
 const stepChips = r => r.steps.map(x => `<span class="stepchip ${x.rc == null ? "now" : x.rc ? "bad" : "ok"}" title="${esc(x.start)}${x.end ? " to " + esc(x.end) : ""}">${esc(x.step)}${x.rc ? ` <b>rc=${x.rc}</b>` : x.rc == null ? " …" : ""}</span>`).join(" ");
 const queueSide = (s, manage, readAt = "") => { const run = s.queue_running, paused = s.queue_paused, log = s.log || [];
   return `<h2 class="procfh">The queue</h2><p class="small mute qread"><span id="qwhen" title="The page reads the queue again every 10 seconds and shows any change">Read at ${readAt}</span><button type="button" class="small" id="qreload" title="Read the queue again now">Refresh</button></p><p class="qstate">${run ? `<span class="badge st-running">running</span>` : `<span class="badge">not running</span>`}${s.queue_stopping ? ` <span class="badge st-waiting">stopping after the capture</span>` : ""}${paused ? ` <span class="badge st-waiting">paused</span>` : ""}</p>${manage && (run || paused) ? `<p class="small qnow">${run && s.queue_current ? `At <b>${esc(s.queue_current)}</b>. ` : ""}${paused ? `${esc(paused)}: ${run ? "no further job is taken." : "nothing starts it until it is resumed."}` : ""}</p>` : ""}
@@ -390,8 +390,8 @@ export async function queuePage() {
     const tr = $("[data-toreq]", t); if (tr) tr.onclick = e => { e.preventDefault(); state.answerPick = +tr.dataset.toreq; tab = "requests"; keep("qtab", tab); again(); };
     const m = $("[data-mycancel]", t); if (m) m.onclick = async () => { if (!confirm(`Take your request ${j.request} out of the queue?\n\nIt is not processed; you can start or ask for it again later.`)) return; try { await api("requests/cancel", { id: j.request }); queuePick = null; again(); } catch (e) { fail(e.message); } };
   };
-  const processAgain = async (names, b) => { if (!confirm(`Process ${names.length === 1 ? names[0] : `${names.length} captures`} again?\n\nAs new requests queued at once: one per request they were last in, with its setup.`)) return; if (b) b.disabled = true;
-    try { const r = await api("queue/again", { captures: names }), bad = r.made.filter(x => x.error || x.started === false || x.request);
+  const processAgain = async (names, b) => { if (!confirm(`Process ${names.length === 1 ? names[0] : `${names.length} captures`} again?\n\nAs new requests queued at once: one per request they were last in, with its setup${failGeoref ? `; georeferencing: ${georefText(failGeoref)}` : ""}.`)) return; if (b) b.disabled = true;
+    try { const r = await api("queue/again", { captures: names, ...(failGeoref ? { georeferencing: failGeoref } : {}) }), bad = r.made.filter(x => x.error || x.started === false || x.request);
       inform(r.made.map(x => `${x.captures} from ${x.from ? `request ${x.from}` : "no request"}: ${x.error ? x.error : x.request ? `sent as request ${x.id} for an approver (${x.why})` : x.started === false ? `request ${x.id} kept, not started (${x.why})` : `request ${x.id}, queued`}`).join("; "));
       if (!bad.length) names.forEach(n => queueTicked.delete("failed/" + n)); queuePick = null; again(); }
     catch (e) { if (b) b.disabled = false; fail(e.message); } };
@@ -420,9 +420,11 @@ export async function queuePage() {
     if (tab === "waiting") { el.innerHTML = ""; return; }
     if (tab === "failed") { const ticked = failed.filter(r => queueTicked.has("failed/" + r.file)), helps = failed.filter(r => r.again === true && !r.request?.pending);
       el.innerHTML = `<h2 class="procfh">Process again</h2><p class="mute small">${failed.length} captures with a failed step; a retry is recommended for ${helps.length} of them (not counting those a running request has still to do).</p>
+        <div class="findgrid"><label>Georeferencing<select id="fgeoref" title="${GEOREF_TIP}. Also for Process again of one capture"><option value="">As in their request</option>${GEOREF_CHOICES.map(([k, t]) => `<option value="${k}" ${k === failGeoref ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
         <div class="qbtns"><button type="button" id="ftickhelp" ${helps.length ? "" : "disabled"}>Tick the recommended</button><button type="button" class="primary" id="fagain" ${ticked.length ? "" : "disabled"}>Process the ${ticked.length || ""} ticked again</button></div>`;
       $("#ftickhelp").onclick = () => { queueTicked.forEach(k => k.startsWith("failed/") && queueTicked.delete(k)); helps.forEach(r => queueTicked.add("failed/" + r.file)); draw(); tidy(); };
       $("#fagain").onclick = e => processAgain(ticked.map(r => r.file), e.target);
+      $("#fgeoref").onchange = e => { failGeoref = e.target.value; };
       return; }
     const lists = tab === "done" ? ["done"] : tab === "taken out" ? ["cleared"] : ["done", "cleared"], name = { done: "Done", cleared: "Taken out" };
     const total = { done: s.done_total ?? (s.done || []).length, cleared: s.cleared_total ?? (s.cleared || []).length }, listed = { done: (s.done || []).length, cleared: (s.cleared || []).length };
@@ -507,7 +509,7 @@ async function reprocessBlock(box) {
     const active = r && ["waiting", "running"].includes(r.state), atIt = active && q.queue_running && q.queue_current === r.job;
     const shown = !r ? "" : atIt ? "running" : active ? (q.queue_paused ? "paused" : r.state === "running" ? "running" : "waiting for other jobs") : r.state;
     const part = (n, cls) => r.total && n > 0 ? `<i class="${cls}" style="width:${100 * n / r.total}%"></i>` : "";
-    const facts = r ? table([["Started", `${local(r.started)} by ${r.by}`], ["Workers", String(r.workers || "")], ["Redone", `${({ L1C: "L1C files only", L2A: "Up to L2A" })[r.up_to] || "Everything"}${r.up_to !== "L1C" && r.methods ? `: ${r.methods.map(m => METHODS[m] || m).join(", ")}` : ""}`],
+    const facts = r ? table([["Started", `${local(r.started)} by ${r.by}`], ["Workers", String(r.workers || "")], ["Redone", `${({ L1C: "L1C files only", L2A: "Up to L2A" })[r.up_to] || "Everything"}${r.up_to !== "L1C" && r.methods ? `: ${r.methods.map(m => METHODS[m] || m).join(", ")}` : ""}`], ["Georeferencing", georefText(r.georeferencing)],
       ["Captures", `${r.done.toLocaleString("en")} of ${r.total.toLocaleString("en")} done${r.failed ? `, ${r.failed} with a failed step` : ""}`],
       ["Rate", r.done ? `${r.rate_6h} an hour in the last 6 hours, ${r.rate_all} an hour since the start` : "none finished yet"],
       ...(active ? [["Estimated end", r.eta ? `${local(r.eta)} (in ${hoursText((Date.parse(r.eta) - Date.now()) / 3.6e6)})` : `not known yet; planned ${hoursText(r.hours_planned || 0)} of processing`]] : [["Ended", local(r.ended)]]),
@@ -523,22 +525,23 @@ async function reprocessBlock(box) {
     const es = $("#restimate", box); if (es) es.onclick = async () => { es.disabled = true; es.textContent = "Reading every capture…";
       try { let p = await api("admin/reprocess/plan");
         const found = Object.keys(p.found).sort((a, b) => p.found[b] - p.found[a]), w = 2;
-        $("#rstart", box).innerHTML = `<div class="row formbtns"><label>What is redone<select id="rlevel">${Object.entries(p.levels).map(([k, t]) => `<option value="${k}" ${k === "L2" ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
+        $("#rstart", box).innerHTML = `<div class="row formbtns"><label>What is redone<select id="rlevel">${Object.entries(p.levels).map(([k, t]) => `<option value="${k}" ${k === "L2" ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label><label>Georeferencing<select id="rgeoref" title="${GEOREF_TIP}. Products a capture has as .direct stay direct whatever is chosen">${Object.entries(p.georeferencing || { auto: "Auto" }).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join("")}</select></label></div>
           <div id="rmethods"><p class="small">Corrections</p>${found.map(m => `<label class="check"><input type="checkbox" data-rm="${esc(m)}" checked> ${esc(METHODS[m] || m)} <span class="mute small">(${p.found[m].toLocaleString("en")} captures)</span></label>`).join("")}</div>
           <div id="rplan"></div>`;
         const pick = () => { const level = $("#rlevel", box).value, on = [...box.querySelectorAll("[data-rm]:checked")].map(x => x.dataset.rm);
           $("#rmethods", box).hidden = level === "L1C";
-          return { up_to: level, methods: level === "L1C" || on.length === found.length ? null : on }; };
-        const what = c => c.up_to === "L1C" ? "its L1C files only" : `${c.methods ? c.methods.map(m => METHODS[m] || m).join(", ") + " and the L1C they use" : "its L1C files and corrections"}${c.up_to === "L2A" ? ", without L2B products" : ""}`;
+          return { up_to: level, methods: level === "L1C" || on.length === found.length ? null : on, georeferencing: $("#rgeoref", box).value }; };
+        const what = c => (c.up_to === "L1C" ? "its L1C files only" : `${c.methods ? c.methods.map(m => METHODS[m] || m).join(", ") + " and the L1C they use" : "its L1C files and corrections"}${c.up_to === "L2A" ? ", without L2B products" : ""}`)
+          + (c.georeferencing === "indirect" ? ", with indirect georeferencing only (those without it fail)" : c.georeferencing === "direct" ? ", as .direct variants beside them (direct georeferencing)" : "");
         const show = () => { const c = pick();
-          $("#rplan", box).innerHTML = !c.methods || c.methods.length ? `<p class="small">${p.captures.toLocaleString("en")} of the ${p.library.toLocaleString("en")} captures of the library have something to redo: ${what(c)}. Their products are replaced.</p>
+          $("#rplan", box).innerHTML = !c.methods || c.methods.length ? `<p class="small">${p.captures.toLocaleString("en")} of the ${p.library.toLocaleString("en")} captures of the library have something to redo: ${what(c)}. ${c.georeferencing === "direct" ? "Their products stay; the .direct ones are replaced." : "Their products are replaced."}</p>
             <div class="row formbtns"><label>Captures at once<select id="rworkers">${[1, 2, 3, 4].map(n => `<option value="${n}" ${n === w ? "selected" : ""}>${n}: about ${hoursText(p.hours[n])}</option>`).join("")}</select></label><button type="button" class="primary" id="rgo" ${p.captures ? "" : "disabled"}>Start the reprocess</button></div>
             <p class="mute small">The times leave out the hours it gives way to requests; OC-SMART runs one capture at a time whatever the number. Each capture at once needs 7 to 11 GB of memory.</p>` : `<p class="problem">Choose at least one correction.</p>`;
           const go = $("#rgo", box); if (go) go.onclick = async e => { const n = +$("#rworkers", box).value; if (!confirm(`Start a library reprocess of ${p.captures} captures, ${n} at once?\n\nEach one: ${what(c)}, replacing those products. About ${hoursText(p.hours[n])} of processing; requests go first.`)) return; e.target.disabled = true;
             try { await api("admin/reprocess", { action: "start", workers: n, ...c }); setTimeout(draw, 2500); } catch (err) { e.target.disabled = false; fail(err.message); } }; };
         const again = async () => { const c = pick(); if (c.methods && !c.methods.length) return show();
           try { p = await api(`admin/reprocess/plan?up_to=${c.up_to}${c.methods ? `&methods=${c.methods.join(",")}` : ""}`); show(); } catch (e) { fail(e.message); } };
-        $("#rlevel", box).onchange = again; box.querySelectorAll("[data-rm]").forEach(x => x.onchange = again);
+        $("#rlevel", box).onchange = again; $("#rgeoref", box).onchange = show; box.querySelectorAll("[data-rm]").forEach(x => x.onchange = again);
         show(); }
       catch (e) { es.disabled = false; es.textContent = "Estimate a new reprocess"; fail(e.message); } };
     if (active) timer = setTimeout(() => { if (!document.hidden) draw(); else timer = setTimeout(draw, 30000); }, 30000);

@@ -47,7 +47,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from portal.web.accounts import ASKABLE, CAPTURE, PERMISSIONS, AccountError, Accounts, check_request, level
+from portal.web.accounts import ASKABLE, CAPTURE, PERMISSIONS, AccountError, Accounts, GEOREFERENCING, check_request, level
 from portal.web.own_places import OwnPlaces
 from portal.web.hides import Hides
 from portal.web.ratings import Ratings
@@ -62,7 +62,7 @@ from portal.web.admin import Jobs, system
 from portal.common.previews import preview
 from portal.common.catalog import catalog_datasets, footprints, load_json
 from portal.common.paths import MARKER, capture_files, report_dir
-from portal.web.reprocess import LEVELS, Reprocess
+from portal.web.reprocess import GEOREF as REPROCESS_GEOREF, LEVELS, Reprocess
 from portal.web.runs import Runs
 from portal.web.setup import check_priority
 
@@ -453,7 +453,7 @@ class Handler:
         captures = out.get("captures")
         if setup.available() and isinstance(captures, list) and captures and all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in captures):
             _, text = setup.profile_of({**out, "methods": out.get("methods") or []})
-            todo = setup.todo(text, [c.split()[0] for c in captures], out.get("up_to") or "L2")
+            todo = setup.todo(text, [c.split()[0] for c in captures], out.get("up_to") or "L2", out.get("georeferencing") or "auto")
             done = [c.split()[0] for c in captures if not todo.get(c.split()[0])]
             if done:
                 raise AccountError(f"{len(done)} of the captures have all the results of this setup already ({', '.join(done[:3])}"
@@ -609,14 +609,14 @@ def api_admin(h: Handler) -> Response:
     if parts == ["api", "admin", "reprocess"]:                  # the library reprocess: the current or last one
         return h.send_json({"reprocess": h.reprocess.status()})
     if parts == ["api", "admin", "reprocess", "plan"]:          # what a new one would do (reads every state.json: seconds)
-        q = parse_qs(h.query or "")                # ?up_to=L2A&methods=ocsmart,machi (no methods: all)
+        q = parse_qs(h.query or "")                # ?up_to=L2A&methods=ocsmart,machi (no methods: all); the plan is the same whatever the georeferencing
         methods = q["methods"][0].split(",") if q.get("methods") else None
         try:
             plan = h.reprocess.plan((q.get("up_to") or ["L2"])[0], methods)
         except AccountError as e:
             return h.send_json({"error": str(e)}, 400)
         return h.send_json({"captures": len(plan["captures"]), "library": plan["library"], "median": plan["median"], "found": plan["found"],
-                            "levels": LEVELS, "hours": {w: round(h.reprocess.hours(plan, w), 1) for w in (1, 2, 3, 4)}})
+                            "levels": LEVELS, "georeferencing": REPROCESS_GEOREF, "hours": {w: round(h.reprocess.hours(plan, w), 1) for w in (1, 2, 3, 4)}})
     if parts == ["api", "admin", "logs", "summary"]:
         return h.send_json(logs.summary(h.root))
     if parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
@@ -1062,9 +1062,10 @@ def admin_reprocess(h, data, user):
     """Start the library reprocess (workers 1 to 4) or stop the one running (finished captures stay reprocessed)."""
     action = data.get("action")
     if action == "start":
-        up_to, methods = data.get("up_to") or "L2", data.get("methods")
-        n = h.reprocess.start(user["name"], data.get("workers"), up_to, methods)
-        h.accounts.note(user["name"], "reprocess start", f"{n}: {data.get('workers')} workers, {up_to}, " + (", ".join(methods) if methods else "all corrections"))
+        up_to, methods, georef = data.get("up_to") or "L2", data.get("methods"), data.get("georeferencing") or "auto"
+        n = h.reprocess.start(user["name"], data.get("workers"), up_to, methods, georef)
+        h.accounts.note(user["name"], "reprocess start", f"{n}: {data.get('workers')} workers, {up_to}, " + (", ".join(methods) if methods else "all corrections")
+                        + (f", georeferencing {georef}" if georef != "auto" else ""))
         return h.send_json({"id": n})
     if action == "stop" and isinstance(data.get("id"), int):
         h.reprocess.stop(data["id"], user["name"])
@@ -1318,12 +1319,16 @@ def act_process(h, data, user):
 
 def act_queue_again(h, data, user):
     """Failed captures processed again, as new requests queued at once: one per request they were last in (with its setup, methods
-    and options), and one with the default setup for those in no request. Also while that request still runs."""
+    and options), and one with the default setup for those in no request. Also while that request still runs. georeferencing
+    (auto, indirect, direct): for all of them instead of their request's."""
     if "queue" not in user["permissions"]:
         raise AccountError("managing the queue needs the permission queue")
     names = data.get("captures")
     if not isinstance(names, list) or not names or len(names) > 2000 or not all(isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9_.-]{3,120}", n) for n in names):
         raise AccountError("captures: a list of capture names")
+    georef = data.get("georeferencing")                   # None: each request's own
+    if georef is not None and georef not in GEOREFERENCING:
+        raise AccountError("georeferencing: " + ", ".join(GEOREFERENCING))
     latest, groups = _latest_requests(h, names), {}
     for name in dict.fromkeys(names):
         q = latest.get(name)
@@ -1340,6 +1345,8 @@ def act_queue_again(h, data, user):
                 raise AccountError(f"{n}: its satellite is not known")
             return f"{n} {sat}"
         base = {k: v for k, v in q["data"].items() if k not in ("captures", "reason")} if q else {"profile": h.accounts.default_setup()}
+        if georef is not None:                                # this retry's own georeferencing instead of the request's
+            base = {**{k: v for k, v in base.items() if k != "georeferencing"}, **({"georeferencing": georef} if georef != "auto" else {})}
         wanted = {**base, "captures": [entry(n) for n in group], "reason": f"Again, failed captures{f' of request {rid}' if rid else ''}"}
         try:
             r = h.process_directly(user, {"data": wanted, "mode": "queue"})

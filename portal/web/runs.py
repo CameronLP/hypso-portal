@@ -34,7 +34,13 @@ profile: {profile}
 processing:
   ac_config: {tree}/AC/ac_tools.yaml
   workers: {workers}
-{up_to}"""
+{run}"""
+
+
+def run_settings(data: dict) -> str:
+    """The request's settings of the run (hypso-workflow RUN_SETTINGS) as lines of workflow.yaml's processing."""
+    return ("  up_to: L1C\n" if data.get("up_to") == "L1C" else "") + \
+        (f"  georeferencing: {data['georeferencing']}\n" if data.get("georeferencing") in ("indirect", "direct") else "")
 
 
 class Runs:
@@ -160,7 +166,7 @@ class Runs:
             profile = folder / f"request-{int(request['id'])}.yaml"
             profile.write_text(f"# The processing setup of request {int(request['id'])}; written by portal.runs.\n" + text)
         (folder / "workflow.yaml").write_text(WORKFLOW.format(id=int(request["id"]), root=self.root, folder=folder, tree=self.tree, profile=profile, workers=self.workers(),
-                                                              up_to="  up_to: L1C\n" if data.get("up_to") == "L1C" else ""))
+                                                              run=run_settings(data)))
         (folder / "cancel").unlink(missing_ok=True)
         return folder
 

@@ -92,3 +92,15 @@ def test_levels_and_corrections(made):
     rp.stop(n, "boss")
     n = rp.start("boss", 1, "L1C", ["ocsmart"])                          # L1C: every L1C, the corrections do not count
     assert "only_methods" not in (rp.folder(n) / "workflow.yaml").read_text() and rp.status()["methods"] is None
+
+
+def test_georeferencing(made):
+    rp, root, calls = made
+    with pytest.raises(AccountError, match="georeferencing"):
+        rp.start("boss", 1, "L2", None, "gcp")
+    n = rp.start("boss", 1, "L1C", None, "direct")
+    assert "  up_to: L1C\n  georeferencing: direct\n" in (rp.folder(n) / "workflow.yaml").read_text()
+    assert rp.status()["georeferencing"] == "direct"
+    rp.stop(n, "boss")
+    n = rp.start("boss", 1)
+    assert "  georeferencing:" not in (rp.folder(n) / "workflow.yaml").read_text() and rp.status()["georeferencing"] == "auto"

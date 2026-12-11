@@ -478,3 +478,18 @@ def test_up_to_l1c(made):
     request2, _ = accounts.claim_start(who("boss"), r2, "queue")
     runs.start(request2, "queue")
     assert "  up_to:" not in (root / f"requests/{r2}/workflow.yaml").read_text()
+
+
+def test_georeferencing(made):
+    """The request's georeferencing: checked, kept only when not auto, in its workflow.yaml (processing.georeferencing)."""
+    from portal.web.accounts import check_request
+    runs, accounts, who, root = made
+    assert check_request("processing", {**ASK, "georeferencing": "direct"})["georeferencing"] == "direct"
+    assert "georeferencing" not in check_request("processing", {**ASK, "georeferencing": "auto"})
+    with pytest.raises(AccountError, match="georeferencing"):
+        check_request("processing", {**ASK, "georeferencing": "gcp"})
+    r = accounts.add_request(who("ann"), "processing", {**ASK, "up_to": "L1C", "georeferencing": "indirect"})
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    assert "  up_to: L1C\n  georeferencing: indirect\n" in (root / f"requests/{r}/workflow.yaml").read_text()

@@ -66,3 +66,22 @@ def test_failed_list_asks_the_capture_server(monkeypatch):
     monkeypatch.setattr(serve, "_server_has", lambda urls: {url: True})
     (c,) = serve.api_queue_failed(h)["captures"]
     assert c["again"] is True and "has the L1A now" in c["server"]
+
+
+def test_again_with_its_own_georeferencing(monkeypatch):
+    """A retry may set the georeferencing for all its captures; auto takes away the request's own; none keeps it."""
+    reqs = [{"id": 3, "kind": "processing", "created": 1, "data": {"captures": ["a_2025-01-01T00-00-00Z HYPSO-2"], "methods": ["dps"],
+                                                                     "georeferencing": "direct", "reason": "old"}}]
+    monkeypatch.setattr(serve.failures, "_satellite", lambda folder, record: "HYPSO-2")
+    names = {"captures": ["a_2025-01-01T00-00-00Z", "c_2025-01-01T00-00-00Z"]}
+    h = FakeH(reqs)
+    serve.act_queue_again(h, names, {"permissions": ["queue"]})
+    assert h.made[0]["georeferencing"] == "direct" and "georeferencing" not in h.made[1]
+    h = FakeH(reqs)
+    serve.act_queue_again(h, {**names, "georeferencing": "indirect"}, {"permissions": ["queue"]})
+    assert [m["georeferencing"] for m in h.made] == ["indirect", "indirect"]
+    h = FakeH(reqs)
+    serve.act_queue_again(h, {**names, "georeferencing": "auto"}, {"permissions": ["queue"]})
+    assert all("georeferencing" not in m for m in h.made)
+    with pytest.raises(AccountError, match="georeferencing"):
+        serve.act_queue_again(FakeH(reqs), {**names, "georeferencing": "gcp"}, {"permissions": ["queue"]})

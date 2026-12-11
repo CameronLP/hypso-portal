@@ -32,12 +32,15 @@ processing:
   workers: {workers}
   redo_before: "{since}"
   up_to: {up_to}
-{only}"""
+{only}{georef}"""
 #: Median seconds of a step when the library has too few of them to say (2026-12-11 medians).
 FALLBACK_SECONDS = {"l1c": 78, "machi": 17, "dps": 6, "ocsmart": 157, "polymer": 428, "acolite": 713}
 ACTIVE = ("waiting", "running")
 #: How far a reprocess goes (hypso-workflow processing.up_to): L1C files only, the corrections without L2B products, all.
 LEVELS = {"L1C": "L1C only", "L2A": "Up to L2A", "L2": "Everything (L2A and L2B)"}
+#: Georeferencing of a reprocess (hypso-workflow processing.georeferencing); a capture's .direct variants stay direct whatever it is.
+GEOREF = {"auto": "Auto: indirect when the capture server has it, else direct", "indirect": "Indirect only: captures without it fail, direct L1C made again",
+          "direct": "Direct: .direct variants beside the products"}
 CACHE_S = 60
 
 
@@ -145,10 +148,12 @@ class Reprocess:
         return max(plan["seconds"] / max(workers, 1), plan["ocsmart_seconds"]) / 3600
 
     # ---- start and stop
-    def start(self, by: str, workers, up_to: str = "L2", methods: list[str] | None = None) -> int:
+    def start(self, by: str, workers, up_to: str = "L2", methods: list[str] | None = None, georeferencing: str = "auto") -> int:
         """methods None: every correction a capture has."""
         if not isinstance(workers, int) or not 1 <= workers <= 4:
             raise AccountError("workers: 1 to 4")
+        if georeferencing not in GEOREF:
+            raise AccountError(f"georeferencing: one of {', '.join(GEOREF)}")
         if methods is not None and (not isinstance(methods, list) or not all(isinstance(m, str) and re.fullmatch(r"[a-z0-9_]+", m) for m in methods)):
             raise AccountError("corrections: a list of names")
         if not outbox.alive(self.root):
@@ -168,9 +173,10 @@ class Reprocess:
             folder.mkdir(parents=True)
             (folder / "captures.txt").write_text("\n".join(plan["captures"]) + "\n")
             (folder / "workflow.yaml").write_text(WORKFLOW.format(id=n, folder=folder, root=self.root, tree=self.tree, workers=workers, since=_utc(now),
-                                                              up_to=up_to, only=f"  only_methods: [{', '.join(methods)}]\n" if methods and up_to != "L1C" else ""))
+                                                              up_to=up_to, only=f"  only_methods: [{', '.join(methods)}]\n" if methods and up_to != "L1C" else "",
+                                                              georef=f"  georeferencing: {georeferencing}\n" if georeferencing != "auto" else ""))
             (folder / "plan.json").write_text(json.dumps({**plan, "captures": len(plan["captures"]), "workers": workers, "hours": round(self.hours(plan, workers), 1),
-                                                         "methods": methods if up_to != "L1C" else None}))
+                                                         "methods": methods if up_to != "L1C" else None, "georeferencing": georeferencing}))
             (folder / "started_by").write_text(f"{by}\n{_utc(now)}\n")
             (folder / "state").write_text("waiting\n")
             queue = self.root / "queue"
@@ -239,7 +245,7 @@ class Reprocess:
         rate = rate_6h or rate_all
         state = self.state(n)
         out = {"id": n, "state": state, "by": by, "started": started, "workers": plan.get("workers"), "up_to": plan.get("up_to") or "L2",
-               "methods": plan.get("methods"), "total": len(names), "done": len(done),
+               "methods": plan.get("methods"), "georeferencing": plan.get("georeferencing") or "auto", "total": len(names), "done": len(done),
                "failed": failed, "left": left, "busy": busy[:8], "rate_6h": round(rate_6h, 2), "rate_all": round(rate_all, 2),
                "eta": _utc(now + left / rate * 3600) if rate and left and state in ACTIVE else None, "hours_planned": plan.get("hours"),
                "library": plan.get("library"), "last_done": done[-1] if done else None, "failures": sorted(failures, key=lambda f: f["time"])[-10:][::-1],

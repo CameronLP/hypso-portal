@@ -1265,3 +1265,5 @@ aside.filters .placegroup .minefolds { margin-top:.2rem; } aside.filters .placeg
 .layerpanel .layerbase label.vrow { display:grid; grid-template-columns:minmax(0,1fr); gap:.2rem; margin:.3rem 0 .5rem; } .layerpanel .layerbase label.vrow > span { font-size:.8rem; color:var(--mute); } .layerpanel .layerbase select { width:100%; height:var(--rowh, 2rem); }   /* fields as in DESIGN.md: the name above, the control full width */
 /* Overview: the small sections in their own full-width row, so they share its width */
 .blocks.row3 { grid-column:1 / -1; margin-top:0; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); }
+/* list rows: the 34 px picture has no room for "No <product>"; the row is greyed and its tooltip names the product */
+.lines .thumb .lackmark { display:none; }

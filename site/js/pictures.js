@@ -85,7 +85,7 @@ export const dimmed = caps => lackMode() === "dim" && caps.every(lacks);
 // in a stack: how many of its captures have a picture of the chosen product (with true colour, all of them do: nothing shown)
 export const haveCount = it => { const k = productNow(); if (it.single || k === "l1c") return ""; const n = it.caps.filter(c => !lacks(c)).length; return `<span class="havecount${n ? "" : " none"}" title="${n} of ${it.caps.length} captures here have ${esc(productName(k))}">${n} of ${it.caps.length}</span>`; };
 export const withCount = caps => { const k = productNow(); if (k === "l1c" || !caps?.length) return ""; const n = caps.filter(c => !lacks(c)).length; return `<span class="xwith" title="${n} of ${caps.length} have a picture of ${esc(productName(k))}">${n} with ${esc(productName(k))}</span>`; };
-export const lackMark = caps => dimmed(caps) ? `<span class="lackmark">No ${esc(productName(productNow()))}</span>` : "";
+export const lackMark = caps => dimmed(caps) ? `<span class="lackmark">No ${esc(productLabel(productNow()))}</span>` : "";
 // the picture of a capture for a product: that product's, or its RGB when the capture does not have it (missing: what was wanted)
 export const pictureOf = (c, k, dataset, map = true) => k !== "l1c" && hasPicture(c, k) ? { k, src: pictureUrl(c, k, dataset, map) } : c.hasImages ? { k: "l1c", src: url(c, map ? "images/map.webp" : "images/rgb.webp", dataset), missing: k !== "l1c" ? k : null } : null;
 export const productLabel = k => RGBS.find(x => x[0] === k)?.[1] || (state.renders.fields[k] ? fieldTitle(k, state.renders.fields[k]) : productName(k));   // as in the menu above the map

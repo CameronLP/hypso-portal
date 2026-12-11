@@ -172,6 +172,9 @@ jobs that wait), or run it now beside the queue (at most 10 captures, one reques
 and approvers of processing with the privilege "start processing", can start anything. Requests are processed with the profile
 `standard` (OC-SMART, MACHI and DPS, masked), whatever methods were ticked; their captures come into the dataset "Requested
 captures". A request's folder is `<root>/requests/<number>`; its status follows the run and the person is told.
+Process up to (on the request forms): L2 (the default, with the setup's atmospheric corrections) or L1C only (calibrated
+top-of-atmosphere reflectance, no correction; one unit a capture). It goes into the request's workflow.yaml as
+hypso-workflow's `processing.up_to`; a later L2 run keeps that L1C and adds the corrections.
 
 With the permission process (given on top, like publish; admins have it) the page becomes Process captures: the captures are
 queued (or run now, with the same limits) at once, without anybody approving. Within one's allocation (Usage, below) this is kept as
@@ -180,7 +183,7 @@ again after a failure. Over the allocation it becomes an ordinary request (a rea
 why; when they start it, they are asked whether to start it over the person's allocation, which is then charged all the same.
 
 Usage (Management, Usage): every processing run and every data file downloaded is recorded in a ledger, per person: processing
-units (captures not processed yet x the methods of the profile), counted for whoever asked when the run starts, captures that
+units (captures not processed yet x the methods of the profile, or x 1 up to L1C), counted for whoever asked when the run starts, captures that
 fail or are taken out of the queue given back; downloads by bytes sent (by a session or a script's key; pictures are not counted;
 visitors as "(visitor)"). At first nothing is limited. Processing and downloads have separate quotas, each with its own
 period: processing units in the processing period, with a wait between two runs of a person; GB of data files in the download

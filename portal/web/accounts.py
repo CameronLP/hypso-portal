@@ -34,7 +34,7 @@ PERMISSIONS = {"view": "look at captures", "download": "download files", "order"
                "process": "put processing straight into the queue without approval, within one's allocation",
                "process_now": "process directly at once, beside the queue, and give processing the Urgent priority",
                "choose_setup": "choose the processing setup (otherwise the default setup, set in Administration)",
-               "reprocess": "reprocess captures already processed (the same release and methods)",
+               "reprocess": "process captures again that were processed here before or failed (without approval)",
                "experimental": "make and remove experimental L2 slots (exp-<name>) to compare processing",
                "queue": "manage the processing queue: pause, stop, resume, take jobs out",
                "setups": "add, change and delete processing setups (the profiles of datasets and requests)",

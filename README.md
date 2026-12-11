@@ -140,7 +140,9 @@ admin; what a user may do is only its permissions: view, download, order, reques
 front page's featured captures), publish (datasets for everyone), approve_processing, approve_target, start_processing, process
 (directly, without approval, through the queue; see below), process_now (also at once beside the queue, and the Urgent priority),
 choose_setup (choose the processing setup; without it the default setup of Administration, Processing is used), reprocess (without it,
-processed captures are not offered in Capture processing), experimental, queue, setups (add, change and delete processing
+captures processed here or with a failed step are not offered in Capture processing, and the server refuses them for direct
+processing and when one's own failed request is started again; a request for an approver is still possible; queue and admin
+include it), experimental, queue, setups (add, change and delete processing
 profiles), and admin (everything, including managing accounts; an account with it is an admin). On 2026-12-07 urgent became
 process_now and the accounts were moved once so nobody lost anything: process also gave process_now and choose_setup, request also
 choose_setup (the option perm_split in the accounts database marks it as done). There are no roles or templates: each permission is ticked on its own. A new account gets view and download

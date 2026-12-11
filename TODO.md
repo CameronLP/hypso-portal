@@ -938,3 +938,18 @@ with downloads by script switched off, the links of single files still work with
   Then a worker job (Management, Jobs, every N hours) fetches it into `reports/targets_planned.json`, and Explore, Places,
   Capture targets shows the planned targets beside those derived from the captures (site/js/targets.js): planned and not
   captured lately, captured and no longer planned. Read the file's fields first.
+
+- [x] 157. **Re-running failed captures: only with reprocess, checked on the server** (the user, 2026-12-11: "I don't want
+  less priv'ed users continously re-running captures"; done 2026-12-11).
+  - Before: `reprocess` was checked only in the page. `processing.js` hid processed captures, but the server took
+    any capture from someone with `process`, within their allocation. A capture that failed before L1C counted as
+    "not processed", so everyone with `process` was offered it; "Below L1C: to process again" even listed exactly those.
+    One's own failed direct request could also be restarted again and again (`may_start`).
+  - Now `Portal.check_again` (serve.py) runs in `process_directly`, and in `start_request` when someone restarts their
+    own direct request. It refuses captures "tried" here: their `state.json` has a failed step, or an L1C step done.
+    The exceptions are `reprocess`, `queue` and admin. The message names the captures and suggests leaving them out,
+    or sending a request for a person to decide; requests for an approver are still allowed.
+  - The page offers people without `reprocess` no capture with anything here, and hides "Below L1C: to process
+    again" from them. The permission's help texts (accounts.py, requests.js) and README say so.
+  - Test: `tests/test_runs.py::test_captures_tried_before_need_reprocess`.
+  - Open, not decided: a retry limit per capture and release for everyone, for example 2 tries, then only `queue`.

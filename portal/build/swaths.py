@@ -16,7 +16,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from portal.build.variants import preferred, variants
+from portal.build.variants import main_l1c, preferred, variants
 from portal.common.paths import report_dir
 from portal.common import config
 
@@ -127,7 +127,7 @@ def make(folder: Path, target: Path, products) -> list[str]:
     """The product keys that have an image; products: (file, level, group, method, label)."""
     folder, done = Path(folder), []
     products = preferred(products)
-    l1c = next((f for f, level, _, _, label in products if level == "L1C" and not label), None)
+    l1c = main_l1c(folder, products)
     grid = map_grid(folder, folder / l1c) if l1c else None
     for file, level, group, method, _label in products:
         try:

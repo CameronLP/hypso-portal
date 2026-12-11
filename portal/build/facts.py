@@ -15,7 +15,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from portal.build.variants import preferred, variants
+from portal.build.variants import main_l1c, preferred, variants
 from portal.common import config
 
 FILE, VERSION = "facts.json", 1
@@ -58,7 +58,7 @@ def facts_of(folder: Path, products) -> dict:
     products = preferred(products)
     if found:                                    # the methods whose numbers come from a variant (unmasked ...)
         out["variants"] = {m: lab for (lv, g, m), lab in found.items() if lv == "L2A"}
-    l1c = next((f for f, level, _, _, label in products if level == "L1C" and not label), None) or next(f for f, level, *_ in products if level == "L1C")
+    l1c = main_l1c(folder, products)
     with netCDF4.Dataset(folder / l1c) as ds:
         v = ds["pixel_flags"]
         flags = np.ma.filled(v[:], 0).astype(np.uint32)

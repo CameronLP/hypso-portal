@@ -43,6 +43,10 @@ def run_settings(data: dict) -> str:
         (f"  georeferencing: {data['georeferencing']}\n" if data.get("georeferencing") in ("auto", "indirect", "direct") else "")   # as chosen, never left to a default that may change
 
 
+# when hypso-workflow began to write the step "finished" (deployed 2026-12-10; first one 12:11 UTC): a state.json without it
+# from after this is one still being processed
+FINISHED_SINCE = "2026-12-10T12:00:00Z"
+
 class Runs:
     def __init__(self, tree: Path, root: Path, accounts, usage=None):
         self.tree, self.root, self.accounts, self.usage = Path(tree), Path(root), accounts, usage
@@ -127,7 +131,8 @@ class Runs:
 
         Done: hypso-workflow's step "finished" (the last of a capture's processing). A record alone does not say it: one
         is written after the fetch and after each product. States from before "finished": the record written after
-        every processing step. Failed: a step failed (shown at once, while the others still run)."""
+        every processing step, if older than FINISHED_SINCE (a record newer than that is one written after a product,
+        with the processing still going on). Failed: a step failed (shown at once, while the others still run)."""
         try:
             steps = json.loads((self.capture_folder(name) / "state.json").read_text())
             at = {k: (v.get("time_utc") or "") for k, v in steps.items()}
@@ -138,8 +143,9 @@ class Runs:
         work = [k for k in steps if k not in ("fetch", "record", "images", "maps", "finished")]
         if "finished" in steps:
             finished = ok["finished"] == "done" and "finished" in mine
-        else:
-            finished = ok.get("record") == "done" and "record" in mine and bool(work) and all(at[k] <= at["record"] for k in work)
+        else:                                       # states from before the "finished" step only: a record after the products
+            finished = (ok.get("record") == "done" and "record" in mine and bool(work) and at["record"] < FINISHED_SINCE
+                        and all(at[k] <= at["record"] for k in work))
         if any(ok[k] == "failed" for k in mine):
             return "failed"
         if finished:

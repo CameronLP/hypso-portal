@@ -367,6 +367,8 @@ def test_done_only_when_finished_in_this_run(made):
     old, t1, t2, t3 = "2026-11-01T00:00:00Z", "2026-12-09T08:10:00Z", "2026-12-09T08:20:00Z", "2026-12-09T08:30:00Z"
     assert state(fetch=("done", t1), record=("done", t1)) == "waiting"
     assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2)) == "done"                       # older state.json
+    late = "2026-12-11T23:11:32Z"                                                                           # a record after a product
+    assert state(fetch=("done", late), l1a=("done", late), l1c=("done", late), record=("done", late)) == "started"
     assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2), finished=("done", old)) == "started"
     assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2), finished=("done", t3)) == "done"
     assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", old)}, finished=("done", t2)) == "done"   # an old failure

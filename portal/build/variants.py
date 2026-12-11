@@ -23,6 +23,21 @@ def preferred(products) -> list:
     return out
 
 
+def main_l1c(folder, products) -> str | None:
+    """The L1C a capture's pictures are placed with: the one its images/ were made from (hypso-workflow images.json
+    source.l1c, so that positions match the map picture), else the plain one, else the shortest name (a capture
+    processed with a georeferencing label only, ``.L1C.direct.nc``, has no plain L1C)."""
+    import json
+    from pathlib import Path
+    l1cs = [p[0] for p in products if p[1] == "L1C"]
+    try:
+        made = json.loads((Path(folder) / "images" / "images.json").read_text())["source"]["l1c"]
+    except (OSError, ValueError, KeyError, TypeError):
+        made = None
+    if made in l1cs:
+        return made
+    plain = [p[0] for p in products if p[1] == "L1C" and not p[4]]
+    return (plain or sorted(l1cs, key=lambda f: (len(f), f)) or [None])[0]
 def variants(products) -> dict:
     """{(level, group, method): label} of the variants that preferred() keeps: the pictures and facts made from them are
     of other settings than the defaults (unmasked ...), which the site shows with a badge."""

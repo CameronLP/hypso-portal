@@ -21,7 +21,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from portal.build.variants import preferred, variants
+from portal.build.variants import main_l1c, preferred, variants
 from portal.common.paths import report_dir
 from portal.build.swaths import FOLDER, _wavelengths, as_recorded, map_grid, on_map, save
 from portal.common import config
@@ -210,10 +210,10 @@ def make(folder: Path, target: Path, products, stats: dict | None = None) -> lis
     """The fields that have a picture; products: (file, level, group, method, label). stats: filled with each field's summary."""
     folder, done = Path(folder), []
     products = preferred(products)
-    l1c = next((f for f, level, _, _, label in products if level == "L1C" and not label), None)
+    l1c = main_l1c(folder, products)
     grid = map_grid(folder, folder / l1c) if l1c else None
     for file, level, group, method, label in products:
-        wanted = {k: v for k, v in FIELDS.items() if (v[2], v[3], v[4]) == (level, group or None, method or None)} if not (level == "L1C" and label) else {}
+        wanted = {k: v for k, v in FIELDS.items() if (v[2], v[3], v[4]) == (level, group or None, method or None)} if not (level == "L1C" and file != l1c) else {}
         if not wanted:
             continue
         try:

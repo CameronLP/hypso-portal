@@ -175,12 +175,14 @@ captures". A request's folder is `<root>/requests/<number>`; its status follows 
 Process up to (on the request forms): L2 (the default, with the setup's atmospheric corrections) or L1C only (calibrated
 top-of-atmosphere reflectance, no correction; one unit a capture). It goes into the request's workflow.yaml as
 hypso-workflow's `processing.up_to`; a later L2 run keeps that L1C and adds the corrections.
-Georeferencing (on the request forms, beside Process up to): Auto (the default: the indirect georeferencing when the capture
-server has it, else direct), Indirect only (a capture without it fails, Retry Recommended once the server has it; an L1C made
-here with direct positions is made again, with its corrections) or Direct (from position and attitude only; the files get
-`.direct` in their names and sit beside the others). It goes into workflow.yaml as hypso-workflow's
-`processing.georeferencing` (kept in the request only when not Auto), and the check of what is already done follows it.
-Needs a hypso-workflow with `processing.georeferencing` (branch georef-choice): an older one refuses the key.
+Georeferencing (on the request forms, beside Process up to): Auto (the indirect georeferencing when the capture server has
+it, else direct), Indirect only (a capture without it fails, Retry Recommended once the server has it; an L1C made here with
+direct positions is made again, with its corrections) or Direct (from position and attitude only). The form starts at the
+library's default (hypso-workflow `DEFAULT_GEOREFERENCING`, from its schema options; now Auto). Files of the default's kind
+have plain names; the other kind gets it in their names and sits beside them (now `.direct`; `.indirect` if the default
+becomes direct). The choice goes into the request and its workflow.yaml as hypso-workflow's `processing.georeferencing`
+always, so a later change of the default never changes what a request asked; a request without it (older ones) gets the
+library's default. The check of what is already done follows it.
 
 With the permission process (given on top, like publish; admins have it) the page becomes Process captures: the captures are
 queued (or run now, with the same limits) at once, without anybody approving. Within one's allocation (Usage, below) this is kept as
@@ -338,7 +340,8 @@ Library reprocess (Administration, Processing; `portal/web/reprocess.py`, hypso-
 every capture's `state.json` and shows how many have something to redo and how long it takes with 1 to 4 captures at once
 (the library's own median step times; OC-SMART one at a time). What is redone (L1C only, up to L2A, everything) and
 which corrections are chosen there, and the Georeferencing (Auto, Indirect only: those without it fail, an L1C made direct
-is made again; Direct: `.direct` variants beside the products; a capture's `.direct` products stay direct whatever is chosen;
+is made again; Direct; the form starts at the library's default; a choice of the other kind makes labelled variants beside
+the products (now `.direct`), and a capture's labelled variants keep their kind whatever is chosen;
 `processing.georeferencing` in its workflow.yaml); the estimate follows (`/api/admin/reprocess/plan?up_to=&methods=`). Start writes `~/HYPSO/reprocess/<N>/` and a queue job after
 every other job; each capture is processed again with what it has now and its products are replaced. While it runs the
 card shows its state (running, waiting for other jobs, paused), captures done of all, failed, the rate (last 6 hours and

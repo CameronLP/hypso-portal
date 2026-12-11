@@ -1702,7 +1702,8 @@ class Accounts:
 
 
 #: Where the pixels' coordinates come from (hypso-workflow processing.georeferencing): indirect when the capture server has it,
-#: else direct (auto, the default); indirect only (fails without it, retry later); always direct (files labelled .direct).
+#: else direct (auto); indirect only (fails without it, retry later); always direct. The library's default (hypso-workflow
+#: DEFAULT_GEOREFERENCING, in its schema options) decides which kind of files has plain names; the other is labelled.
 GEOREFERENCING = ("auto", "indirect", "direct")
 
 
@@ -1740,10 +1741,10 @@ def check_request(kind, data, known=None) -> dict:
         up_to = data.get("up_to") or "L2"                 # how far: L2 (the methods too) or L1C only (hypso-workflow processing.up_to)
         if up_to not in ("L2", "L1C"):
             raise AccountError("process up to: L2 or L1C")
-        georef = data.get("georeferencing") or "auto"    # hypso-workflow processing.georeferencing; direct results are labelled .direct
-        if georef not in GEOREFERENCING:
+        georef = data.get("georeferencing")              # hypso-workflow processing.georeferencing as chosen; none: the library's default
+        if georef is not None and georef not in GEOREFERENCING:
             raise AccountError("georeferencing: " + ", ".join(GEOREFERENCING))
-        return {**out, **({"up_to": up_to} if up_to != "L2" else {}), **({"georeferencing": georef} if georef != "auto" else {}), **({"setup": setup} if setup is not None else {}), **({"profile": profile} if profile is not None else {}),
+        return {**out, **({"up_to": up_to} if up_to != "L2" else {}), **({"georeferencing": georef} if georef is not None else {}), **({"setup": setup} if setup is not None else {}), **({"profile": profile} if profile is not None else {}),
                 **({"priority": priority} if priority != "normal" else {}), **({"notify": True} if data.get("notify") else {}), **({"pages": True} if data.get("pages") else {})}
     if kind == "target":
         name, lat, lon = text("name", 80), data.get("lat"), data.get("lon")

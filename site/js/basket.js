@@ -2,7 +2,7 @@
 import { $, SITE, api, basket, copyText, demo, esc, fail, filesOf, keep, kind, loadSets, mayProcess, mayRequest, orderId, orderNote, orderSort, page, place, placeOrder, read, size, stamp, state, toggleBasket, url, useKey } from "./core.js";
 import { datasetMenu, wireSetMenu } from "./capture.js";
 import { whoAmI } from "./session.js";
-import { REQUEST_METHODS, editButton, loadSetup, mayNow, requestText, setupChoice, setupData, setupInfo } from "./processing.js";
+import { REQUEST_METHODS, editButton, georefDefault, loadSetup, mayNow, requestText, setupChoice, setupData, setupInfo } from "./processing.js";
 import { ago, capWhy, requestDetail, requestTable, startActions, wireStart } from "./requests.js";
 import { inform, okText } from "../app.js";
 let allowNow = null;                             // the person's allocation (Account, Usage), for the estimates
@@ -114,7 +114,7 @@ function basketEstimate(units, bytes) {          // what the basket uses of the 
   return { process: (left == null ? `${units} units (captures × ${REQUEST_METHODS.length} methods); processing is not limited for you.` : `${units} units (captures × ${REQUEST_METHODS.length} methods) of the ${Math.max(0, left).toLocaleString("en")} left of ${q.process_units.toLocaleString("en")} in ${a.process_days} days${units > left ? ": <b>more than is left</b>, so it becomes a request" : ""}.`) + wait,
     download: gb == null ? "Downloads are not limited for you." : `${size(bytes)} of the ${Math.max(0, gb).toFixed(2)} GB left of ${q.download_gb} GB in ${a.download_days} days${bytes / 1e9 > gb ? ": <b>more than is left</b>" : ""}.` };
 }
-const procChoice = { choice: "", priority: "normal", upto: "L2", georef: "auto", tried: false };       // the basket's Setup and Priority, kept while it is redrawn
+const procChoice = { choice: "", priority: "normal", upto: "L2", georef: "", tried: false };       // the basket's Setup and Priority, kept while it is redrawn
 function showBasket() {
   if (state.may !== "order") return;
   if (location.hash.split("?")[0] !== "#/basket") { location.hash = "#/basket"; return; }
@@ -160,7 +160,7 @@ function showBasket() {
   if (state.scripts && $("#script", box)) { $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines); $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n"); }
   box.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
     const how = b.dataset.run, text = $("#breason", box).value, bad = $("#processbad", box); bad.textContent = "";
-    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
+    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef || georefDefault()), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
     if (how === "request" && !text.trim()) { bad.textContent = "Please say what it is for."; return; }
     if (how === "now" && !confirm(`Process ${todo.length} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
     box.querySelectorAll("[data-run]").forEach(x => { x.disabled = true; });

@@ -69,7 +69,7 @@ def test_failed_list_asks_the_capture_server(monkeypatch):
 
 
 def test_again_with_its_own_georeferencing(monkeypatch):
-    """A retry may set the georeferencing for all its captures; auto takes away the request's own; none keeps it."""
+    """A retry may set the georeferencing for all its captures, auto too (kept: the library default may change); none keeps the request's own."""
     reqs = [{"id": 3, "kind": "processing", "created": 1, "data": {"captures": ["a_2025-01-01T00-00-00Z HYPSO-2"], "methods": ["dps"],
                                                                      "georeferencing": "direct", "reason": "old"}}]
     monkeypatch.setattr(serve.failures, "_satellite", lambda folder, record: "HYPSO-2")
@@ -82,6 +82,6 @@ def test_again_with_its_own_georeferencing(monkeypatch):
     assert [m["georeferencing"] for m in h.made] == ["indirect", "indirect"]
     h = FakeH(reqs)
     serve.act_queue_again(h, {**names, "georeferencing": "auto"}, {"permissions": ["queue"]})
-    assert all("georeferencing" not in m for m in h.made)
+    assert [m["georeferencing"] for m in h.made] == ["auto", "auto"]
     with pytest.raises(AccountError, match="georeferencing"):
         serve.act_queue_again(FakeH(reqs), {**names, "georeferencing": "gcp"}, {"permissions": ["queue"]})

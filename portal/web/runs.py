@@ -40,7 +40,7 @@ processing:
 def run_settings(data: dict) -> str:
     """The request's settings of the run (hypso-workflow RUN_SETTINGS) as lines of workflow.yaml's processing."""
     return ("  up_to: L1C\n" if data.get("up_to") == "L1C" else "") + \
-        (f"  georeferencing: {data['georeferencing']}\n" if data.get("georeferencing") in ("indirect", "direct") else "")
+        (f"  georeferencing: {data['georeferencing']}\n" if data.get("georeferencing") in ("auto", "indirect", "direct") else "")   # as chosen, never left to a default that may change
 
 
 class Runs:

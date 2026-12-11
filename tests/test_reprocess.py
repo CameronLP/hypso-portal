@@ -103,4 +103,4 @@ def test_georeferencing(made):
     assert rp.status()["georeferencing"] == "direct"
     rp.stop(n, "boss")
     n = rp.start("boss", 1)
-    assert "  georeferencing:" not in (rp.folder(n) / "workflow.yaml").read_text() and rp.status()["georeferencing"] == "auto"
+    assert "  georeferencing:" not in (rp.folder(n) / "workflow.yaml").read_text() and rp.status()["georeferencing"] is None   # the library's default

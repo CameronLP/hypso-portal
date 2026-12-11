@@ -279,11 +279,16 @@ export let setupInfo = null, setupAsked = null;
 export const loadSetup = () => setupInfo ? Promise.resolve(setupInfo) : setupAsked || (setupAsked = api("setup").then(x => (setupInfo = x)).finally(() => { setupAsked = null; }));
 const keepSetup = (k, v) => { try { v == null ? localStorage.removeItem("hypso." + k) : localStorage.setItem("hypso." + k, JSON.stringify(v)); } catch { /* */ } };
 /* the Setup and Priority menus of a processing form; the choice: "" (standard), "p:<profile>", "mine" (the setup page's) */
-/* Georeferencing of a processing (hypso-workflow processing.georeferencing); direct results get .direct in their names */
+/* Georeferencing of a processing (hypso-workflow processing.georeferencing). The library's default (from hypso-workflow's options)
+   decides which kind of files has plain names: auto and indirect only make one kind, direct the other, which gets its kind in its names */
 export const GEOREF_CHOICES = [["auto", "Auto: indirect when there, else direct"], ["indirect", "Indirect only"], ["direct", "Direct (can be km off)"]];
-export const GEOREF_TIP = "Where the pixels' positions come from. Indirect: matched to a map by the ground processing, accurate; the capture server can have it some days after the capture. Direct: from the satellite's position and attitude only, can be kilometres off. Auto takes the indirect one when the capture server has it, else the direct one. Indirect only: a capture without it fails, and a retry helps once the server has it; one processed here with direct positions is made again. Direct: its files get .direct in their names and sit beside the others";
+export const GEOREF_TIP = "Where the pixels' positions come from. Indirect: matched to a map by the ground processing, accurate; the capture server can have it some days after the capture. Direct: from the satellite's position and attitude only, can be kilometres off. Auto takes the indirect one when the capture server has it, else the direct one. Indirect only: a capture without it fails, and a retry helps once the server has it; one processed here with direct positions is made again. Direct: always from position and attitude. Files of the other kind than the library's default (now: direct) get it in their names and sit beside the others";
 export const georefMenu = (g, name = "georefmode", first = "") => `<label>Georeferencing<select name="${name}" title="${GEOREF_TIP}">${first}${GEOREF_CHOICES.map(([k, t]) => `<option value="${k}" ${k === g ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
-export const georefText = g => g === "indirect" ? "Indirect only" : g === "direct" ? "Direct (.direct files)" : "Auto";
+export const georefDefault = () => setupInfo?.options?.defaults?.georeferencing || "auto";
+const georefKind = g => g === "direct" ? "direct" : "indirect";
+/* the label of a georeferencing's files ("direct", "indirect"), or "" when they are the plain ones */
+export const georefLabel = g => g && georefKind(g) !== georefKind(georefDefault()) ? georefKind(g) : "";
+export const georefText = g => (g === "indirect" ? "Indirect only" : g === "direct" ? "Direct" : g === "auto" ? "Auto" : "The default") + (georefLabel(g) ? ` (.${georefLabel(g)} files)` : "");
 export function setupChoice(choice, priority, upTo, georef) {
   const profiles = (setupInfo?.options.profiles || []).filter(p => p.ok && p.name !== "standard"), mine = read("setup", "");
   const may = setupInfo?.may || {}, fixed = setupInfo?.default_setup || "standard";
@@ -293,10 +298,10 @@ export function setupChoice(choice, priority, upTo, georef) {
   return `<div class="fieldgrid setupchoice">${setupMenu}
     <label>Priority<select name="priority" title="Its place in the queue: Urgent first, then High, Normal, Low; the oldest first within each. Who approves may change it">${PRIORITIES.map(([k, t]) => `<option value="${k}" ${k === (priority || "normal") ? "selected" : ""} ${k === "urgent" && !may.urgent ? "disabled" : ""}>${t}${k === "urgent" && !may.urgent ? " (needs the permission process_now)" : ""}</option>`).join("")}</select></label>
     <label>Process up to<select name="upto" title="How far the processing goes: the atmospheric corrections of the setup (L2), or only the calibrated top-of-atmosphere reflectance (L1C), the corrections left for later"><option value="L2">L2: with the atmospheric corrections</option><option value="L1C" ${upTo === "L1C" ? "selected" : ""}>L1C only: calibration, no atmospheric correction</option></select></label>
-    ${georefMenu(georef || "auto")}
+    ${georefMenu(georef || georefDefault())}
     <p class="mute small wide">Every option of the processing, with what it does: <a href="#/setup">Processing setup</a>. Captures that have all the results of the setup already are left out.</p></div>`;
 }
-export const setupData = (choice, priority, upTo, georef) => ({ ...(upTo === "L1C" ? { up_to: "L1C" } : {}), ...(georef && georef !== "auto" ? { georeferencing: georef } : {}), ...(choice === "mine" && read("setup", "") ? { setup: read("setup", "") } : choice?.startsWith("p:") ? { profile: choice.slice(2) } : {}), ...(priority && priority !== "normal" ? { priority } : {}) });
+export const setupData = (choice, priority, upTo, georef) => ({ ...(upTo === "L1C" ? { up_to: "L1C" } : {}), ...(georef ? { georeferencing: georef } : {}), ...(choice === "mine" && read("setup", "") ? { setup: read("setup", "") } : choice?.startsWith("p:") ? { profile: choice.slice(2) } : {}), ...(priority && priority !== "normal" ? { priority } : {}) });
 const choiceOf = d => d?.setup ? "mine" : d?.profile ? "p:" + d.profile : "";
 export async function setupPage() {
   if (!state.user) return signIn();

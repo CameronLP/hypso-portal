@@ -6,7 +6,7 @@ import { csvText, dataSheet, foldBox, wireFolds, setHref } from "./capture.js";
 import { onForm, signIn, whoAmI } from "./session.js";
 import { accountsTab } from "./people.js";
 import { blank, colResize } from "./tables.js";
-import { GEOREF_CHOICES, GEOREF_TIP, PRIORITIES, editButton, georefText, loadSetup, mayNow, requestText, setupInfo } from "./processing.js";
+import { GEOREF_CHOICES, GEOREF_TIP, PRIORITIES, editButton, georefDefault, georefLabel, georefText, loadSetup, mayNow, requestText, setupInfo } from "./processing.js";
 import { account, manages } from "./account.js";
 import { ext } from "./pages.js";
 import { inform, okText } from "../app.js";
@@ -523,18 +523,19 @@ async function reprocessBlock(box) {
     box.querySelectorAll("[data-rq]").forEach(b => b.onclick = async () => { b.disabled = true; try { await api("queue", { action: b.dataset.rq }); setTimeout(draw, 2500); } catch (e) { b.disabled = false; fail(e.message); } });
     const st = $("[data-rstop]", box); if (st) st.onclick = async () => { if (!confirm(`Stop library reprocess ${r.id}?\n\nThe ${r.done} captures done keep their new products; the others keep their old ones. A new reprocess starts from the beginning.`)) return; st.disabled = true; try { await api("admin/reprocess", { action: "stop", id: r.id }); setTimeout(draw, 2500); } catch (e) { st.disabled = false; fail(e.message); } };
     const es = $("#restimate", box); if (es) es.onclick = async () => { es.disabled = true; es.textContent = "Reading every capture…";
-      try { let p = await api("admin/reprocess/plan");
+      try { let p = await api("admin/reprocess/plan"); await loadSetup().catch(() => {});      /* the library's georeferencing default */
         const found = Object.keys(p.found).sort((a, b) => p.found[b] - p.found[a]), w = 2;
-        $("#rstart", box).innerHTML = `<div class="row formbtns"><label>What is redone<select id="rlevel">${Object.entries(p.levels).map(([k, t]) => `<option value="${k}" ${k === "L2" ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label><label>Georeferencing<select id="rgeoref" title="${GEOREF_TIP}. Products a capture has as .direct stay direct whatever is chosen">${Object.entries(p.georeferencing || { auto: "Auto" }).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join("")}</select></label></div>
+        $("#rstart", box).innerHTML = `<div class="row formbtns"><label>What is redone<select id="rlevel">${Object.entries(p.levels).map(([k, t]) => `<option value="${k}" ${k === "L2" ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label><label>Georeferencing<select id="rgeoref" title="${GEOREF_TIP}. A capture's labelled variants (.${georefLabel("direct") || "indirect"} files) keep their kind whatever is chosen">${Object.entries(p.georeferencing || { auto: "Auto" }).map(([k, t]) => `<option value="${k}" ${k === georefDefault() ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
           <div id="rmethods"><p class="small">Corrections</p>${found.map(m => `<label class="check"><input type="checkbox" data-rm="${esc(m)}" checked> ${esc(METHODS[m] || m)} <span class="mute small">(${p.found[m].toLocaleString("en")} captures)</span></label>`).join("")}</div>
           <div id="rplan"></div>`;
         const pick = () => { const level = $("#rlevel", box).value, on = [...box.querySelectorAll("[data-rm]:checked")].map(x => x.dataset.rm);
           $("#rmethods", box).hidden = level === "L1C";
           return { up_to: level, methods: level === "L1C" || on.length === found.length ? null : on, georeferencing: $("#rgeoref", box).value }; };
         const what = c => (c.up_to === "L1C" ? "its L1C files only" : `${c.methods ? c.methods.map(m => METHODS[m] || m).join(", ") + " and the L1C they use" : "its L1C files and corrections"}${c.up_to === "L2A" ? ", without L2B products" : ""}`)
-          + (c.georeferencing === "indirect" ? ", with indirect georeferencing only (those without it fail)" : c.georeferencing === "direct" ? ", as .direct variants beside them (direct georeferencing)" : "");
+          + (c.georeferencing === "indirect" ? ", with indirect georeferencing only (those without it fail)" : c.georeferencing === "direct" ? ", with direct georeferencing" : "")
+          + (georefLabel(c.georeferencing) ? `, as .${georefLabel(c.georeferencing)} variants beside them` : "");
         const show = () => { const c = pick();
-          $("#rplan", box).innerHTML = !c.methods || c.methods.length ? `<p class="small">${p.captures.toLocaleString("en")} of the ${p.library.toLocaleString("en")} captures of the library have something to redo: ${what(c)}. ${c.georeferencing === "direct" ? "Their products stay; the .direct ones are replaced." : "Their products are replaced."}</p>
+          $("#rplan", box).innerHTML = !c.methods || c.methods.length ? `<p class="small">${p.captures.toLocaleString("en")} of the ${p.library.toLocaleString("en")} captures of the library have something to redo: ${what(c)}. ${georefLabel(c.georeferencing) ? `Their products stay; the .${georefLabel(c.georeferencing)} ones are replaced.` : "Their products are replaced."}</p>
             <div class="row formbtns"><label>Captures at once<select id="rworkers">${[1, 2, 3, 4].map(n => `<option value="${n}" ${n === w ? "selected" : ""}>${n}: about ${hoursText(p.hours[n])}</option>`).join("")}</select></label><button type="button" class="primary" id="rgo" ${p.captures ? "" : "disabled"}>Start the reprocess</button></div>
             <p class="mute small">The times leave out the hours it gives way to requests; OC-SMART runs one capture at a time whatever the number. Each capture at once needs 7 to 11 GB of memory.</p>` : `<p class="problem">Choose at least one correction.</p>`;
           const go = $("#rgo", box); if (go) go.onclick = async e => { const n = +$("#rworkers", box).value; if (!confirm(`Start a library reprocess of ${p.captures} captures, ${n} at once?\n\nEach one: ${what(c)}, replacing those products. About ${hoursText(p.hours[n])} of processing; requests go first.`)) return; e.target.disabled = true;

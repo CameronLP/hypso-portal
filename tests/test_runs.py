@@ -481,11 +481,12 @@ def test_up_to_l1c(made):
 
 
 def test_georeferencing(made):
-    """The request's georeferencing: checked, kept only when not auto, in its workflow.yaml (processing.georeferencing)."""
+    """The request's georeferencing: checked, kept as chosen (auto too: the library default may change), in its workflow.yaml (processing.georeferencing)."""
     from portal.web.accounts import check_request
     runs, accounts, who, root = made
     assert check_request("processing", {**ASK, "georeferencing": "direct"})["georeferencing"] == "direct"
-    assert "georeferencing" not in check_request("processing", {**ASK, "georeferencing": "auto"})
+    assert check_request("processing", {**ASK, "georeferencing": "auto"})["georeferencing"] == "auto"
+    assert "georeferencing" not in check_request("processing", ASK)                               # none: the library's default
     with pytest.raises(AccountError, match="georeferencing"):
         check_request("processing", {**ASK, "georeferencing": "gcp"})
     r = accounts.add_request(who("ann"), "processing", {**ASK, "up_to": "L1C", "georeferencing": "indirect"})
@@ -493,3 +494,9 @@ def test_georeferencing(made):
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     runs.start(request, "queue")
     assert "  up_to: L1C\n  georeferencing: indirect\n" in (root / f"requests/{r}/workflow.yaml").read_text()
+
+
+def test_auto_is_written_as_chosen():
+    """An explicit auto goes into workflow.yaml, so a later change of hypso-workflow's default never changes it."""
+    from portal.web.runs import run_settings
+    assert run_settings({"georeferencing": "auto"}) == "  georeferencing: auto\n" and run_settings({}) == ""

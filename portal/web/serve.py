@@ -453,7 +453,7 @@ class Handler:
         captures = out.get("captures")
         if setup.available() and isinstance(captures, list) and captures and all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in captures):
             _, text = setup.profile_of({**out, "methods": out.get("methods") or []})
-            todo = setup.todo(text, [c.split()[0] for c in captures], out.get("up_to") or "L2", out.get("georeferencing") or "auto")
+            todo = setup.todo(text, [c.split()[0] for c in captures], out.get("up_to") or "L2", out.get("georeferencing"))
             done = [c.split()[0] for c in captures if not todo.get(c.split()[0])]
             if done:
                 raise AccountError(f"{len(done)} of the captures have all the results of this setup already ({', '.join(done[:3])}"
@@ -1062,10 +1062,10 @@ def admin_reprocess(h, data, user):
     """Start the library reprocess (workers 1 to 4) or stop the one running (finished captures stay reprocessed)."""
     action = data.get("action")
     if action == "start":
-        up_to, methods, georef = data.get("up_to") or "L2", data.get("methods"), data.get("georeferencing") or "auto"
+        up_to, methods, georef = data.get("up_to") or "L2", data.get("methods"), data.get("georeferencing")
         n = h.reprocess.start(user["name"], data.get("workers"), up_to, methods, georef)
         h.accounts.note(user["name"], "reprocess start", f"{n}: {data.get('workers')} workers, {up_to}, " + (", ".join(methods) if methods else "all corrections")
-                        + (f", georeferencing {georef}" if georef != "auto" else ""))
+                        + (f", georeferencing {georef}" if georef else ""))
         return h.send_json({"id": n})
     if action == "stop" and isinstance(data.get("id"), int):
         h.reprocess.stop(data["id"], user["name"])
@@ -1346,7 +1346,7 @@ def act_queue_again(h, data, user):
             return f"{n} {sat}"
         base = {k: v for k, v in q["data"].items() if k not in ("captures", "reason")} if q else {"profile": h.accounts.default_setup()}
         if georef is not None:                                # this retry's own georeferencing instead of the request's
-            base = {**{k: v for k, v in base.items() if k != "georeferencing"}, **({"georeferencing": georef} if georef != "auto" else {})}
+            base = {**{k: v for k, v in base.items() if k != "georeferencing"}, **{"georeferencing": georef}}
         wanted = {**base, "captures": [entry(n) for n in group], "reason": f"Again, failed captures{f' of request {rid}' if rid else ''}"}
         try:
             r = h.process_directly(user, {"data": wanted, "mode": "queue"})

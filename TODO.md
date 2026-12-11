@@ -785,16 +785,21 @@ with downloads by script switched off, the links of single files still work with
   whole machine: the images, the data root, the portal's settings (mail, Caddyfile), and the services that are started by
   hand today (portal.serve, portal.worker, Caddy, queue.sh, refresh.sh, the cron lines) as systemd user units, with a check
   that reports what runs.
-- [ ] 141. **OC-SMART skipped, not crashed, when the sun is too low everywhere** (the user, 2026-12-09, request 17).
+- [x] 141. **OC-SMART skipped, not crashed, when the sun is too low everywhere** (the user, 2026-12-09, request 17).
   bayofkotor_2026-09-07T22-14-36Z has solar zenith 70.06 to 75.5° over the whole scene; OC-SMART drops every pixel at
   solz >= 70 (its `solz_limit`) and then fails `assert(l1_data.cos_solar_zenith.size != 0)` in
   `gas_corrections.ozone_transmittance`, which hypso-workflow reports as "ocsmart subprocess failed (exit 1): no structured
   error reported". The georeference step already warns about it. To do: before running OC-SMART, check whether any unmasked
   pixel is below the limit and, if none is, skip it like "no unmasked pixels" (a warning with the reason, not a failure).
   Change in hypso-package or hypso-workflow in a worktree, deploy when no queue job runs. Ties in with 130 (failure reasons).
-- [ ] 142. **Solar zenith limit for machi and dps** (the user, 2026-12-09). On the same capture machi and dps each reported
+- [x] 142. **Solar zenith limit for machi and dps** (the user, 2026-12-09). On the same capture machi and dps each reported
   58217 "valid" pixels, all at solz 70 to 75°. Decide on a limit (the same 70° as OC-SMART, or a setting in the profile or
   ac_tools.yaml) and mask pixels above it, so low-sun output is not given as valid.
+  **141 and 142 done 2026-12-11 (hypso-workflow):** `processing.solz_limit` (default 70°, OC-SMART's): MACHI and DPS leave
+  out pixels at or above it (in-memory `low_sun` flag, kept in the L2A). A method with no pixel inside its limits
+  (OC-SMART: solz_limit and senz_limit of ac_tools.yaml) is skipped with "the sun is too low: ...", not failed. Checked on
+  bayofkotor_2026-09-07T22-14-36Z: all three skipped at 70°; at 74° MACHI and DPS keep exactly the 17260 water pixels
+  below it. Older MACHI/DPS results (no limit) stay as they are; reprocess with --force if wanted.
 - [ ] 143. **Captures whose position is not their name's target** (the user, 2026-12-09). bayofkotor_2026-09-07T22-14-36Z
   is not in the Bay of Kotor: its meta.json has an empty target_latitude/target_longitude and a position of 76.4°N,
   125.5°W (Canadian Arctic; the L1C gives 74.5 to 79.9°N), downlinked 24 days after acquisition (pc_dbufffileid4).

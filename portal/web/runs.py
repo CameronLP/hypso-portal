@@ -34,7 +34,7 @@ profile: {profile}
 processing:
   ac_config: {tree}/AC/ac_tools.yaml
   workers: {workers}
-"""
+{up_to}"""
 
 
 class Runs:
@@ -52,6 +52,13 @@ class Runs:
 
     def folder(self, request: int) -> Path:
         return self.root / "requests" / str(int(request))
+
+    def mode(self, request: int) -> str:
+        """How the request was started: queue (a job of the queue) or now (beside it); "" when not started."""
+        try:
+            return (self.folder(request) / "mode").read_text().strip()
+        except OSError:
+            return ""
 
     def state(self, request: int) -> str:
         try:
@@ -152,7 +159,8 @@ class Runs:
         if not name:                                     # its own: next to its workflow.yaml, named after the request
             profile = folder / f"request-{int(request['id'])}.yaml"
             profile.write_text(f"# The processing setup of request {int(request['id'])}; written by portal.runs.\n" + text)
-        (folder / "workflow.yaml").write_text(WORKFLOW.format(id=int(request["id"]), root=self.root, folder=folder, tree=self.tree, profile=profile, workers=self.workers()))
+        (folder / "workflow.yaml").write_text(WORKFLOW.format(id=int(request["id"]), root=self.root, folder=folder, tree=self.tree, profile=profile, workers=self.workers(),
+                                                              up_to="  up_to: L1C\n" if data.get("up_to") == "L1C" else ""))
         (folder / "cancel").unlink(missing_ok=True)
         return folder
 
@@ -178,8 +186,8 @@ class Runs:
                 raise AccountError("start: now or queue")
             if number > QUEUE_CAPTURES:
                 raise AccountError(f"at most {QUEUE_CAPTURES} captures in one request")
-            if self.state(request["id"]) in ("waiting", "running"):
-                raise AccountError("this request is waiting or running already")
+            if self.state(request["id"]) in ("waiting", "running", "stopped"):
+                raise AccountError("this request is in the queue or running already")
             folder = self.prepare(request)
             (folder / "mode").write_text(mode)
             (folder / "started_by").write_text(f"{by}\n{time.strftime('%Y-%m-%d %H:%M:%S')}\n")   # for the queue page
@@ -216,9 +224,10 @@ class Runs:
             print(f"request {int(request)} could not be started: {error}", flush=True)
 
     def cancel(self, request: int, by: str = "") -> None:
-        """Only while it waits in the queue. by: who took it out (told to its person)."""
+        """Only while it waits in the queue, or was stopped in it (captures finished are kept). by: who took it out (told to
+        its person)."""
         with self.lock:
-            if self.state(request) != "waiting":
+            if self.state(request) not in ("waiting", "stopped"):
                 raise AccountError("it is not waiting in the queue")
             (self.folder(request) / "cancel").write_text(f"taken out of the queue{f' by {by}' if by else ''}\n")
             for job in (self.root / "queue").glob(f"*_request-{int(request)}.job"):
@@ -377,31 +386,52 @@ class Runs:
         return out
 
     def cleared(self, request: int) -> bool:
-        """Waiting for the queue, but its job is not there any more (cleared), for a minute already (not just being queued)."""
+        """Waiting for the queue (or stopped in it), but its job is not there any more (cleared), for a minute already (not
+        just being queued)."""
         folder = self.folder(request)
         try:
-            if (folder / "mode").read_text() != "queue" or self.state(request) != "waiting" or time.time() - (folder / "state").stat().st_mtime < 60:
+            if (folder / "mode").read_text() != "queue" or self.state(request) not in ("waiting", "stopped") or time.time() - (folder / "state").stat().st_mtime < 60:
                 return False
         except OSError:
             return False
         return not any((self.root / "queue").glob(f"*_request-{int(request)}.job"))
 
-    def died(self, request: int) -> bool:
-        """Started beside the queue, but nobody holds its lock any more (a job of the queue is taken up again by queue.sh)."""
-        folder = self.folder(request)
+    def locked(self, request: int) -> bool:
+        """Whether a run holds the request's lock (run_request.sh, flock on .run.lock). Read from /proc/locks, so the lock is
+        never taken here: taking it, even for a moment, could make a run that starts then give up ("already running")."""
         try:
-            if (folder / "mode").read_text() != "now" or time.time() - (folder / "state").stat().st_mtime < 120:
-                return False
-            with open(folder / ".run.lock", "a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            st = (self.folder(request) / ".run.lock").stat()
         except OSError:
             return False
-        return True
+        try:
+            locks = Path("/proc/locks").read_text()
+        except OSError:                                         # not Linux: try the lock itself
+            try:
+                with open(self.folder(request) / ".run.lock", "a") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return False
+            except OSError:
+                return True
+        dev = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
+        return any(len(f) > 5 and f[5] == dev for f in (line.split() for line in locks.splitlines()))
+
+    def died(self, request: int) -> bool:
+        """Its state says running but no run holds its lock: the run was stopped or killed (queue.sh stop kills the job and keeps
+        it in the queue; it is taken up again when the queue is resumed). Started beside the queue: two minutes old at least."""
+        folder = self.folder(request)
+        try:
+            if self.state(request) != "running" or (self.mode(request) != "queue" and time.time() - (folder / "state").stat().st_mtime < 120):
+                return False
+        except OSError:
+            return False
+        return not self.locked(request)
 
     def units(self, request: dict) -> tuple[int, int]:
         """(processing units, captures) of a request: its captures not processed yet x the methods of the profile it runs with
         (captures already done, by an earlier try or for someone else, are not charged)."""
         captures = sum(self.status(c.split()[0]) != "done" for c in request["data"].get("captures", []))
+        if request["data"].get("up_to") == "L1C":                      # the L1 only: one unit a capture
+            return captures, captures
         try:
             methods = self.setup.methods_of(self.setup.profile_of(request["data"])[1])
         except (AccountError, OSError, yaml.YAMLError, AttributeError):
@@ -413,8 +443,8 @@ class Runs:
         for r in self.accounts.requests():
             if r["kind"] != "processing" or r["status"] not in ("queued", "running"):
                 continue
-            if self.state(r["id"]) == "running" and self.died(r["id"]):
-                (self.folder(r["id"]) / "state").write_text("failed\n")
+            if self.died(r["id"]):                             # stopped in the queue (queue.sh stop) or, beside it, failed
+                (self.folder(r["id"]) / "state").write_text("stopped\n" if self.mode(r["id"]) == "queue" else "failed\n")
             if self.cleared(r["id"]):                          # its job taken out of the queue (queue.sh clear): as cancelled
                 (self.folder(r["id"]) / "cancel").write_text("taken out of the queue (cleared from the processing queue)\n")
                 (self.folder(r["id"]) / "state").write_text("cancelled\n")
@@ -435,6 +465,8 @@ class Runs:
                     self.usage.refund_process(r["user"], lost, f"request {r['id']}", f"{lost} of {total} captures not processed")
             elif state == "waiting" and r["status"] == "running":     # stopped between captures (queue.sh pause-after)
                 self.accounts.run_status(r["id"], "queued", "paused between captures: it goes on with the others when the queue is resumed")
+            elif state == "stopped" and r["status"] == "running":     # stopped in the middle of a capture (queue.sh stop)
+                self.accounts.run_status(r["id"], "queued", "stopped: it goes on where it stopped when the queue is resumed (captures finished are kept)")
             elif state == "cancelled":
                 try:
                     why = (self.folder(r["id"]) / "cancel").read_text().strip() or "taken out of the queue"

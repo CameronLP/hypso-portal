@@ -369,7 +369,7 @@ class Handler:
             if j.get("asked_by") == user["name"]:
                 jobs.append({**j, "mine": True, "workflow": "", "last_run": None})
             else:
-                jobs.append({k: j.get(k) for k in ("file", "dataset", "priority", "added", "limit", "pace", "captures")}
+                jobs.append({k: j.get(k) for k in ("file", "dataset", "priority", "added", "limit", "pace", "captures", "run_state")}
                             | {"dataset": "a request of another person" if j.get("request") else j.get("dataset"), "captures": len(j.get("captures_list") or []) or j.get("captures"),
                                "captures_list": [], "asked_by": "", "queued_by": "", "mine": False})
         return {"jobs": jobs, "queue_running": full.get("queue_running"), "queue_paused": bool(full.get("queue_paused")), "queue_current": full.get("queue_current"), "queue_stopping": bool(full.get("queue_stopping")),
@@ -389,7 +389,7 @@ class Handler:
                 d = r.get("data") or {}
                 j.update({"request": r["id"], "asked_by": r["user"], "queued_by": who or r.get("decided_by") or "", "queued": when,
                           "captures_list": list(d.get("captures") or []), "setup": d.get("profile") or ("own setup" if d.get("setup") else "standard"),
-                          "request_status": r["status"]})
+                          "request_status": r["status"], "run_state": self.runs.state(r["id"])})
             else:
                 j.update({"asked_by": "", "queued_by": "command line (queue.sh add)" if not m else "", "captures_list": []})
         return info
@@ -451,7 +451,7 @@ class Handler:
         captures = out.get("captures")
         if setup.available() and isinstance(captures, list) and captures and all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in captures):
             _, text = setup.profile_of({**out, "methods": out.get("methods") or []})
-            todo = setup.todo(text, [c.split()[0] for c in captures])
+            todo = setup.todo(text, [c.split()[0] for c in captures], out.get("up_to") or "L2")
             done = [c.split()[0] for c in captures if not todo.get(c.split()[0])]
             if done:
                 raise AccountError(f"{len(done)} of the captures have all the results of this setup already ({', '.join(done[:3])}"

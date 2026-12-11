@@ -114,7 +114,7 @@ function basketEstimate(units, bytes) {          // what the basket uses of the 
   return { process: (left == null ? `${units} units (captures × ${REQUEST_METHODS.length} methods); processing is not limited for you.` : `${units} units (captures × ${REQUEST_METHODS.length} methods) of the ${Math.max(0, left).toLocaleString("en")} left of ${q.process_units.toLocaleString("en")} in ${a.process_days} days${units > left ? ": <b>more than is left</b>, so it becomes a request" : ""}.`) + wait,
     download: gb == null ? "Downloads are not limited for you." : `${size(bytes)} of the ${Math.max(0, gb).toFixed(2)} GB left of ${q.download_gb} GB in ${a.download_days} days${bytes / 1e9 > gb ? ": <b>more than is left</b>" : ""}.` };
 }
-const procChoice = { choice: "", priority: "normal", tried: false };       // the basket's Setup and Priority, kept while it is redrawn
+const procChoice = { choice: "", priority: "normal", upto: "L2", tried: false };       // the basket's Setup and Priority, kept while it is redrawn
 function showBasket() {
   if (state.may !== "order") return;
   if (location.hash.split("?")[0] !== "#/basket") { location.hash = "#/basket"; return; }
@@ -145,7 +145,7 @@ function showBasket() {
       ${orderNote(done.length)}<p class="problem" id="orderbad" role="alert"></p>${state.scripts ? "" : `<p class="mute">Downloads by script are switched off here: download files on the page of each capture.</p>`}<div class="row formbtns">${state.scripts ? `<button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button>` : ""}</div>
       ${state.scripts ? `<div class="precopy"><pre>${esc(lines.split("\n").slice(0, 8).join("\n"))}${lines.split("\n").length > 8 ? "\n…" : ""}</pre><button type="button" class="small" id="copycmd" ${chosen.length ? "" : "disabled"} title="Copy the whole script, with its download key">Copy</button></div>` : ""}</section>` : ""}
     ${todo.length ? `<section class="card basketpart"><div class="boxhead"><h2>Process ${todo.length} capture${todo.length === 1 ? "" : "s"}</h2></div>
-      <p class="mute small">${est.process}</p>${setupChoice(procChoice.choice, procChoice.priority)}${todo.some(c => c.satellite === "HYPSO-1") ? `<p class="mute small">HYPSO-1: atmospheric correction is not developed yet; it may only give Level 1.</p>` : ""}
+      <p class="mute small">${est.process}</p>${setupChoice(procChoice.choice, procChoice.priority, procChoice.upto)}${todo.some(c => c.satellite === "HYPSO-1") ? `<p class="mute small">HYPSO-1: atmospheric correction is not developed yet; it may only give Level 1.</p>` : ""}
       <div class="fieldgrid"><label class="wide">What it is for, and anything special${direct ? " (needed for a request)" : ""}<textarea id="breason" rows="3" maxlength="2000">${esc(reason)}</textarea></label></div><label class="check" title="After the processing, the portal's analysis pages of the captures it processed, made one request at a time when the machine has room; the Inbox tells you"><input type="checkbox" id="bpages" checked> Also make the analysis pages of these captures afterwards</label><p class="problem" id="processbad" role="alert"></p>
       <div class="row formbtns">${direct ? `<button class="primary" data-run="queue">Process: queue</button>${mayNow() ? `<button data-run="now">Process now in the background</button>` : ""}<button data-run="request">Send as a request</button>` : `<button class="primary" data-run="request">Send request</button>`}</div></section>` : ""}</aside>`;
   const bc = $("#bn-basket"); if (bc) bc.textContent = caps.length;
@@ -160,7 +160,7 @@ function showBasket() {
   if (state.scripts && $("#script", box)) { $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines); $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n"); }
   box.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
     const how = b.dataset.run, text = $("#breason", box).value, bad = $("#processbad", box); bad.textContent = "";
-    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
+    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority, procChoice.upto), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
     if (how === "request" && !text.trim()) { bad.textContent = "Please say what it is for."; return; }
     if (how === "now" && !confirm(`Process ${todo.length} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
     box.querySelectorAll("[data-run]").forEach(x => { x.disabled = true; });
@@ -172,7 +172,7 @@ function showBasket() {
     } catch (e) { bad.textContent = e.message; box.querySelectorAll("[data-run]").forEach(x => { x.disabled = false; }); }
   });
   box.querySelectorAll("[data-kind]").forEach(i => i.onchange = () => { i.checked ? basket.kinds.add(i.dataset.kind) : basket.kinds.delete(i.dataset.kind); keep(); showBasket(); });
-  for (const [k, n] of [["choice", "setupchoice"], ["priority", "priority"]]) { const s = $(`[name=${n}]`, box); if (s) s.onchange = () => { procChoice[k] = s.value; }; }
+  for (const [k, n] of [["choice", "setupchoice"], ["priority", "priority"], ["upto", "upto"]]) { const s = $(`[name=${n}]`, box); if (s) s.onchange = () => { procChoice[k] = s.value; }; }
   if (todo.length && state.user && !setupInfo && !procChoice.tried) { procChoice.tried = true; loadSetup().then(() => { if (location.hash.startsWith("#/basket")) showBasket(); }).catch(() => {}); }
   box.querySelectorAll("[data-osort]").forEach(b => b.onclick = () => { const k = b.dataset.osort; if (orderSort.key === k) orderSort.down = !orderSort.down; else Object.assign(orderSort, { key: k, down: ["time", "files", "size"].includes(k) }); showBasket(); $(`[data-osort="${k}"]`, box).focus({ preventScroll: true }); });
   if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; }

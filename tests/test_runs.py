@@ -83,6 +83,8 @@ def test_queue_follow_cancel(made):
     assert accounts.request(r)["status"] == "accepted" and not list((root / "queue").glob("*.job"))
     request, _ = accounts.claim_start(who("boss"), r, "queue")
     runs.start(request, "queue")
+    lock = open(root / f"requests/{r}/.run.lock", "w")                  # run_request.sh holds it while it runs
+    __import__("fcntl").flock(lock, __import__("fcntl").LOCK_EX)
     (root / f"requests/{r}/state").write_text("running\n")
     with pytest.raises(AccountError):
         runs.cancel(r)
@@ -405,3 +407,74 @@ def test_captures_tried_before_need_reprocess(made, tmp_path):
     status, out = post("ann", "requests/start", {"id": first, "mode": "queue"})
     assert status == 200, out
     s.shutdown()
+
+
+def test_stopped_in_the_queue_is_queued_again_then_can_be_taken_out(made):
+    """queue.sh stop kills the running job and keeps it in the queue: no run holds the lock, the state still says running."""
+    import fcntl
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    folder = root / f"requests/{r}"
+    with open(folder / ".run.lock", "w") as lock:                                  # run_request.sh runs
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        (folder / "state").write_text("running\n")
+        assert runs.locked(r)
+        runs.follow()
+        assert accounts.request(r)["status"] == "running"
+    assert not runs.locked(r)                                                      # killed by queue.sh stop
+    runs.follow()
+    assert (folder / "state").read_text().strip() == "stopped"
+    assert accounts.request(r)["status"] == "queued"
+    assert any("stopped: it goes on" in m["text"] for m in accounts.inbox(who("ann")))
+    (folder / "state").write_text("running\n")                                     # resumed: run_request.sh again
+    with open(folder / ".run.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        runs.follow()
+        assert accounts.request(r)["status"] == "running"
+    runs.follow()
+    with pytest.raises(AccountError, match="in the queue or running"):
+        runs.start(request, "queue")
+    runs.cancel(r, "boss")                                                         # stopped: may be taken out
+    assert not list((root / "queue").glob(f"*_request-{r}.job"))
+    runs.follow()
+    assert accounts.request(r)["status"] == "accepted"
+
+
+def test_stopped_then_cleared_by_queue_sh_is_cancelled(made):
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    accounts.run_status(r, "running", "")
+    (root / f"requests/{r}/state").write_text("stopped\n")
+    for job in (root / "queue").glob(f"*_request-{r}.job"):                       # queue.sh clear
+        job.unlink()
+    old = time.time() - 120
+    os.utime(root / f"requests/{r}/state", (old, old))
+    runs.follow()
+    assert accounts.request(r)["status"] == "accepted"
+
+
+def test_up_to_l1c(made):
+    """Process up to L1C: in the request, in its workflow.yaml (processing.up_to), one unit a capture."""
+    from portal.web.accounts import check_request
+    runs, accounts, who, root = made
+    assert check_request("processing", {**ASK, "up_to": "L1C"})["up_to"] == "L1C"
+    assert "up_to" not in check_request("processing", {**ASK, "up_to": "L2"})
+    with pytest.raises(AccountError, match="up to"):
+        check_request("processing", {**ASK, "up_to": "L2B"})
+    r = accounts.add_request(who("ann"), "processing", {**ASK, "up_to": "L1C"})
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    assert runs.units(request) == (2, 2)
+    runs.start(request, "queue")
+    assert "  up_to: L1C\n" in (root / f"requests/{r}/workflow.yaml").read_text()
+    r2 = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r2, True, "")
+    request2, _ = accounts.claim_start(who("boss"), r2, "queue")
+    runs.start(request2, "queue")
+    assert "  up_to:" not in (root / f"requests/{r2}/workflow.yaml").read_text()

@@ -828,7 +828,7 @@ class Handler(SimpleHTTPRequestHandler):
             if j.get("asked_by") == user["name"]:
                 jobs.append({**j, "mine": True, "workflow": "", "last_run": None})
             else:
-                jobs.append({k: j.get(k) for k in ("file", "dataset", "priority", "added", "limit", "pace", "captures")}
+                jobs.append({k: j.get(k) for k in ("file", "dataset", "priority", "added", "limit", "pace", "captures", "run_state")}
                             | {"dataset": "a request of another person" if j.get("request") else j.get("dataset"), "captures": len(j.get("captures_list") or []) or j.get("captures"),
                                "captures_list": [], "asked_by": "", "queued_by": "", "mine": False})
         return {"jobs": jobs, "queue_running": full.get("queue_running"), "queue_paused": bool(full.get("queue_paused")), "queue_current": full.get("queue_current"), "queue_stopping": bool(full.get("queue_stopping")),
@@ -848,7 +848,7 @@ class Handler(SimpleHTTPRequestHandler):
                 d = r.get("data") or {}
                 j.update({"request": r["id"], "asked_by": r["user"], "queued_by": who or r.get("decided_by") or "", "queued": when,
                           "captures_list": list(d.get("captures") or []), "setup": d.get("profile") or ("own setup" if d.get("setup") else "standard"),
-                          "request_status": r["status"]})
+                          "request_status": r["status"], "run_state": self.runs.state(r["id"])})   # kept in step: run_state (2026-12-11)
             else:
                 j.update({"asked_by": "", "queued_by": "command line (queue.sh add)" if not m else "", "captures_list": []})
         return info

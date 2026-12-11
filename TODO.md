@@ -970,22 +970,34 @@ with downloads by script switched off, the links of single files still work with
   block), queue or automatic triggers, new permissions (blocks_use, blocks_author, pipelines, auto_process, blocks_admin)
   and groups. Plan and decisions (2026-12-11: reviewed install, Python only, "pipeline" everywhere, cost per block, blocks before release slots): hypso-prod `BLOCKS_PLAN.md`.
 
-- [ ] 159. **A stopped request still says "running"** (the user, 2026-12-11: "I pressed stop processing, entry still said
+- [x] 159. **A stopped request still says "running"** (the user, 2026-12-11: "I pressed stop processing, entry still said
   running"). Cause: `queue.sh stop` kills the running job and leaves it in the queue (paused), but the request's run folder
   keeps `state` = `running`. `Runs.follow` only corrects a request started beside the queue (`died()`, mode `now`) or a
   queue job cleared while waiting (`cleared()`, state `waiting`); a queue job stopped while running matches neither, so it
   stays "running" for good (request 23, stopped 15:05:57, cleared 2026-12-11). Fix: on stop, mark the request stopped
   (a state such as `stopped`, shown as "Stopped: goes on when the queue is resumed"); when its job is cleared after that, cancelled
   as for a waiting one; tests for stop, stop then resume, stop then clear.
-- [ ] 160. **The queue page refreshes itself** (the user, 2026-12-11: "queue refresh, button? auto?"). Poll the queue and
+  **Done 2026-12-11:** `Runs.died` now covers queue jobs: state `running` but no run holds `.run.lock` (read from
+  /proc/locks, never taken: taking it could make a resuming run exit "already running") gives state `stopped`, the
+  request back to queued with "stopped: it goes on where it stopped when the queue is resumed". Cleared after that:
+  cancelled, units given back. The queue page shows the job as **stopped** (`run_state` in `/api/queue`).
+- [x] 160. **The queue page refreshes itself** (the user, 2026-12-11: "queue refresh, button? auto?"). Poll the queue and
   the open request every few seconds while the page is visible (stop when hidden), and a Refresh button with the time
   of the last update. Same design as the other pages (DESIGN.md).
-- [ ] 161. **Delete a running or stopped job from the queue** (the user, 2026-12-11). In the Queue page, per job: Remove
+  **Done 2026-12-11:** read every 10 s while the page is seen, drawn again only when the queue changed and nothing is
+  being typed (Find kept); "Read at" and Refresh on the left under The queue (the bar had no room at 1366).
+- [x] 161. **Delete a running or stopped job from the queue** (the user, 2026-12-11). In the Queue page, per job: Remove
   (a waiting or stopped job: `queue.sh clear`; the running one: stop, clear, resume the others, as the `remove` action
   of `Runs.queue_action` already does). Ask before, say what happens to the captures already done (kept) and the units
   (given back for the captures not processed). Needs the queue permission.
-- [ ] 162. **Choose the processing stages of a request** (the user, 2026-12-11: "skip L2, only process L1C"). In the
+  **Done 2026-12-11:** a stopped job has Take out of the queue (and Resume); its person can take their own stopped
+  request out too (`Runs.cancel` takes waiting or stopped). The running one keeps Stop and take out.
+- [x] 162. **Choose the processing stages of a request** (the user, 2026-12-11: "skip L2, only process L1C"). In the
   Processing setup: which stages to run, for example L1C only (no atmospheric correction), L1B too, or up to L2A/L2B
   with the chosen methods. hypso-workflow: check what a profile with no AC methods does today (fetch, L1B/L1C, images)
   and add a `stages` setting if needed; the schema (`python -m hypso_workflow.schema options`) gives the form its choices.
   Relates to TODO 158 (pipelines that start or stop at a level).
+  **Done 2026-12-11:** hypso-workflow `processing.up_to` (L2 or L1C; a run setting, 2b9fa5d): L1C makes the L1C of the
+  releases the methods use and no method; a later L2 run keeps it. The request forms (Capture processing, basket) have
+  Process up to; the request keeps `up_to: L1C`, its workflow.yaml gets it, one unit a capture, "already done" checks
+  the L1C. L1B is still the setup's "Also write the L1B"; finer stops (L2A without L2B) wait for TODO 158.

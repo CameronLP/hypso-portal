@@ -1732,7 +1732,10 @@ def check_request(kind, data, known=None) -> dict:
             raise AccountError("a processing setup or a profile, not both")
         if priority not in ("low", "normal", "high", "urgent"):
             raise AccountError("priority: low, normal, high or urgent")
-        return {**out, **({"setup": setup} if setup is not None else {}), **({"profile": profile} if profile is not None else {}),
+        up_to = data.get("up_to") or "L2"                 # how far: L2 (the methods too) or L1C only (hypso-workflow processing.up_to)
+        if up_to not in ("L2", "L1C"):
+            raise AccountError("process up to: L2 or L1C")
+        return {**out, **({"up_to": up_to} if up_to != "L2" else {}), **({"setup": setup} if setup is not None else {}), **({"profile": profile} if profile is not None else {}),
                 **({"priority": priority} if priority != "normal" else {}), **({"notify": True} if data.get("notify") else {}), **({"pages": True} if data.get("pages") else {})}
     if kind == "target":
         name, lat, lon = text("name", 80), data.get("lat"), data.get("lon")

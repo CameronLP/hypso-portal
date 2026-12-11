@@ -502,3 +502,13 @@ def test_auto_is_written_as_chosen():
     """An explicit auto goes into workflow.yaml, so a later change of hypso-workflow's default never changes it."""
     from portal.web.runs import run_settings
     assert run_settings({"georeferencing": "auto"}) == "  georeferencing: auto\n" and run_settings({}) == ""
+
+
+def test_both_is_written_and_charged_twice(made):
+    from portal.web.accounts import check_request
+    from portal.web.runs import run_settings
+    assert run_settings({"georeferencing": "both"}) == "  georeferencing: both\n"
+    runs = made[0]
+    data = {"captures": ["venice_2025-03-04T10-38-05Z HYPSO-2"], "methods": ["dps"], "up_to": "L1C"}
+    assert runs.units({"data": {**data, "georeferencing": "both"}})[0] == 2 * runs.units({"data": data})[0]
+    assert check_request("processing", {"captures": ["venice_1 HYPSO-2"], "methods": ["dps"], "reason": "r", "georeferencing": "both"})["georeferencing"] == "both"

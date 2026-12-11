@@ -1704,7 +1704,8 @@ class Accounts:
 #: Where the pixels' coordinates come from (hypso-workflow processing.georeferencing): indirect when the capture server has it,
 #: else direct (auto); indirect only (fails without it, retry later); always direct. The library's default (hypso-workflow
 #: DEFAULT_GEOREFERENCING, in its schema options) decides which kind of files has plain names; the other is labelled.
-GEOREFERENCING = ("auto", "indirect", "direct")
+#: both: the default, then the other kind beside it (once only when the capture server has no indirect coordinates).
+GEOREFERENCING = ("auto", "indirect", "direct", "both")
 
 
 def check_request(kind, data, known=None) -> dict:

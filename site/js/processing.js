@@ -281,14 +281,14 @@ const keepSetup = (k, v) => { try { v == null ? localStorage.removeItem("hypso."
 /* the Setup and Priority menus of a processing form; the choice: "" (standard), "p:<profile>", "mine" (the setup page's) */
 /* Georeferencing of a processing (hypso-workflow processing.georeferencing). The library's default (from hypso-workflow's options)
    decides which kind of files has plain names: auto and indirect only make one kind, direct the other, which gets its kind in its names */
-export const GEOREF_CHOICES = [["auto", "Auto: indirect when there, else direct"], ["indirect", "Indirect only"], ["direct", "Direct (can be km off)"]];
-export const GEOREF_TIP = "Where the pixels' positions come from. Indirect: matched to a map by the ground processing, accurate; the capture server can have it some days after the capture. Direct: from the satellite's position and attitude only, can be kilometres off. Auto takes the indirect one when the capture server has it, else the direct one. Indirect only: a capture without it fails, and a retry helps once the server has it; one processed here with direct positions is made again. Direct: always from position and attitude. Files of the other kind than the library's default (now: direct) get it in their names and sit beside the others";
+export const GEOREF_CHOICES = [["auto", "Auto: indirect when there, else direct"], ["indirect", "Indirect only"], ["direct", "Direct (can be km off)"], ["both", "Both: the default and direct beside it"]];
+export const GEOREF_TIP = "Where the pixels' positions come from. Indirect: matched to a map by the ground processing, accurate; the capture server can have it some days after the capture. Direct: from the satellite's position and attitude only, can be kilometres off. Auto takes the indirect one when the capture server has it, else the direct one. Indirect only: a capture without it fails, and a retry helps once the server has it; one processed here with direct positions is made again. Direct: always from position and attitude. Files of the other kind than the library's default (now: direct) get it in their names and sit beside the others Both: the default first, then direct beside it, each with its own L1C and methods (only once when the capture server has no indirect positions).";
 export const georefMenu = (g, name = "georefmode", first = "") => `<label>Georeferencing<select name="${name}" title="${GEOREF_TIP}">${first}${GEOREF_CHOICES.map(([k, t]) => `<option value="${k}" ${k === g ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
 export const georefDefault = () => setupInfo?.options?.defaults?.georeferencing || "auto";
-const georefKind = g => g === "direct" ? "direct" : "indirect";
+const georefKind = g => g === "direct" ? "direct" : "indirect", otherKind = () => georefKind(georefDefault()) === "direct" ? "indirect" : "direct";
 /* the label of a georeferencing's files ("direct", "indirect"), or "" when they are the plain ones */
-export const georefLabel = g => g && georefKind(g) !== georefKind(georefDefault()) ? georefKind(g) : "";
-export const georefText = g => (g === "indirect" ? "Indirect only" : g === "direct" ? "Direct" : g === "auto" ? "Auto" : "The default") + (georefLabel(g) ? ` (.${georefLabel(g)} files)` : "");
+export const georefLabel = g => g === "both" ? otherKind() : g && georefKind(g) !== georefKind(georefDefault()) ? georefKind(g) : "";
+export const georefText = g => g === "both" ? `Both (plain and .${otherKind()} files)` : (g === "indirect" ? "Indirect only" : g === "direct" ? "Direct" : g === "auto" ? "Auto" : "The default") + (georefLabel(g) ? ` (.${georefLabel(g)} files)` : "");
 export function setupChoice(choice, priority, upTo, georef) {
   const profiles = (setupInfo?.options.profiles || []).filter(p => p.ok && p.name !== "standard"), mine = read("setup", "");
   const may = setupInfo?.may || {}, fixed = setupInfo?.default_setup || "standard";

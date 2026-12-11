@@ -40,7 +40,7 @@ processing:
 def run_settings(data: dict) -> str:
     """The request's settings of the run (hypso-workflow RUN_SETTINGS) as lines of workflow.yaml's processing."""
     return ("  up_to: L1C\n" if data.get("up_to") == "L1C" else "") + \
-        (f"  georeferencing: {data['georeferencing']}\n" if data.get("georeferencing") in ("auto", "indirect", "direct") else "")   # as chosen, never left to a default that may change
+        (f"  georeferencing: {data['georeferencing']}\n" if data.get("georeferencing") in ("auto", "indirect", "direct", "both") else "")   # as chosen, never left to a default that may change
 
 
 # when hypso-workflow began to write the step "finished" (deployed 2026-12-10; first one 12:11 UTC): a state.json without it
@@ -440,15 +440,17 @@ class Runs:
 
     def units(self, request: dict) -> tuple[int, int]:
         """(processing units, captures) of a request: its captures not processed yet x the methods of the profile it runs with
+        (twice with georeferencing both)
         (captures already done, by an earlier try or for someone else, are not charged)."""
         captures = sum(self.status(c.split()[0]) != "done" for c in request["data"].get("captures", []))
+        twice = 2 if request["data"].get("georeferencing") == "both" else 1     # both: each capture's L1 and methods twice
         if request["data"].get("up_to") == "L1C":                      # the L1 only: one unit a capture
-            return captures, captures
+            return captures * twice, captures
         try:
             methods = self.setup.methods_of(self.setup.profile_of(request["data"])[1])
         except (AccountError, OSError, yaml.YAMLError, AttributeError):
             methods = 3
-        return captures * max(methods, 1), captures
+        return captures * max(methods, 1) * twice, captures
 
     def follow(self) -> None:
         """Bring the requests' status in line with their runs, and tell the people."""

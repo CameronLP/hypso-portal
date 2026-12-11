@@ -1029,3 +1029,13 @@ with downloads by script switched off, the links of single files still work with
 - [ ] 165. **A Refresh button in the queue** (the user, 2026-12-12). The Queue page has Refresh and "Read at" since TODO
   160, on the left under The queue (the bar had no room at 1366 px): check where the user looked (the Queue page's bar,
   a request's page, Administration Processing) and put it where it is seen, same design as the other pages (DESIGN.md).
+- [x] 166. **A capture "done" while still processing** (the user, 2026-12-12: request 25 showed both captures done while
+  running). runs.status took a record written after the products as done (meant for states from before the step
+  `finished`), but a record is written after every product. Now only for states before 2026-12-10 (FINISHED_SINCE).
+- [x] 167. **No map pictures or histograms for a capture processed Direct on request** (2026-12-12, gulfofkhamphat):
+  the builds placed pictures with the plain L1C, which such a capture lacks. variants.main_l1c; the two captures rebuilt.
+- [x] 168. **Georeferencing as a tag in file lists** (the user, 2026-12-12): Data Downloads and product views show
+  "Direct" as a tag, the name without it.
+- [x] 169. **Process both ways** (the user, 2026-12-12: "option to do both direct and indirect processing"): Both in the
+  Georeferencing menu (hypso-workflow d47665e `georeferencing: both`; portal 9e206e0), charged twice. Viewing the two
+  side by side is TODO 164.

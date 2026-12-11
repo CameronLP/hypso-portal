@@ -182,7 +182,11 @@ library's default (hypso-workflow `DEFAULT_GEOREFERENCING`, from its schema opti
 have plain names; the other kind gets it in their names and sits beside them (now `.direct`; `.indirect` if the default
 becomes direct). The choice goes into the request and its workflow.yaml as hypso-workflow's `processing.georeferencing`
 always, so a later change of the default never changes what a request asked; a request without it (older ones) gets the
-library's default. The check of what is already done follows it.
+library's default. The check of what is already done follows it. Both makes the default's files and the other kind
+beside them in one run (hypso-workflow `georeferencing: both`; once only when auto had to fall back to direct), charged
+twice. File lists (Data Downloads, product views) show the georeferencing as a tag beside the name (Direct), not in it.
+Pictures, maps and facts are placed with the L1C a capture's images/ were made from (`variants.main_l1c`: else the
+plain one, else the shortest name), so a capture with only `.direct` files gets them too.
 
 With the permission process (given on top, like publish; admins have it) the page becomes Process captures: the captures are
 queued (or run now, with the same limits) at once, without anybody approving. Within one's allocation (Usage, below) this is kept as
@@ -311,8 +315,10 @@ Failed captures (tab of who holds the permission queue, `/api/queue/failed`): ev
 The Retry verdict (Recommended, Unclear, Not recommended) leaves out steps that failed only because an earlier one did. No position: Recommended only for a capture at most 30 days old (the server may still add the indirect georeferencing), Unclear after. An L1A in the old format (rad_matrix, spec_coeffs, no wavelengths; old HYPSO-1 files) is Recommended: hypso-package reads it since 2026-12-11 (PR #110); one lacking part of its metadata is Unclear. When a capture folder has no products yet, its satellite is read from the input L1A's instrument attribute.
 A retry always fetches again (the L1A when missing, and the indirect georeferencing the server added since) and reruns every failed step. Its Georeferencing (in the side bar of the tab, for the ticked captures and for Process again of one) is As in their request by default, or Auto, Indirect only or Direct for all of them (`georeferencing` of `/api/queue/again`). For captures that failed for want of a file on the capture server (no L1A, or no position without indirect georeferencing), the tab asks the server again (HEAD, answers kept 30 minutes): Retry is Recommended only when the server has it now, else Not recommended, with the time of the check.
 
-A processing request shows its progress (done, being processed, a step failed, waiting), a table of its captures with links
-once they are in the catalog, and the log of its run (`GET /api/requests/N/log`: its person, or who has queue or
+A processing request shows its progress (done, being processed, a step failed, waiting; a capture is done when
+hypso-workflow wrote its step `finished` in this run, and the older rule, a record after the products, holds only for
+state files from before 2026-12-10, `runs.FINISHED_SINCE`, since a record is written after each product), a table of its
+captures with links once they are in the catalog, and the log of its run (`GET /api/requests/N/log`: its person, or who has queue or
 start_processing). It may ask for the analysis pages of its captures afterwards (pages): the worker makes them when the
 request has ended, one request at a time and only with enough free memory, and tells the person.
 

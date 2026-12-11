@@ -147,6 +147,9 @@ def known_captures(reports: Path):
     return lambda satellite, name: name in lists.get(satellite, ())
 
 
+#: permissions that may process captures again (processed here before, or with a failed step) without a person deciding
+AGAIN = ("reprocess", "queue", "admin")
+
 class Portal:
     """What all requests share: the folders, the accounts and the other databases, the processing's queue and runs."""
 
@@ -397,6 +400,8 @@ class Handler:
         units, captures = self.runs.units(request)
         asker, forced = self.accounts.person(request["user"]), False
         try:
+            if request.get("direct") and request["user"] == user["name"]:      # one's own direct processing, again
+                self.check_again(user, request["data"])
             if asker is not None:
                 try:
                     self.usage.check_process(asker, units)
@@ -449,6 +454,37 @@ class Handler:
                                    f"{' ...' if len(done) > 3 else ''}): leave them out. Results are never made again with the same settings")
         return out
 
+    def tried(self, names) -> dict[str, str]:
+        """{capture: "failed" or "processed"} of these captures that were processed here before (their L1C step done) or
+        have a failed step, read from their state.json in the library."""
+        out = {}
+        for name in names:
+            try:
+                steps = json.loads((self.runs.capture_folder(name) / "state.json").read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(steps, dict):
+                continue
+            status = {k: v.get("status") for k, v in steps.items() if isinstance(v, dict)}
+            if "failed" in status.values():
+                out[name] = "failed"
+            elif any(k.split(".")[0] == "l1c" and v == "done" for k, v in status.items()):
+                out[name] = "processed"
+        return out
+
+    def check_again(self, user: dict, data) -> None:
+        """Processing without a person deciding (permission process) only for captures not tried here before: captures
+        processed here or with a failed step need the permission reprocess (or queue), else a request for an approver."""
+        if set(AGAIN) & set(user["permissions"]) or not isinstance(data, dict) or not isinstance(data.get("captures"), list):
+            return
+        tried = self.tried(dict.fromkeys(str(c).split()[0] for c in data["captures"] if str(c).strip()))
+        if tried:
+            failed = [n for n, why in tried.items() if why == "failed"]
+            names = ", ".join(list(tried)[:3]) + (" ..." if len(tried) > 3 else "")
+            raise AccountError(f"{len(tried)} of the captures were processed here before or failed ({names}"
+                               f"{f'; {len(failed)} failed' if failed else ''}): processing them again needs the permission "
+                               "reprocess. Leave them out, or send them as a request for a person to decide")
+
     def process_directly(self, user: dict, data: dict) -> dict:
         """Permission process: the captures are processed at once, as a request done by their person. Over their allocation it
         becomes an ordinary request for who approves (then a reason is needed)."""
@@ -463,6 +499,7 @@ class Handler:
             raise AccountError("not a request")
         known = known_captures(self.reports)
         wanted = self.with_setup(user, wanted)
+        self.check_again(user, wanted)
         clean = check_request("processing", {**wanted, "reason": "-"}, known)      # checked here for the units; the reason is optional
         units, _ = self.runs.units({"data": clean})
         try:

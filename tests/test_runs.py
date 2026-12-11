@@ -371,3 +371,37 @@ def test_done_only_when_finished_in_this_run(made):
     assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", t2)}) == "failed"
     assert state(l1c=("done", old), finished=("done", old)) == "waiting"
     assert runs.status(folder.name) == "done"                                                               # ever done
+
+
+def test_captures_tried_before_need_reprocess(made, tmp_path):
+    """Processed or failed captures: not processed again without a person deciding, unless reprocess (or queue)."""
+    import threading
+
+    from portal.web.serve import make_server
+    from test_accounts import call
+    runs, accounts, who, root = made
+    (runs.tree / "profiles/standard.yaml").write_text("methods: [dps, machi, ocsmart]\n")
+    (tmp_path / "catalog").mkdir()
+    (tmp_path / "catalog/captures.json").write_text("{}")
+    s = make_server(tmp_path / "catalog", port=0, reports=root / "reports", accounts=tmp_path / "a.sqlite", tree=runs.tree)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    session = {n: accounts.login(n, "a long password") for n in ("ann", "pat", "boss")}
+    post = lambda n, action, data: (lambda r: (r[0], json.loads(r[1])))(call(s, "POST", "/api/" + action, data, session[n]))  # noqa: E731
+    accounts.set_permissions("ann", accounts.permissions("ann") | {"process"})
+    want = {"captures": ASK["captures"], "methods": ["dps", "machi", "ocsmart"], "mask": True}
+    status, out = post("ann", "process", {"data": want, "mode": "queue"})                 # nothing tried yet: processed directly
+    assert status == 200 and out["started"] == "queue", out
+    first = out["id"]
+    step(root, "venice_2025-03-04T10-38-05Z", l1a="done", l1c="failed")                  # it failed
+    status, out = post("ann", "process", {"data": want, "mode": "queue"})
+    assert status == 400 and "permission reprocess" in out["error"] and "1 failed" in out["error"], out
+    assert post("ann", "requests/cancel", {"id": first})[0] == 200
+    status, out = post("ann", "requests/start", {"id": first, "mode": "queue"})          # their own failed request, again
+    assert status == 400 and "permission reprocess" in out["error"], out
+    step(root, "venice_2025-03-04T10-38-05Z", l1a="done", l1c="done")                    # processed: the same
+    assert "processed here before" in post("ann", "process", {"data": want, "mode": "queue"})[1]["error"]
+    assert post("ann", "requests", {"kind": "processing", "data": {**want, "reason": "again"}})[0] == 200     # a person decides
+    accounts.set_permissions("ann", accounts.permissions("ann") | {"reprocess"})
+    status, out = post("ann", "requests/start", {"id": first, "mode": "queue"})
+    assert status == 200, out
+    s.shutdown()

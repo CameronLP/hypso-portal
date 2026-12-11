@@ -606,6 +606,7 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 .badge.variant { background:#8a6d1a; text-transform:none; vertical-align:middle; font-size:.68rem; }
 .newstable { width:100%; border-collapse:collapse; margin:.4rem 0; } .newstable th, .newstable td { padding:.35rem .5rem; text-align:left; border-bottom:1px solid var(--line); vertical-align:middle; } .newstable td.row { gap:.3rem; justify-content:end; }
 .tag.release { background:#e8f1f8; color:#174a6b; border-color:#b7d3e8; } [data-theme=dark] .tag.release { background:#16334a; color:#cfe6f7; border-color:#2a5675; }
+.tag.georef { background:#f6efe2; color:#6b4a17; border-color:#e3cfa8; } [data-theme=dark] .tag.georef { background:#3e3018; color:#f2e2c4; border-color:#6e5527; }
 .view-only #basket-button, .view-only #inbox, .view-only #who { display:none !important; }
 .view-only .ratemenu { display:none !important; }
 .explode .xbar { position:absolute; top:0; left:0; right:0; height:48px; z-index:8; pointer-events:auto; display:flex; align-items:stretch; gap:.25rem; padding:2px; background:var(--accent); color:var(--accent-ink); box-shadow:0 2px 10px #0005; font-size:.95rem; }

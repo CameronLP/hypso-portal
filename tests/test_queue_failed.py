@@ -51,3 +51,18 @@ def test_failed_list_leaves_follow_on_steps_out_of_the_verdict(monkeypatch):
     a = out["a_2025-01-01T00-00-00Z"]
     assert a["again"] is False and [x.get("follows", False) for x in a["steps"]] == [False, True]
     assert out["b_2025-01-01T00-00-00Z"]["again"] is True
+
+
+def test_failed_list_asks_the_capture_server(monkeypatch):
+    url = "http://server/a/a_2026-01-01T00-00-00Z-l1a.nc"
+    rows = [{"capture": "a_2026-01-01T00-00-00Z", "profile": "", "step": "fetch", "status": "failed", "time": "2026-12-10 09:00:00",
+             "note": f"FileNotFoundError: no L1A on the server: {url}", "why": "No L1A yet.", "again": True}]
+    monkeypatch.setattr(serve.logs, "steps", lambda root: rows)
+    h = FakeH([])
+    h.root, h.user = None, lambda: {"permissions": ["queue"]}
+    monkeypatch.setattr(serve, "_server_has", lambda urls: {url: False})
+    (c,) = serve.api_queue_failed(h)["captures"]
+    assert c["again"] is False and "still has no L1A" in c["server"] and "check" not in c
+    monkeypatch.setattr(serve, "_server_has", lambda urls: {url: True})
+    (c,) = serve.api_queue_failed(h)["captures"]
+    assert c["again"] is True and "has the L1A now" in c["server"]

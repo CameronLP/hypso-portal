@@ -30,10 +30,14 @@ import sqlite3
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import quote, unquote, urlsplit
+from urllib.request import Request as UrlRequest, urlopen
 
 import anyio
 import uvicorn
@@ -700,6 +704,10 @@ def api_queue_failed(h: Handler) -> Response:
         c["steps"].append({"step": r["step"], "why": r.get("why") or r["note"][:200], "again": r.get("again"),   # not explained: failed only because an earlier step did
                            **({} if "again" in r else {"follows": True})})
         c["time"] = max(c["time"], r["time"])
+        if r["step"] == "fetch" and (m := re.search(r"no L1A on the server: (https?://\S+)", r["note"])):
+            c["check"] = ("l1a", m.group(1))
+        elif "no coordinates" in r["note"] and "check" not in c:
+            c["check"] = ("georef", None)
     latest = _latest_requests(h, caps.keys())
     for name, c in caps.items():
         again = [x["again"] for x in c["steps"] if not x.get("follows")]
@@ -708,7 +716,58 @@ def api_queue_failed(h: Handler) -> Response:
         if q:
             pending = q["status"] in ("queued", "running") and h.runs.progress(q["id"]).get(name) in ("waiting", "started")
             c["request"] = {"id": q["id"], "status": q["status"], "user": q["user"], "pending": pending}
+    _server_now(h, caps)
     return h.send_json({"captures": sorted(caps.values(), key=lambda c: c["time"], reverse=True)})
+
+
+_SERVER: dict[str, tuple[float, bool | None]] = {}     # url -> (when it was checked, whether the capture server has it; None: no answer)
+SERVER_TTL = 1800                                       # seconds an answer of the capture server is kept
+
+
+def _server_has(urls) -> dict[str, bool | None]:
+    """Whether the capture server has these files now (HEAD), each asked again after SERVER_TTL."""
+    now = time.time()
+    todo = [u for u in set(urls) if now - _SERVER.get(u, (0.0, None))[0] > SERVER_TTL]
+
+    def head(url):
+        try:
+            with urlopen(UrlRequest(url, method="HEAD"), timeout=10):
+                return url, True
+        except HTTPError as error:
+            return url, False if error.code == 404 else None
+        except (OSError, ValueError):
+            return url, None
+    if todo:
+        with ThreadPoolExecutor(8) as pool:
+            for url, has in pool.map(head, todo):
+                _SERVER[url] = (time.time(), has)
+    return {u: _SERVER[u][1] for u in urls}
+
+
+def _server_now(h: Handler, caps: dict[str, dict]) -> None:
+    """A retry of a capture that failed for want of something on the capture server (its L1A, or the indirect georeferencing
+    for a position) helps only once the server has it: asked now, and the Retry verdict and a line ("server") set by the answer."""
+    urls = {}
+    for name, c in caps.items():
+        kind, url = c.pop("check", (None, None))
+        if kind == "georef":
+            try:
+                base = json.loads((h.runs.capture_folder(name) / "state.json").read_text()).get("fetch", {}).get("url")
+            except (OSError, ValueError, AttributeError):
+                base = None
+            url = base + "processing-temp/latitudes_indirectgeoref.dat" if isinstance(base, str) and base.startswith("http") else None
+        if kind and url:
+            urls[name] = (kind, url)
+    has = _server_has([u for _, u in urls.values()])
+    at = datetime.now(timezone.utc).strftime("%H:%M UTC")
+    for name, (kind, url) in urls.items():
+        what, c = "the L1A" if kind == "l1a" else "the indirect georeferencing", caps[name]
+        if has[url] is True:
+            c["again"], c["server"] = True, f"The capture server has {what} now: a retry should work."
+        elif has[url] is False:
+            c["again"], c["server"] = False, f"Checked {at}: the capture server still has no {what[4:]}, so a retry now fails the same way."
+        else:
+            c["server"] = f"The capture server did not answer when asked for {what}."
 
 
 def api_request_log(h: Handler) -> Response:

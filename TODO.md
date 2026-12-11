@@ -839,7 +839,7 @@ with downloads by script switched off, the links of single files still work with
   Administration, Rescan; `admin/regenerate` checks the names against the catalog and leaves a job for the worker
   (portal.worker.after): renders `--capture --force` at once, then `portal.reports --capture --force` when the memory is
   there. Not done: swaths and facts again (they only redo changed products; add a --force when needed).
-- [ ] 147. **Tonight (2026-12-09): make every analysis page again** (the user, 2026-12-09). reports VERSION 3 (6a7cffd:
+- [x] 147. **Tonight (2026-12-09): make every analysis page again** (done, checked 2026-12-11: all 1286 pages up to date, none failed) (the user, 2026-12-09). reports VERSION 3 (6a7cffd:
   BGC per AC method, inf in page.json) made all about 1200 pages out of date; the old ones are shown until made again,
   their BGC section OC-SMART only. Run when the queue is idle and no other pages are made, e.g.
   `cd ~/hypso_prod/hypso-portal && nohup nice ~/hypso_prod/.venv/bin/python -m portal.reports >> ~/HYPSO/logs/reports.log 2>&1 &`

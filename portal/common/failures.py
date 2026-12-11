@@ -79,8 +79,8 @@ def explain(step: str, error: str, sza: float | None = None, satellite: str = ""
         return say(f"The L1A file from the capture server lacks part of its metadata ({node.group(1)}), so it could not be read: a retry helps only if the server makes the file again.",
                    None, "incomplete L1A")
     if "wavelengths" in e and ("rad_matrix" in e or "spec_coeffs" in e):
-        return say(f"The {satellite + ' ' if satellite else ''}L1A file is in an old format (rad_matrix and spec_coeffs, no wavelengths) that the processing cannot read: "
-                   "a retry gives the same error.", False, "old L1A format")
+        return say(f"The {satellite + ' ' if satellite else ''}L1A file is in an old format (rad_matrix and spec_coeffs, no wavelengths) that the processing "
+                   "could not read then. hypso-package reads it since 2026-12-11 (PR #110), so a retry should work.", True, "old L1A format")
     if step.split(".")[0] in ("images", "record") and "no L1C" in e:
         return {**say("No L1C was made, so this could not be done.", None, "no L1C"), "follows": True}
     if tool and satellite == "HYPSO-1":

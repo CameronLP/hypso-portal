@@ -48,7 +48,7 @@ def test_no_position_retry_depends_on_the_capture_age():
 
 def test_an_old_format_l1a_is_not_worth_retrying():
     x = failures.explain("record", "KeyError: \"No variable named 'wavelengths'. Variables on the dataset include ['rad_matrix', 'spec_coeffs']\"", satellite="HYPSO-1")
-    assert x["short"] == "old L1A format" and x["again"] is False and x["reason"].startswith("The HYPSO-1 L1A file")
+    assert x["short"] == "old L1A format" and x["again"] is True and x["reason"].startswith("The HYPSO-1 L1A file")
     y = failures.explain("record", "KeyError: 'Could not find node at metadata/corrections'")
     assert y["short"] == "incomplete L1A" and y["again"] is None and "metadata/corrections" in y["reason"]
 

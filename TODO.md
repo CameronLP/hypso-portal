@@ -1013,3 +1013,19 @@ with downloads by script switched off, the links of single files still work with
   resume, stop. Each capture redoes what it has now, in place; the job is the last of the queue and gives way between
   captures to other jobs. hypso-workflow `reprocess` (`redo_before`, `up_to` L2A, `only_methods`), hypso-prod
   `run_reprocess.sh`; plan and tests in hypso-prod `REPROCESS_PLAN.md`.
+- [ ] 164. **View the direct and the indirect georeferencing side by side** (the user, 2026-12-11: "either should be
+  selectable to view"; direct georeferencing may have been fixed). Today every picture, footprint and map overlay is
+  placed with the plain L1C's positions (one footprint, one map_corners, one images/ set per capture), and a lone
+  .direct L2 is drawn in the plain L1C's place (a bug). Plan:
+  1. hypso-workflow: images per version (images/direct/), capture.json and the catalog index with each version's map
+     corners and footprint, and the versions a capture has (georefs).
+  2. Portal builds (swaths, renders and stats, coast, facts): the .direct set too, with its own L1C's positions, in a
+     direct/ subfolder; a geo.direct entry per index.
+  3. Capture page: Georeferencing choice (Indirect, Direct) when both exist: map, RGB, product views, histograms,
+     facts, overlay; the Overview row names both.
+  4. Explore: "Georeferencing shown" choice for outlines, swaths, mosaics, readout (a capture without that version shows
+     its own, marked); filter "With both versions".
+  5. Docs, architecture pages; tested on one capture processed both ways.
+- [ ] 165. **A Refresh button in the queue** (the user, 2026-12-12). The Queue page has Refresh and "Read at" since TODO
+  160, on the left under The queue (the bar had no room at 1366 px): check where the user looked (the Queue page's bar,
+  a request's page, Administration Processing) and put it where it is seen, same design as the other pages (DESIGN.md).

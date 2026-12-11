@@ -963,3 +963,9 @@ with downloads by script switched off, the links of single files still work with
     again" from them. The permission's help texts (accounts.py, requests.js) and README say so.
   - Test: `tests/test_runs.py::test_captures_tried_before_need_reprocess`.
   - Open, not decided: a retry limit per capture and release for everyone, for example 2 tries, then only `queue`.
+
+- [ ] 158. **Processing blocks: a configurable pipeline others can extend** (the user, 2026-12-11; plan only, nothing built).
+  Blocks with declared inputs, outputs and parameters (built-in ones cut from hypso-workflow `process.py`, external ones
+  from a template for collaborators), pipelines as the successor of profiles, runs that start from a level (L1C, L2A, a
+  block), queue or automatic triggers, new permissions (blocks_use, blocks_author, pipelines, auto_process, blocks_admin)
+  and groups. Plan and decisions (2026-12-11: reviewed install, Python only, "pipeline" everywhere, cost per block, blocks before release slots): hypso-prod `BLOCKS_PLAN.md`.

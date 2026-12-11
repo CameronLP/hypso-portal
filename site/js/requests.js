@@ -280,7 +280,7 @@ const MAIL_BADGES = { sent: "st-done", saved: "st-waiting", waiting: "st-waiting
 /* captures of a job or a request, which may be hundreds: counts in the heading, one line each (the name, linked once it is in
    the catalog, and its state) in a box that scrolls, a find box from 10 on. list: [[name, state key]]; states: key -> [text, badge] */
 /* why a capture's processing failed (portal.common.failures through the request's failures): each failed step in plain words, whether trying again can help, the raw error for who answers requests */
-const AGAIN_TEXT = { true: "Worth retrying.", false: "Not worth retrying." };
+const AGAIN_TEXT = { true: "Retry recommended.", false: "Retry not recommended." };
 export const capWhy = steps => steps?.length ? `<div class="capwhy">${steps.map(x => `<p><b>${esc(x.name)}:</b> ${esc(x.reason)}${x.again != null ? ` <span class="mute">${AGAIN_TEXT[x.again]}</span>` : ""}${x.raw ? `<code title="The error as the step left it">${esc(x.raw)}</code>` : ""}</p>`).join("")}</div>` : "";
 function capFold(list, states, open = list.length <= 5, why = null) {
   if (!list.length) return "";
@@ -306,7 +306,7 @@ const jobMore = (j, where = "waiting", ended = null, slim = false) => { const r 
    read again a moment later. */
 const QUEUE_TABS = [["waiting", "In the queue"], ["done", "Done"], ["taken out", "Taken out"], ["", "All jobs"], ["runs", "Dataset runs"]];
 const JOB_BADGES = { waiting: "st-waiting", running: "st-running", stopping: "st-running", done: "st-done", "taken out": "st-rejected" };
-const FAILED_BADGES = { "worth retrying": "st-running", "not worth retrying": "st-rejected", "unclear": "st-waiting" };
+const FAILED_BADGES = { recommended: "st-running", "not recommended": "st-rejected", unclear: "st-waiting" };
 const failedReq = r => r.request ? `${r.request.id} (${r.request.status}${r.request.pending ? ", still to do" : ""})` : "";
 const FAILED_COLUMNS = [["capture", "Capture", r => r.capture], ["status", "Retry", r => r.status], ["steps", "Failed steps", r => r.steps.map(x => x.step).join(", ")], ["why", "Reason", r => [...new Set(r.steps.map(x => x.why))].join(" ")], ["when", "Time (UTC)", r => r.time], ["request", "Last request", failedReq], ["user", "Asked by", r => r.request?.user || ""]];
 const STOP_ASK = "Stop the queue now?\n\nThe running job is ended; the capture it is at is done again when the queue is resumed. The queue stays paused until then.";
@@ -332,7 +332,7 @@ export async function queuePage() {
   const runsCleared = s.runs_cleared || {}, allRuns = (s.runs || []).map(r => ({ ...r, status: r.state, gone: runsCleared[r.dataset] >= r.changed, file: r.dataset, list: "runs" })), hiddenRuns = allRuns.filter(r => r.gone).length;
   /* the processing requests to answer, for who approves them or an admin: the first tab (the Answer page keeps target requests) */
   const [asks, failedList] = await Promise.all([manages(state.user).includes("processing") ? api("decide").then(l => l.filter(r => r.kind === "processing")).catch(() => []) : null, manage ? api("queue/failed").then(x => x.captures || []).catch(() => []) : []]);
-  const failed = failedList.map((c, i) => ({ ...c, id: i + 1, list: "failed", where: "failed", file: c.capture, status: c.again === true ? "worth retrying" : c.again === false ? "not worth retrying" : "unclear" }));
+  const failed = failedList.map((c, i) => ({ ...c, id: i + 1, list: "failed", where: "failed", file: c.capture, status: c.again === true ? "recommended" : c.again === false ? "not recommended" : "unclear" }));
   if (location.hash !== at) return;
   const runs = allRuns.filter(r => queueAllRuns || !r.gone), tabs = [...(asks ? [["requests", "Requests"]] : []), ...(manage ? [...QUEUE_TABS, ["failed", "Failed captures"]] : QUEUE_TABS.slice(0, 1))];
   let tab = asks && state.reqOpen ? "requests" : read("qtab", asks && asks.some(r => r.status === "new") ? "requests" : "waiting"); if (!tabs.some(t => t[0] === tab)) tab = "waiting";
@@ -406,8 +406,8 @@ export async function queuePage() {
       return; }
     if (tab === "waiting") { el.innerHTML = ""; return; }
     if (tab === "failed") { const ticked = failed.filter(r => queueTicked.has("failed/" + r.file)), helps = failed.filter(r => r.again === true && !r.request?.pending);
-      el.innerHTML = `<h2 class="procfh">Process again</h2><p class="mute small">${failed.length} captures with a failed step; ${helps.length} of them are worth retrying (not counting those a running request has still to do).</p>
-        <div class="qbtns"><button type="button" id="ftickhelp" ${helps.length ? "" : "disabled"}>Tick those worth retrying</button><button type="button" class="primary" id="fagain" ${ticked.length ? "" : "disabled"}>Process the ${ticked.length || ""} ticked again</button></div>`;
+      el.innerHTML = `<h2 class="procfh">Process again</h2><p class="mute small">${failed.length} captures with a failed step; a retry is recommended for ${helps.length} of them (not counting those a running request has still to do).</p>
+        <div class="qbtns"><button type="button" id="ftickhelp" ${helps.length ? "" : "disabled"}>Tick the recommended</button><button type="button" class="primary" id="fagain" ${ticked.length ? "" : "disabled"}>Process the ${ticked.length || ""} ticked again</button></div>`;
       $("#ftickhelp").onclick = () => { queueTicked.forEach(k => k.startsWith("failed/") && queueTicked.delete(k)); helps.forEach(r => queueTicked.add("failed/" + r.file)); draw(); tidy(); };
       $("#fagain").onclick = e => processAgain(ticked.map(r => r.file), e.target);
       return; }

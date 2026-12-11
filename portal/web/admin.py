@@ -263,8 +263,8 @@ def queue_state(root: Path) -> dict:
     return {"queue_running": running, "queue_paused": paused, "queue_current": current, "queue_stopping": (q / "stop-after-capture").exists()}
 
 
-PRIORITY = {"0": "urgent", "1": "high", "9": "low"}
-JOB_NAME = re.compile(r"(?:([019])_)?(\d{8}T\d{6})_")
+PRIORITY = {"0": "urgent", "1": "high", "9": "low", "z": "background"}      # z_: a library reprocess, after all others
+JOB_NAME = re.compile(r"(?:([019z])_)?(\d{8}T\d{6})_")
 
 
 def job_info(job: Path) -> dict | None:

@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import Request as UrlRequest, urlopen
 
 import anyio
@@ -62,6 +62,7 @@ from portal.web.admin import Jobs, system
 from portal.common.previews import preview
 from portal.common.catalog import catalog_datasets, footprints, load_json
 from portal.common.paths import MARKER, capture_files, report_dir
+from portal.web.reprocess import LEVELS, Reprocess
 from portal.web.runs import Runs
 from portal.web.setup import check_priority
 
@@ -167,6 +168,7 @@ class Portal:
         self.jobs = Jobs(tree, self.catalog, self.reports, self.root / "logs/portal")
         self.jobs.setting = people.option                                   # how often and how fast the capture servers are asked
         self.runs = Runs(tree, self.root, people, self.usage)
+        self.reprocess = Reprocess(tree, self.root, self.runs.queue_control)
         self.places, self.ratings, self.hides, self.featured, self.popular = OwnPlaces(people), Ratings(people), Hides(people), Featured(people), Popular(people)
         people.signin_domains = tuple(d.strip().lower().lstrip("@") for d in email_signin if d.strip())
         self.require_login, self.secure, self.visitors = require_login, secure, visitors
@@ -604,6 +606,17 @@ def api_admin(h: Handler) -> Response:
     if parts == ["api", "admin", "usage"]:
         u = h.usage
         return h.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS})
+    if parts == ["api", "admin", "reprocess"]:                  # the library reprocess: the current or last one
+        return h.send_json({"reprocess": h.reprocess.status()})
+    if parts == ["api", "admin", "reprocess", "plan"]:          # what a new one would do (reads every state.json: seconds)
+        q = parse_qs(h.query or "")                # ?up_to=L2A&methods=ocsmart,machi (no methods: all)
+        methods = q["methods"][0].split(",") if q.get("methods") else None
+        try:
+            plan = h.reprocess.plan((q.get("up_to") or ["L2"])[0], methods)
+        except AccountError as e:
+            return h.send_json({"error": str(e)}, 400)
+        return h.send_json({"captures": len(plan["captures"]), "library": plan["library"], "median": plan["median"], "found": plan["found"],
+                            "levels": LEVELS, "hours": {w: round(h.reprocess.hours(plan, w), 1) for w in (1, 2, 3, 4)}})
     if parts == ["api", "admin", "logs", "summary"]:
         return h.send_json(logs.summary(h.root))
     if parts[:3] == ["api", "admin", "logs"] and len(parts) == 4 and parts[3] in ("steps", "jobs", "actions"):
@@ -1045,6 +1058,21 @@ def admin_banner(h, data, user):
     return h.send_json({"banner": text})
 
 
+def admin_reprocess(h, data, user):
+    """Start the library reprocess (workers 1 to 4) or stop the one running (finished captures stay reprocessed)."""
+    action = data.get("action")
+    if action == "start":
+        up_to, methods = data.get("up_to") or "L2", data.get("methods")
+        n = h.reprocess.start(user["name"], data.get("workers"), up_to, methods)
+        h.accounts.note(user["name"], "reprocess start", f"{n}: {data.get('workers')} workers, {up_to}, " + (", ".join(methods) if methods else "all corrections"))
+        return h.send_json({"id": n})
+    if action == "stop" and isinstance(data.get("id"), int):
+        h.reprocess.stop(data["id"], user["name"])
+        h.accounts.note(user["name"], "reprocess stop", str(data["id"]))
+        return h.send_json({"ok": True})
+    raise AccountError("reprocess: start (workers) or stop (id)")
+
+
 def admin_run(h, data, user):
     reason = h.jobs.start(word(data, "job"))
     if reason:
@@ -1071,7 +1099,7 @@ def admin_regenerate(h, data, user):
 
 ADMIN_ACTIONS = {"prune": admin_prune, "regenerate": admin_regenerate, "usage_settings": lambda h, d, u: admin_usage(h, d, u, "usage_settings"),
                  "usage_limits": lambda h, d, u: admin_usage(h, d, u, "usage_limits"), "default_setup": admin_default_setup,
-                 "banner": admin_banner, "run": admin_run}
+                 "banner": admin_banner, "run": admin_run, "reprocess": admin_reprocess}
 
 
 def act_admin(h, data, user, what):

@@ -487,9 +487,63 @@ async function processingAdmin(el, d, at) {
   const nw = q.request_workers || 1, workersBox = `<div class="row formbtns"><select data-qworkers aria-label="Captures at once in a request">${[1, 2, 3, 4].map(n => `<option value="${n}" ${n === nw ? "selected" : ""}>${n}</option>`).join("")}</select><p class="problem" role="alert" data-qwmsg></p></div><p class="mute small">How many captures of one processing request are processed at the same time, from the next request on (the running one keeps its number). Each needs 7 to 11 GB of memory, and a request starts only with 26 GB free plus 10 GB for each further one. OC-SMART still runs one capture at a time, so more than 2 or 3 gains little.</p>`;
   const def = d.default_setup || "standard", defNames = setupNames.includes(def) ? setupNames : [def, ...setupNames];
   const defBox = `<form id="defsetup" class="row formbtns"><select name="name" aria-label="Default processing setup">${defNames.map(n => `<option ${n === def ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><button>Save</button><p class="problem" role="alert"></p></form><p class="mute small">The setup of processing for accounts without the permission choose_setup (their Setup menu shows it and cannot be changed). Requests already sent keep theirs. <a href="#/setups">Processing setups</a></p>`;
-  el.innerHTML = `<div class="blocks"><section class="block wide"><h2>Default processing setup</h2>${defBox}</section><section class="block wide"><h2>Captures processed at once</h2>${workersBox}</section></div>`;
+  el.innerHTML = `<div class="blocks"><section class="block wide"><h2>Default processing setup</h2>${defBox}</section><section class="block wide"><h2>Captures processed at once</h2>${workersBox}</section><section class="block wide" id="reproc"><h2>Library reprocess</h2><p class="mute">Reading…</p></section></div>`;
+  reprocessBlock($("#reproc", el));
   const ws = $("[data-qworkers]", el); ws.onchange = async () => { const n = +ws.value, msg = $("[data-qwmsg]", el); if (n > 2 && !confirm(`Process ${n} captures of a request at once? Each needs 7 to 11 GB of memory.`)) { ws.value = String(q.request_workers || 1); return; } try { await api("admin/options", { request_workers: n }); q.request_workers = n; okText(msg, "Saved."); } catch (e) { msg.textContent = e.message; } };
   onForm($("#defsetup"), async f => { if (f.name !== d.default_setup && !confirm(`Make ${f.name} the default processing setup?\n\nAccounts without the permission choose_setup process with it from now on.`)) return; const r = await api("admin/default_setup", { name: f.name }); d.default_setup = r.default_setup; if (setupInfo) setupInfo.default_setup = r.default_setup; okText($("#defsetup .problem"), "Saved."); });
+}
+/* The library reprocess (portal/web/reprocess.py, REPROCESS_PLAN.md): every capture again with what it has, overwriting its
+   products, as the last job of the queue; it gives way to any other job between captures. Read again every 30 s while seen. */
+const REPROC_STATES = { running: "st-running", waiting: "st-queued", done: "st-done", failed: "st-failed", cancelled: "st-rejected" };
+const hoursText = h => h >= 48 ? `${(h / 24).toFixed(1)} days` : h >= 1.5 ? `${Math.round(h)} hours` : `${Math.max(1, Math.round(h * 60))} minutes`;
+async function reprocessBlock(box) {
+  let timer = 0;
+  const local = t => t ? new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+  const draw = async () => {
+    clearTimeout(timer); if (!document.body.contains(box)) return;
+    const [r, q] = await Promise.all([api("admin/reprocess").then(x => x.reprocess).catch(e => ({ error: e.message })), api("queue").catch(() => ({}))]);
+    if (!document.body.contains(box)) return;
+    if (r && r.error) { box.innerHTML = `<h2>Library reprocess</h2><p class="problem">${esc(r.error)}</p>`; return; }
+    const active = r && ["waiting", "running"].includes(r.state), atIt = active && q.queue_running && q.queue_current === r.job;
+    const shown = !r ? "" : atIt ? "running" : active ? (q.queue_paused ? "paused" : r.state === "running" ? "running" : "waiting for other jobs") : r.state;
+    const part = (n, cls) => r.total && n > 0 ? `<i class="${cls}" style="width:${100 * n / r.total}%"></i>` : "";
+    const facts = r ? table([["Started", `${local(r.started)} by ${r.by}`], ["Workers", String(r.workers || "")], ["Redone", `${({ L1C: "L1C files only", L2A: "Up to L2A" })[r.up_to] || "Everything"}${r.up_to !== "L1C" && r.methods ? `: ${r.methods.map(m => METHODS[m] || m).join(", ")}` : ""}`],
+      ["Captures", `${r.done.toLocaleString("en")} of ${r.total.toLocaleString("en")} done${r.failed ? `, ${r.failed} with a failed step` : ""}`],
+      ["Rate", r.done ? `${r.rate_6h} an hour in the last 6 hours, ${r.rate_all} an hour since the start` : "none finished yet"],
+      ...(active ? [["Estimated end", r.eta ? `${local(r.eta)} (in ${hoursText((Date.parse(r.eta) - Date.now()) / 3.6e6)})` : `not known yet; planned ${hoursText(r.hours_planned || 0)} of processing`]] : [["Ended", local(r.ended)]]),
+      ...(r.busy.length && active ? [["Being processed", r.busy.join(", ")]] : []), ...(r.last_done ? [["Last finished", local(r.last_done)]] : [])]) : "";
+    const fails = r && r.failures.length ? `<details class="sub"><summary>Recent failed steps <span class="mute">(${r.failures.length})</span></summary>${r.failures.map(f => `<p class="small"><a href="#/captures/${encodeURIComponent(f.capture)}">${esc(f.capture)}</a>: ${f.steps.map(x => `<b>${esc(x.step)}</b> ${esc(x.why)}`).join("; ")}</p>`).join("")}</details>` : "";
+    box.innerHTML = `<h2>Library reprocess</h2>
+      <p class="mute small">Every capture of the library again with what it has now (its L1C releases and its corrections), or only its L1C files, or only some corrections, replacing those products. It runs as the last job of the queue: when a request or another job is queued, it stops after the captures being processed, lets it run, then goes on where it stopped. Stopping keeps the captures already done.</p>
+      ${r ? `<p class="qstate">Reprocess ${r.id} <span class="badge ${REPROC_STATES[r.state] || ""}">${esc(shown)}</span></p><div class="compo run" role="img" aria-label="${r.done} of ${r.total} done">${part(r.done - r.failed, "part-done")}${part(r.failed, "part-failed")}</div>${facts}${fails}` : `<p>No library reprocess yet.</p>`}
+      ${active ? `<div class="row formbtns">${q.queue_paused ? `<button type="button" data-rq="resume" title="Resume the processing queue: the reprocess goes on where it stopped">Resume the queue</button>` : `<button type="button" data-rq="pause-after" title="Pause the processing queue after the captures being processed (also for other jobs)">Pause the queue after the capture</button>`}<button type="button" class="danger" data-rstop>Stop the reprocess</button></div>`
+        : `<div id="rstart"><div class="row formbtns"><button type="button" id="restimate">Estimate a new reprocess</button></div></div>`}`;
+    box.querySelectorAll("[data-rq]").forEach(b => b.onclick = async () => { b.disabled = true; try { await api("queue", { action: b.dataset.rq }); setTimeout(draw, 2500); } catch (e) { b.disabled = false; fail(e.message); } });
+    const st = $("[data-rstop]", box); if (st) st.onclick = async () => { if (!confirm(`Stop library reprocess ${r.id}?\n\nThe ${r.done} captures done keep their new products; the others keep their old ones. A new reprocess starts from the beginning.`)) return; st.disabled = true; try { await api("admin/reprocess", { action: "stop", id: r.id }); setTimeout(draw, 2500); } catch (e) { st.disabled = false; fail(e.message); } };
+    const es = $("#restimate", box); if (es) es.onclick = async () => { es.disabled = true; es.textContent = "Reading every capture…";
+      try { let p = await api("admin/reprocess/plan");
+        const found = Object.keys(p.found).sort((a, b) => p.found[b] - p.found[a]), w = 2;
+        $("#rstart", box).innerHTML = `<div class="row formbtns"><label>What is redone<select id="rlevel">${Object.entries(p.levels).map(([k, t]) => `<option value="${k}" ${k === "L2" ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
+          <div id="rmethods"><p class="small">Corrections</p>${found.map(m => `<label class="check"><input type="checkbox" data-rm="${esc(m)}" checked> ${esc(METHODS[m] || m)} <span class="mute small">(${p.found[m].toLocaleString("en")} captures)</span></label>`).join("")}</div>
+          <div id="rplan"></div>`;
+        const pick = () => { const level = $("#rlevel", box).value, on = [...box.querySelectorAll("[data-rm]:checked")].map(x => x.dataset.rm);
+          $("#rmethods", box).hidden = level === "L1C";
+          return { up_to: level, methods: level === "L1C" || on.length === found.length ? null : on }; };
+        const what = c => c.up_to === "L1C" ? "its L1C files only" : `${c.methods ? c.methods.map(m => METHODS[m] || m).join(", ") + " and the L1C they use" : "its L1C files and corrections"}${c.up_to === "L2A" ? ", without L2B products" : ""}`;
+        const show = () => { const c = pick();
+          $("#rplan", box).innerHTML = !c.methods || c.methods.length ? `<p class="small">${p.captures.toLocaleString("en")} of the ${p.library.toLocaleString("en")} captures of the library have something to redo: ${what(c)}. Their products are replaced.</p>
+            <div class="row formbtns"><label>Captures at once<select id="rworkers">${[1, 2, 3, 4].map(n => `<option value="${n}" ${n === w ? "selected" : ""}>${n}: about ${hoursText(p.hours[n])}</option>`).join("")}</select></label><button type="button" class="primary" id="rgo" ${p.captures ? "" : "disabled"}>Start the reprocess</button></div>
+            <p class="mute small">The times leave out the hours it gives way to requests; OC-SMART runs one capture at a time whatever the number. Each capture at once needs 7 to 11 GB of memory.</p>` : `<p class="problem">Choose at least one correction.</p>`;
+          const go = $("#rgo", box); if (go) go.onclick = async e => { const n = +$("#rworkers", box).value; if (!confirm(`Start a library reprocess of ${p.captures} captures, ${n} at once?\n\nEach one: ${what(c)}, replacing those products. About ${hoursText(p.hours[n])} of processing; requests go first.`)) return; e.target.disabled = true;
+            try { await api("admin/reprocess", { action: "start", workers: n, ...c }); setTimeout(draw, 2500); } catch (err) { e.target.disabled = false; fail(err.message); } }; };
+        const again = async () => { const c = pick(); if (c.methods && !c.methods.length) return show();
+          try { p = await api(`admin/reprocess/plan?up_to=${c.up_to}${c.methods ? `&methods=${c.methods.join(",")}` : ""}`); show(); } catch (e) { fail(e.message); } };
+        $("#rlevel", box).onchange = again; box.querySelectorAll("[data-rm]").forEach(x => x.onchange = again);
+        show(); }
+      catch (e) { es.disabled = false; es.textContent = "Estimate a new reprocess"; fail(e.message); } };
+    if (active) timer = setTimeout(() => { if (!document.hidden) draw(); else timer = setTimeout(draw, 30000); }, 30000);
+  };
+  draw();
 }
 // The first page of management: numbers of captures, processing, accounts and requests at a glance
 async function adminOverview(el, d, at) {

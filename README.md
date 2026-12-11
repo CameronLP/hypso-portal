@@ -328,6 +328,18 @@ workers:`), and hypso-prod's `run_request.sh` no longer forces one; it applies f
 needs 7 to 11 GB, so Process now asks for 10 GB more free memory per further worker; OC-SMART still runs one capture at a
 time per installation (hypso-prod PERFORMANCE.md), so more than 2 or 3 gains little.
 
+Library reprocess (Administration, Processing; `portal/web/reprocess.py`, hypso-prod `REPROCESS_PLAN.md`): Estimate reads
+every capture's `state.json` and shows how many have something to redo and how long it takes with 1 to 4 captures at once
+(the library's own median step times; OC-SMART one at a time). What is redone (L1C only, up to L2A, everything) and
+which corrections are chosen there; the estimate follows (`/api/admin/reprocess/plan?up_to=&methods=`). Start writes `~/HYPSO/reprocess/<N>/` and a queue job after
+every other job; each capture is processed again with what it has now and its products are replaced. While it runs the
+card shows its state (running, waiting for other jobs, paused), captures done of all, failed, the rate (last 6 hours and
+since the start), the estimated end, the captures being processed and recent failed steps, read again every 30 s (the
+server reads the captures' state at most once a minute); Pause the queue after the capture, Resume the queue and Stop the
+reprocess (the captures done keep their new products). Requests go first: it stops between captures whenever another job
+is queued. `GET /api/admin/reprocess`, `GET /api/admin/reprocess/plan`, `POST /api/admin/reprocess` (start with workers,
+stop with id).
+
 Capture processing keeps Processed here current while it is open: it asks for the open requests every 30 s, and when one
 changed (a capture done, a request ended) it loads the catalog again until it was rebuilt (at most 10 minutes), then
 redraws. The column is hidden while Only captures not processed is on and none of the listed captures is in a request (it

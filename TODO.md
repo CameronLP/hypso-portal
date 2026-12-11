@@ -1006,3 +1006,10 @@ with downloads by script switched off, the links of single files still work with
   releases the methods use and no method; a later L2 run keeps it. The request forms (Capture processing, basket) have
   Process up to; the request keeps `up_to: L1C`, its workflow.yaml gets it, one unit a capture, "already done" checks
   the L1C. L1B is still the setup's "Also write the L1B"; finer stops (L2A without L2B) wait for TODO 158.
+- [x] 163. **Library reprocess** (the user, 2026-12-11: "Admin ability to begin full-reprocessing of library, include
+  rate, timeline, etc, with monitoring"; then "can the reprocess be configurable? for example, only l1c, or up to l2a").
+  **Done 2026-12-11:** Administration, Processing, Library reprocess: estimate, what is redone (L1C only, up to L2A,
+  everything), which corrections, 1 to 4 captures at once; then state, progress, rate, estimated end, failures, pause,
+  resume, stop. Each capture redoes what it has now, in place; the job is the last of the queue and gives way between
+  captures to other jobs. hypso-workflow `reprocess` (`redo_before`, `up_to` L2A, `only_methods`), hypso-prod
+  `run_reprocess.sh`; plan and tests in hypso-prod `REPROCESS_PLAN.md`.

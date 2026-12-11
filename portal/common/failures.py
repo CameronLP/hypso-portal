@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 TOOLS = {"polymer": "POLYMER", "acolite": "ACOLITE", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI"}
 LOG_TAIL = 200_000                                   # bytes of the end of capture.log read, for errors the step did not keep
 SUN_LIMIT = 70                                       # solar zenith (degrees) above which the water methods find no pixel
+GEOREF_DAYS = 30                                     # a capture older than this without indirect georeferencing on the server is not expected to get it
+TAKEN = re.compile(r"_(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)Z$")      # the time a capture was taken, at the end of its name
 
 
 def step_name(step: str) -> str:
@@ -40,8 +43,17 @@ def _first(error: str) -> str:
     return line[:300]
 
 
-def explain(step: str, error: str, sza: float | None = None, satellite: str = "", log: str = "") -> dict:
-    """{step, name, reason, again, raw} of one failed step."""
+def age_days(name: str, now: datetime | None = None) -> float | None:
+    """Days since the capture was taken, from its name (None when the name has no time)."""
+    m = TAKEN.search(name)
+    if not m:
+        return None
+    taken = datetime.strptime(m.group(1), "%Y-%m-%dT%H-%M-%S").replace(tzinfo=timezone.utc)
+    return ((now or datetime.now(timezone.utc)) - taken).total_seconds() / 86400
+
+
+def explain(step: str, error: str, sza: float | None = None, satellite: str = "", log: str = "", age: float | None = None) -> dict:
+    """{step, name, reason, again, raw} of one failed step. age: days since the capture was taken."""
     e, tool = error or "", _tool(step)
     out = {"step": step, "name": step_name(step), "raw": _first(e)}
 
@@ -55,9 +67,20 @@ def explain(step: str, error: str, sza: float | None = None, satellite: str = ""
         if "no L1A on the server" in e:
             return say("The capture server has no L1A of this capture (yet). It can come later; the capture may also never have been converted.", True, "no L1A on the capture server")
         return say("The capture server could not be reached or did not answer.", True, "capture server not reachable")
-    if "no coordinates" in e and "georeferencing failed" in e:
-        return say("No position for the pixels: the capture server has no indirect georeferencing for it, and the satellite's position and attitude data were not enough for the direct one. "
-                   "Trying again helps once the server has the indirect georeferencing.", True, "no position (no indirect georeferencing)")
+    if "no coordinates" in e and ("georeferencing failed" in e or "no indirect georeferencing" in e):
+        why = ("No position for the pixels: the capture server has no indirect georeferencing for it, and "
+               + ("the satellite's attitude data point off the Earth." if "off the Earth" in e else "the satellite's position and attitude data were not enough for the direct one."))
+        if age is not None and age <= GEOREF_DAYS:
+            return say(why + " For a recent capture it may still come: a retry helps once the server has it.", True, "no position (no indirect georeferencing)")
+        return say(why + (f" The capture is {age:.0f} days old and the server still has none," if age is not None else "")
+                   + " so a retry helps only if it is added later.", None, "no position (no indirect georeferencing)")
+    node = re.search(r"Could not find node at (metadata/\w+)", e)
+    if node:
+        return say(f"The L1A file from the capture server lacks part of its metadata ({node.group(1)}), so it could not be read: a retry helps only if the server makes the file again.",
+                   None, "incomplete L1A")
+    if "wavelengths" in e and ("rad_matrix" in e or "spec_coeffs" in e):
+        return say(f"The {satellite + ' ' if satellite else ''}L1A file is in an old format (rad_matrix and spec_coeffs, no wavelengths) that the processing cannot read: "
+                   "a retry gives the same error.", False, "old L1A format")
     if step.split(".")[0] in ("images", "record") and "no L1C" in e:
         return {**say("No L1C was made, so this could not be done.", None, "no L1C"), "follows": True}
     if tool and satellite == "HYPSO-1":
@@ -91,6 +114,15 @@ def _satellite(folder: Path, record: dict) -> str:
         return "HYPSO-1"
     if next(folder.glob("HYPSO2_*"), None):
         return "HYPSO-2"
+    for path in folder.glob("input/*-l1a.nc"):                # nothing made from it yet: the L1A's own instrument attribute
+        try:
+            import netCDF4
+            with netCDF4.Dataset(path) as nc:
+                found = re.search(r"HYPSO-[12]", str(getattr(nc, "instrument", "")))
+        except (ImportError, OSError, RuntimeError):
+            continue
+        if found:
+            return found.group(0)
     return ""
 
 
@@ -120,7 +152,8 @@ def of_capture(folder: Path) -> list[dict]:
                 log = f.read().decode("utf-8", "replace")
         except OSError:
             pass
-    out = [explain(k, str(v.get("error") or ""), sza, _satellite(folder, record), log) for k, v in failed]
+    satellite, age = _satellite(folder, record), age_days(folder.name)
+    out = [explain(k, str(v.get("error") or ""), sza, satellite, log, age) for k, v in failed]
     if any(x["step"].startswith(("l1c", "fetch")) for x in out):
         out = [x for x in out if not x.get("follows")]
     return out

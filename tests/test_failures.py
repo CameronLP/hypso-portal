@@ -36,6 +36,23 @@ def test_the_known_failures_in_plain_words(tmp_path):
     assert x["reason"] == "DPS stopped with an error." and x["again"] is None and x["raw"] == "ZeroDivisionError: oops"
 
 
+def test_no_position_retry_depends_on_the_capture_age():
+    e, off = failures.explain, "ValueError: no coordinates: no indirect georeferencing, and the ADCS telemetry points off the Earth"
+    recent, old = e("record", off, age=5), e("record", off, age=630)
+    assert recent["again"] is True and recent["short"] == "no position (no indirect georeferencing)"
+    assert old["again"] is None and "630 days old" in old["reason"] and "attitude data point off the Earth" in old["reason"]
+    assert e("l1c", "ValueError: no coordinates: none given and direct georeferencing failed")["again"] is None      # age not known
+    assert failures.age_days("a_2025-03-21T13-47-48Z", failures.datetime(2025, 3, 31, 13, 47, 48, tzinfo=failures.timezone.utc)) == 10
+    assert failures.age_days("no-time") is None
+
+
+def test_an_old_format_l1a_is_not_worth_retrying():
+    x = failures.explain("record", "KeyError: \"No variable named 'wavelengths'. Variables on the dataset include ['rad_matrix', 'spec_coeffs']\"", satellite="HYPSO-1")
+    assert x["short"] == "old L1A format" and x["again"] is False and x["reason"].startswith("The HYPSO-1 L1A file")
+    y = failures.explain("record", "KeyError: 'Could not find node at metadata/corrections'")
+    assert y["short"] == "incomplete L1A" and y["again"] is None and "metadata/corrections" in y["reason"]
+
+
 def test_a_capture_follow_on_steps_left_out(tmp_path):
     f = capture(tmp_path / "a_2025-01-01T00-00-00Z", {"fetch": {"status": "done"}, "l1c": {"status": "failed", "error": "ValueError: no coordinates: none given and direct georeferencing failed"},
                                                        "images": {"status": "failed", "error": "FileNotFoundError: a: no L1C to make images from"}, "record": {"status": "failed", "error": "FileNotFoundError: a: no L1C to make a record from"}})

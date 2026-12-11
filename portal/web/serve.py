@@ -697,11 +697,12 @@ def api_queue_failed(h: Handler) -> Response:
         if r["status"] != "failed" or r.get("profile"):                      # the one library only (not the per-profile ones of before)
             continue
         c = caps.setdefault(r["capture"], {"capture": r["capture"], "time": r["time"], "steps": []})
-        c["steps"].append({"step": r["step"], "why": r.get("why") or r["note"][:200], "again": r.get("again")})
+        c["steps"].append({"step": r["step"], "why": r.get("why") or r["note"][:200], "again": r.get("again"),   # not explained: failed only because an earlier step did
+                           **({} if "again" in r else {"follows": True})})
         c["time"] = max(c["time"], r["time"])
     latest = _latest_requests(h, caps.keys())
     for name, c in caps.items():
-        again = [x["again"] for x in c["steps"]]
+        again = [x["again"] for x in c["steps"] if not x.get("follows")]
         c["again"] = True if True in again else False if again and all(a is False for a in again) else None
         q = latest.get(name)
         if q:

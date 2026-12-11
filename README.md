@@ -295,6 +295,7 @@ waiting jobs, one's own requests in full and others' without who or which captur
 taken out. Finished requests can be hidden from My requests (each person) and from Processing requests (who answers them),
 and shown again; nothing is deleted by hiding.
 Failed captures (tab of who holds the permission queue, `/api/queue/failed`): every capture of the library with a failed step now (its state.json), why and whether trying again can help (portal.common.failures), and the latest processing request it was in. Ticked captures (or one, from its panel) are processed again by `queue/again`: a new request queued at once per request they were last in, with its data (setup, methods, options), and one with the default setup for those in no request; also while that request still runs.
+The Retry verdict (Recommended, Unclear, Not recommended) leaves out steps that failed only because an earlier one did. No position: Recommended only for a capture at most 30 days old (the server may still add the indirect georeferencing), Unclear after. An L1A in the old format (rad_matrix, spec_coeffs, no wavelengths; old HYPSO-1 files) is Not recommended; one lacking part of its metadata is Unclear. When a capture folder has no products yet, its satellite is read from the input L1A's instrument attribute.
 
 A processing request shows its progress (done, being processed, a step failed, waiting), a table of its captures with links
 once they are in the catalog, and the log of its run (`GET /api/requests/N/log`: its person, or who has queue or

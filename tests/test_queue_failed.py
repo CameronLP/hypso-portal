@@ -38,3 +38,16 @@ def test_again_grouped_by_their_last_request(monkeypatch):
 def test_again_needs_the_queue_permission():
     with pytest.raises(AccountError):
         serve.act_queue_again(FakeH([]), {"captures": ["a_2025-01-01T00-00-00Z"]}, {"permissions": []})
+
+
+def test_failed_list_leaves_follow_on_steps_out_of_the_verdict(monkeypatch):
+    rows = [{"capture": "a_2025-01-01T00-00-00Z", "profile": "", "step": "l2a.polymer", "status": "failed", "time": "2026-12-10 10:00:00", "note": "x", "why": "Not for HYPSO-1 yet.", "again": False},
+            {"capture": "a_2025-01-01T00-00-00Z", "profile": "", "step": "images", "status": "failed", "time": "2026-12-10 10:00:01", "note": "no L1C"},
+            {"capture": "b_2025-01-01T00-00-00Z", "profile": "", "step": "fetch", "status": "failed", "time": "2026-12-10 09:00:00", "note": "y", "why": "No L1A yet.", "again": True}]
+    monkeypatch.setattr(serve.logs, "steps", lambda root: rows)
+    h = FakeH([])
+    h.root, h.user = None, lambda: {"permissions": ["queue"]}
+    out = {c["capture"]: c for c in serve.api_queue_failed(h)["captures"]}
+    a = out["a_2025-01-01T00-00-00Z"]
+    assert a["again"] is False and [x.get("follows", False) for x in a["steps"]] == [False, True]
+    assert out["b_2025-01-01T00-00-00Z"]["again"] is True

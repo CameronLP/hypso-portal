@@ -79,7 +79,7 @@ export function filesOf(c, dataset) { const h = holder(c, dataset); return c.fil
 export function url(c, file, dataset) { return `files/${[holder(c, dataset).dataset, c.name, ...file.split("/")].map(encodeURIComponent).join("/")}`; }
 // the product chosen, when it is not the RGB and this capture has it
 export const tilePicture = c => productNow() !== "l1c" && hasPicture(c, productNow()) ? pictureUrl(c, productNow()) : "";
-export function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" && hasPicture(c, k) ? pictureUrl(c, k) : ""; if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : (c.processed ? "no image" : "not processed"); }
+export function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" && hasPicture(c, k) ? pictureUrl(c, k) : ""; if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : `<span class="nopic">${c.processed ? "No picture" : "Not processed"}</span>`; }
 
 // ---------------------------------------------------------------- order (kept in this browser)
 export const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds", ["L1C", "L2A RRS ocsmart"])) };

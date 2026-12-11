@@ -30,6 +30,7 @@ after it.
 | Slider with its value | The value (with its unit) at the right end of the name line (`span.rvname` with `b.rv`), updated while dragging; a wide range (km) is logarithmic |
 | Note | `p.mute.small`, one size; under the row it explains |
 | Count beside a choice | Muted, right-aligned in a column just left of the check box |
+| Capture in a list row (`.thumbs.lines .thumb`) | A 34 px square picture: the capture's RGB thumbnail cropped to its middle (never words, never a crop of a north-up product picture, which is mostly empty background), an empty dashed square without any picture; bold place over a muted time; greyed when it lacks the product shown, which its tooltip names |
 | Place in a list (`.placerow`) | Pins, regions, cal/val sites alike, each list in a "Go to a ..." card with In view only (one choice for all) and its filter: colour dot, bold name over a muted line, a round count of captures (a click filters), then the action (✎); a click on the row goes there |
 
 ## Check boxes

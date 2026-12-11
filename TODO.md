@@ -597,6 +597,14 @@ keeping only a link.
     not ticked; the ended note (Inbox, admins) adds "Why: <step>: <short reason> (n)", the ended mail one line per failed
     capture. Administration, Log, Processing: columns "Why it failed" and "Again helps"; the Overview's failures show why.
     Also fixed: the processing log read only library/*/captures (per profile), not the one library.
+  - Done 2026-12-10/11: Processing queue, tab Failed captures (`/api/queue/failed`, POST `queue/again`): every capture with
+    a failed step now, its Retry verdict (Recommended, Unclear, Not recommended; steps that failed only because an earlier
+    one did are left out) and its last request; ticked ones are processed again as new requests, also while that request
+    runs. New rules: OC-SMART's weather data download failed (Recommended); no position Recommended only at most 30 days
+    after the capture, Unclear after; L1A in the old format (rad_matrix, spec_coeffs; old HYPSO-1 files) Not recommended;
+    L1A lacking part of its metadata Unclear; the satellite read from the input L1A when the folder has no products yet.
+    Columns are now Reason and Retry (log sheet, Failed captures), Time (UTC) and Reason (Overview). Also fixed: the log's
+    profile was the year folder since the YYYY/YYYY_MM layout, and the queue's Done and Taken out tabs threw (QueueTicked).
 - [x] 131. **Basket and My requests laid out like the queue page** (2026-12-07): tabs Basket / My requests in the bar;
   the basket's summary, Find, Keep these captures and Saved orders on the left, its captures in the middle (target, time,
   place, files), downloading and processing on the right; the requests with Find on the left and the clicked one on the

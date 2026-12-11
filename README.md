@@ -210,6 +210,8 @@ gallery (slide show) can show all outlines, only the current one or none, labels
 several captures shown at once from overlapping.
 Explore opens with the opened capture's picture (Look, Captures, Opened, Picture); the right side bar (captures and details) stays closed until a
 capture is selected and closes again when it is deselected (Look, Interaction: "captures side bar only while one is open").
+Its list shows the captures as tiles (the product's picture; "No <product>" on those without it) or as lines (a 34 px square with the
+capture's RGB thumbnail, greyed when it lacks the product, which the tooltip names; an empty square when it has no picture).
 
 Links: the address of Explore says what is shown, so that it can be shared: the filters (a dataset as `dataset=` or
 `#/datasets/<name>`; a dataset of users as `#/user/<owner>/<name in small letters, words joined by ->`, or `set=<id>` when its

@@ -15,7 +15,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from portal.build.variants import main_l1c, preferred, variants
+from portal.build.variants import main_l1c, preferred, variants, versions
 from portal.common import config
 
 FILE, VERSION = "facts.json", 1
@@ -51,14 +51,14 @@ def _spread(values) -> dict | None:
     return {"median": float(f"{mid:.4g}"), "p5": float(f"{low:.4g}"), "p95": float(f"{high:.4g}"), "pixels": int(values.size)}
 
 
-def facts_of(folder: Path, products) -> dict:
-    """products: (file, level, group, method, label) of the folder."""
+def facts_of(folder: Path, products, images: Path | None = None) -> dict:
+    """products: (file, level, group, method, label) of the folder; images: their georeferencing version's images folder."""
     out: dict = {"coverage": {}, "water": {}}
     folder, found = Path(folder), variants(products)
     products = preferred(products)
     if found:                                    # the methods whose numbers come from a variant (unmasked ...)
         out["variants"] = {m: lab for (lv, g, m), lab in found.items() if lv == "L2A"}
-    l1c = main_l1c(folder, products)
+    l1c = main_l1c(folder, products, images)
     with netCDF4.Dataset(folder / l1c) as ds:
         v = ds["pixel_flags"]
         flags = np.ma.filled(v[:], 0).astype(np.uint32)
@@ -120,7 +120,9 @@ def update(catalog: Path, reports: Path) -> tuple[int, int]:
         if (Path(folder) / ".lock").exists():
             continue
         try:
-            captures[capture] = {"mark": mark, **facts_of(folder, [p[:5] for p in products])}
+            vs = versions(folder, [p[:5] for p in products])                 # TODO 164: each georeferencing version's
+            geo = {v: facts_of(folder, items, images) for v, (images, items) in vs.items() if v}
+            captures[capture] = {"mark": mark, **facts_of(folder, vs[""][1], vs[""][0]), **({"geo": geo} if geo else {})}
             read += 1
         except Exception as error:  # noqa: BLE001  one unreadable capture must not stop the others
             failed += 1

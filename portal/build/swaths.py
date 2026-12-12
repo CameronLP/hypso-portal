@@ -16,7 +16,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from portal.build.variants import main_l1c, preferred, variants
+from portal.build.variants import main_l1c, preferred, variants, versions
 from portal.common.paths import report_dir
 from portal.common import config
 
@@ -78,12 +78,14 @@ def on_map(rgba: np.ndarray, index: np.ndarray) -> np.ndarray:
     return out
 
 
-def map_grid(folder: Path, l1c: Path):
-    """The index for this capture's map picture; None without one."""
+def map_grid(folder: Path, l1c: Path, images: Path | None = None):
+    """The index for this capture's map picture (in ``images``, default its images/: another georeferencing version's
+    images/<kind>/); None without one."""
     from PIL import Image
+    images = Path(images or Path(folder) / "images")
     try:
-        corners = json.loads((folder / "images" / "images.json").read_text())["map"]["corners"]
-        alpha = np.asarray(Image.open(folder / "images" / "map.webp").convert("RGBA"))[..., 3]
+        corners = json.loads((images / "images.json").read_text())["map"]["corners"]
+        alpha = np.asarray(Image.open(images / "map.webp").convert("RGBA"))[..., 3]
         with netCDF4.Dataset(l1c) as ds:
             lat, lon = (np.ma.filled(ds[k][:].astype(float), np.nan) for k in ("latitude", "longitude"))
     except (OSError, ValueError, KeyError, IndexError):
@@ -123,12 +125,13 @@ def save(image: np.ndarray, path: Path) -> None:
     new.replace(path)
 
 
-def make(folder: Path, target: Path, products) -> list[str]:
-    """The product keys that have an image; products: (file, level, group, method, label)."""
+def make(folder: Path, target: Path, products, images: Path | None = None) -> list[str]:
+    """The product keys that have an image; products: (file, level, group, method, label). images: the images folder of
+    the georeferencing version these products are of (default the capture's images/)."""
     folder, done = Path(folder), []
     products = preferred(products)
-    l1c = main_l1c(folder, products)
-    grid = map_grid(folder, folder / l1c) if l1c else None
+    l1c = main_l1c(folder, products, images)
+    grid = map_grid(folder, folder / l1c, images) if l1c else None
     for file, level, group, method, _label in products:
         try:
             if level == "L1A" and l1c:
@@ -165,14 +168,21 @@ def update(catalog: Path, reports: Path) -> tuple[int, int]:
         products = db.execute("SELECT file, level, grp, method, label, size, sha256 FROM products WHERE folder = ? AND file LIKE '%.nc' ORDER BY file", (folder,)).fetchall()
         mark = hashlib.sha256(json.dumps(products).encode()).hexdigest()[:16]
         old = known.get(capture)
-        if old and old["mark"] == mark and all((target / f"{k}.webp").is_file() for k in old["products"]):
+        if old and old["mark"] == mark and all((target / f"{k}.webp").is_file() for k in old["products"]) \
+                and all((target / v / f"{k}.webp").is_file() for v, g in old.get("geo", {}).items() for k in g["products"]):
             out[capture], kept = old, kept + 1
             continue
         if (Path(folder) / ".lock").exists():
             continue
-        made_keys = make(folder, target, [p[:5] for p in products])
-        labels = {f"l2a_{g.lower()}_{m}": lab for (lv, g, m), lab in variants([p[:5] for p in products]).items() if lv == "L2A" and g}
-        out[capture] = {"mark": mark, "products": made_keys, **({"variants": {k: v for k, v in labels.items() if k in made_keys}} if labels else {})}
+        out[capture] = {"mark": mark}
+        for v, (images, items) in versions(folder, [p[:5] for p in products]).items():   # TODO 164: each georeferencing
+            made_keys = make(folder, target / v if v else target, items, images)
+            labels = {f"l2a_{g.lower()}_{m}": lab for (lv, g, m), lab in variants(items).items() if lv == "L2A" and g}
+            entry = {"products": made_keys, **({"variants": {k: x for k, x in labels.items() if k in made_keys}} if labels else {})}
+            if v:
+                out[capture].setdefault("geo", {})[v] = entry
+            else:
+                out[capture].update(entry)
         made += 1
         _write(path, out)
     db.close()

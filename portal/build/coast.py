@@ -89,9 +89,10 @@ def put(rgba: np.ndarray, code: np.ndarray) -> np.ndarray:
     return out
 
 
-def map_corners(folder: Path):
+def map_corners(folder: Path, images: Path | None = None):
+    """The map picture's corners (images: another georeferencing version's images/<kind>/, default images/)."""
     try:
-        return json.loads((Path(folder) / "images" / "images.json").read_text())["map"]["corners"]
+        return json.loads((Path(images or Path(folder) / "images") / "images.json").read_text())["map"]["corners"]
     except (OSError, ValueError, KeyError):
         return None
 
@@ -119,16 +120,22 @@ def update(catalog: Path, reports: Path, force: bool = False, most: int = 0) -> 
     rows = db.execute("SELECT DISTINCT d.capture, d.folder FROM dataset_captures d JOIN products p ON p.folder = d.folder AND p.level = 'L1C'").fetchall()
     db.close()
     made = kept = failed = 0
+    from portal.build.variants import GEOREF_KINDS
+    todo = []
     for capture, folder in rows:
         target = report_dir(Path(reports) / FOLDER, folder, capture)
-        v = target / "f_flags_map.v.png" if target else None
-        if v is None or not v.is_file():
+        if target is not None:          # the main pictures, and those of each other georeferencing version (TODO 164)
+            todo += [(capture, folder, target, None)] + [(f"{capture}/{k}", folder, target / k, Path(folder) / "images" / k)
+                                                          for k in GEOREF_KINDS if (target / k).is_dir()]
+    for capture, folder, target, images in todo:
+        v = target / "f_flags_map.v.png"
+        if not v.is_file():
             continue
         mark = f"{now}:{int(v.stat().st_mtime)}"
         if not force and done.get(capture) == mark:
             kept += 1
             continue
-        corners = map_corners(folder)
+        corners = map_corners(folder, images)
         try:
             rgba = np.asarray(Image.open(v).convert("RGBA"))
             if corners is None:

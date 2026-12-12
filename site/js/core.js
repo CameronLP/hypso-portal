@@ -10,6 +10,8 @@ export const netClass = n => "net-" + n.toLowerCase().replace(/[^a-z]+/g, "-");
 export function tags(c, long) {
   const t = long ? c.sites.map(s => `<span class="badge ${netClass(s.network)}">${esc(s.network)}: ${esc(s.name.replace(/_/g, " "))}</span>`) : c.networks.map(n => `<span class="badge ${netClass(n)}" title="${esc(c.sites.filter(s => s.network === n).map(s => s.name.replace(/_/g, " ")).join(", "))}">${esc(n)}</span>`);
   if (c.matchups) t.push(`<span class="badge has-matchup">${c.matchups} matchup${c.matchups > 1 ? "s" : ""}</span>`);
+  if (c.versions) t.push(`<span class="badge georef" title="Processed with both georeferencings: Georeferencing shown chooses which one the pictures and outlines are of">${c._geo === "direct" || (!c._geo && c.georeferencing === "direct") ? "Direct" : "Indirect"} shown, both made</span>`);
+  else if (c._geoOther) t.push(`<span class="badge georef" title="No version with the georeferencing chosen in Georeferencing shown: this capture's own is shown">${c.georeferencing === "direct" ? "Direct" : "Indirect"} only</span>`);
   const rb = rateBadge(c); if (rb) t.push(rb); const hb = hideBadge(c); if (hb) t.push(hb); t.push(`<span class="badge faved" data-favbadge="${esc(c.name)}" title="One of your favourites" ${rates.favs.has(c.name) ? "" : "hidden"}>♥</span>`);
   return t.length ? `<span class="badges">${t.join("")}</span>` : "";
 }
@@ -45,8 +47,39 @@ function prepCapture(x) {
 export async function reloadCatalog() {
   const c = await fetch("catalog/captures.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!c || c.built === state.built) return false;
-  state.built = c.built; state.captures = c.captures; state.byName.clear(); for (const x of state.captures) prepCapture(x); return true;
+  applyGeo("");
+  state.built = c.built; state.captures = c.captures; state.byName.clear(); for (const x of state.captures) prepCapture(x); applyGeo(); return true;
 }
+/* TODO 164: the georeferencing shown, for every page: "" each capture's main one, else "direct" or "indirect": that
+   version where a capture has it (hypso-workflow images/<kind>/, the portal builds' <kind>/ folders and "geo" entries),
+   its own elsewhere. applyGeo puts the chosen version's corners, outline, facts and pictures in place of the main ones
+   (and back), so the pages need not know; url() and pictureUrl() add the version's folder. */
+export const GEO_KINDS = ["direct", "indirect"];
+export const geoShown = () => { const g = read("georefShown", ""); return GEO_KINDS.includes(g) ? g : ""; };
+const geoMain = new Map();      // capture: its main corners, outline, facts, swaths and renders entries, while another version is shown
+export const geoHooks = [];     // more to swap (the statistics, loaded later): f(capture, version or "")
+export function applyGeo(g = geoShown()) {
+  for (const [name, m] of geoMain) {               // back to the main ones first
+    const c = state.byName.get(name); if (c) { c.map_corners = m.corners; delete c._geo; }
+    if (m.fp) state.footprints.set(name, m.fp); state.facts[name] = m.facts; state.swaths[name] = m.sw; state.renders.captures[name] = m.rd;
+    geoHooks.forEach(f => f(name, ""));
+  }
+  geoMain.clear();
+  for (const c of state.captures) {
+    c._geoOther = !!g && !c.versions?.[g] && (c.georeferencing || "") !== g && c.processed;   // shown with its own: marked
+    const v = g && c.versions?.[g]; if (!v) continue;
+    const m = { corners: c.map_corners, fp: state.footprints.get(c.name), facts: state.facts[c.name], sw: state.swaths[c.name], rd: state.renders.captures[c.name] };
+    geoMain.set(c.name, m); c._geo = g;
+    if (v.map_corners) c.map_corners = v.map_corners;
+    if (v.footprint) state.footprints.set(c.name, v.footprint);
+    state.facts[c.name] = m.facts?.geo?.[g];
+    state.swaths[c.name] = m.sw?.geo?.[g] && { ...m.sw, ...m.sw.geo[g], variants: m.sw.geo[g].variants };
+    state.renders.captures[c.name] = m.rd?.geo?.[g] && { ...m.rd, ...m.rd.geo[g], variants: m.rd.geo[g].variants };
+    geoHooks.forEach(f => f(c.name, g));
+  }
+}
+/* the georeferencing of what is shown of a capture ("direct", "indirect"; "" not known) */
+export const geoNow = c => c._geo || c.georeferencing || "";
 export async function load() {
   /* all at once (each was asked after the one before: 11 round trips in a row); the reports may be missing */
   const opt = (u, other) => fetch(u).then(r => r.ok ? r.json() : other).catch(() => other);
@@ -64,6 +97,7 @@ export async function load() {
   state.renders = { fields: renders.fields || {}, captures: renders.captures || {}, kinds: renders.kinds || {}, overview: renders.overview || {}, methods: renders.methods || {} };   // kinds, overview: products.yaml
   state.prov = { fields: prov.fields || {}, captures: prov.captures || {} };
   state.swaths = swaths.captures || {};
+  applyGeo();
   for (const x of state.captures) { x.sites = (state.siteOf[x.name] || []).map(k => state.sites[k]); x.networks = [...new Set(x.sites.map(v => v.network))]; }
   state.land = unwrapped(topojson.feature(w, w.objects.land || w.objects.countries));
 }
@@ -76,7 +110,7 @@ function unwrapped(fc) {
 // the files a page shows: those of one dataset's folder, or of the first that holds the capture
 export function holder(c, dataset) { return c.datasets.find(d => d.dataset === dataset) || c.datasets[0]; }
 export function filesOf(c, dataset) { const h = holder(c, dataset); return c.files.filter(p => p.folder === h.folder); }
-export function url(c, file, dataset) { return `files/${[holder(c, dataset).dataset, c.name, ...file.split("/")].map(encodeURIComponent).join("/")}`; }
+export function url(c, file, dataset) { if (c._geo && /^images\/[^/]+$/.test(file)) file = `images/${c._geo}/${file.slice(7)}`; return `files/${[holder(c, dataset).dataset, c.name, ...file.split("/")].map(encodeURIComponent).join("/")}`; }
 // the product chosen, when it is not the RGB and this capture has it
 export const tilePicture = c => productNow() !== "l1c" && hasPicture(c, productNow()) ? pictureUrl(c, productNow()) : "";
 export function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" && hasPicture(c, k) ? pictureUrl(c, k) : ""; if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : `<span class="nopic">${c.processed ? "No picture" : "Not processed"}</span>`; }
@@ -264,7 +298,7 @@ export function bounds(list) {
 export const RGBS = [["l1c", "L1C RGB, TOA reflectance"], ["l1a", "L1A RGB, raw counts"], ["l2a_rrs_ocsmart", "L2A RGB, Rrs (OC-SMART)"], ["l2a_rhos_dps", "L2A RGB, rhos (DPS)"], ["l2a_rhos_machi", "L2A RGB, rhos (MACHI)"], ["l2a_rrs_polymer", "L2A RGB, Rrs (POLYMER)"], ["l2a_rrs_acolite", "L2A RGB, Rrs (ACOLITE)"]];
 export const knownProduct = k => RGBS.some(x => x[0] === k) || k in state.renders.fields, productNow = () => knownProduct(read("product", "l1c")) ? read("product", "l1c") : "l1c";
 export const hasPicture = (c, k) => k === "l1c" ? c.hasImages : k in state.renders.fields ? !!state.renders.captures[c.name]?.fields.includes(k) : !!state.swaths[c.name]?.products.includes(k);
-export const pictureUrl = (c, k, dataset, map = true) => k === "l1c" ? url(c, map ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${k in state.renders.fields ? "f_" : ""}${k}${map || mapOnly ? "_map" : ""}.webp`;
+export const pictureUrl = (c, k, dataset, map = true) => k === "l1c" ? url(c, map ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${c._geo ? c._geo + "/" : ""}${k in state.renders.fields ? "f_" : ""}${k}${map || mapOnly ? "_map" : ""}.webp`;
 /* a copy made smaller for a web space (portal.demo --map-only) has only the north-up pictures of the products */
 export const mapOnly = !!document.querySelector('meta[name="hypso-swaths"][content="map"]');
 export async function loadSets() { const list = await api("sets").catch(() => []); state.sets = list.map(x => ({ ...x, names: new Set(x.captures) })); favsFromSets(); showRates(); }

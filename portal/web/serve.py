@@ -908,8 +908,8 @@ def files(h: Handler) -> Response:
         return h.send_json(available_reports(h.catalog, h.reports))
     elif len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1]):
         path = h.reports / parts[1]
-    elif parts[:1] == ["swaths"] and len(parts) == 4:
-        path = find_report(h.catalog, h.reports / "swaths", parts[1], parts[2], parts[3])
+    elif parts[:1] == ["swaths"] and (len(parts) == 4 or (len(parts) == 5 and parts[3] in ("direct", "indirect"))):   # a georeferencing version's in its folder
+        path = find_report(h.catalog, h.reports / "swaths", parts[1], parts[2], "/".join(parts[3:]))
     elif parts[:1] == ["reports"] and len(parts) >= 4:
         path = find_report(h.catalog, h.reports, parts[1], parts[2], "/".join(parts[3:]))
     elif not parts:

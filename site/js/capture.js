@@ -1,5 +1,5 @@
 // HYPSO Data Portal, capture.js: datasets (also one's own), capture pages, product pages, data sheets, charts.
-import { $, METHODS, VIEW_ONLY, api, basket, basketable, bounds, day, elsewhereMenu, esc, favButton, filesOf, hasPicture, heading, hideMenu, hideNote, hideOf, holder, kind, loadSets, localTime, mapOnly, mayProcess, mayRequest, orderId, page, percent, pictureUrl, productNow, rateMenu, read, size, stamp, state, tags, title, toggleBasket, url, useKey, viewOnly } from "./core.js";
+import { $, METHODS, VIEW_ONLY, api, applyGeo, geoNow, basket, basketable, bounds, day, elsewhereMenu, esc, favButton, filesOf, hasPicture, heading, hideMenu, hideNote, hideOf, holder, kind, loadSets, localTime, mapOnly, mayProcess, mayRequest, orderId, page, percent, pictureUrl, productNow, rateMenu, read, size, stamp, state, tags, title, toggleBasket, url, useKey, viewOnly } from "./core.js";
 import { saveText, serverUrl } from "./basket.js";
 import { SITES_TOO, centreButton, makeMap, mapBox, ready, showSites, wireBase, wireGlobe, wireGoto, wireShow, wireWide, zoomButton } from "./maps.js";
 import { fmtValue, loadStats, pictureNote, pictureOf, pixelTools, productLabel, productOptions, rgbControls, rgbOverlay, rgbStart, variantBadge, wireRgb } from "./pictures.js";
@@ -21,7 +21,7 @@ export const levelText = c => LEVEL_TEXT[c.level] || (c.processed ? "processed" 
 function facts(c) {
   const pct = v => v == null ? "unknown" : (100 * v).toFixed(0) + "%";
   return `<table><tr><th>Granule name</th><td>${esc(c.name)}</td></tr>${productStem(c) ? `<tr><th>Product name</th><td>${esc(productStem(c))}</td></tr>` : ""}<tr><th>UTC time</th><td>${esc(stamp(c))}</td></tr>${localTime(c) ? `<tr><th>Local time</th><td>${esc(localTime(c))}</td></tr>` : ""}<tr><th>Satellite</th><td>${esc(c.satellite || "unknown")}</td></tr><tr><th>Target</th><td>${esc(c.target)}</td></tr>
-    ${c.lat != null && c.georeferencing ? `<tr><th>Centre</th><td>${c.lat}, ${c.lon}</td></tr><tr><th>Georeferencing</th><td>${esc(c.georeferencing)}${c.georeferencing === "direct" ? " (can be km off)" : ""}${c.processed ? "" : " <span class=\"mute\">(from the L1A)</span>"}</td></tr>
+    ${c.lat != null && c.georeferencing ? `<tr><th>Centre</th><td>${c.lat}, ${c.lon}</td></tr><tr><th>Georeferencing</th><td>${georefRow(c)}${c.processed ? "" : " <span class=\"mute\">(from the L1A)</span>"}</td></tr>
     <tr><th>Sun, sensor zenith</th><td>${c.solar_zenith?.toFixed(0)}°, ${c.sensor_zenith?.toFixed(0)}°</td></tr>` : ""}${c.processed ? `<tr><th>Cloud, land, saturated</th><td>${pct(c.cloud)}, ${pct(c.land)}, ${pct(c.saturated)}</td></tr>${c.corrupted ? `<tr><th>Corrupted lines</th><td>${pct(c.corrupted)} of the capture (masked)</td></tr>` : ""}` : ""}
     <tr><th>Processing</th><td>${esc(levelText(c))}</td></tr>
     ${c.sites.length ? `<tr><th>Matchup sites</th><td>${c.sites.map(s => `${esc(s.network)}: ${esc(s.name.replace(/_/g, " "))} (${s.lat.toFixed(3)}, ${s.lon.toFixed(3)})`).join("<br>")}</td></tr>` : ""}${[["calibration", "Calibration"], ["package", "HYPSO package"], ["processed", "Processed on"]].map(([k, t]) => provOf(c, k).length ? `<tr><th>${t}</th><td>${esc(k === "processed" ? processedAt(c) : provOf(c, k).join(", "))}</td></tr>` : "").join("")}${(sets => sets.length ? `<tr><th>Datasets</th><td>${sets.map(d => `<a href="#/datasets/${encodeURIComponent(d.dataset)}">${esc(d.dataset)}</a>${d.matchups ? ` <span class="tag">${d.matchups} matchup${d.matchups > 1 ? "s" : ""}</span>` : ""}`).join(", ")}</td></tr>` : "")(c.datasets.filter(d => state.datasets.some(x => x.name === d.dataset)))}</table>`;   /* none: only in the library */
@@ -144,6 +144,15 @@ function treeHtml(nodes, base, here) {
   return nodes.map(n => n.children ? `<details ${n.open || holds(n) ? "open" : ""}><summary>${esc(n.title)}</summary><div class="kids">${treeHtml(n.children, base, here)}</div></details>`
     : `<a href="${n.href || base + (n.id === "overview" ? "" : "/" + n.id)}" ${n.id === here ? 'aria-current="page"' : ""}>${esc(n.title)}</a>`).join("");
 }
+/* TODO 164: a capture processed with both georeferencings: which one its map, pictures, values and facts show (the same
+   choice as Explore's Georeferencing shown); one without the version chosen says that its own is shown */
+const GEO_NAME = { direct: "Direct", indirect: "Indirect" }, GEO_TIP = { direct: "Direct georeferencing: positions from the satellite's position and attitude only, can be kilometres off", indirect: "Indirect georeferencing: positions matched to a map by the ground processing" };
+const geoKinds = c => [...new Set([c.georeferencing || "indirect", ...Object.keys(c.versions || {})])];
+function geoChoice(c) {
+  if (c.versions) return `<div class="row geochoice"><span class="mute small">Georeferencing shown</span><span class="pair" role="group" aria-label="Georeferencing shown">${geoKinds(c).map(k => `<button type="button" data-geo="${k}" aria-pressed="${k === geoNow(c)}" title="${GEO_TIP[k]}: the map, pictures, values and facts of the files made with it">${GEO_NAME[k]}</button>`).join("")}</span></div>`;
+  return c._geoOther ? `<p class="mute small geochoice">No ${GEO_NAME[read("georefShown", "")] || ""} version of this capture: its ${(GEO_NAME[c.georeferencing] || "own").toLowerCase()} georeferencing is shown.</p>` : "";
+}
+const georefRow = c => geoKinds(c).map(k => `${GEO_NAME[k] || esc(k)}${k === "direct" ? " (can be km off)" : ""}${c.versions && k === geoNow(c) ? " <span class=\"mute\">(shown)</span>" : ""}`).join(c.versions ? ", and " : "");
 export async function capturePage(name, dataset, tab = "overview") {
   const c = state.byName.get(name); if (!c) return notFound();
   if (dataset && !c.datasets.some(d => d.dataset === dataset)) return notFound();
@@ -154,10 +163,11 @@ export async function capturePage(name, dataset, tab = "overview") {
   const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
   page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><button type="button" class="drawerbtn" data-drawer aria-expanded="false" title="The parts of this capture">☰ Parts</button><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true)}<p class="hidnote small" data-hidnote="${esc(c.name)}" ${hideOf(c.name) ? "" : "hidden"}>${hideNote(c)}</p><p class="capreqs small" id="capreqs" data-cap="${esc(c.name)}" hidden></p></div><div class="row captools"><span class="tg tgwalk"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> Same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label></span><span class="tg tgmine">${favButton(c)}${rateMenu(c)}${hideMenu(c)}</span><span class="tg tggo"><a class="button" href="#/captures?${new URLSearchParams({ at: c.name })}" title="Where it is on the map, among the other captures">Show in Explore</a>${state.user?.servers?.[c.satellite] ? `<a class="button capsrv" hidden target="_blank" rel="noopener" data-name="${esc(c.name)}" data-sat="${esc(c.satellite)}" title="Its folder on the ${esc(c.satellite)} capture server, with the files as downlinked (opens in the NTNU network)">Open on ${esc(c.satellite)} server</a>` : ""}${elsewhereMenu(c)}</span><span class="tg tgtake">${datasetMenu([c.name])}${orderButton(c)}</span></div></div></div>
     <nav class="side" aria-label="Parts of this capture"><a class="backto" href="${esc(state.lastExplore || (dataset ? "#/datasets/" + encodeURIComponent(dataset) : "#/captures"))}">‹ ${state.lastExplore ? "Back to the captures" : dataset ? esc(state.datasets.find(d => d.name === dataset)?.title || dataset) : "All captures"}</a>${treeHtml(tree, base(c), now.id)}</nav>
-    <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
+    <div class="part">${geoChoice(c)}<p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
   document.title = `${title(c)} - ${c.name}`;
   $("#same").onchange = e => { try { localStorage.setItem("hypso.sameTarget", JSON.stringify(e.target.checked)); } catch { /* */ } route(); };
   wirePanel($(".capture-head"), c); wireSetMenu($(".capture-head"), [c.name]); captureRequests(c.name);
+  page.querySelectorAll("[data-geo]").forEach(b => b.onclick = () => { try { localStorage.setItem("hypso.georefShown", JSON.stringify(b.dataset.geo)); } catch { /* */ } applyGeo(); route(); });
   const el = $("#tab"), sec = id => made && made.sections.find(x => x.id === id);
   if (now.id === "overview") return overview(el, c, dataset, made, from, base(c));
   if (now.id === "cite") { el.innerHTML = `<div class="info">${captureCite(c, dataset)}</div>`; return wireCopy(el); }
@@ -248,7 +258,7 @@ function variableRows(variables) {
   return variables.map(v => { const m = part(v), in5 = m && bands.get(m[1]) >= 5; return [in5 ? m[1] : "other", v[0], in5 ? +m[2] : null, ...v.slice(1)]; });
 }
 function rgbPage(el, c, dataset, key, p) {
-  const swaths = (f) => `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${key}${f}.webp`, there = key === "l1c" ? c.hasImages : state.swaths[c.name]?.products.includes(key);
+  const swaths = (f) => `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${c._geo ? c._geo + "/" : ""}${key}${f}.webp`, there = key === "l1c" ? c.hasImages : state.swaths[c.name]?.products.includes(key);
   const what = key === "l1a" ? "Raw counts" : key === "l1c" ? "Top-of-atmosphere reflectance" : about(p), both = [["map", "North up", "Reprojected to Web Mercator (EPSG:3857)", key === "l1c" ? url(c, "images/map.webp", dataset) : swaths("_map")], ["swath", "As recorded", "The swath as the instrument saw it, in no map projection: no coordinates can be read from it", key === "l1c" ? url(c, "images/rgb.webp", dataset) : swaths("")]].filter(x => x[0] === "map" || !mapOnly || key === "l1c");
   if (!there) { el.innerHTML = `<h3 style="margin-top:0">${esc(productName(key))}, RGB</h3><p class="mute">Not made yet.</p>`; return; }
   el.innerHTML = `<div class="row"><h3 style="margin:0">${esc(productName(key))}, RGB${variantBadge(c, key)}</h3>${both.length > 1 ? `<span class="pair" role="group" aria-label="Picture">${[["both", "Both"], ...both].map(([k, t]) => `<button type="button" data-rgb="${k}">${t}</button>`).join("")}</span>` : ""}</div><p class="mute">${esc(what)}. 640, 560 and 480 nm; masked pixels are transparent.</p><div class="rgbs"></div>`;
@@ -349,7 +359,7 @@ function quickFacts(c) {
   verdict(level(c.sensor_zenith, 40, 60), "View", `Zenith ${num(c.sensor_zenith)}°: ${c.sensor_zenith < 40 ? "near nadir to moderate" : c.sensor_zenith < 60 ? "oblique" : "very oblique"}`);
   verdict(s.saturated < 0.02 ? "ok" : s.saturated < 0.1 ? "warn" : "bad", "Saturation", `${percent(s.saturated)} saturated`, s.saturated);
   verdict(s.corrupted === 0 ? "ok" : s.corrupted < 0.3 ? "warn" : "bad", "Data", s.corrupted ? `${percent(s.corrupted)} corrupted lines (masked)` : "No corrupted lines", s.corrupted || null);
-  verdict(c.georeferencing === "indirect" ? "ok" : "warn", "Position", c.georeferencing === "indirect" ? "Indirect georeferencing" : `${esc(c.georeferencing || "unknown")} georeferencing: can be km off`);
+  verdict(geoNow(c) === "indirect" ? "ok" : "warn", "Position", geoNow(c) === "indirect" ? "Indirect georeferencing" : `${esc(GEO_NAME[geoNow(c)] || "Unknown")} georeferencing: can be km off`);
   const shown = PARTS.filter(([k]) => s[k] > 0), q = f.water || {}, water = [["chlor_a_yoc", "Chlorophyll-a (YOC)", "mg m⁻³"], ["tsm_yoc", "Suspended matter (YOC)", "g m⁻³"], ["aod_560", "Aerosol optical depth, 560 nm", ""]].filter(([k]) => q[k]);
   const methods = Object.entries(f.coverage || {});
   return `<section class="facts" aria-label="Quick facts"><div class="stats">${cards}</div>

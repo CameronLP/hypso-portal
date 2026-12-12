@@ -21,7 +21,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from portal.build.variants import main_l1c, preferred, variants
+from portal.build.variants import main_l1c, preferred, variants, versions
 from portal.common.paths import report_dir
 from portal.build.swaths import FOLDER, _wavelengths, as_recorded, map_grid, on_map, save
 from portal.common import config
@@ -206,12 +206,13 @@ def values_of(ds, variable) -> np.ndarray | None:
     return np.ma.filled(ds[variable][:].astype(float), np.nan) if variable in ds.variables else None
 
 
-def make(folder: Path, target: Path, products, stats: dict | None = None) -> list[str]:
-    """The fields that have a picture; products: (file, level, group, method, label). stats: filled with each field's summary."""
+def make(folder: Path, target: Path, products, stats: dict | None = None, images: Path | None = None) -> list[str]:
+    """The fields that have a picture; products: (file, level, group, method, label). stats: filled with each field's
+    summary. images: the images folder of the georeferencing version these products are of (default images/)."""
     folder, done = Path(folder), []
     products = preferred(products)
-    l1c = main_l1c(folder, products)
-    grid = map_grid(folder, folder / l1c) if l1c else None
+    l1c = main_l1c(folder, products, images)
+    grid = map_grid(folder, folder / l1c, images) if l1c else None
     for file, level, group, method, label in products:
         wanted = {k: v for k, v in FIELDS.items() if (v[2], v[3], v[4]) == (level, group or None, method or None)} if not (level == "L1C" and file != l1c) else {}
         if not wanted:
@@ -236,7 +237,7 @@ def make(folder: Path, target: Path, products, stats: dict | None = None) -> lis
                         save(on_map(rgba, grid), target / f"f_{key}_map.webp")
                         raw_map = on_map(raw, grid)
                         if key == "flags":
-                            raw_map = with_coast(folder, raw_map)
+                            raw_map = with_coast(folder, raw_map, images)
                         save_png(raw_map, target / f"f_{key}_map.v.png")
                     done.append(key)
                     if stats is not None:
@@ -246,10 +247,10 @@ def make(folder: Path, target: Path, products, stats: dict | None = None) -> lis
     return [k for k in FIELDS if k in done]
 
 
-def with_coast(folder: Path, rgba: np.ndarray) -> np.ndarray:
+def with_coast(folder: Path, rgba: np.ndarray, images: Path | None = None) -> np.ndarray:
     """The map's coast in the masks' values (portal.build.coast), when the land polygons are there."""
     from portal.build import coast
-    corners = coast.map_corners(folder)
+    corners = coast.map_corners(folder, images)
     if corners is None or not coast.source().is_file():
         return rgba
     try:
@@ -300,7 +301,8 @@ def update(catalog: Path, reports: Path, most: int = 0, names=None, force: bool 
         old = known.get(capture)
         # fields added to FIELDS since (POLYMER, ACOLITE): tried once on captures that have their products
         wanted = sorted(k for k, v in FIELDS.items() if any((p[1], p[2], p[3]) == (v[2], v[3], v[4]) for p in preferred([q[:5] for q in products])))
-        if not force and old and old["mark"] == mark and old.get("values") == VALUES and set(wanted) <= set(old.get("tried", old["fields"])) and all((target / f"f_{k}.webp").is_file() for k in old["fields"]):
+        if not force and old and old["mark"] == mark and old.get("values") == VALUES and set(wanted) <= set(old.get("tried", old["fields"])) and all((target / f"f_{k}.webp").is_file() for k in old["fields"]) \
+                and all((target / v / f"f_{k}.webp").is_file() for v, g in old.get("geo", {}).items() for k in g["fields"]):
             out[capture], kept = old, kept + 1
             continue
         if (most and made >= most) or (Path(folder) / ".lock").exists():
@@ -308,11 +310,17 @@ def update(catalog: Path, reports: Path, most: int = 0, names=None, force: bool 
             if old:
                 out[capture] = old
             continue
-        stats: dict = {}
-        made_keys = make(folder, target, [p[:5] for p in products], stats)
-        found = variants([p[:5] for p in products])
-        labels = {k: found[(FIELDS[k][2], FIELDS[k][3], FIELDS[k][4])] for k in made_keys if k in FIELDS and (FIELDS[k][2], FIELDS[k][3], FIELDS[k][4]) in found}
-        out[capture] = {"mark": mark, "fields": made_keys, "tried": wanted, "values": VALUES, "stats": stats, **({"variants": labels} if labels else {})}
+        out[capture] = {"mark": mark, "tried": wanted, "values": VALUES}
+        for v, (images, items) in versions(folder, [p[:5] for p in products]).items():   # TODO 164: each georeferencing
+            stats: dict = {}
+            made_keys = make(folder, target / v if v else target, items, stats, images)
+            found = variants(items)
+            labels = {k: found[(FIELDS[k][2], FIELDS[k][3], FIELDS[k][4])] for k in made_keys if k in FIELDS and (FIELDS[k][2], FIELDS[k][3], FIELDS[k][4]) in found}
+            entry = {"fields": made_keys, "stats": stats, **({"variants": labels} if labels else {})}
+            if v:
+                out[capture].setdefault("geo", {})[v] = entry
+            else:
+                out[capture].update(entry)
         made += 1
         _write(path, {**{k: v for k, v in known.items() if k not in out}, **out})
     db.close()
@@ -320,11 +328,26 @@ def update(catalog: Path, reports: Path, most: int = 0, names=None, force: bool 
     return made, kept, left
 
 
+def _stats(entry: dict) -> dict:
+    """A capture's statistics in stats.json: its fields', and under "geo" those of its other georeferencing versions (from
+    this run's entries, else as read from stats.json)."""
+    geo = {v: g["stats"] if "stats" in g else entry["stats"].get("geo", {}).get(v, {}) for v, g in entry.get("geo", {}).items()}
+    return {**{k: x for k, x in entry["stats"].items() if k != "geo"}, **({"geo": geo} if geo else {})}
+
+
+def _light(entry: dict) -> dict:
+    """A capture's entry in renders.json: without the statistics (stats.json has them)."""
+    out = {x: y for x, y in entry.items() if x != "stats"}
+    if "geo" in out:
+        out["geo"] = {v: {x: y for x, y in g.items() if x != "stats"} for v, g in out["geo"].items()}
+    return out
+
+
 def _write(path: Path, captures: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     stats = {"version": VALUES, "bins": BINS, "edges": {k: edges(k) for k, v in FIELDS.items() if v[10]},
-             "captures": {k: v["stats"] for k, v in captures.items() if v.get("stats")}}
-    for name, data in ((STATS, stats), (FILE, {"version": VERSION, "fields": legend(), "kinds": KINDS, "overview": OVERVIEW, "methods": SETTING.get("methods") or {}, "captures": {k: {x: y for x, y in v.items() if x != "stats"} for k, v in captures.items()}})):
+             "captures": {k: _stats(v) for k, v in captures.items() if v.get("stats")}}
+    for name, data in ((STATS, stats), (FILE, {"version": VERSION, "fields": legend(), "kinds": KINDS, "overview": OVERVIEW, "methods": SETTING.get("methods") or {}, "captures": {k: _light(v) for k, v in captures.items()}})):
         new = path.with_name(f".{name}.{os.getpid()}")
         new.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":") if name == STATS else None), encoding="utf-8")
         new.replace(path.with_name(name))

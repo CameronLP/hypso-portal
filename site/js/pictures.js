@@ -1,5 +1,5 @@
 // HYPSO Data Portal, pictures.js: product pictures on the maps, pixel values and their filters, product values, the RGB overlay.
-import { $, RGBS, bounds, esc, hasPicture, pictureUrl, productNow, read, state, url } from "./core.js";
+import { $, RGBS, bounds, esc, geoHooks, hasPicture, pictureUrl, productNow, read, state, url } from "./core.js";
 import { covers, extras, ringsOf } from "./maps.js";
 import { uniq } from "./explore.js";
 import { productName } from "./capture.js";
@@ -230,7 +230,14 @@ export function pixelTools(map, overlay, legend, dataset, opts = {}) {
 // "key,share,lo,hi,n": at least n% of the valid pixels between lo and hi; "key,median,lo,hi"; "key,flag,name,lt|gt,n": that flag on
 // at most (lt) or at least (gt) n% of the pixels. Joined by "|", in the address as pv.
 export let STATS = null, statsWait = null;
-export const loadStats = () => statsWait ||= fetch("reports/stats.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(s => { STATS = { edges: s.edges || {}, captures: s.captures || {} }; return STATS; });
+export const loadStats = () => statsWait ||= fetch("reports/stats.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(s => {
+  STATS = { edges: s.edges || {}, captures: s.captures || {} };
+  const main = new Map(), swap = (name, g) => {      // TODO 164: the statistics of the georeferencing version shown (core applyGeo)
+    if (!g) { if (main.has(name)) { STATS.captures[name] = main.get(name); main.delete(name); } return; }
+    const m = main.get(name) || STATS.captures[name]; if (!m) return; main.set(name, m); STATS.captures[name] = m.geo?.[g] || {};
+  };
+  geoHooks.push(swap); for (const c of state.captures) if (c._geo) swap(c.name, c._geo);
+  return STATS; });
 const numOf = x => x === "" || x == null || !isFinite(+x) ? null : +x;
 export const pvParts = t => (t || "").split("|").filter(Boolean).map(x => { const [k, s, a, b, n] = x.split(","); return s === "flag" ? { k, s, flag: a, op: b === "gt" ? "gt" : "lt", n: numOf(n) ?? 0 } : { k, s: s === "median" ? "median" : "share", lo: numOf(a), hi: numOf(b), n: numOf(n) ?? 0 }; }).filter(p => state.renders.fields[p.k]);
 export const pvText = list => list.map(p => (p.s === "flag" ? [p.k, "flag", p.flag, p.op, p.n] : p.s === "median" ? [p.k, "median", p.lo ?? "", p.hi ?? ""] : [p.k, "share", p.lo ?? "", p.hi ?? "", p.n]).join(",")).join("|");

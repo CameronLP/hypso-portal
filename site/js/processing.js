@@ -29,7 +29,7 @@ state.serverPlaces = null;
 state.serverPlacesLoad = null;
 export const loadServerPlaces = () => state.serverPlacesLoad ||= fetch("reports/server_places.json").then(r => r.ok ? r.json() : null).then(x => { state.serverPlaces = x?.captures || {}; }).catch(() => { state.serverPlaces = {}; });
 export const serverFx = c => (c.satellite ? state.serverPlaces?.[c.satellite]?.[c.name] : state.serverPlaces?.["HYPSO-2"]?.[c.name] || state.serverPlaces?.["HYPSO-1"]?.[c.name])?.[3] || {};   /* what the capture server says of a capture (portal.server_places) */
-export const GEOREF_NAMES = { indirect: "Indirect (accurate)", direct: "Direct (can be km off)", redo: "Direct here, indirect on the server" };
+export const GEOREF_NAMES = { indirect: "Indirect (accurate)", direct: "Direct (can be km off)", both: "With both versions", redo: "Direct here, indirect on the server" };
 function placeOf(c) {
   const known = state.serverPlaces?.[c.sat]?.[c.name]; if (known) return Promise.resolve([known[1], known[0]]);
   const x = state.byName.get(c.name); if (x && x.lon != null && (!x.satellite || x.satellite === c.sat)) return Promise.resolve([x.lon, x.lat]);

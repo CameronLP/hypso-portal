@@ -1273,5 +1273,5 @@ aside.filters .placegroup .minefolds { margin-top:.2rem; } aside.filters .placeg
 .thumb .pic .rowpic { display:none; } .lines .thumb .pic:has(.rowpic) > img:not(.rowpic) { display:none; } .lines .thumb .pic .rowpic { display:block; }
 .qread { display:inline-flex; align-items:center; gap:.5rem; }   /* the queue page: when it was read, Refresh, beside Columns and CSV */
 /* TODO 164: which georeferencing a capture page shows, and the badge of captures with both */
-.geochoice { gap:.5rem; align-items:center; margin:0 0 .5rem; }
+.capture-head .captools .tg > select { height:2.3rem; box-sizing:border-box; margin:0; padding:0 .6rem; font-size:.9rem; }   /* Georeferencing shown, the size of the buttons beside it */
 .badge.georef { background:#8a6a1f; }

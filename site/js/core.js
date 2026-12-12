@@ -7,10 +7,10 @@ export const size = b => b == null ? "" : b > 1e9 ? (b / 1e9).toFixed(2) + " GB"
 export const day = t => (t || "").slice(0, 10);
 // what a capture is for calibration and validation: its matchup sites by network, and whether matchups were made
 export const netClass = n => "net-" + n.toLowerCase().replace(/[^a-z]+/g, "-");
-export function tags(c, long) {
+export function tags(c, long, { georef = true } = {}) {   /* georef: false where Georeferencing shown is chosen beside them (the capture page) */
   const t = long ? c.sites.map(s => `<span class="badge ${netClass(s.network)}">${esc(s.network)}: ${esc(s.name.replace(/_/g, " "))}</span>`) : c.networks.map(n => `<span class="badge ${netClass(n)}" title="${esc(c.sites.filter(s => s.network === n).map(s => s.name.replace(/_/g, " ")).join(", "))}">${esc(n)}</span>`);
   if (c.matchups) t.push(`<span class="badge has-matchup">${c.matchups} matchup${c.matchups > 1 ? "s" : ""}</span>`);
-  if (c.versions) t.push(`<span class="badge georef" title="Processed with both georeferencings: Georeferencing shown chooses which one the pictures and outlines are of">${c._geo === "direct" || (!c._geo && c.georeferencing === "direct") ? "Direct" : "Indirect"} shown, both made</span>`);
+  if (c.versions) { if (georef) t.push(`<span class="badge georef" title="Processed with both georeferencings: Georeferencing shown chooses which one the pictures and outlines are of">${c._geo === "direct" || (!c._geo && c.georeferencing === "direct") ? "Direct" : "Indirect"} shown, both made</span>`); }
   else if (c._geoOther) t.push(`<span class="badge georef" title="No version with the georeferencing chosen in Georeferencing shown: this capture's own is shown">${c.georeferencing === "direct" ? "Direct" : "Indirect"} only</span>`);
   const rb = rateBadge(c); if (rb) t.push(rb); const hb = hideBadge(c); if (hb) t.push(hb); t.push(`<span class="badge faved" data-favbadge="${esc(c.name)}" title="One of your favourites" ${rates.favs.has(c.name) ? "" : "hidden"}>♥</span>`);
   return t.length ? `<span class="badges">${t.join("")}</span>` : "";

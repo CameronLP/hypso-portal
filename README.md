@@ -192,7 +192,7 @@ a version of each kind. hypso-workflow makes `images/<kind>/` and lists the vers
 in `captures.json` (`versions`: corners, georeferencing, footprint). The builds (`variants.versions`) make the main
 version as before and the other into `<reports>/swaths/.../<capture>/<kind>/`, with a `geo` entry in swaths.json,
 renders.json, facts.json and stats.json; the server serves `swaths/<ds>/<capture>/<kind>/<file>`. One setting,
-Georeferencing shown (Explore's View pane, and the capture page's choice when it has both), says which kind the pages
+Georeferencing shown (Explore's View pane, and a select among the capture page's tools when it has both), says which kind the pages
 show: `core.applyGeo` swaps each capture's corners, outline, facts and pictures to that version (or back), so the
 other pages need no change. Captures without it show their own, with a badge; Explore's Georeferencing filter has
 With both versions. The capture page's Overview names both kinds and which one is shown.
@@ -227,6 +227,10 @@ Explore's left side bar has four tabs: Captures (the filters), Look (how the map
 Interaction), Tools (Timeline, Mosaic, HYPSO now, the gallery's settings) and Places (pins, regions, cal/val sites). Each setting
 has one home; the Layers menu links to the ones set elsewhere, and the ⚙ buttons open theirs. Find a setting, at the top of Look and
 Tools, lists the settings matching a word with where each is (tab › section › group) and goes to the one clicked.
+Explore opens where it was left, in this browser (localStorage `hypso.exploreView`, per dataset view): the map's
+position and the open capture, when the address asks for nothing else (a link with a position, a capture, a place or
+filters wins). Each left tab keeps how far it was scrolled (`hypso.exploreScroll`). Tools, Map view, Reset the view: all
+the captures found, nothing open, north up. "Show in Explore" (`#/captures?at=<capture>`) opens that capture.
 
 Map options (Look, in Explore's side bar): what to show zoomed out (dots, numbers, a heatmap, any of them together, or nothing, and
 whether to hide them while a capture is chosen) and the opacity of the outlines. The

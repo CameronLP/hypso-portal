@@ -936,12 +936,15 @@ with downloads by script switched off, the links of single files still work with
   GB, km, zoom, time windows. Known examples: View's "At once" (5 to 150), HYPSO now's Track minutes, the gallery's
   settings, Management's limits and rates. One style for value inputs everywhere (feedback: consistent UI elements);
   check the keyboard and the clamping of out-of-range values.
-- [ ] 154. **Explore remembers its view** (the user, 2026-12-09). Coming back to Explore (another page and back, a reload,
+- [x] 154. **Explore remembers its view** (the user, 2026-12-09). Coming back to Explore (another page and back, a reload,
   the next day) should show the map where it was left: centre, zoom, bearing, pitch, 2D/3D, the open capture and the
   side panels, with the filters as now (they are in the address). Kept in this browser (localStorage), per dataset
   view (fixed=...) if they differ; a link to a capture or place still wins over the remembered view; a "reset view"
   in Tools. Check what is remembered already (the product, the picture mode, View's settings, the mosaic) and what is
   not (the map's camera, the open capture, the panels' scroll).
+  Done 2026-12-12: the position and the open capture per dataset view (`hypso.exploreView`, written with the address),
+  used when the address asks for nothing else; each left tab's scroll (`hypso.exploreScroll`); Tools, Map view, Reset
+  the view. Also fixed: "Show in Explore" (`?at=<capture>`) opened nothing, since `at` became a map position.
 - [ ] 155. **Improve the site's memory use** (the user, 2026-12-09, after the mosaic's Stack made a row for every capture
   at once). Measure first (the browser's memory tools, a heap snapshot on Explore with a big dataset and a mosaic of
   100), then fix the largest. Candidates: the map's image sources (one per picture drawn: all in view up to 40, a

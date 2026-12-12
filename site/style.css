@@ -1205,12 +1205,12 @@ aside.filters :is(.sidepane, .filterform) label.check { padding-block:.12rem; }
 aside.filters [data-satnowreset] { order:-1; }   /* the swatch stays at the right end, in line with the others */
 .layerpanel .layerlink > span:last-child { white-space:nowrap; flex:none; }
 /* action buttons: one height and size; a lone one fills the row, a group shares it */
-aside.filters :where(#pvadd, #box, [data-mark], [data-pole], [data-new]) { height:var(--rowh); font-size:.85rem; padding:0 .7rem; margin:0; box-sizing:border-box; }
-aside.filters :is(#pvadd, #box, [data-mark]) { display:block; width:100%; margin:.45rem 0; }
+aside.filters :where(#pvadd, #box, #viewreset, [data-mark], [data-pole], [data-new]) { height:var(--rowh); font-size:.85rem; padding:0 .7rem; margin:0; box-sizing:border-box; }
+aside.filters :is(#pvadd, #box, #viewreset, [data-mark]) { display:block; width:100%; margin:.45rem 0; }
 aside.filters :has(> [data-pole]) { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; margin:.45rem 0; }
 aside.filters :has(> [data-new]) { display:flex; gap:.4rem; margin:.45rem 0; } aside.filters :has(> [data-new]) > [data-new] { flex:1 1 0; min-width:0; } aside.filters :has(> [data-new]) > [data-fold-all] { flex:none; width:var(--rowh); height:var(--rowh); padding:0; margin:0; }
 aside.filters :has(> [data-pole]) > [data-mark] { grid-column:1 / -1; margin:0; }
-aside.filters :where([data-pole], [data-new], #pvadd, #box, [data-mark]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+aside.filters :where([data-pole], [data-new], #pvadd, #box, #viewreset, [data-mark]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 aside.filters .gotobox p.problem:empty { display:none; }
 aside.filters [data-new] { padding-inline:.4rem; }
 /* every check box on the site looks like the ticks of the capture lists (.thumb .tick): one size, rounded, a ✓ on the accent when on */

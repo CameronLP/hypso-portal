@@ -1013,7 +1013,9 @@ with downloads by script switched off, the links of single files still work with
   resume, stop. Each capture redoes what it has now, in place; the job is the last of the queue and gives way between
   captures to other jobs. hypso-workflow `reprocess` (`redo_before`, `up_to` L2A, `only_methods`), hypso-prod
   `run_reprocess.sh`; plan and tests in hypso-prod `REPROCESS_PLAN.md`.
-- [ ] 164. **View the direct and the indirect georeferencing side by side** (the user, 2026-12-11: "either should be
+- [x] 164. **View the direct and the indirect georeferencing side by side** (done 2026-12-12: workflow 75a1185,
+  portal 3c9e2ec; tested on spencerGulf_2026-12-10T01-11-29Z, a Direct L1C beside its indirect results, which shows the
+  direct map about 15 km east) (the user, 2026-12-11: "either should be
   selectable to view"; direct georeferencing may have been fixed). Today every picture, footprint and map overlay is
   placed with the plain L1C's positions (one footprint, one map_corners, one images/ set per capture), and a lone
   .direct L2 is drawn in the plain L1C's place (a bug). Plan:

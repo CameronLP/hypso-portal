@@ -187,6 +187,15 @@ beside them in one run (hypso-workflow `georeferencing: both`; once only when au
 twice. File lists (Data Downloads, product views) show the georeferencing as a tag beside the name (Direct), not in it.
 Pictures, maps and facts are placed with the L1C a capture's images/ were made from (`variants.main_l1c`: else the
 plain one, else the shortest name), so a capture with only `.direct` files gets them too.
+Direct and indirect side by side (TODO 164): a capture processed both ways (Both, or Direct beside an indirect run) has
+a version of each kind. hypso-workflow makes `images/<kind>/` and lists the version in the record (`hypso:versions`) and
+in `captures.json` (`versions`: corners, georeferencing, footprint). The builds (`variants.versions`) make the main
+version as before and the other into `<reports>/swaths/.../<capture>/<kind>/`, with a `geo` entry in swaths.json,
+renders.json, facts.json and stats.json; the server serves `swaths/<ds>/<capture>/<kind>/<file>`. One setting,
+Georeferencing shown (Explore's View pane, and the capture page's choice when it has both), says which kind the pages
+show: `core.applyGeo` swaps each capture's corners, outline, facts and pictures to that version (or back), so the
+other pages need no change. Captures without it show their own, with a badge; Explore's Georeferencing filter has
+With both versions. The capture page's Overview names both kinds and which one is shown.
 
 With the permission process (given on top, like publish; admins have it) the page becomes Process captures: the captures are
 queued (or run now, with the same limits) at once, without anybody approving. Within one's allocation (Usage, below) this is kept as

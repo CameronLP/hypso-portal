@@ -15,9 +15,12 @@ JOB = re.compile(r"(\d{8}T\d{6})_([A-Za-z0-9._-]+?)(?:_(\d+))?\.log")
 FOLDER, TAIL, MOST = re.compile(r"\d{4}-\d{2}|portal"), 64 * 1024, 3000
 BAD = re.compile(r" ERROR[ :]| CRITICAL[ :]|^Traceback", re.M)
 _seen: dict = {}                                                       # path -> (mtime, value): a file is read again only when it has changed
+_changed = False
+STORE = "portal/states_cache.json"   # under the root: the states read, kept over a restart of portal.serve (TODO 149: 21 s to read them all over NFS)
 
 
 def _cached(path: Path, read):
+    global _changed
     try:
         stamp = path.stat().st_mtime_ns
     except OSError:
@@ -25,9 +28,36 @@ def _cached(path: Path, read):
     if _seen.get(path, (None,))[0] != stamp:
         try:
             _seen[path] = (stamp, read(path))
+            _changed = True
         except (OSError, ValueError, AttributeError):
             return None
     return _seen[path][1]
+
+
+def _load(root: Path) -> None:
+    """The states kept by an earlier server, once: each is still read again when its file changed since."""
+    if _seen:
+        return
+    try:
+        kept = json.loads((Path(root) / STORE).read_text())
+    except (OSError, ValueError):
+        return
+    for name, (stamp, state, why) in kept.items() if isinstance(kept, dict) else ():
+        _seen.setdefault(Path(name), (stamp, (state, why)))
+
+
+def _keep(root: Path, paths) -> None:
+    global _changed
+    if not _changed:
+        return
+    _changed, path = False, Path(root) / STORE
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = path.with_name(f".{path.name}.{id(paths)}")
+        new.write_text(json.dumps({str(p): [_seen[p][0], *_seen[p][1]] for p in paths if p in _seen and _seen[p][1] is not None}))
+        new.replace(path)
+    except OSError:
+        pass
 
 
 def _tail(path: Path) -> str:
@@ -65,6 +95,7 @@ def steps(root: Path) -> list[dict]:
     """Every step of every capture, newest first; a failed one with why, in plain words."""
     out = []
     paths = [*capture_files(root, "library/captures", "state.json"), *capture_files(root, "library/*/captures", "state.json")]   # the one library; per profile, of before
+    _load(root)
     for path in paths:
         state, why = _cached(path, _read_state) or ({}, {})
         for step, v in (state.items() if isinstance(state, dict) else ()):
@@ -80,6 +111,7 @@ def steps(root: Path) -> list[dict]:
             if step in why:
                 row.update(why=why[step]["reason"], again=why[step]["again"])
             out.append(row)
+    _keep(root, paths)
     return sorted(out, key=lambda r: r["time"], reverse=True)
 
 

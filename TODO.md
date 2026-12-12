@@ -884,7 +884,7 @@ with downloads by script switched off, the links of single files still work with
     captures it gives the boresight to calibrate (129, geometric camera model, 4h).
   - Portal: the camera image on the capture's map at its direct place, labelled "direct georeferencing, about N km" with
     the checked offset when there is one; the registered one (129) replaces it when registration passes.
-- [ ] 149. **Management's Summary and the Processing queue page load slowly** (the user, 2026-12-09). Measured on the live
+- [x] 149. **Management's Summary and the Processing queue page load slowly** (the user, 2026-12-09). Measured on the live
   data: `logs.summary` (`api/admin/logs/summary`) takes 23.5 s the first time after a restart of portal.serve and 2.3 s
   after: it reads every capture's state.json in the library (1610, over NFS; `_cached` only by mtime, in memory, lost at
   each restart) and stats every job log. The queue view (`queue_view`) takes about 0.6 s: `system()` again, whose
@@ -893,6 +893,10 @@ with downloads by script switched off, the links of single files still work with
   state.json files every 30 s for AfterCapture: one scan for both), the page reads the file and says when it was made;
   the page count from the catalog or a count the reports job writes; `api/admin` not to call `system()` for tabs that
   do not show it. Check also the time in the browser (the Summary's tables) once the server side is fast.
+  Done 2026-12-12: the states read are kept in `portal/states_cache.json` (only changed ones read again) and read
+  when portal.serve starts: the Summary right after a restart 0.2 s (was 21 s). The Queue page asks queue, decide and
+  queue/failed at once, the Overview admin, decide and the summary at once: both pages show their tables in 0.85 s
+  (was 1.5 s; measured in a browser). The capture server checks of Failed captures still take about 1 s every 30 min.
 - [ ] 150. **Check that "Processed here" in Capture processing is backfilled** (the user, 2026-12-09). The column is the
   catalog's `processed` (an L1C or more, hypso-workflow f0a1144). Checked 2026-12-09: 1238 of the 1239 library captures
   with an L1C are processed in the catalog; the one not: skagerrakBloom_2025-06-11T10-31-27Z (HYPSO-1; L1A, L1C, L2A dps and

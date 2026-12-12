@@ -187,6 +187,7 @@ const workerNote = s => s && s.worker && !s.worker.alive ? `<p class="problem" r
 export async function adminPage(tab = "overview", sub) {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Administration</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
   const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["datasets", "Datasets"], ["processing", "Processing"], ["jobs", "Rescan"], ["system", "Status"], ["mail", "E-mail"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
+  const early = tab === "overview" ? overviewData() : null;     /* asked beside api("admin"), not after it (TODO 149) */
   const d = await api("admin"); if (location.hash !== at) return;
   const tabName = tabs.find(x => x[0] === tab)[1];
   page.innerHTML = `<div class="home info wideinfo manage"><h1>Administration: ${tabName}</h1><nav class="tabs" aria-label="Administration">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><p class="problem" role="alert"></p><div id="adm"></div></div>`;
@@ -198,7 +199,7 @@ export async function adminPage(tab = "overview", sub) {
   if (tab === "users") {
     accountsTab(el, d, { act, showLink });
   } else if (tab === "overview") {
-    await adminOverview(el, d, at);
+    await adminOverview(el, d, at, early);
   } else if (tab === "datasets") {                        // datasets of the catalog: shown to everyone, or to admins only; and those made in the portal
     const shown = d.datasets_shown || {}, day = t => t ? String(t).slice(0, 10) : "", date = t => t ? new Date(t * 1000).toISOString().slice(0, 10) : "";
     await loadSets(); if (location.hash !== at) return;
@@ -331,7 +332,10 @@ const queueSide = (s, manage) => { const run = s.queue_running, paused = s.queue
     <p class="mute small">One job at a time. Finished captures are kept, so a stopped job carries on where it left off.${manage ? "" : " Your own jobs are shown in full, and you can take your own waiting requests out; managing the queue needs the permission \"manage the queue\"."}</p>`; };
 export async function queuePage() {
   if (!state.user) return signIn();
-  const at = location.hash; let s; try { s = await api("queue"); } catch (e) { page.innerHTML = `<div class="home account"><h1>Processing queue</h1><p class="problem">${esc(e.message)}</p></div>`; return; }
+  const at = location.hash;
+  const asking = manages(state.user).includes("processing") ? api("decide").then(l => l.filter(r => r.kind === "processing")).catch(() => []) : null,   /* asked beside the queue, not after it (TODO 149) */
+    failing = may("queue") ? api("queue/failed").then(x => x.captures || []).catch(() => []) : [];
+  let s; try { s = await api("queue"); } catch (e) { page.innerHTML = `<div class="home account"><h1>Processing queue</h1><p class="problem">${esc(e.message)}</p></div>`; return; }
   if (location.hash !== at) return;
   document.title = `Processing queue - ${SITE}`;
   const manage = !!s.manage, again = () => { queueFind = $("#qword") ? { w: $("#qword").value, st: $("#qstate").value, pr: $("#qprio select").value } : null; queuePage(); }, cur = j => s.queue_running && j.file === s.queue_current;
@@ -344,7 +348,7 @@ export async function queuePage() {
     ...(s.done || []).map(j => ({ ...j, id: ++n, list: "done", where: "done", status: "done" })), ...(s.cleared || []).map(j => ({ ...j, id: ++n, list: "taken out", where: "cleared", status: "taken out" }))];
   const runsCleared = s.runs_cleared || {}, allRuns = (s.runs || []).map(r => ({ ...r, status: r.state, gone: runsCleared[r.dataset] >= r.changed, file: r.dataset, list: "runs" })), hiddenRuns = allRuns.filter(r => r.gone).length;
   /* the processing requests to answer, for who approves them or an admin: the first tab (the Answer page keeps target requests) */
-  const [asks, failedList] = await Promise.all([manages(state.user).includes("processing") ? api("decide").then(l => l.filter(r => r.kind === "processing")).catch(() => []) : null, manage ? api("queue/failed").then(x => x.captures || []).catch(() => []) : []]);
+  const [asks, failedList] = await Promise.all([asking, manage ? failing : []]);
   const failed = failedList.map((c, i) => ({ ...c, id: i + 1, list: "failed", where: "failed", file: c.capture, status: c.again === true ? "recommended" : c.again === false ? "not recommended" : "unclear" }));
   if (location.hash !== at) return;
   const runs = allRuns.filter(r => queueAllRuns || !r.gone), tabs = [...(asks ? [["requests", "Requests"]] : []), ...(manage ? [...QUEUE_TABS, ["failed", "Failed captures"]] : QUEUE_TABS.slice(0, 1))];
@@ -552,9 +556,10 @@ async function reprocessBlock(box) {
   draw();
 }
 // The first page of management: numbers of captures, processing, accounts and requests at a glance
-async function adminOverview(el, d, at) {
+const overviewData = () => Promise.all([api("decide").catch(() => []), api("admin/logs/summary").catch(() => ({ steps: {}, failures: [] }))]);
+async function adminOverview(el, d, at, early = null) {
   el.innerHTML = `<p class="mute">Counting...</p>`;
-  const [reqs, sum] = await Promise.all([api("decide").catch(() => []), api("admin/logs/summary").catch(() => ({ steps: {}, failures: [] }))]); if (location.hash !== at) return;
+  const [reqs, sum] = await (early || overviewData()); if (location.hash !== at) return;
   const caps = state.captures, s = d.system || {}, now = Date.now() / 1000, DAY = 86400, num = v => v == null || v === "" ? "?" : Number(v).toLocaleString("en"), pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "";
   const count = (list, key) => list.reduce((o, x) => { const k = key(x); o[k] = (o[k] || 0) + 1; return o; }, {});
   const raw = (rows, head, nw = []) => `<div class="scroll"><table class="ovt">${head ? `<thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(r => `<tr>${r.map((v, i) => `<td${nw.includes(i) ? ' class="nw"' : ""}>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;

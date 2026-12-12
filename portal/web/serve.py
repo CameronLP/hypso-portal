@@ -1676,6 +1676,8 @@ def main(argv=None) -> int:
     print(f"http://{args.host}:{args.port}  (catalog {args.catalog.expanduser()}; Ctrl+C stops)", flush=True)
     if args.reload:
         threading.Thread(target=restart_on_change, daemon=True).start()
+    root = Path(args.reports or config.reports()).expanduser().parent      # the captures' steps read before the first admin asks (TODO 149)
+    threading.Thread(target=lambda: logs.steps(root), daemon=True).start()
     pid_path.parent.mkdir(parents=True, exist_ok=True)
     pid_path.write_text(f"{os.getpid()}\n")
     try:                                         # --stop sends SIGTERM: uvicorn finishes the requests being answered, then ends

@@ -88,3 +88,21 @@ def test_download_keys(tmp_path):
     assert a.key_opens(key, "c_1")
     now[0] += 8 * 86400
     assert not a.key_opens(key, "c_1")
+
+
+def test_states_kept_over_a_restart(tmp_path, monkeypatch):
+    """TODO 149: the states read are kept in a file; a new server reads only the changed ones again."""
+    folder = tmp_path / "library/captures/2026/2026_12/a_2026-12-01T00-00-00Z"
+    folder.mkdir(parents=True)
+    (folder / "state.json").write_text(json.dumps({"l1a": {"status": "done", "time_utc": "2026-12-01T01:00:00Z"}}))
+    monkeypatch.setattr(logs, "_seen", {})
+    first = logs.steps(tmp_path)
+    assert (tmp_path / logs.STORE).is_file()
+    monkeypatch.setattr(logs, "_seen", {})                       # a restart
+    read = []
+    monkeypatch.setattr(logs, "_read_state", lambda p: read.append(p) or ({}, {}))
+    assert logs.steps(tmp_path) == first and not read
+    (folder / "state.json").write_text("{}")
+    os.utime(folder / "state.json", ns=(1, 1))
+    logs.steps(tmp_path)
+    assert read == [folder / "state.json"]

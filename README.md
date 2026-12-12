@@ -108,6 +108,7 @@ State in `~/HYPSO/portal/watchdog.json`, output in `watchdog.log`. The crontab l
 | `reports/swaths/`, `swaths.json` RGBs of the products as recorded | `python -m portal.swaths`, seconds per capture |
 | `reports/server_captures.json` captures on the HYPSO servers, for requests | `python -m portal.server_captures`, seconds, needs hypso-workflow |
 | `reports/provenance.json` software of each product, AC release tags | `python -m portal.provenance [--releases FILE]`, seconds per capture |
+| `reports/positions.json` captures away from their target (Administration, Status) | `python -m portal.build.positions`, seconds; after each capture by itself |
 | `portal/accounts.sqlite` accounts | `python -m portal.accounts` |
 
 **AC release tags**: each L2 file shows which release of its method made it (capture page, Files; filter "AC release" in

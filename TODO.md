@@ -808,6 +808,11 @@ with downloads by script switched off, the links of single files still work with
   shown to admins; (b) for this capture, remove it from the library or rename it, and drop it from the Bay of Kotor set
   (its machi/dps products are now in the library under the bayofkotor name). Also seen in request 17:
   bayofkotor_2026-09-07T09-36-05Z has 546 of 598 lines corrupted, so all its L2 were skipped (correct behaviour).
+  (a) done 2026-12-12: `portal.build.positions` (a rescan, and after each capture) compares each capture's centre with
+  its target's position in its metadata and with the middle of the target's other captures; those over 300 km from
+  both (or the one there is) are in Administration, Status, "Captures away from their target" (28 of 1670 then, nearly
+  all direct georeferencing, e.g. gobabeb_2025-04-04T10-19-55Z at 68.5°N); 15 without any reference counted apart.
+  (b) open: what to do with bayofkotor_2026-09-07T22-14-36Z (and the others) is the user's decision.
 - [x] 144. **Pins can be seen through the globe** (the user, 2026-12-09). On the globe projection, pins (and other markers
   drawn as HTML elements, not as map layers) on the far side of the Earth still show through it. To do: hide those
   behind the globe, either by drawing them as a symbol/circle layer (MapLibre then hides the far side by itself) or, for

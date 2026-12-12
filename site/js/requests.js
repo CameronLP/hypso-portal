@@ -235,6 +235,7 @@ export async function adminPage(tab = "overview", sub) {
     const w = s.worker || {};
     el.innerHTML = workerNote(s) + fold("adm-banner", "Banner", `<form class="stackform" id="bannerform"><label>Shown to everyone at the top of every page, as plain text; empty: no banner<textarea name="text" rows="2" maxlength="500">${esc(d.banner || "")}</textarea></label><p class="problem" role="alert"></p><div class="row formbtns"><button class="primary">Save banner</button></div></form>`, d.banner ? "on" : "off") + fold("adm-sys", "System", table([["Worker", w.alive ? `running, pid ${w.pid} on ${w.host}${(w.running || []).length ? `; now: ${w.running.join(", ")}` : ""}` : "not running"], ["Captures in the catalog", `${s.captures}, ${s.processed} processed`], ["Catalog built", when(s.catalog)], ["Analysis pages", String(s.pages)], ["Memory free (GB)", String(s.memory_gb)], ["Disk free (TB)", String(s.disk_tb)], ["Being processed now", (s.locked || []).join(", ") || "none"], ["Library folders", layoutText(s.layout) + (s.layout?.in_order === false && layoutExamples(s.layout).length ? ": " + layoutExamples(s.layout).slice(0, 5).join(", ") : "")]]))
       + libraryFold(s.library, fold, s.checksums)
+      + positionsFold(s.positions, fold)
       + `<p class="queuelink"><b>Processing queue:</b> ${s.queue_running ? `running${s.queue_current ? " " + esc(s.queue_current) : ""}` : "not running"}${s.queue_paused ? ", paused" : ""}; ${(s.jobs || []).length} job${(s.jobs || []).length === 1 ? "" : "s"} in it. <a href="#/queue">The Processing queue page</a> has everything about it: pause, stop, resume, moving and taking out jobs, done jobs and the datasets' runs.</p>` + (s.note ? `<p class="mute">${esc(s.note)}</p>` : "");
     wireFolds(el); onForm($("#bannerform", el), async f => { await api("admin/banner", f); await whoAmI(); adminPage("system"); });
   } else if (tab === "processing") {
@@ -243,6 +244,19 @@ export async function adminPage(tab = "overview", sub) {
     mailBox(el, d.mail, act);
   } else if (tab === "usage") await usageAdmin(el, act);
   else await logTab(el, d.options, sub);
+}
+/* Administration, Status: captures away from their target (portal.build.positions, after each capture; TODO 143) */
+function positionsFold(P, fold) {
+  const title = "Captures away from their target";
+  if (!P) return fold("adm-pos", title, `<p class="mute">Not checked yet: Rescan, Captures away from their target.</p>`);
+  const km = v => v == null ? "" : `${v.toLocaleString()} km`, link = n => `<a href="#/captures/${encodeURIComponent(n)}">${esc(n)}</a>`;
+  const head = ["Capture", "Target", "Satellite", "Georeferencing", "From the target in its metadata", "From the target's other captures"];
+  const rows = P.away.map(a => [link(a.name), esc(a.target), esc(a.satellite), esc(cap(a.georeferencing || "unknown")), km(a.meta_km), a.peers_km == null ? "" : `${km(a.peers_km)} <span class="mute">(middle of ${a.peers})</span>`]);
+  const sheet = `<div class="scroll"><table class="libtable"><thead><tr>${head.map((h, i) => `<th${i > 3 ? ' class="n"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((v, i) => `<td${i > 3 ? ' class="n"' : ""}>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const body = `<p class="mute small">Each capture's centre against where its target is: the target's position in the capture's metadata, and the middle of the target's other captures. Listed when it is more than ${P.away_km} km from both, or from the one there is: a buffer dump named after another target, or a direct georeferencing far off. Nothing is changed. Checked ${esc(when(P.made))}, ${P.checked.toLocaleString()} captures.</p>`
+    + (rows.length ? sheet : `<p>None.</p>`)
+    + (P.unplaced.length ? `<details class="fold"><summary>Without a reference (no target position in the metadata, and fewer than two other captures of the target): ${P.unplaced.length}</summary><ul class="small">${P.unplaced.map(n => `<li>${link(n)}</li>`).join("")}</ul></details>` : "");
+  return fold("adm-pos", title, body, P.away.length ? `${P.away.length} of ${P.checked.toLocaleString()}` : "none");
 }
 /* Management, System: the room the library takes and its products against their records (portal.build.library_usage, once a day) */
 const LIB_KINDS = { L1A: "L1A products", L1B: "L1B products", L1C: "L1C products", L1D: "L1D products", L2A: "L2A products", L2B: "L2B products", pictures: "Pictures (images/)", inputs: "Inputs (input/: downloaded L1A, metadata, processing-temp)", work: "Intermediate files (work/)", records: "Records and logs", other: "Other" };

@@ -20,13 +20,13 @@ from pathlib import Path
 
 PAGE_MEMORY_GB = 26                        # as refresh.sh: processing starts a capture only with 20 GB free
 TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "Rebuild the whole catalog", "servers": "List the captures on the HYPSO servers",
-          "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed",
+          "sites": "Matchup sites and tags", "places": "Place names (new places only)", "facts": "Quick facts", "swaths": "RGBs as recorded", "renders": "Pictures of products", "provenance": "How captures were processed", "positions": "Captures away from their target",
           "pages": "Make analysis pages (at most 10)", "layout": "Check the library's folders (captures, reports and swaths under YYYY/YYYY_MM)",
           "layout_repair": "Repair the library's folders, then rebuild the catalog (only when nothing runs)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server",
           "library": "Measure the library (space, products against their records)", "checksums": "Verify checksums (reads every product of the library)",
           "checksums_night": "Verify checksums, a part (each night by itself)"}
 DESCRIPTIONS = {   # what each rescan does, under its title on Management, Rescan
-    "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures and how captures were processed.",
+    "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures, how captures were processed and those away from their target.",
     "index": "Reads the library for captures processed or changed since the last scan and adds them to the catalog. Fast; refresh.sh does it while the queue runs.",
     "reindex": "Reads every capture of the library again and builds the catalog anew. Slow and heavy on the disk; the old catalog is shown until it is done. Only when the catalog is wrong.",
     "servers": "Asks the HYPSO servers which captures they have, for Capture processing (names and times only; quick).",
@@ -36,6 +36,7 @@ DESCRIPTIONS = {   # what each rescan does, under its title on Management, Resca
     "swaths": "The RGB pictures of each product as recorded and on the map; only new or changed products.",
     "renders": "Pictures of products (chlorophyll-a, Rrs and others) with fixed colour scales; only new or changed products.",
     "provenance": "How each capture was processed (calibration, package and method versions, masking), for the filters.",
+    "positions": "Each capture's centre against where its target is (the position in its metadata, and the middle of the target's other captures): those over 300 km from both are listed under Status. Seconds; after each processed capture by itself.",
     "layout": "Checks that every capture, analysis page and swath picture is in the folder of its year and month (YYYY/YYYY_MM), from its name; only reading. Once a day by itself.",
     "layout_repair": "Moves what is in the wrong folder to where its name says, removes empty month folders, then rebuilds the whole catalog. Nothing is deleted. Refused unless the queue is empty and no pages are being made.",
     "pages": "Builds the analysis pages of up to 10 captures that have none. Needs much memory and slows processing down.",
@@ -49,7 +50,7 @@ FETCHES = {"places_1": ("HYPSO-1", "fetch_rate_1", "fetch_every_1"), "places_2":
 NIGHT_END = 7                                                     # the nightly checksums start only before 07:00 (local time)
 LAYOUT_EVERY_H = 24                        # the worker checks the library's folders once a day by itself
 LAYOUT = ("layout", "layout_repair")      # exit 1: not in order (a finding, not a failure); the counts go to <reports>/layout.json
-ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance")          # "all": one after another
+ALL = ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance", "positions")          # "all": one after another
 
 
 def free_gb() -> float:
@@ -92,7 +93,7 @@ class Jobs:
                   str(self.reports / "swaths/library"), "--report", str(self.reports / "layout.json")]
         return {"index": [*index, "index", yaml], "reindex": [*index, "reindex", yaml], "servers": portal("server_captures"),
                 "sites": [self.python, "-m", "portal.sites", str(self.tree / "hypso-calval/configs/sites.yaml"), *catalog, "--reports", str(self.reports)],
-                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog),
+                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog), "positions": portal("build.positions", *catalog),
                 "pages": portal("reports", *catalog, "--limit", "10"), "layout": layout, "layout_repair": [*layout, "--repair"],
                 "library": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_usage", "--root", str(self.root), "--reports", str(self.reports)],
                 "checksums": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_checksums", "--root", str(self.root), "--reports", str(self.reports)],
@@ -406,6 +407,10 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
         data = json.loads((catalog / "captures.json").read_text())
         out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
         out["locked"] = slow(("locked", root), 20, lambda: sorted(p.parent.name for p in capture_files(root / "library", "captures", ".lock")))
+        try:
+            out["positions"] = json.loads((reports / "positions.json").read_text())      # portal.build.positions, after each capture (TODO 143)
+        except (OSError, ValueError):
+            out["positions"] = None
         try:
             out["library"] = json.loads((reports / "library_usage.json").read_text())   # portal.library_usage, once a day
         except (OSError, ValueError):

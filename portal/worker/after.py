@@ -23,7 +23,7 @@ from pathlib import Path
 from portal.common import config
 from portal.common.paths import capture_files
 
-BUILDS = ("index", "facts", "swaths", "renders", "provenance", "places")    # in this order: the catalog first
+BUILDS = ("index", "facts", "swaths", "renders", "provenance", "places", "positions")    # in this order: the catalog first
 STATE_FILE = "state.json"
 
 

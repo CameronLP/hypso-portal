@@ -363,7 +363,10 @@ which corrections are chosen there, and the Georeferencing (Auto, Indirect only:
 is made again; Direct; the form starts at the library's default; a choice of the other kind makes labelled variants beside
 the products (now `.direct`), and a capture's labelled variants keep their kind whatever is chosen;
 `processing.georeferencing` in its workflow.yaml); the estimate follows (`/api/admin/reprocess/plan?up_to=&methods=`). Start writes `~/HYPSO/reprocess/<N>/` and a queue job after
-every other job; each capture is processed again with what it has now and its products are replaced. While it runs the
+every other job; each capture is processed again with what it has now and its products are replaced in place, under the
+same names, with no copy of the old files kept (products outside the chosen levels and corrections are not touched; with
+Georeferencing of the other kind only its labelled variants are replaced, the plain files stay; with Indirect only, a capture
+without the indirect georeferencing keeps its old files but is listed as failed). While it runs the
 card shows its state (running, waiting for other jobs, paused), captures done of all, failed, the rate (last 6 hours and
 since the start), the estimated end, the captures being processed and recent failed steps, read again every 30 s (the
 server reads the captures' state at most once a minute); Pause the queue after the capture, Resume the queue and Stop the

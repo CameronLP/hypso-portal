@@ -44,3 +44,17 @@ def test_map_puts_pixels_where_their_coordinates_say():
         rgba = np.zeros((40, 60, 4), np.uint8)
         rgba[..., 3] = 255
         assert (on_map(rgba, index)[..., 3] == np.where(alpha > 0, 255, 0)).all()
+
+
+def test_l1a_with_a_variable_per_band(tmp_path):
+    """The L1A layout since 2026-12: dn_<nm> variables that state their wavelength, no products/dn cube."""
+    from portal.build.swaths import rgb_of_l1a
+    with netCDF4.Dataset(tmp_path / "a.L1C.nc", "w") as ds:
+        ds.createDimension("y", 3), ds.createDimension("x", 4)
+        v = ds.createVariable("rhot_560", "f4", ("y", "x")); v[:] = 0.1; v.wavelength = 560.0
+    with netCDF4.Dataset(tmp_path / "a.L1A.nc", "w") as ds:
+        ds.createDimension("lines", 3), ds.createDimension("samples", 4)
+        for nm in (480, 560, 640, 700):
+            v = ds.createVariable(f"dn_{nm}", "u2", ("lines", "samples")); v[:] = nm; v.wavelength = float(nm)
+    rgb = rgb_of_l1a(tmp_path / "a.L1A.nc", tmp_path / "a.L1C.nc")
+    assert rgb.shape == (3, 4, 3) and len(set(rgb[0, 0])) == 3

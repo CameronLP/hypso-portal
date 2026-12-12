@@ -105,7 +105,12 @@ def rgb_of(path: Path, prefix: str) -> np.ndarray | None:
 
 
 def rgb_of_l1a(l1a: Path, l1c: Path) -> np.ndarray | None:
-    """Counts of the bands whose wavelengths the L1C of the same capture states (same band order)."""
+    """Counts of the bands nearest to RGB_NM. An L1A with a variable per band (dn_<nm>, since 2026-12) states its
+    wavelengths; an older one has one cube (products/dn), read with the wavelengths of the L1C (same band order)."""
+    with netCDF4.Dataset(l1a) as ds:
+        own = _wavelengths(ds, "dn")
+        if own:
+            return np.stack([np.ma.filled(np.ma.asarray(ds[n][:], float), np.nan) for _, n in _nearest(own)], -1)
     with netCDF4.Dataset(l1c) as ds:
         bands = _wavelengths(ds, "rhot")
         index = {n: i for i, (_, n) in enumerate(bands)}

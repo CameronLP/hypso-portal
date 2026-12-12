@@ -1028,9 +1028,10 @@ with downloads by script switched off, the links of single files still work with
   4. Explore: "Georeferencing shown" choice for outlines, swaths, mosaics, readout (a capture without that version shows
      its own, marked); filter "With both versions".
   5. Docs, architecture pages; tested on one capture processed both ways.
-- [ ] 165. **A Refresh button in the queue** (the user, 2026-12-12). The Queue page has Refresh and "Read at" since TODO
+- [x] 165. **A Refresh button in the queue** (the user, 2026-12-12). The Queue page has Refresh and "Read at" since TODO
   160, on the left under The queue (the bar had no room at 1366 px): check where the user looked (the Queue page's bar,
   a request's page, Administration Processing) and put it where it is seen, same design as the other pages (DESIGN.md).
+  Done: "Read at" and Refresh are in the row above the table, beside Columns and CSV, on every tab (also Requests).
 - [x] 166. **A capture "done" while still processing** (the user, 2026-12-12: request 25 showed both captures done while
   running). runs.status took a record written after the products as done (meant for states from before the step
   `finished`), but a record is written after every product. Now only for states before 2026-12-10 (FINISHED_SINCE).
@@ -1041,3 +1042,5 @@ with downloads by script switched off, the links of single files still work with
 - [x] 169. **Process both ways** (the user, 2026-12-12: "option to do both direct and indirect processing"): Both in the
   Georeferencing menu (hypso-workflow d47665e `georeferencing: both`; portal 9e206e0), charged twice. Viewing the two
   side by side is TODO 164.
+- [x] 170. **No L1A swath picture for most captures** (2026-12-12): library L1A files have a variable per band (dn_<nm>,
+  with their wavelength), not the products/dn cube; swaths.rgb_of_l1a reads both. The missing pictures filled once.

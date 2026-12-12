@@ -1271,7 +1271,7 @@ aside.filters .placegroup .minefolds { margin-top:.2rem; } aside.filters .placeg
 /* a capture without a picture: a muted word in tiles, an empty square in list rows; list rows show the RGB thumbnail instead of the product's crop */
 .thumb .pic .nopic { font-size:.8rem; color:var(--mute); } .lines .thumb .pic .nopic { font-size:0; width:100%; height:100%; border:1px dashed var(--line); border-radius:4px; box-sizing:border-box; }
 .thumb .pic .rowpic { display:none; } .lines .thumb .pic:has(.rowpic) > img:not(.rowpic) { display:none; } .lines .thumb .pic .rowpic { display:block; }
-.qread { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin:.2rem 0 .4rem; }   /* the queue page: when it was read, Refresh */
+.qread { display:inline-flex; align-items:center; gap:.5rem; }   /* the queue page: when it was read, Refresh, beside Columns and CSV */
 /* TODO 164: which georeferencing a capture page shows, and the badge of captures with both */
 .geochoice { gap:.5rem; align-items:center; margin:0 0 .5rem; }
 .badge.georef { background:#8a6a1f; }

@@ -23,7 +23,7 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
     out = tmp_path / "demo"
     assert build(out, catalog, reports, 5)["pictures"] == 2
     files = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
-    assert "files/venice_1/images/map.webp" in files and "index.html" in files and "demo.js" in files and "demo.js" in (out / "index.html").read_text()
+    assert "files/undated/venice_1/images/map.webp" in files and "index.html" in files and "demo.js" in files and "demo.js" in (out / "index.html").read_text()
     assert not any(f.endswith((".nc", ".sqlite")) for f in files)
     data = (out / "catalog/captures.json").read_text()
     assert "secret_2" not in data + (out / "catalog/footprints.json").read_text() + (out / "reports/facts.json").read_text() + (out / "reports/server_captures.json").read_text() and str(tmp_path) not in data and "sha256" not in data
@@ -72,7 +72,7 @@ def test_update_copies_only_what_changed_and_removes_what_is_gone(tmp_path, monk
     out = tmp_path / "view"
     build(out, catalog, reports, 5, view_only=True)
     slim(out, 0, map_only=True)
-    past = (out / "files/a_1/images/map.webp").stat().st_mtime + 10
+    past = (out / "files/undated/a_1/images/map.webp").stat().st_mtime + 10
     for p in out.rglob("*"):                                                   # the copy made a while after its sources
         os.utime(p, (past, past))
     (folders["a_1"] / "images/map.webp").write_bytes(b"new")
@@ -81,9 +81,9 @@ def test_update_copies_only_what_changed_and_removes_what_is_gone(tmp_path, monk
     catalog_of(["a_1"])                                                        # b_2 is no longer in it
     told = build(out, catalog, reports, 5, view_only=True, update=True, map_only=True)
     assert told["pictures"] == 1 and told["swaths"] == 0 and told["removed"] == 3
-    assert (out / "files/a_1/images/map.webp").read_bytes() == b"new"
-    assert not (out / "files/b_2").exists() and not (out / "swaths/b_2").exists() and not (out / "files/d").exists()
-    assert sorted(p.name for p in (out / "swaths/a_1").iterdir()) == ["rgb_map.webp"]
+    assert (out / "files/undated/a_1/images/map.webp").read_bytes() == b"new"
+    assert not (out / "files/undated/b_2").exists() and not (out / "swaths/undated/b_2").exists() and not (out / "files/d").exists()
+    assert sorted(p.name for p in (out / "swaths/undated/a_1").iterdir()) == ["rgb_map.webp"]
 
 
 def test_values_under_the_mouse_come_with_the_chosen_products(tmp_path, monkeypatch):
@@ -106,9 +106,23 @@ def test_values_under_the_mouse_come_with_the_chosen_products(tmp_path, monkeypa
     monkeypatch.setattr(demo, "report_dir", lambda root, folder, name: root / "standard" / name)
     out = tmp_path / "view"
     assert build(out, catalog, reports, 0, view_only=True, values="chl_*")["values"] == 3
-    assert sorted(p.name for p in (out / "swaths/a_1").glob("*.v.png")) == ["f_chl_oci_map.v.png", "f_flags_map.v.png", "f_q_ocsmart_map.v.png"]
+    assert sorted(p.name for p in (out / "swaths/undated/a_1").glob("*.v.png")) == ["f_chl_oci_map.v.png", "f_flags_map.v.png", "f_q_ocsmart_map.v.png"]
     assert json.loads((out / "reports/renders.json").read_text())["captures"]["a_1"]["values"] == ["chl_oci", "flags", "q_ocsmart"]
     build(out, catalog, reports, 0, view_only=True, update=True)                 # without --values: none, and none said
     assert not list((out / "swaths/a_1").glob("*.v.png")) and json.loads((out / "reports/renders.json").read_text())["captures"]["a_1"]["values"] == []
     build(out, catalog, reports, 0, view_only=True, update=True, values="all")
-    assert len(list((out / "swaths/a_1").glob("*.v.png"))) == 4
+    assert len(list((out / "swaths/undated/a_1").glob("*.v.png"))) == 4
+
+
+def test_captures_in_year_and_month_folders_as_the_library(tmp_path):
+    """files|swaths|reports/YYYY/YYYY_MM/<capture>: an older copy's flat capture folders are moved there, not copied again;
+    what is not a capture of the copy is removed, the year and month folders of those that are kept."""
+    from portal.build.demo import prune, relayout
+    out, name = tmp_path / "view", "venice_2025-03-04T10-38-05Z"
+    (out / "files" / name / "images").mkdir(parents=True)
+    (out / "files" / name / "images/map.webp").write_bytes(b"m")
+    (out / "swaths" / "gone_2024-01-01T00-00-00Z").mkdir(parents=True)
+    assert relayout(out) == 2
+    assert (out / "files/2025/2025_03" / name / "images/map.webp").read_bytes() == b"m" and not (out / "files" / name).exists()
+    keep = {"files": {f"2025/2025_03/{name}"}, "swaths": set(), "reports": set()}
+    assert prune(out, keep) == 1 and (out / "files/2025/2025_03" / name).is_dir() and not any((out / "swaths").iterdir())

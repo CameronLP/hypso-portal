@@ -1,10 +1,12 @@
 """Serve the website: ``python -m portal.serve --catalog ~/HYPSO/catalog``.
 
-Routes: ``/`` the site; ``/catalog/<file>.json`` the catalog's JSON; ``/files/<capture>/<file>`` a file that the catalog
-lists for that capture; ``/reports/<capture>/<file>`` its analysis (``page.json`` and figures, made by
-``python -m portal.reports``); ``/reports/available.json`` which captures have a report; ``/swaths/<capture>/<product>.webp``
-their RGBs as recorded (``portal.swaths``). The older addresses with the dataset (``/files/<dataset>/<capture>/<file>``, in
-download scripts and links made before) still work: a capture has one folder whichever dataset lists it. Nothing else on
+Routes: ``/`` the site; ``/catalog/<file>.json`` the catalog's JSON; ``/files/YYYY/YYYY_MM/<capture>/<file>`` a file that
+the catalog lists for that capture (the year and month folders of the library, portal.common.paths.shard; the view-only copy
+has the same); ``/reports/YYYY/YYYY_MM/<capture>/<file>`` its analysis (``page.json`` and figures, made by
+``python -m portal.reports``); ``/reports/available.json`` which captures have a report;
+``/swaths/YYYY/YYYY_MM/<capture>/<product>.webp`` their RGBs as recorded (``portal.swaths``). The older addresses still
+work, ``/files/<capture>/<file>`` and ``/files/<dataset>/<capture>/<file>`` (download scripts and links made before): a
+capture has one folder whichever dataset lists it. Nothing else on
 the disk can be reached: the file's place comes from the catalog, never from the address. Only this machine can connect unless ``--host`` says otherwise.
 
 The server starts nothing itself: rescans and requests go to the worker (``python -m portal.worker``, see portal.common.outbox),
@@ -62,7 +64,7 @@ from portal.web import logs
 from portal.web.admin import Jobs, system
 from portal.common.previews import preview
 from portal.common.catalog import catalog_datasets, footprints, load_json
-from portal.common.paths import MARKER, capture_files, report_dir
+from portal.common.paths import MARKER, capture_files, report_dir, shard
 from portal.web.reprocess import GEOREF as REPROCESS_GEOREF, LEVELS, Reprocess
 from portal.web.runs import Runs
 from portal.web.setup import check_priority
@@ -124,9 +126,16 @@ def dataset_of(catalog: Path, capture: str) -> str | None:
 
 
 def by_capture(catalog: Path, parts: list) -> list:
-    """``files|reports|swaths/<capture>/...``, the address the site uses, as ``.../<dataset>/<capture>/...``; the older
-    address with the dataset (download scripts and links made before) is kept as it is."""
-    if parts[:1] in (["files"], ["reports"], ["swaths"]) and len(parts) >= 3 and (dataset := dataset_of(catalog, parts[1])):
+    """``files|reports|swaths/YYYY/YYYY_MM/<capture>/...`` (the library's year and month, as the site asks) or
+    ``.../<capture>/...``, as ``.../<dataset>/<capture>/...``; the older address with the dataset (download scripts and
+    links made before) is kept as it is."""
+    if parts[:1] not in (["files"], ["reports"], ["swaths"]):
+        return parts
+    for n in (2, 1):                                                   # YYYY/YYYY_MM/ or undated/ before the capture
+        if len(parts) >= 2 + n and shard(parts[1 + n]) == tuple(parts[1:1 + n]):
+            parts = [parts[0], *parts[1 + n:]]
+            break
+    if len(parts) >= 3 and (dataset := dataset_of(catalog, parts[1])):
         return [parts[0], dataset, *parts[1:]]
     return parts
 

@@ -164,3 +164,27 @@ def test_files_by_capture_alone(server, tmp_path):
     port = s.server_address[1]
     assert get(port, "/files/venice_1/a.L1C.nc")[0] == 401 and get(port, "/files/venice_1/a.L1C.nc", **{"X-Download-Key": key})[0] == 200
     s.shutdown()
+
+
+def test_files_in_year_and_month_folders(tmp_path):
+    """files|reports|swaths/YYYY/YYYY_MM/<capture>/...: the library's layout, as the site and the view-only copy have it."""
+    name = "venice_2025-03-04T10-38-05Z"
+    folder = tmp_path / "lib" / name
+    (folder / "images").mkdir(parents=True)
+    (folder / "images" / "thumb.webp").write_bytes(b"w")
+    catalog = tmp_path / "catalog"
+    catalog.mkdir()
+    (catalog / "captures.json").write_text("{}")
+    db = sqlite3.connect(catalog / "catalog.sqlite")
+    db.executescript("CREATE TABLE products (folder TEXT, file TEXT); CREATE TABLE dataset_captures (dataset TEXT, capture TEXT, folder TEXT);")
+    db.execute("INSERT INTO products VALUES (?, 'images/thumb.webp')", (str(folder),))
+    db.execute("INSERT INTO dataset_captures VALUES ('d', ?, ?)", (name, str(folder)))
+    db.commit()
+    db.close()
+    s = make_server(catalog, port=0, reports=tmp_path / "reports", accounts=tmp_path / "accounts.sqlite")
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    port = s.server_address[1]
+    for path in (f"/files/2025/2025_03/{name}/images/thumb.webp", f"/files/{name}/images/thumb.webp", f"/files/d/{name}/images/thumb.webp"):
+        assert get(port, path)[0] == 200, path
+    assert get(port, f"/files/2025/2025_04/{name}/images/thumb.webp")[0] == 404          # not its month
+    s.shutdown()

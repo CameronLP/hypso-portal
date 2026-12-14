@@ -19,7 +19,7 @@ export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corru
   if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!Array.isArray(s.hide)) s.hide = []; return s; };
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
-const valuesIn = (x, k) => x?.values === true || (Array.isArray(x?.values) && x.values.includes(k));   // a list: a copy with some products' values
+const valuesIn = (x, k) => Array.isArray(x?.values) ? x.values.includes(k) : !!x?.values;   // a list: a copy with some products' values; else its format (2), all of them
 const maskable = c => valuesIn(state.renders.captures?.[c.name], "flags") && hasPicture(c, "flags");
 // the Stack's order (this browser): the mosaic's captures, the bottom one first, the top one last
 export const MOSAIC_FRONT_MOST = 5000, mosaicFront = () => { const l = read("mosaicFront", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-MOSAIC_FRONT_MOST) : []; };

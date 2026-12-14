@@ -110,7 +110,10 @@ function unwrapped(fc) {
 // the files a page shows: those of one dataset's folder, or of the first that holds the capture
 export function holder(c, dataset) { return c.datasets.find(d => d.dataset === dataset) || c.datasets[0]; }
 export function filesOf(c, dataset) { const h = holder(c, dataset); return c.files.filter(p => p.folder === h.folder); }
-export function url(c, file, dataset) { if (c._geo && /^images\/[^/]+$/.test(file)) file = `images/${c._geo}/${file.slice(7)}`; return `files/${[c.name, ...file.split("/")].map(encodeURIComponent).join("/")}`; }   // by capture alone: one folder each, whichever dataset lists it
+export function url(c, file, dataset) { if (c._geo && /^images\/[^/]+$/.test(file)) file = `images/${c._geo}/${file.slice(7)}`; return `files/${capturePath(c.name)}/${file.split("/").map(encodeURIComponent).join("/")}`; }   // one folder per capture, whichever dataset lists it
+// a capture's place under files/, swaths/ and reports/: YYYY/YYYY_MM/<capture> from the time in its name, as the library
+// (portal.common.paths.shard), or undated/<capture>
+export const capturePath = name => { const m = /_(\d{4})-(\d{2})-\d{2}T\d{2}-\d{2}-\d{2}Z$/.exec(name); return [...(m ? [m[1], `${m[1]}_${m[2]}`] : ["undated"]), name].map(encodeURIComponent).join("/"); };
 // the product chosen, when it is not the RGB and this capture has it
 export const tilePicture = c => productNow() !== "l1c" && hasPicture(c, productNow()) ? pictureUrl(c, productNow()) : "";
 export function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" && hasPicture(c, k) ? pictureUrl(c, k) : ""; if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : `<span class="nopic">${c.processed ? "No picture" : "Not processed"}</span>`; }
@@ -300,7 +303,7 @@ export function bounds(list) {
 export const RGBS = [["l1c", "L1C RGB, TOA reflectance"], ["l1a", "L1A RGB, raw counts"], ["l2a_rrs_ocsmart", "L2A RGB, Rrs (OC-SMART)"], ["l2a_rhos_dps", "L2A RGB, rhos (DPS)"], ["l2a_rhos_machi", "L2A RGB, rhos (MACHI)"], ["l2a_rrs_polymer", "L2A RGB, Rrs (POLYMER)"], ["l2a_rrs_acolite", "L2A RGB, Rrs (ACOLITE)"]];
 export const knownProduct = k => RGBS.some(x => x[0] === k) || k in state.renders.fields, productNow = () => knownProduct(read("product", "l1c")) ? read("product", "l1c") : "l1c";
 export const hasPicture = (c, k) => k === "l1c" ? c.hasImages : k in state.renders.fields ? !!state.renders.captures[c.name]?.fields.includes(k) : !!state.swaths[c.name]?.products.includes(k);
-export const pictureUrl = (c, k, dataset, map = true) => k === "l1c" ? url(c, map ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${encodeURIComponent(c.name)}/${c._geo ? c._geo + "/" : ""}${k in state.renders.fields ? "f_" : ""}${k}${map || mapOnly ? "_map" : ""}.webp`;
+export const pictureUrl = (c, k, dataset, map = true) => k === "l1c" ? url(c, map ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${capturePath(c.name)}/${c._geo ? c._geo + "/" : ""}${k in state.renders.fields ? "f_" : ""}${k}${map || mapOnly ? "_map" : ""}.webp`;
 /* a copy made smaller for a web space (portal.demo --map-only) has only the north-up pictures of the products */
 export const mapOnly = !!document.querySelector('meta[name="hypso-swaths"][content="map"]');
 export async function loadSets() { const list = await api("sets").catch(() => []); state.sets = list.map(x => ({ ...x, names: new Set(x.captures) })); favsFromSets(); showRates(); }

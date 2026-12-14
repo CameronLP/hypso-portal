@@ -24,7 +24,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from portal.common.paths import MARKER, PAGE, report_dir      # MARKER: finished; it names the source files, so it is not copied
+from portal.common.paths import MARKER, PAGE, report_dir, shard      # MARKER: finished; it names the source files, so it is not copied
 from portal.common import config, security
 from portal.build.webp import figure_names, save_webp
 from portal.web.hides import site_hides
@@ -196,15 +196,38 @@ def newer(source: Path, copy: Path) -> bool:
         return True
 
 
+def relayout(out: Path) -> int:
+    """For --update: capture folders of an older layout (OUT/<part>/<capture>) moved to OUT/<part>/YYYY/YYYY_MM/<capture>,
+    as the library, instead of copied again."""
+    moved = 0
+    for part in ("files", "swaths", "reports"):
+        for folder in list((out / part).glob("*")):
+            target = (out / part).joinpath(*shard(folder.name), folder.name)
+            if folder.is_dir() and shard(folder.name) != ("undated",) and not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                folder.rename(target)
+                moved += 1
+    return moved
+
+
 def prune(out: Path, keep: dict[str, set[str]]) -> int:
-    """For --update: the folders under OUT/files, swaths and reports that are not a capture of the copy now, removed: the
-    captures gone, and the dataset folders of the older layout (OUT/<part>/<dataset>/<capture>)."""
+    """For --update: the folders under OUT/files, swaths and reports that are not a capture of the copy now (keep: their
+    paths, YYYY/YYYY_MM/<capture>), removed: the captures gone, and folders of older layouts."""
     gone = 0
-    for part, names in keep.items():
-        for folder in (out / part).glob("*"):
-            if folder.is_dir() and folder.name not in names:
-                shutil.rmtree(folder)
-                gone += 1
+    for part, paths in keep.items():
+        inside = {"/".join(p.split("/")[:i]) for p in paths for i in range(1, p.count("/") + 1)}   # the year and month folders
+        def walk(folder: Path, rel: str) -> None:
+            nonlocal gone
+            for f in list(folder.iterdir()) if folder.is_dir() else []:
+                r = f"{rel}{f.name}"
+                if not f.is_dir() or r in paths:
+                    continue
+                if r in inside:
+                    walk(f, r + "/")
+                else:
+                    shutil.rmtree(f)
+                    gone += 1
+        walk(out / part, "")
     return gone
 
 
@@ -236,10 +259,12 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     value_ok, valued = wants_values(values), {}                      # valued: {capture: [fields whose values are in the copy]}
     keep: dict[str, set[str]] = {"files": set(), "swaths": set(), "reports": set()}
     lossy = out / "reports/lossy.json"
+    if update:
+        counts["moved"] = relayout(out)
     redone: set[str] = set()                                           # analysis pages copied again (update)
     for c in sorted(captures, key=lambda c: c["time"], reverse=True):     # files/<capture>/..., as the site asks for them
         for d in c["datasets"][:1]:                                    # one folder per capture, whichever dataset lists it
-            folder, short = Path(d["folder"]), c["name"]
+            folder, short = Path(d["folder"]), "/".join([*shard(c["name"]), c["name"]])   # YYYY/YYYY_MM/<capture>, as the library
             keep["files"].add(short)
             keep["swaths"].add(short)
             for p in PICTURES:
@@ -272,7 +297,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                     redone.add(f"reports/{short}/")
                     print(f"{short}: analysis", flush=True)
                 counts["analysis"] += 1
-                made.append(short)
+                made.append(c["name"])                                # the site reads available.json as capture names
     if update:
         counts["removed"] = prune(out, keep)
         if lossy.is_file():                                            # figures copied again, or gone: off the list

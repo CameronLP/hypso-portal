@@ -609,6 +609,7 @@ header > #theme, header > #inbox, header > #basket-button, header #who > #accoun
 .tag.georef { background:#f6efe2; color:#6b4a17; border-color:#e3cfa8; } [data-theme=dark] .tag.georef { background:#3e3018; color:#f2e2c4; border-color:#6e5527; }
 .view-only #basket-button, .view-only #inbox, .view-only #who { display:none !important; }
 .view-only .ratemenu { display:none !important; }
+.view-only nav a[href="#/files"], .view-only .featmanage { display:none !important; }   /* the viewer: no Files page (its folders lead to data files), no managing featured */
 .explode .xbar { position:absolute; top:0; left:0; right:0; height:48px; z-index:8; pointer-events:auto; display:flex; align-items:stretch; gap:.25rem; padding:2px; background:var(--accent); color:var(--accent-ink); box-shadow:0 2px 10px #0005; font-size:.95rem; }
 .explode .xbar button { border:0; background:none; color:inherit; min-height:44px; padding:0 .8rem; border-radius:6px; font:inherit; white-space:nowrap; cursor:pointer; } .explode .xbar button:hover:not(:disabled), .explode .xbar button:focus-visible { background:color-mix(in srgb, var(--accent-ink) 20%, transparent); }
 .explode .xbar .xback, .explode .xbar .xclose { font-weight:700; flex:none; background:color-mix(in srgb, var(--accent-ink) 14%, transparent); } .explode .xcrumbs { flex:1; min-width:0; display:flex; align-items:center; overflow-x:auto; scrollbar-width:none; white-space:nowrap; } .explode .xcrumbs::-webkit-scrollbar { display:none; }

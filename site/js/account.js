@@ -1,5 +1,5 @@
 // HYPSO Data Portal, account.js: news of one's places, the Pins and regions page, Favourites, the Account page.
-import { $, SITE, api, basketable, day, esc, favSet, loadRates, mayProcess, mayRequest, page, read, state, toggleBasket } from "./core.js";
+import { $, SITE, api, basketable, day, esc, favSet, loadRates, mayProcess, mayRequest, page, read, state, toggleBasket, viewOnly } from "./core.js";
 import { saveText } from "./basket.js";
 import { LOCAL_MOST, MINE_COLOUR, lockBox, wireLock, SHAPE_WORDS, SITES_TOO, distanceKm, drawNew, editCorners, inAccount, inRing, isPin, loadMine, makeMap, mapBox, mine, mineDo, mineOf, overPlace, placeBounds, placeWhere, placesFromGeoJSON, placesToGeoJSON, ready, showSites, wireBase, wireGlobe, wireGoto, wireShow } from "./maps.js";
 import { kindOf, myPermissions, onForm, signIn, whoAmI } from "./session.js";
@@ -55,7 +55,7 @@ export async function minePage(el) {
       <h2 class="procfh">Find</h2><div class="minefind"></div>
       <h2 class="procfh">New captures</h2><div id="minenews"></div>
       <h2 class="procfh">Import and export</h2><div class="qbtns"><label class="button">Import GeoJSON<input type="file" accept=".geojson,.json,application/geo+json,application/json" hidden id="mineimport"></label><button type="button" id="mineexport">Export GeoJSON</button></div><p class="problem" role="alert" id="mineproblem"></p>
-      <p class="mute small">${acc ? "Kept in your account (up to 200). A watched pin or region gives you a message in your inbox when a new capture covers it." : `Kept in this browser only (up to ${LOCAL_MOST}).${state.user ? "" : " Signed in, they are kept in your account, follow you to other computers and can be watched."}`} The same are in Explore, side bar, Places, and under Go to on every map.</p></aside>
+      <p class="mute small">${acc ? "Kept in your account (up to 200). A watched pin or region gives you a message in your inbox when a new capture covers it." : `Kept in this browser only (up to ${LOCAL_MOST}).${state.user || viewOnly ? "" : " Signed in, they are kept in your account, follow you to other computers and can be watched."}`} The same are in Explore, side bar, Places, and under Go to on every map.</p></aside>
     <section class="proccenter"><section class="latest pickmap minemap" aria-label="Map of your pins and regions">${mapBox("", [SITES_TOO, false], { selects: "" })}</section></section>
     <aside class="procside"><div id="minelist"></div><section class="card qpanel" id="minepanel" aria-live="polite"></section></aside></div></div>`;
   el = page;

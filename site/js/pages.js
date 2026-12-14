@@ -271,7 +271,7 @@ export function home() {
     if (table) { (name === "datasets" ? datasetTable : captureTable)(el, list); if (name === "datasets") el.insertAdjacentHTML("beforeend", `<p class="small"><a href="#/datasets?mine">${state.user ? "My datasets" : "Datasets by users"}</a></p>`); }
     else if (name !== "datasets" && how[name] === "carousel") carousel(el, list, prod[name]);
     else if (name !== "datasets" && how[name] === "large") el.innerHTML = `<div class="bigtiles">${list.map(bigTile(prod[name])).join("")}</div>`;
-    else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}${name === "datasets" ? myDatasetsCard() : ""}</div>`;
+    else el.innerHTML = `<div class="${name === "datasets" ? "cards" : "thumbs"}">${list.map(name === "datasets" ? datasetCard : tileWith(prod[name])).join("")}${name === "datasets" && !viewOnly ? myDatasetsCard() : ""}</div>`;   /* the viewer: no datasets by users */
   };
   page.querySelectorAll("[data-home] button").forEach(b => b.onclick = () => { const n = b.parentElement.dataset.home; how[n] = b.dataset.as; try { localStorage.setItem("hypso.homeAs", JSON.stringify(how)); } catch { /* */ } put(n); }); put("datasets");
   // with a product chosen on the map, only the captures that have it: no mix of products and RGBs

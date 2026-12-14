@@ -25,7 +25,7 @@ export function route() {
   $("#cite-link").href = about;                // from a capture: that capture's citation; from a dataset: the dataset's
   const report = $("#report-link"); if (report) report.href = `${REPOSITORY}/issues/new?` + new URLSearchParams({ title: "Problem: ", body: `Page: ${location.hash || "#/"}\nCopy: ${viewOnly ? "view only" : state.demo ? "demo" : "portal"}\n\nWhat went wrong:\n\n\nWhat you expected:\n\n` });   // the page only, never the server's address
   if (state.required && !state.user && !["join", "ask", "privacy", "contact", "forgot", "reset", "verify", "signin"].includes(p[0])) return signIn();
-  if (viewOnly && (["basket", "request", "inbox", "ask", "join", "admin", "order", "decide", "setup", "queue", "forgot", "reset", "verify", "signin"].includes(p[0]) || (p[0] === "account" && p[1] !== "places"))) return location.replace("#/");
+  if (viewOnly && (["basket", "request", "inbox", "ask", "join", "admin", "order", "decide", "setup", "queue", "forgot", "reset", "verify", "signin", "files"].includes(p[0]) || (p[0] === "account" && p[1] !== "places"))) return location.replace("#/");
   if (p[0] === "information") return location.replace("#/about");   // the old page, now part of About
   if (state.demo && p[0] === "join") page.innerHTML = `<div class="home"><h1>Not in the demo</h1><p>In the portal, the invited person would choose a password here. The demo has no passwords. <a href="#/">Home</a></p></div>`;
   else if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }

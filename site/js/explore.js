@@ -381,10 +381,10 @@ export async function explorer(f, fixed, start = "map") {
       <label for="corrupt">Corrupted lines at most (%)</label><input id="corrupt" name="corrupt" type="number" min="0" max="100" value="${esc(f.corrupt)}" placeholder="all"><p class="mute small" id="corruptnote"></p>
       <label for="hidden">Hidden as bad quality</label><select id="hidden" name="hidden" title="Captures an admin hid for everyone, or you for yourself (⊘ in a capture's details)">${[["", "Left out"], ["show", "Shown, marked ⊘"], ["only", "Only these"]].map(([v, t]) => `<option value="${v}" ${(f.hidden || "") === v ? "selected" : ""}>${t}</option>`).join("")}</select><p class="mute small" id="hidnote"></p>
       </details>
-      <details class="regions fsec" data-fold="flt-ratings" data-active="${f.stars || f.fav ? 1 : ""}"><summary>Ratings</summary>
-      <label for="stars">Rated by users at least</label><select id="stars" name="stars" title="The average of all users' ratings"><option value="">Any, rated or not</option>${[[1, "Rated (1 ★ or more)"], [2, "2 ★"], [3, "3 ★"], [4, "4 ★"], [4.5, "4.5 ★"]].map(([v, t]) => `<option value="${v}" ${String(f.stars) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <details class="regions fsec" data-fold="flt-ratings" data-active="${f.stars || f.fav ? 1 : ""}"><summary>${viewOnly ? "Favourites" : "Ratings"}</summary>
+      ${viewOnly ? "" : `<label for="stars">Rated by users at least</label><select id="stars" name="stars" title="The average of all users' ratings"><option value="">Any, rated or not</option>${[[1, "Rated (1 ★ or more)"], [2, "2 ★"], [3, "3 ★"], [4, "4 ★"], [4.5, "4.5 ★"]].map(([v, t]) => `<option value="${v}" ${String(f.stars) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`}
       <label class="check"><input type="checkbox" name="fav" value="1" ${f.fav ? "checked" : ""}> My favourites only (♥)</label>
-      <p class="mute small">Ratings are given on a capture's page or in its details (☆ Rate); the heart keeps it in your Favourites.</p>
+      <p class="mute small">${viewOnly ? "The heart (♥) on a capture keeps it in your Favourites, in this browser." : "Ratings are given on a capture's page or in its details (☆ Rate); the heart keeps it in your Favourites."}</p>
       </details>
       <details class="regions fsec" data-fold="flt-products" data-active="${f.level || f.top || f.method || f.georef || f.processed ? 1 : ""}"><summary>Products</summary>
       <label for="level" title="Captures processed here at least to this level">Level at least</label><select id="level" name="level">${options(LEVELS, f.level, LEVEL_NAMES)}</select>

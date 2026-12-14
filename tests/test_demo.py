@@ -126,3 +126,29 @@ def test_captures_in_year_and_month_folders_as_the_library(tmp_path):
     assert (out / "files/2025/2025_03" / name / "images/map.webp").read_bytes() == b"m" and not (out / "files" / name).exists()
     keep = {"files": {f"2025/2025_03/{name}"}, "swaths": set(), "reports": set()}
     assert prune(out, keep) == 1 and (out / "files/2025/2025_03" / name).is_dir() and not any((out / "swaths").iterdir())
+
+
+def test_georeferencing_versions_of_the_swaths_come_too(tmp_path, monkeypatch):
+    """swaths/<capture>/direct/...: a georeferencing version's pictures, in its folder, copied and cleaned as the others."""
+    import portal.build.demo as demo
+    folder = tmp_path / "library/a_1"
+    (folder / "images").mkdir(parents=True)
+    swaths = tmp_path / "reports/swaths/standard/a_1"
+    (swaths / "direct").mkdir(parents=True)
+    for f in ("l1a_map.webp", "direct/l1a_map.webp", "direct/l1a.webp"):
+        (swaths / f).write_bytes(b"s")
+    catalog, reports = tmp_path / "catalog", tmp_path / "reports"
+    catalog.mkdir()
+    (catalog / "captures.json").write_text(json.dumps({"captures": [{"name": "a_1", "time": "2026-01-01T00:00:00Z", "processed": True, "datasets": [{"dataset": "d", "folder": str(folder)}], "products": []}]}))
+    (catalog / "datasets.json").write_text(json.dumps({"datasets": [{"name": "d"}]}))
+    (catalog / "footprints.json").write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+    monkeypatch.setattr(demo, "report_dir", lambda root, folder, name: root / "standard" / name)
+    out = tmp_path / "view"
+    build(out, catalog, reports, 0, view_only=True)
+    build(out, catalog, reports, 0, view_only=True, update=True, map_only=True)
+    assert sorted(str(p.relative_to(out / "swaths/undated/a_1")) for p in (out / "swaths/undated/a_1").rglob("*.webp")) == ["direct/l1a_map.webp", "l1a_map.webp"]
+    (swaths / "direct/l1a_map.webp").unlink()
+    (swaths / "direct/l1a.webp").unlink()
+    (swaths / "direct").rmdir()
+    build(out, catalog, reports, 0, view_only=True, update=True, map_only=True)
+    assert not (out / "swaths/undated/a_1/direct").exists()

@@ -19,6 +19,7 @@ requests, the list of captures on the servers. Accounts are simulated in the vis
 import argparse
 import fnmatch
 import json
+import os
 import re
 import shutil
 import sys
@@ -185,11 +186,14 @@ def put(source: Path, target: Path) -> None:
     """A file copied whole or not at all (a stopped run leaves a hidden .part, never a short file that looks new)."""
     part = target.with_name("." + target.name + ".part")
     shutil.copyfile(source, part)
+    st = source.stat()
+    os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns))             # the source's time, as rsync -a keeps it: either one may update
     part.replace(target)
 
 
 def newer(source: Path, copy: Path) -> bool:
-    """For --update: the copy is missing, or the source changed after it was copied (a copy gets the time it was made)."""
+    """For --update: the copy is missing, or the source changed after it was copied (a copied file has its source's time, as
+    with rsync -a; an analysis page, which is rewritten, the time it was written)."""
     try:
         return source.stat().st_mtime > copy.stat().st_mtime
     except FileNotFoundError:
@@ -274,18 +278,22 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                     counts["pictures"] += 1
             swaths = report_dir(reports / "swaths", folder, c["name"])
             if swaths and swaths.is_dir():
-                wanted = {p.name for p in swaths.glob("*.webp") if not (update and map_only and not p.stem.endswith("_map"))}
-                wanted |= {p.name for p in swaths.glob("*.v.png") if value_field(p.name) and value_ok(value_field(p.name))}   # the values under the mouse
-                if update and (out / "swaths" / short).is_dir():               # pictures the portal no longer has
-                    for p in (out / "swaths" / short).iterdir():
-                        if p.name not in wanted:
+                # also those of a georeferencing version, in its folder (direct/, indirect/), as rsync would
+                wanted = {str(p.relative_to(swaths)) for p in swaths.rglob("*.webp") if p.is_file() and not (update and map_only and not p.stem.endswith("_map"))}
+                wanted |= {str(p.relative_to(swaths)) for p in swaths.rglob("*.v.png") if value_field(p.name) and value_ok(value_field(p.name))}   # the values under the mouse
+                here = out / "swaths" / short
+                if update and here.is_dir():                                   # pictures the portal no longer has
+                    for p in sorted(here.rglob("*"), reverse=True):            # files before their folders
+                        if p.is_file() and str(p.relative_to(here)) not in wanted:
                             p.unlink()
+                        elif p.is_dir() and not any(p.iterdir()):
+                            p.rmdir()
                 for name in sorted(wanted):
-                    if not update or newer(swaths / name, out / "swaths" / short / name):
-                        (out / "swaths" / short).mkdir(parents=True, exist_ok=True)
-                        put(swaths / name, out / "swaths" / short / name)
+                    if not update or newer(swaths / name, here / name):
+                        (here / name).parent.mkdir(parents=True, exist_ok=True)
+                        put(swaths / name, here / name)
                         counts["values" if name.endswith(".v.png") else "swaths"] += 1
-                if fields := sorted(value_field(n) for n in wanted if n.endswith(".v.png")):
+                if fields := sorted({value_field(Path(n).name) for n in wanted if n.endswith(".v.png") and "/" not in n}):
                     valued[c["name"]] = fields
             report = report_dir(reports, folder, c["name"])
             if report and (report / MARKER).is_file() and (report / PAGE).is_file() and (counts["analysis"] < analysis):

@@ -189,16 +189,14 @@ def newer(source: Path, copy: Path) -> bool:
 
 
 def prune(out: Path, keep: dict[str, set[str]]) -> int:
-    """For --update: the capture folders (OUT/<part>/<dataset>/<capture>) that are no longer in the copy, removed."""
+    """For --update: the folders under OUT/files, swaths and reports that are not a capture of the copy now, removed: the
+    captures gone, and the dataset folders of the older layout (OUT/<part>/<dataset>/<capture>)."""
     gone = 0
-    for part, shorts in keep.items():
-        for folder in (out / part).glob("*/*"):
-            if folder.is_dir() and f"{folder.parent.name}/{folder.name}" not in shorts:
+    for part, names in keep.items():
+        for folder in (out / part).glob("*"):
+            if folder.is_dir() and folder.name not in names:
                 shutil.rmtree(folder)
                 gone += 1
-        for folder in (out / part).glob("*"):
-            if folder.is_dir() and not any(folder.iterdir()):
-                folder.rmdir()
     return gone
 
 
@@ -216,9 +214,9 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     keep: dict[str, set[str]] = {"files": set(), "swaths": set(), "reports": set()}
     lossy = out / "reports/lossy.json"
     redone: set[str] = set()                                           # analysis pages copied again (update)
-    for c in sorted(captures, key=lambda c: c["time"], reverse=True):
-        for d in c["datasets"]:
-            folder, short = Path(d["folder"]), f"{d['dataset']}/{c['name']}"
+    for c in sorted(captures, key=lambda c: c["time"], reverse=True):     # files/<capture>/..., as the site asks for them
+        for d in c["datasets"][:1]:                                    # one folder per capture, whichever dataset lists it
+            folder, short = Path(d["folder"]), c["name"]
             keep["files"].add(short)
             keep["swaths"].add(short)
             for p in PICTURES:
@@ -251,8 +249,8 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                 made.append(short)
     if update:
         counts["removed"] = prune(out, keep)
-        if lossy.is_file() and redone:
-            write(lossy, [k for k in json.loads(lossy.read_text()) if not any(k.startswith(r) for r in redone)])
+        if lossy.is_file():                                            # figures copied again, or gone: off the list
+            write(lossy, [k for k in json.loads(lossy.read_text()) if (out / k).is_file() and not any(k.startswith(r) for r in redone)])
     folders = {}
     for c in captures:                                                 # the folders only tell the copies apart
         for x in [*c["datasets"], *c["products"]]:

@@ -1,5 +1,5 @@
 // HYPSO Data Portal, capture.js: datasets (also one's own), capture pages, product pages, data sheets, charts.
-import { $, METHODS, VIEW_ONLY, api, applyGeo, geoNow, basket, basketable, bounds, day, elsewhereMenu, esc, favButton, filesOf, hasPicture, heading, hideMenu, hideNote, hideOf, holder, kind, loadSets, localTime, mapOnly, mayProcess, mayRequest, orderId, page, percent, pictureUrl, productNow, rateMenu, read, size, stamp, state, tags, title, toggleBasket, url, useKey, viewOnly } from "./core.js";
+import { $, METHODS, VIEW_ONLY, api, applyGeo, geoNow, basket, basketable, bounds, day, elsewhereMenu, esc, favButton, filesOf, hasPicture, heading, hideMenu, hideNote, hideOf, kind, loadSets, localTime, mapOnly, mayProcess, mayRequest, orderId, page, percent, pictureUrl, productNow, rateMenu, read, size, stamp, state, tags, title, toggleBasket, url, useKey, viewOnly } from "./core.js";
 import { saveText, serverUrl } from "./basket.js";
 import { SITES_TOO, centreButton, makeMap, mapBox, ready, showSites, wireBase, wireGlobe, wireGoto, wireShow, wireWide, zoomButton } from "./maps.js";
 import { fmtValue, loadStats, pictureNote, pictureOf, pixelTools, productLabel, productOptions, rgbControls, rgbOverlay, rgbStart, variantBadge, wireRgb } from "./pictures.js";
@@ -259,7 +259,7 @@ function variableRows(variables) {
   return variables.map(v => { const m = part(v), in5 = m && bands.get(m[1]) >= 5; return [in5 ? m[1] : "other", v[0], in5 ? +m[2] : null, ...v.slice(1)]; });
 }
 function rgbPage(el, c, dataset, key, p) {
-  const swaths = (f) => `swaths/${[holder(c, dataset).dataset, c.name].map(encodeURIComponent).join("/")}/${c._geo ? c._geo + "/" : ""}${key}${f}.webp`, there = key === "l1c" ? c.hasImages : state.swaths[c.name]?.products.includes(key);
+  const swaths = (f) => `swaths/${encodeURIComponent(c.name)}/${c._geo ? c._geo + "/" : ""}${key}${f}.webp`, there = key === "l1c" ? c.hasImages : state.swaths[c.name]?.products.includes(key);
   const what = key === "l1a" ? "Raw counts" : key === "l1c" ? "Top-of-atmosphere reflectance" : about(p), both = [["map", "North up", "Reprojected to Web Mercator (EPSG:3857)", key === "l1c" ? url(c, "images/map.webp", dataset) : swaths("_map")], ["swath", "As recorded", "The swath as the instrument saw it, in no map projection: no coordinates can be read from it", key === "l1c" ? url(c, "images/rgb.webp", dataset) : swaths("")]].filter(x => x[0] === "map" || !mapOnly || key === "l1c");
   if (!there) { el.innerHTML = `<h3 style="margin-top:0">${esc(productName(key))}, RGB</h3><p class="mute">Not made yet.</p>`; return; }
   el.innerHTML = `<div class="row"><h3 style="margin:0">${esc(productName(key))}, RGB${variantBadge(c, key)}</h3>${both.length > 1 ? `<span class="pair" role="group" aria-label="Picture">${[["both", "Both"], ...both].map(([k, t]) => `<button type="button" data-rgb="${k}">${t}</button>`).join("")}</span>` : ""}</div><p class="mute">${esc(what)}. 640, 560 and 480 nm; masked pixels are transparent.</p><div class="rgbs"></div>`;
@@ -464,9 +464,8 @@ function aboutCsv(c) {
 }
 
 // ---------------------------------------------------------------- the analysis of a capture
-function reportBase(c, dataset) {
-  const h = holder(c, dataset);
-  return h && state.reports.has(`${h.dataset}/${c.name}`) ? `reports/${encodeURIComponent(h.dataset)}/${encodeURIComponent(c.name)}/` : "";
+function reportBase(c) {
+  return state.reports.has(c.name) ? `reports/${encodeURIComponent(c.name)}/` : "";
 }
 // lines such as "34.0° Solar Zenith" or "423 m GSD" are numbers with their names: shown as blocks
 const NUMBER = /^([-+]?[\d.,]+(?:e[-+]?\d+)?\s?(?:°|%|km²|km|m|ms|s|nm|px|MB|GB)?)\s+([A-Z][A-Za-z0-9 ()/-]{1,40})$/;

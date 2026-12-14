@@ -78,7 +78,7 @@ def test_only_this_machine(tmp_path):
 
 
 def test_reports(server):
-    assert get(server, "/reports/available.json")[1] == b'["d/venice_1"]'
+    assert get(server, "/reports/available.json")[1] == b'["venice_1"]'
     assert get(server, "/reports/d/venice_1/page.json")[1] == b"the page"
     assert get(server, "/reports/d/venice_1/masks/m.png")[0] == 200
     for path in ("d/other/page.json", "d/venice_1/../other/page.json", "d/venice_1/%2e%2e/other/page.json", "d/venice_1/..%2fother%2fpage.json",
@@ -146,3 +146,21 @@ def test_stop_and_status(tmp_path):
         assert proc.wait(timeout=10) == 0 and not pid.exists()
     finally:
         proc.kill()
+
+
+def test_files_by_capture_alone(server, tmp_path):
+    """files|reports|swaths/<capture>/...: the address the site uses (one folder per capture, whichever dataset lists it);
+    the older one with the dataset still works for scripts and links made before."""
+    assert get(server, "/files/venice_1/a.L1C.nc")[1] == bytes(range(100))
+    assert get(server, "/files/venice_1/images/thumb.webp")[0] == 200 and get(server, "/files/d/venice_1/images/thumb.webp")[0] == 200
+    assert get(server, "/reports/venice_1/page.json")[1] == b"the page" and get(server, "/reports/venice_1/masks/m.png")[0] == 200
+    for bad in ("/files/venice_1/state.json", "/files/venice_1/gone.nc", "/files/other/a.L1C.nc", "/files/venice_1/../venice_1/a.L1C.nc", "/reports/other/page.json", "/files/venice_1"):
+        assert get(server, bad)[0] == 404, bad
+    from portal.web.accounts import Accounts
+    people = Accounts(tmp_path / "accounts.sqlite")
+    key = people.download_key(people.user(people.join(people.invite("ann"), "a long password")), ["venice_1"])
+    s = make_server(tmp_path / "catalog", port=0, reports=tmp_path / "reports", accounts=tmp_path / "accounts.sqlite", require_login=True, visitors="view")
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    port = s.server_address[1]
+    assert get(port, "/files/venice_1/a.L1C.nc")[0] == 401 and get(port, "/files/venice_1/a.L1C.nc", **{"X-Download-Key": key})[0] == 200
+    s.shutdown()

@@ -1,10 +1,11 @@
 """Serve the website: ``python -m portal.serve --catalog ~/HYPSO/catalog``.
 
-Routes: ``/`` the site; ``/catalog/<file>.json`` the catalog's JSON; ``/files/<dataset>/<capture>/<file>`` a file that
-the catalog lists for that capture; ``/reports/<dataset>/<capture>/<file>`` its analysis (``page.json``
-and figures, made by ``python -m portal.reports``); ``/reports/available.json`` which
-captures have a report; ``/swaths/<dataset>/<capture>/<product>.webp`` their RGBs as recorded (``portal.swaths``). Nothing else on the disk can be reached: the file's place comes from the catalog,
-never from the address. Only this machine can connect unless ``--host`` says otherwise.
+Routes: ``/`` the site; ``/catalog/<file>.json`` the catalog's JSON; ``/files/<capture>/<file>`` a file that the catalog
+lists for that capture; ``/reports/<capture>/<file>`` its analysis (``page.json`` and figures, made by
+``python -m portal.reports``); ``/reports/available.json`` which captures have a report; ``/swaths/<capture>/<product>.webp``
+their RGBs as recorded (``portal.swaths``). The older addresses with the dataset (``/files/<dataset>/<capture>/<file>``, in
+download scripts and links made before) still work: a capture has one folder whichever dataset lists it. Nothing else on
+the disk can be reached: the file's place comes from the catalog, never from the address. Only this machine can connect unless ``--host`` says otherwise.
 
 The server starts nothing itself: rescans and requests go to the worker (``python -m portal.worker``, see portal.common.outbox),
 which also does the background work (following requests, watched places, clean-up).
@@ -104,10 +105,30 @@ def without_hidden(name: str, value, hidden: set, gone: set):
         return {**value, "features": [f for f in value["features"]
                                       if ((f.get("properties") or {}).get("name") or f.get("id")) not in gone]}
     if name == "available.json":
-        return [x for x in value if x.split("/", 1)[0] not in hidden]
+        return [x for x in value if x.split("/")[-1] not in gone]
     if isinstance(value, dict) and isinstance(value.get("captures"), dict):        # facts, places, renders, swaths, ...
         return {**value, "captures": {k: v for k, v in value["captures"].items() if k not in gone}}
     return value
+
+
+def dataset_of(catalog: Path, capture: str) -> str | None:
+    """A dataset that lists this capture (the first by name), None for a name that is not a capture. Each capture has one
+    folder whichever dataset lists it, so any of them leads to the same files."""
+    try:
+        with sqlite3.connect(f"file:{catalog / 'catalog.sqlite'}?mode=ro", uri=True) as db:
+            row = db.execute("SELECT min(dataset) FROM dataset_captures WHERE capture = ?", (capture,)).fetchone()
+        db.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
+
+
+def by_capture(catalog: Path, parts: list) -> list:
+    """``files|reports|swaths/<capture>/...``, the address the site uses, as ``.../<dataset>/<capture>/...``; the older
+    address with the dataset (download scripts and links made before) is kept as it is."""
+    if parts[:1] in (["files"], ["reports"], ["swaths"]) and len(parts) >= 3 and (dataset := dataset_of(catalog, parts[1])):
+        return [parts[0], dataset, *parts[1:]]
+    return parts
 
 
 def find_file(catalog: Path, dataset: str, capture: str, name: str) -> Path | None:
@@ -135,12 +156,12 @@ def find_report(catalog: Path, reports: Path, dataset: str, capture: str, name: 
 
 
 def available_reports(catalog: Path, reports: Path) -> list[str]:
-    """``dataset/capture`` of every catalogued capture that has a report."""
+    """Every catalogued capture that has a report (its name; the site reads them at reports/<capture>/)."""
     db = sqlite3.connect(f"file:{catalog / 'catalog.sqlite'}?mode=ro", uri=True)
     rows = db.execute("SELECT dataset, capture, folder FROM dataset_captures ORDER BY dataset, capture").fetchall()
     db.close()
     made = {p.parent for p in capture_files(reports, "*", MARKER)}   # library/YYYY/YYYY_MM/capture, or flat (before the move)
-    return [f"{d}/{c}" for d, c, folder in rows if report_dir(reports, folder, c) in made]
+    return sorted({c for d, c, folder in rows if report_dir(reports, folder, c) in made})
 
 
 def known_captures(reports: Path):
@@ -893,7 +914,7 @@ def api_own(h: Handler) -> Response:
 def files(h: Handler) -> Response:
     """Every other address: the site, the catalog's JSON, the listed files, the reports and swaths, the previews of captures
     on the servers. Where a file is comes from the catalog, never from the address."""
-    parts = h.parts
+    parts = by_capture(h.catalog, h.parts)
     path = None
     if h.require_login and parts and parts[0] not in OPEN_FOLDERS and parts[0] not in OPEN and not h.user() and not h.key_opens(parts):
         return h.sign_in_first()

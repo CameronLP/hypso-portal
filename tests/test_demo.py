@@ -23,7 +23,7 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
     out = tmp_path / "demo"
     assert build(out, catalog, reports, 5)["pictures"] == 2
     files = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
-    assert "files/d/venice_1/images/map.webp" in files and "index.html" in files and "demo.js" in files and "demo.js" in (out / "index.html").read_text()
+    assert "files/venice_1/images/map.webp" in files and "index.html" in files and "demo.js" in files and "demo.js" in (out / "index.html").read_text()
     assert not any(f.endswith((".nc", ".sqlite")) for f in files)
     data = (out / "catalog/captures.json").read_text()
     assert "secret_2" not in data + (out / "catalog/footprints.json").read_text() + (out / "reports/facts.json").read_text() + (out / "reports/server_captures.json").read_text() and str(tmp_path) not in data and "sha256" not in data
@@ -72,14 +72,15 @@ def test_update_copies_only_what_changed_and_removes_what_is_gone(tmp_path, monk
     out = tmp_path / "view"
     build(out, catalog, reports, 5, view_only=True)
     slim(out, 0, map_only=True)
-    past = (out / "files/d/a_1/images/map.webp").stat().st_mtime + 10
+    past = (out / "files/a_1/images/map.webp").stat().st_mtime + 10
     for p in out.rglob("*"):                                                   # the copy made a while after its sources
         os.utime(p, (past, past))
     (folders["a_1"] / "images/map.webp").write_bytes(b"new")
     os.utime(folders["a_1"] / "images/map.webp", (past + 10, past + 10))
+    (out / "files/d/old_3/images").mkdir(parents=True)                         # the older layout, with the dataset
     catalog_of(["a_1"])                                                        # b_2 is no longer in it
     told = build(out, catalog, reports, 5, view_only=True, update=True, map_only=True)
-    assert told["pictures"] == 1 and told["swaths"] == 0 and told["removed"] == 2
-    assert (out / "files/d/a_1/images/map.webp").read_bytes() == b"new"
-    assert not (out / "files/d/b_2").exists() and not (out / "swaths/d/b_2").exists()
-    assert sorted(p.name for p in (out / "swaths/d/a_1").iterdir()) == ["rgb_map.webp"]
+    assert told["pictures"] == 1 and told["swaths"] == 0 and told["removed"] == 3
+    assert (out / "files/a_1/images/map.webp").read_bytes() == b"new"
+    assert not (out / "files/b_2").exists() and not (out / "swaths/b_2").exists() and not (out / "files/d").exists()
+    assert sorted(p.name for p in (out / "swaths/a_1").iterdir()) == ["rgb_map.webp"]

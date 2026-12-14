@@ -13,14 +13,14 @@
 #   DEST=user@host:/web/folk/user/hypso-viewer   rsync target; empty: no upload. Needs an SSH key (no password prompt in cron)
 #   CONTAINER=1                            also package it as a container image (scripts/viewer_container.sh)
 #   PYTHON=$HOME/hypso_prod/.venv/bin/python
-#   OPTIONS="--analysis 999 --lossy 80 --map-only --values all --name hypso-viewer"   the options the copy was made with
+#   OPTIONS="--analysis 999 --map-only --values all --name hypso-viewer"   the options the copy was made with
 set -eu
 CODE=$(cd "$(dirname "$0")/.." && pwd)
 COPY=$HOME/demo_build/hypso-viewer
 DEST=
 CONTAINER=
 PYTHON=$HOME/hypso_prod/.venv/bin/python
-OPTIONS="--analysis 999 --lossy 80 --map-only --values all --name hypso-viewer"
+OPTIONS="--analysis 999 --map-only --values all --name hypso-viewer"
 CONF=${VIEWER_CONF:-$HOME/HYPSO/portal/viewer.conf}
 [ -f "$CONF" ] && . "$CONF"
 COPY=${1:-$COPY}

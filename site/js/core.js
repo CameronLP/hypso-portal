@@ -270,9 +270,11 @@ export async function copyText(text) {                // the clipboard; where it
 }
 export async function placeOrder() {
   if (!state.scripts) throw Error("downloads by script are switched off");
-  if (state.user) { const r = await api("orders/place", { items: [...basket.items], kinds: [...basket.kinds] }); state.limits = r.limits; return r.key; }
-  const { max, wait } = state.limits || {}, key = JSON.stringify([[...basket.items].sort(), [...basket.kinds].sort()]), last = read("placed", null);
-  if (max && basket.items.size > max) throw Error(`an order may have at most ${max} captures`);
+  const items = [...basket.items].filter(n => state.byName.get(n)?.processed);   // the order: the processed ones; the others go to processing
+  if (!items.length) throw Error("none of the captures in the basket is processed: there is nothing to download");
+  if (state.user) { const r = await api("orders/place", { items, kinds: [...basket.kinds] }); state.limits = r.limits; return r.key; }
+  const { max, wait } = state.limits || {}, key = JSON.stringify([items.sort(), [...basket.kinds].sort()]), last = read("placed", null);
+  if (max && items.length > max) throw Error(`an order may have at most ${max} captures`);
   if (last?.key === key) return; const left = wait && last ? last.time + wait * 6e4 - Date.now() : 0; if (left > 0) throw Error(`the next order is possible in ${Math.max(1, Math.round(left / 6e4))} min`);
   try { localStorage.setItem("hypso.placed", JSON.stringify({ key, time: Date.now() })); } catch { /* */ }
 }

@@ -44,3 +44,42 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
 def test_the_real_portal_does_not_load_it():
     from portal.build.demo import SITE
     assert "demo.js" not in (SITE / "index.html").read_text() and not (SITE / "demo.js").exists()
+
+
+def test_update_copies_only_what_changed_and_removes_what_is_gone(tmp_path, monkeypatch):
+    """--update: a copy made before brought up to the portal's data, its lossy figures and north-up-only swaths kept so."""
+    import os
+    from portal.build.demo import slim
+    catalog, reports = tmp_path / "catalog", tmp_path / "reports"
+    catalog.mkdir()
+    folders = {}
+    for n in ("a_1", "b_2"):
+        folders[n] = tmp_path / "library" / n
+        (folders[n] / "images").mkdir(parents=True)
+        (folders[n] / "images/map.webp").write_bytes(b"old")
+        (reports / "swaths/standard" / n).mkdir(parents=True)
+        for s in ("rgb.webp", "rgb_map.webp"):
+            (reports / "swaths/standard" / n / s).write_bytes(b"s")
+
+    def catalog_of(names):
+        caps = [{"name": n, "time": f"2026-01-0{i + 1}T00:00:00Z", "processed": True, "datasets": [{"dataset": "d", "folder": str(folders[n])}], "products": []} for i, n in enumerate(names)]
+        (catalog / "captures.json").write_text(json.dumps({"captures": caps}))
+        (catalog / "datasets.json").write_text(json.dumps({"datasets": [{"name": "d"}]}))
+        (catalog / "footprints.json").write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+    import portal.build.demo as demo
+    monkeypatch.setattr(demo, "report_dir", lambda root, folder, name: root / "standard" / name)         # the reports' layout is not what is tested here
+    catalog_of(["a_1", "b_2"])
+    out = tmp_path / "view"
+    build(out, catalog, reports, 5, view_only=True)
+    slim(out, 0, map_only=True)
+    past = (out / "files/d/a_1/images/map.webp").stat().st_mtime + 10
+    for p in out.rglob("*"):                                                   # the copy made a while after its sources
+        os.utime(p, (past, past))
+    (folders["a_1"] / "images/map.webp").write_bytes(b"new")
+    os.utime(folders["a_1"] / "images/map.webp", (past + 10, past + 10))
+    catalog_of(["a_1"])                                                        # b_2 is no longer in it
+    told = build(out, catalog, reports, 5, view_only=True, update=True, map_only=True)
+    assert told["pictures"] == 1 and told["swaths"] == 0 and told["removed"] == 2
+    assert (out / "files/d/a_1/images/map.webp").read_bytes() == b"new"
+    assert not (out / "files/d/b_2").exists() and not (out / "swaths/d/b_2").exists()
+    assert sorted(p.name for p in (out / "swaths/d/a_1").iterdir()) == ["rgb_map.webp"]

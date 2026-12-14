@@ -553,3 +553,17 @@ def test_inbox_kinds_senders_and_ticked(accounts):
     assert not next(m for m in accounts.inbox(ann) if m["id"] == mine["Your"]["id"])["read"]
     accounts.delete_messages(boss, ids)
     assert accounts.inbox(boss) == [] and accounts.inbox(ann)
+
+
+def test_an_order_downloads_only_processed_captures(server, tmp_path):
+    """The basket holds captures to download and captures to process: only the processed ones make the order and its key."""
+    (tmp_path / "catalog" / "captures.json").write_text(json.dumps({"captures": [{"name": "done_1", "processed": True}, {"name": "raw_1", "processed": False}]}))
+    a = server.portal.accounts
+    _, _, cookie = call(server, "POST", "/api/join", {"token": a.invite("ann", "view download order"), "password": "a long password"})
+    session = cookie.split(";")[0].split("=", 1)[1]
+    status, body, _ = call(server, "POST", "/api/orders/place", {"items": ["raw_1"], "kinds": ["L1C"]}, session)
+    assert status == 400 and b"nothing to download" in body
+    status, body, _ = call(server, "POST", "/api/orders/place", {"items": ["done_1", "raw_1", "unknown_1"], "kinds": ["L1C"]}, session)
+    assert status == 200
+    with a._db() as db:
+        assert json.loads(db.execute("SELECT captures FROM download_keys").fetchone()[0]) == ["done_1"]

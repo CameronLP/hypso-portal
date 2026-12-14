@@ -527,6 +527,13 @@ class Handler:
         except (OSError, ValueError, KeyError):
             return set()
 
+    def processed_names(self) -> set:
+        """The catalog's captures that have products here (what an order can download)."""
+        try:
+            return {c["name"] for c in load_json(Path(self.catalog) / "captures.json")["captures"] if c.get("processed")}
+        except (OSError, ValueError, KeyError):
+            return set()
+
     def gone_for(self, user) -> set:
         """The captures this person (or a visitor) may not see: none (a hidden dataset hides only itself, not its captures)."""
         return set()
@@ -1121,9 +1128,15 @@ def act_orders(h, data, user):
 
 
 def act_orders_place(h, data, user):
-    a = h.accounts
-    a.place_order(user, data.get("items"), data.get("kinds"))
-    return h.send_json({"ok": True, "limits": a.order_limits(user), "key": a.download_key(user, data["items"])})
+    """An order downloads files: only the processed captures in it count (the others in a basket go to processing)."""
+    a, items = h.accounts, data.get("items")
+    if isinstance(items, list):
+        done = h.processed_names()
+        items = [v for v in items if isinstance(v, str) and v in done]
+        if not items:
+            raise AccountError("none of these captures is processed: there is nothing to download")
+    a.place_order(user, items, data.get("kinds"))
+    return h.send_json({"ok": True, "limits": a.order_limits(user), "key": a.download_key(user, items)})
 
 
 def act_orders_key(h, data, user):

@@ -9,6 +9,8 @@ Smaller, for a web space with a quota: ``--lossy Q`` writes the analysis figures
 size, hard to tell apart on screen; the portal keeps them lossless), ``--map-only`` keeps only the north-up picture of each
 product (not the swath as recorded, about 40% of the swath pictures; the copy then offers only north up). ``--slim`` applies
 them to a copy made before instead of making one.
+``--update``: brings a copy made before up to the portal's data (only what is new or changed is copied, what is gone removed),
+given the options it was made with; ``scripts/viewer_sync.sh`` runs it and uploads the copy.
 
 Copied: the site, the catalog (processed captures only, without folders and checksums), the RGB pictures, the swath pictures, and
 the analysis (figures as WebP) of the N newest captures that have one. Not copied: products (NetCDF), CSV files, accounts, orders,
@@ -178,7 +180,32 @@ def site_files(out: Path, view_only: bool) -> None:
         (out / p.relative_to(SITE)).chmod(0o755 if p.is_dir() else 0o644)
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "") -> dict:
+def newer(source: Path, copy: Path) -> bool:
+    """For --update: the copy is missing, or the source changed after it was copied (a copy gets the time it was made)."""
+    try:
+        return source.stat().st_mtime > copy.stat().st_mtime
+    except FileNotFoundError:
+        return True
+
+
+def prune(out: Path, keep: dict[str, set[str]]) -> int:
+    """For --update: the capture folders (OUT/<part>/<dataset>/<capture>) that are no longer in the copy, removed."""
+    gone = 0
+    for part, shorts in keep.items():
+        for folder in (out / part).glob("*/*"):
+            if folder.is_dir() and f"{folder.parent.name}/{folder.name}" not in shorts:
+                shutil.rmtree(folder)
+                gone += 1
+        for folder in (out / part).glob("*"):
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+    return gone
+
+
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "", update: bool = False, map_only: bool = False) -> dict:
+    """The copy into OUT. ``update``: OUT is a copy made before; only files new or changed since are copied, the swath
+    pictures as recorded are left out with ``map_only``, the analysis pages copied again are taken off reports/lossy.json
+    (so that slim makes them lossy again), and the captures no longer in it are removed."""
     site_files(out, view_only)
     data = json.loads((catalog / "captures.json").read_text())
     captures = [c for c in data["captures"] if c["processed"] or unprocessed]       # unprocessed: as in the portal, with their outline and facts only
@@ -186,26 +213,46 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
         captures = sorted(captures, key=lambda c: c["time"], reverse=True)[:newest]
     names = {c["name"] for c in captures}
     made, counts = [], {"captures": len(captures), "pictures": 0, "swaths": 0, "analysis": 0, "figures": 0}
+    keep: dict[str, set[str]] = {"files": set(), "swaths": set(), "reports": set()}
+    lossy = out / "reports/lossy.json"
+    redone: set[str] = set()                                           # analysis pages copied again (update)
     for c in sorted(captures, key=lambda c: c["time"], reverse=True):
         for d in c["datasets"]:
             folder, short = Path(d["folder"]), f"{d['dataset']}/{c['name']}"
+            keep["files"].add(short)
+            keep["swaths"].add(short)
             for p in PICTURES:
-                if (folder / "images" / p).is_file():
+                if (folder / "images" / p).is_file() and (not update or newer(folder / "images" / p, out / "files" / short / "images" / p)):
                     (out / "files" / short / "images").mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(folder / "images" / p, out / "files" / short / "images" / p)
                     counts["pictures"] += 1
             swaths = report_dir(reports / "swaths", folder, c["name"])
             if swaths and swaths.is_dir():
-                for p in swaths.glob("*.webp"):
-                    (out / "swaths" / short).mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(p, out / "swaths" / short / p.name)
-                    counts["swaths"] += 1
+                wanted = {p.name for p in swaths.glob("*.webp") if not (update and map_only and not p.stem.endswith("_map"))}
+                if update and (out / "swaths" / short).is_dir():               # pictures the portal no longer has
+                    for p in (out / "swaths" / short).iterdir():
+                        if p.name not in wanted:
+                            p.unlink()
+                for name in sorted(wanted):
+                    if not update or newer(swaths / name, out / "swaths" / short / name):
+                        (out / "swaths" / short).mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(swaths / name, out / "swaths" / short / name)
+                        counts["swaths"] += 1
             report = report_dir(reports, folder, c["name"])
             if report and (report / MARKER).is_file() and (report / PAGE).is_file() and (counts["analysis"] < analysis):
-                counts["figures"] += copy_report(report, out / "reports" / short)
+                keep["reports"].add(short)
+                if not update or newer(report / PAGE, out / "reports" / short / PAGE):
+                    if update and (out / "reports" / short).is_dir():
+                        shutil.rmtree(out / "reports" / short)             # its figures may have other names now
+                    counts["figures"] += copy_report(report, out / "reports" / short)
+                    redone.add(f"reports/{short}/")
+                    print(f"{short}: analysis", flush=True)
                 counts["analysis"] += 1
                 made.append(short)
-                print(f"{short}: analysis", flush=True)
+    if update:
+        counts["removed"] = prune(out, keep)
+        if lossy.is_file() and redone:
+            write(lossy, [k for k in json.loads(lossy.read_text()) if not any(k.startswith(r) for r in redone)])
     folders = {}
     for c in captures:                                                 # the folders only tell the copies apart
         for x in [*c["datasets"], *c["products"]]:
@@ -268,6 +315,8 @@ def main() -> None:
     parser.add_argument("--map-only", action="store_true", help="only the north-up picture of each product, not the swath as recorded")
     parser.add_argument("--site", action="store_true", help="only renew the website's files in OUT, a copy made before (its data stay); view-only as it was made")
     parser.add_argument("--slim", action="store_true", help="apply --lossy and --map-only to OUT, a copy made before, instead of making one")
+    parser.add_argument("--update", action="store_true", help="bring OUT, a copy made before, up to the portal's data: only what is new or changed is copied, what is gone removed; "
+                        "give the options it was made with (--view-only, --analysis, --lossy, --map-only, --name)")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
     if not 0 <= args.lossy <= 100:
@@ -289,14 +338,19 @@ def main() -> None:
         size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
         print(f"{told['figures']} figures made lossy, {told['swaths']} swath pictures removed, {told['saved_mb']} MB saved; {size / 1e6:.0f} MB in {out}")
         return
-    if out.exists():
+    if args.update:
+        if not (out / "catalog/captures.json").is_file():
+            sys.exit(f"{out} is not a finished copy: make it first, without --update")
+        if ('name="hypso-view"' in (out / "index.html").read_text()) != args.view_only:
+            sys.exit(f"{out} was made {'with' if not args.view_only else 'without'} --view-only: give the options it was made with")
+    elif out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
     name, title = args.name or out.name, "HYPSO Viewer" if args.view_only else "HYPSO Data Portal demo"
     for old in args.moved_from:                                       # checked before the long part
         folder = out.parent / f"{old}-redirect"
         if old == name or (folder.exists() and [p.name for p in folder.iterdir()] != ["index.html"]):
             sys.exit(f"--moved-from {old}: {folder} holds other files, or it is the new name itself")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name)
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name, update=args.update, map_only=args.map_only)
     if args.lossy or args.map_only:
         print(slim(out, args.lossy, args.map_only), flush=True)
     for old in args.moved_from:

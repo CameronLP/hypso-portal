@@ -4,8 +4,9 @@
 # Only what is new or changed is copied (RGBs, swath pictures, analysis pages, catalog); captures gone are removed.
 # No accounts, basket, orders, requests or downloads in it: portal.demo --view-only leaves them out.
 #
-# For cron, e.g. every night:
-#   30 3 * * * $HOME/hypso_prod/hypso-portal/scripts/viewer_sync.sh >> $HOME/HYPSO/portal/viewer_sync.log 2>&1
+#   scripts/viewer_sync.sh [COPY]
+# The site is always the portal's current one (site/ of this checkout), so the viewer looks and works like the portal.
+# scripts/viewer_container.sh runs this first: an image is never made from an old copy.
 #
 # Settings (all optional) in ~/HYPSO/portal/viewer.conf, as sh variables:
 #   COPY=$HOME/demo_build/hypso-viewer     the copy; made here when it does not exist yet
@@ -22,6 +23,7 @@ PYTHON=$HOME/hypso_prod/.venv/bin/python
 OPTIONS="--analysis 999 --lossy 80 --map-only --name hypso-viewer"
 CONF=${VIEWER_CONF:-$HOME/HYPSO/portal/viewer.conf}
 [ -f "$CONF" ] && . "$CONF"
+COPY=${1:-$COPY}
 
 mkdir -p "$(dirname "$COPY")"
 exec 9>"$COPY.lock"                       # one at a time; viewer_container.sh waits for it too
@@ -47,8 +49,8 @@ if [ -n "$DEST" ]; then
     # --delete-before: frees the old files first (web space quota); dot files (locks, parts) stay here
     rsync -a --delete-before --exclude '.*' -e "ssh -o BatchMode=yes" "$COPY/" "$DEST/"
 fi
-if [ -n "$CONTAINER" ]; then
+if [ -n "$CONTAINER" ] && [ -z "${SYNCED:-}" ]; then     # SYNCED: called by viewer_container.sh, which packages it next
     exec 9>&-                             # the packaging takes the lock itself
-    "$CODE/scripts/viewer_container.sh" "$COPY"
+    SYNCED=1 "$CODE/scripts/viewer_container.sh" "$COPY"
 fi
 echo "$(date -u +%FT%TZ) done"

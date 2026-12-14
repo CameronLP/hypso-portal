@@ -1,5 +1,6 @@
 #!/bin/sh
 # Package HYPSO Viewer (the view-only copy of the portal) as a container image: the copy served by Caddy on port 8080.
+# It first brings the copy up to the current portal (scripts/viewer_sync.sh: its site and data; made when missing).
 #   scripts/viewer_container.sh [COPY] [IMAGE]
 #   COPY   the copy (default ~/demo_build/hypso-viewer), made by python -m portal.demo OUT --view-only
 #   IMAGE  the image's name (default localhost/hypso-viewer:YYYYMMDD, also tagged :latest)
@@ -7,10 +8,12 @@
 # (podman load -i FILE.tar). Then: podman run -d --name hypso-viewer -p 8080:8080 IMAGE  and open http://localhost:8080/
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-COPY=$(cd "${1:-$HOME/demo_build/hypso-viewer}" && pwd)
-IMAGE=${2:-localhost/hypso-viewer:$(date -u +%Y%m%d)}
+COPY=${1:-$HOME/demo_build/hypso-viewer}
 ENGINE=${ENGINE:-podman}
 command -v "$ENGINE" >/dev/null || { echo "$ENGINE is not installed (ENGINE=docker to use Docker)"; exit 1; }
+[ -n "${SYNCED:-}" ] || SYNCED=1 "$HERE/viewer_sync.sh" "$COPY"    # the current portal first (and its upload, if DEST is set)
+COPY=$(cd "$COPY" && pwd)
+IMAGE=${2:-localhost/hypso-viewer:$(date -u +%Y%m%d)}
 [ -f "$COPY/catalog/captures.json" ] || { echo "$COPY is not a finished copy"; exit 1; }
 grep -q 'name="hypso-view"' "$COPY/index.html" || { echo "$COPY is not a view-only copy (made without --view-only): not packaged"; exit 1; }
 

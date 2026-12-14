@@ -24,10 +24,11 @@ OPTIONS="--analysis 999 --map-only --values all --name hypso-viewer"
 CONF=${VIEWER_CONF:-$HOME/HYPSO/portal/viewer.conf}
 [ -f "$CONF" ] && . "$CONF"
 COPY=${1:-$COPY}
+case $COPY in /*) ;; *) COPY=$PWD/$COPY ;; esac       # a path relative to where it was started
 
 mkdir -p "$(dirname "$COPY")"
 exec 9>"$COPY.lock"                       # one at a time; viewer_container.sh waits for it too
-flock -n 9 || { echo "$(date -u +%FT%TZ) a sync is running already"; exit 0; }
+flock -w 7200 9 || { echo "$(date -u +%FT%TZ) another sync has held $COPY for two hours: stopped"; exit 1; }   # waits for one running
 cd "$CODE"
 if [ -f "$COPY/catalog/captures.json" ]; then
     echo "$(date -u +%FT%TZ) updating $COPY"

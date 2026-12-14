@@ -171,13 +171,16 @@ These refresh pictures only. New captures appear, and analysis pages change, onl
 catalog (only processed captures, without folders), and rewrites each analysis page (no download lists, WebP figures). Plain
 rsync also brings pictures of captures the catalog has as not processed; they stay unused.
 
-Elsewhere (a laptop, with Podman or Docker), after `viewer_sync.sh` on the portal's machine:
+Elsewhere (a laptop, a web server), one command updates the viewer there from the internal portal: it runs `viewer_sync.sh`
+on the portal's machine over SSH (a key, no password prompt), then pulls the copy, only what changed:
 
 ```sh
-rsync -a --delete <portal machine>:demo_build/hypso-viewer/  ~/hypso-viewer/
-podman build -f scripts/viewer.Containerfile -t hypso-viewer ~/hypso-viewer
-podman run -d -p 8080:8080 hypso-viewer       # http://localhost:8080/
+scripts/viewer_pull.sh <portal machine> [~/hypso-viewer]          # IMAGE=1: then the Caddy image too (ENGINE=docker for Docker)
+podman run -d -p 8080:8080 hypso-viewer                            # http://localhost:8080/
 ```
+
+`PORTAL` and `COPY` give hypso-portal and the copy on the portal's machine (defaults `hypso_prod/hypso-portal` and
+`demo_build/hypso-viewer`, from the home folder there). A sync already running there is waited for.
 
 The site says on its About page and in the footer that it was created using an LLM.
 

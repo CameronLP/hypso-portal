@@ -181,6 +181,13 @@ def site_files(out: Path, view_only: bool) -> None:
         (out / p.relative_to(SITE)).chmod(0o755 if p.is_dir() else 0o644)
 
 
+def put(source: Path, target: Path) -> None:
+    """A file copied whole or not at all (a stopped run leaves a hidden .part, never a short file that looks new)."""
+    part = target.with_name("." + target.name + ".part")
+    shutil.copyfile(source, part)
+    part.replace(target)
+
+
 def newer(source: Path, copy: Path) -> bool:
     """For --update: the copy is missing, or the source changed after it was copied (a copy gets the time it was made)."""
     try:
@@ -238,7 +245,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
             for p in PICTURES:
                 if (folder / "images" / p).is_file() and (not update or newer(folder / "images" / p, out / "files" / short / "images" / p)):
                     (out / "files" / short / "images").mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(folder / "images" / p, out / "files" / short / "images" / p)
+                    put(folder / "images" / p, out / "files" / short / "images" / p)
                     counts["pictures"] += 1
             swaths = report_dir(reports / "swaths", folder, c["name"])
             if swaths and swaths.is_dir():
@@ -251,7 +258,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                 for name in sorted(wanted):
                     if not update or newer(swaths / name, out / "swaths" / short / name):
                         (out / "swaths" / short).mkdir(parents=True, exist_ok=True)
-                        shutil.copyfile(swaths / name, out / "swaths" / short / name)
+                        put(swaths / name, out / "swaths" / short / name)
                         counts["values" if name.endswith(".v.png") else "swaths"] += 1
                 if fields := sorted(value_field(n) for n in wanted if n.endswith(".v.png")):
                     valued[c["name"]] = fields

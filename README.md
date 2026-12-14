@@ -127,12 +127,57 @@ can be downloaded. Everything is bundled; only the base maps of others (OpenStre
 catalog of processed captures, the pictures, and the analysis of the N newest captures that have one. No NetCDF or CSV files,
 accounts or server lists; paths are taken out, and it refuses to finish when any are found. What is copied becomes public where it is put.
 
-`scripts/viewer_sync.sh` makes HYPSO Viewer or brings it up to the current portal (site and data; `scripts/viewer_container.sh`
-packages it as a Caddy image, after the same update). Its folders are those of the library: `files/YYYY/YYYY_MM/<capture>/images`,
-`swaths/...` and `reports/...` as `library/captures`, `reports/swaths/library` and `reports/library`. `--view-only` makes HYPSO Viewer, a copy for looking only, for example for a university web space: map, gallery, datasets and capture pages with
-their pictures and analysis, but no accounts, basket, orders, requests or downloads (those pages lead back home, and the download
-lists say why). `--analysis 999` includes the analysis of every capture; `--newest N` keeps only the N newest captures (for a
-quick test). A `README.txt` in the folder says how to put it on a web server. Copy the whole folder as it is.
+`--view-only` makes HYPSO Viewer, a copy for looking only: map, gallery, datasets and capture pages with their pictures and
+analysis, but no accounts, basket, orders, requests or downloads (those pages lead back home, and the download lists say why).
+It needs no portal server or worker: any web server that serves files will do. `--analysis 999` includes the analysis of every
+capture; `--newest N` keeps only the N newest captures (for a quick test); `--values all` (or fields such as `chl_*`) the values
+under the mouse. A `README.txt` in the folder says how to put it on a web server. Copy the whole folder as it is.
+
+### HYPSO Viewer: make, update, package
+
+The viewer is always made from the current portal: its site (`site/` of this checkout) and the data of the library.
+
+```sh
+scripts/viewer_sync.sh            # makes ~/demo_build/hypso-viewer, or brings it up to the current portal (only what changed)
+scripts/viewer_container.sh       # the same update first, then a Caddy image (scripts/viewer.Containerfile), served on :8080
+```
+
+`viewer_sync.sh` reads `~/HYPSO/portal/viewer.conf` (sh variables, all optional): `COPY` (the folder), `OPTIONS` (default
+`--analysis 999 --map-only --values all --name hypso-viewer`), `DEST` (an rsync target to upload to afterwards) and
+`CONTAINER=1` (also package it). Run it after changes to the site or the library that the viewer should have.
+
+Its folders are those of the library, so they can be compared and copied one to one:
+
+| In the viewer | In prod |
+|---|---|
+| `files/YYYY/YYYY_MM/<capture>/images/` (thumb, map, rgb) | `~/HYPSO/library/captures/YYYY/YYYY_MM/<capture>/images/` |
+| `swaths/YYYY/YYYY_MM/<capture>/` (north-up pictures, values) | `~/HYPSO/reports/swaths/library/YYYY/YYYY_MM/<capture>/` |
+| `reports/YYYY/YYYY_MM/<capture>/` (analysis pages) | `~/HYPSO/reports/library/YYYY/YYYY_MM/<capture>/` |
+
+Pictures and values only, straight from prod (no NetCDF, logs or CSV); a copied file keeps its time, as with the sync script,
+so the two do not copy each other's files again:
+
+```sh
+V=~/demo_build/hypso-viewer
+rsync -a --delete --prune-empty-dirs \
+  --include='*/' --include='**/images/thumb.webp' --include='**/images/map.webp' --include='**/images/rgb.webp' --exclude='*' \
+  ~/HYPSO/library/captures/  $V/files/
+rsync -a --delete --prune-empty-dirs \
+  --include='*/' --include='*_map.webp' --include='*_map.v.png' --exclude='*' \
+  ~/HYPSO/reports/swaths/library/  $V/swaths/
+```
+
+These refresh pictures only. New captures appear, and analysis pages change, only with `viewer_sync.sh`: it writes the viewer's
+catalog (only processed captures, without folders), and rewrites each analysis page (no download lists, WebP figures). Plain
+rsync also brings pictures of captures the catalog has as not processed; they stay unused.
+
+Elsewhere (a laptop, with Podman or Docker), after `viewer_sync.sh` on the portal's machine:
+
+```sh
+rsync -a --delete <portal machine>:demo_build/hypso-viewer/  ~/hypso-viewer/
+podman build -f scripts/viewer.Containerfile -t hypso-viewer ~/hypso-viewer
+podman run -d -p 8080:8080 hypso-viewer       # http://localhost:8080/
+```
 
 The site says on its About page and in the footer that it was created using an LLM.
 

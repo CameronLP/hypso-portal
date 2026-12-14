@@ -19,7 +19,8 @@ export const mosaicSet = () => { const s = { top: "best", hide: ["cloud", "corru
   if (!(s.top in MOSAIC_TOPS)) s.top = "best"; if (!Array.isArray(s.hide)) s.hide = []; return s; };
 const timeOf = c => Number.isFinite(c.ms) ? c.ms : Date.parse(c.time) || 0;
 const composition = c => state.facts?.[c.name]?.composition;
-const maskable = c => !!state.renders.captures?.[c.name]?.values && hasPicture(c, "flags");
+const valuesIn = (x, k) => x?.values === true || (Array.isArray(x?.values) && x.values.includes(k));   // a list: a copy with some products' values
+const maskable = c => valuesIn(state.renders.captures?.[c.name], "flags") && hasPicture(c, "flags");
 // the Stack's order (this browser): the mosaic's captures, the bottom one first, the top one last
 export const MOSAIC_FRONT_MOST = 5000, mosaicFront = () => { const l = read("mosaicFront", []); return Array.isArray(l) ? l.filter(n => typeof n === "string").slice(-MOSAIC_FRONT_MOST) : []; };
 export const setMosaicFront = l => { try { localStorage.setItem("hypso.mosaicFront", JSON.stringify(l.slice(-MOSAIC_FRONT_MOST))); } catch { /* */ } };
@@ -107,7 +108,7 @@ export function showLegend(el, key, range) {          // the colour scale of a p
 // f_<field>_map.v.png: red and green the value as a half float (masks and quality flags: their bits), alpha 0 without one.
 const VALUES = new Map();
 const half = h => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e === 0 ? s * m * 2 ** -24 : e === 31 ? (m ? NaN : s * Infinity) : s * (1 + m / 1024) * 2 ** (e - 15); };
-const hasValues = (c, k) => !!state.renders.captures[c.name]?.values && hasPicture(c, k);
+const hasValues = (c, k) => valuesIn(state.renders.captures[c.name], k) && hasPicture(c, k);
 function valuesOf(c, k, dataset) {
   if (!hasValues(c, k)) return Promise.resolve(null);
   const u = pictureUrl(c, k, dataset).replace(/\.webp$/, ".v.png");
@@ -203,7 +204,7 @@ export function pixelTools(map, overlay, legend, dataset, opts = {}) {
     legend.querySelectorAll(".pfilter input, .pfilter select").forEach(x => x.onchange = save);
     $(".pfreset", legend).onclick = () => { setPixFilter(key, null); draw(); redraw(); };
   }
-  const hasAny = () => Object.values(state.renders.captures).some(x => x.values && x.fields.includes(key));
+  const hasAny = () => Object.values(state.renders.captures).some(x => valuesIn(x, key) && x.fields.includes(key));
   async function probe() {
     queued = false; const p = $(".probe", legend); if (!p || !at || !key) return; const { lng, lat } = at, f = state.renders.fields[key], here = at;
     const order = [...new Set([overlay.peek, ...overlay.peeks, overlay.chosen, ...overlay.group, ...overlay.shown()])].filter(c => c && overlay.shown().includes(c) && hasValues(c, key));

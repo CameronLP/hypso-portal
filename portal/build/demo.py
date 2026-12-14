@@ -17,6 +17,7 @@ the analysis (figures as WebP) of the N newest captures that have one. Not copie
 requests, the list of captures on the servers. Accounts are simulated in the visitor's browser (``demo/demo.js``) with made-up people.
 """
 import argparse
+import fnmatch
 import json
 import re
 import shutil
@@ -200,7 +201,21 @@ def prune(out: Path, keep: dict[str, set[str]]) -> int:
     return gone
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "", update: bool = False, map_only: bool = False) -> dict:
+def value_field(name: str) -> str | None:
+    """The product field of a values file (f_<field>_map.v.png), else None."""
+    return name[2:-len("_map.v.png")] if name.startswith("f_") and name.endswith("_map.v.png") else None
+
+
+def wants_values(patterns: str):
+    """--values: "all", or fields and patterns (chl_*,tsm_yoc); the masks (flags) and quality flags (q_*) come with any, for
+    the readout's mask names. "" : none."""
+    if not patterns:
+        return lambda field: False
+    globs = ["*"] if patterns.strip() == "all" else [g.strip() for g in patterns.split(",") if g.strip()] + ["flags", "q_*"]
+    return lambda field: any(fnmatch.fnmatchcase(field, g) for g in globs)
+
+
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "", update: bool = False, map_only: bool = False, values: str = "") -> dict:
     """The copy into OUT. ``update``: OUT is a copy made before; only files new or changed since are copied, the swath
     pictures as recorded are left out with ``map_only``, the analysis pages copied again are taken off reports/lossy.json
     (so that slim makes them lossy again), and the captures no longer in it are removed."""
@@ -210,7 +225,8 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     if newest:
         captures = sorted(captures, key=lambda c: c["time"], reverse=True)[:newest]
     names = {c["name"] for c in captures}
-    made, counts = [], {"captures": len(captures), "pictures": 0, "swaths": 0, "analysis": 0, "figures": 0}
+    made, counts = [], {"captures": len(captures), "pictures": 0, "swaths": 0, "values": 0, "analysis": 0, "figures": 0}
+    value_ok, valued = wants_values(values), {}                      # valued: {capture: [fields whose values are in the copy]}
     keep: dict[str, set[str]] = {"files": set(), "swaths": set(), "reports": set()}
     lossy = out / "reports/lossy.json"
     redone: set[str] = set()                                           # analysis pages copied again (update)
@@ -227,6 +243,7 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
             swaths = report_dir(reports / "swaths", folder, c["name"])
             if swaths and swaths.is_dir():
                 wanted = {p.name for p in swaths.glob("*.webp") if not (update and map_only and not p.stem.endswith("_map"))}
+                wanted |= {p.name for p in swaths.glob("*.v.png") if value_field(p.name) and value_ok(value_field(p.name))}   # the values under the mouse
                 if update and (out / "swaths" / short).is_dir():               # pictures the portal no longer has
                     for p in (out / "swaths" / short).iterdir():
                         if p.name not in wanted:
@@ -235,7 +252,9 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                     if not update or newer(swaths / name, out / "swaths" / short / name):
                         (out / "swaths" / short).mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(swaths / name, out / "swaths" / short / name)
-                        counts["swaths"] += 1
+                        counts["values" if name.endswith(".v.png") else "swaths"] += 1
+                if fields := sorted(value_field(n) for n in wanted if n.endswith(".v.png")):
+                    valued[c["name"]] = fields
             report = report_dir(reports, folder, c["name"])
             if report and (report / MARKER).is_file() and (report / PAGE).is_file() and (counts["analysis"] < analysis):
                 keep["reports"].add(short)
@@ -273,6 +292,8 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
         value = json.loads((reports / f"{name}.json").read_text())
         if isinstance(value.get("captures"), dict):
             value["captures"] = {k: v for k, v in value["captures"].items() if k in names}
+        if name == "renders":                                         # the values the copy has: these fields, else none
+            value["captures"] = {k: {**v, "values": valued.get(k, [])} for k, v in value["captures"].items()}
         write(out / f"reports/{name}.json", value)
     servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has
     for c in captures:
@@ -311,6 +332,8 @@ def main() -> None:
     parser.add_argument("--unprocessed", action="store_true", help="also the captures not processed yet, as the portal lists them (without pictures)")
     parser.add_argument("--lossy", type=int, default=0, metavar="Q", help="the analysis figures as lossy WebP of quality Q (1-100; 80 about halves them)")
     parser.add_argument("--map-only", action="store_true", help="only the north-up picture of each product, not the swath as recorded")
+    parser.add_argument("--values", default="", metavar="FIELDS", help='the values under the mouse (and the filters by value) of these products: "all", or fields and '
+                        'patterns such as "chl_*,tsm_yoc" (the masks and quality flags come with them). All are about as big as the rest of the copy')
     parser.add_argument("--site", action="store_true", help="only renew the website's files in OUT, a copy made before (its data stay); view-only as it was made")
     parser.add_argument("--slim", action="store_true", help="apply --lossy and --map-only to OUT, a copy made before, instead of making one")
     parser.add_argument("--update", action="store_true", help="bring OUT, a copy made before, up to the portal's data: only what is new or changed is copied, what is gone removed; "
@@ -348,7 +371,7 @@ def main() -> None:
         folder = out.parent / f"{old}-redirect"
         if old == name or (folder.exists() and [p.name for p in folder.iterdir()] != ["index.html"]):
             sys.exit(f"--moved-from {old}: {folder} holds other files, or it is the new name itself")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name, update=args.update, map_only=args.map_only)
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name, update=args.update, map_only=args.map_only, values=args.values)
     if args.lossy or args.map_only:
         print(slim(out, args.lossy, args.map_only), flush=True)
     for old in args.moved_from:

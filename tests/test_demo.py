@@ -84,3 +84,31 @@ def test_update_copies_only_what_changed_and_removes_what_is_gone(tmp_path, monk
     assert (out / "files/a_1/images/map.webp").read_bytes() == b"new"
     assert not (out / "files/b_2").exists() and not (out / "swaths/b_2").exists() and not (out / "files/d").exists()
     assert sorted(p.name for p in (out / "swaths/a_1").iterdir()) == ["rgb_map.webp"]
+
+
+def test_values_under_the_mouse_come_with_the_chosen_products(tmp_path, monkeypatch):
+    """--values: the value files (f_<field>_map.v.png) of the products chosen, with the masks and quality flags, and
+    renders.json saying which fields each capture has, so the site reads only those."""
+    import portal.build.demo as demo
+    folder = tmp_path / "library/a_1"
+    (folder / "images").mkdir(parents=True)
+    swaths = tmp_path / "reports/swaths/standard/a_1"
+    swaths.mkdir(parents=True)
+    for f in ("chl_oci", "rrs_443", "flags", "q_ocsmart"):
+        (swaths / f"f_{f}_map.webp").write_bytes(b"w")
+        (swaths / f"f_{f}_map.v.png").write_bytes(b"v")
+    catalog, reports = tmp_path / "catalog", tmp_path / "reports"
+    catalog.mkdir()
+    (catalog / "captures.json").write_text(json.dumps({"captures": [{"name": "a_1", "time": "2026-01-01T00:00:00Z", "processed": True, "datasets": [{"dataset": "d", "folder": str(folder)}], "products": []}]}))
+    (catalog / "datasets.json").write_text(json.dumps({"datasets": [{"name": "d"}]}))
+    (catalog / "footprints.json").write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+    (reports / "renders.json").write_text(json.dumps({"fields": {}, "captures": {"a_1": {"fields": ["chl_oci", "rrs_443", "flags", "q_ocsmart"], "values": True}}}))
+    monkeypatch.setattr(demo, "report_dir", lambda root, folder, name: root / "standard" / name)
+    out = tmp_path / "view"
+    assert build(out, catalog, reports, 0, view_only=True, values="chl_*")["values"] == 3
+    assert sorted(p.name for p in (out / "swaths/a_1").glob("*.v.png")) == ["f_chl_oci_map.v.png", "f_flags_map.v.png", "f_q_ocsmart_map.v.png"]
+    assert json.loads((out / "reports/renders.json").read_text())["captures"]["a_1"]["values"] == ["chl_oci", "flags", "q_ocsmart"]
+    build(out, catalog, reports, 0, view_only=True, update=True)                 # without --values: none, and none said
+    assert not list((out / "swaths/a_1").glob("*.v.png")) and json.loads((out / "reports/renders.json").read_text())["captures"]["a_1"]["values"] == []
+    build(out, catalog, reports, 0, view_only=True, update=True, values="all")
+    assert len(list((out / "swaths/a_1").glob("*.v.png"))) == 4

@@ -4,7 +4,7 @@ import gc
 import numpy as np
 import matplotlib.pyplot as plt
 
-from reports.figures import savefig, add_scalebar, add_extent_labels
+from reports.figures import savefig, add_scalebar, add_extent_labels, geo_imshow
 
 
 def analyze_indices(capture, outdir, ac_name="ocsmart"):
@@ -27,17 +27,10 @@ def analyze_indices(capture, outdir, ac_name="ocsmart"):
     # FAI proxy
     fai = b_705 - b_665 - (b_560 - b_665) * (705 - 665) / (560 - 665 + 1e-8)
 
-    extent = [
-        float(np.nanmin(lon)),
-        float(np.nanmax(lon)),
-        float(np.nanmin(lat)),
-        float(np.nanmax(lat)),
-    ]
-
     # NDCI map (individual)
     fig, ax = plt.subplots(figsize=(10, 8))
-    im = ax.imshow(
-        np.nan_to_num(ndci), extent=extent, origin="lower", cmap="RdYlGn", vmin=-0.3, vmax=0.6, interpolation="nearest"
+    im = geo_imshow(
+        ax, np.nan_to_num(ndci), lat, lon, cmap="RdYlGn", vmin=-0.3, vmax=0.6, interpolation="nearest"
     )
     ax.set_title("NDCI — Normalized Difference Chlorophyll Index")
     ax.set_xlabel("Longitude")
@@ -49,8 +42,8 @@ def analyze_indices(capture, outdir, ac_name="ocsmart"):
 
     # FAI map (individual)
     fig, ax = plt.subplots(figsize=(10, 8))
-    im = ax.imshow(
-        np.nan_to_num(fai), extent=extent, origin="lower", cmap="RdBu_r", vmin=-0.02, vmax=0.02, interpolation="nearest"
+    im = geo_imshow(
+        ax, np.nan_to_num(fai), lat, lon, cmap="RdBu_r", vmin=-0.02, vmax=0.02, interpolation="nearest"
     )
     ax.set_title("FAI Proxy — Floating Algae Index")
     ax.set_xlabel("Longitude")

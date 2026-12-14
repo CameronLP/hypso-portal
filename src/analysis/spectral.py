@@ -5,7 +5,7 @@ import gc
 import numpy as np
 import matplotlib.pyplot as plt
 
-from reports.figures import savefig, make_rgb, add_scalebar, add_extent_labels
+from reports.figures import savefig, make_rgb, add_scalebar, add_extent_labels, geo_imshow
 from reports.interactive import spectrum_chart
 from config import RGB_COMBOS
 
@@ -15,12 +15,6 @@ def analyze_spectral(capture, glob, prefix, ylabel, outdir, label):
     cube, wls, lat, lon, ds, var_names = capture.load_spectral(glob, prefix)
     print(f"  Bands: {len(var_names)}  |  Shape: {cube.shape}")
 
-    extent = [
-        float(np.nanmin(lon)),
-        float(np.nanmax(lon)),
-        float(np.nanmin(lat)),
-        float(np.nanmax(lat)),
-    ]
 
     # Visualization strategy differs by product type:
     #   - rhos: per-band stretch (valid over land+water, needs contrast)
@@ -44,7 +38,7 @@ def analyze_spectral(capture, glob, prefix, ylabel, outdir, label):
     for r, g, b, name in RGB_COMBOS:
         rgb = make_rgb(cube, wls, r, g, b, stretch=use_stretch, vmax=vmax)
         fig, ax = plt.subplots(figsize=(10, 8))
-        ax.imshow(rgb, extent=extent, origin="lower", interpolation="nearest")
+        geo_imshow(ax, rgb, lat, lon, interpolation="nearest")
         ax.set_title(f"{label} — {name} RGB ({r}, {g}, {b})")
         ax.set_xlabel("Longitude")
         ax.set_ylabel("Latitude")

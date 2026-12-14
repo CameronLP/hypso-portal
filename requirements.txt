@@ -1,7 +1,16 @@
-xarray
-netCDF4
+# website and analysis pages
 numpy
-matplotlib
+scipy
+netCDF4
+xarray
 pandas
-PyQt6
+matplotlib
 pyshp
+# the map's coast in the masks (portal.build.coast)
+pyogrio
+shapely
+rasterio
+PyYAML
+starlette>=1.10,<2
+uvicorn>=0.56,<1
+pytest

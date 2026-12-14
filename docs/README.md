@@ -32,7 +32,7 @@ hypso2 ~/Nedlastinger/some_capture.zip
 - **RGB viewer** with matplotlib zoom/pan toolbar
 - **Wavelength pickers** (350–800 nm) for R, G, B channels
 - **Click-to-spectrum** — click any pixel → instant 120-band spectrum plot
-- **Product tabs** — switch between L1D rhot, L2A RRS, L2A RHOS
+- **Product tabs** — switch between L1C rhot, L2A RRS, L2A RHOS
 - **BGC/IOP maps** — georeferenced scatter maps (Chl-a, TSM, IOPs) on lat/lon
 - **Variable picker** — switch between any L2B variable
 - **Export to CSV** — save any clicked spectrum

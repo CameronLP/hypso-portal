@@ -1,0 +1,3 @@
+# the desktop viewer (src/hypso2_gui.py)
+-r requirements.txt
+PyQt6

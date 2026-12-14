@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>HYPSO Data Portal</title>
+  <!-- a hyperspectral cube: the top in the portal's blue, the front face the spectrum from violet to near-infrared -->
+  <defs>
+    <linearGradient id="bands" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5b2a86"/><stop offset="0.2" stop-color="#2b6cb0"/><stop offset="0.38" stop-color="#2f9e8f"/>
+      <stop offset="0.55" stop-color="#7bbf3a"/><stop offset="0.7" stop-color="#f2c12e"/><stop offset="0.85" stop-color="#e4572e"/><stop offset="1" stop-color="#8b1e2d"/>
+    </linearGradient>
+  </defs>
+  <path d="M8 22 L24 10 L56 10 L40 22 Z" fill="#0b6e8f"/>
+  <path d="M40 22 L56 10 L56 42 L40 54 Z" fill="#084e66"/>
+  <rect x="8" y="22" width="32" height="32" fill="url(#bands)"/>
+  <g stroke="#ffffff" stroke-opacity="0.35" stroke-width="1">
+    <path d="M14.4 22 V54 M20.8 22 V54 M27.2 22 V54 M33.6 22 V54"/>
+  </g>
+  <path d="M8 22 L24 10 L56 10 L56 42 L40 54 L8 54 Z M40 22 L56 10 M40 22 V54 M8 22 H40" fill="none" stroke="#06384a" stroke-width="2" stroke-linejoin="round"/>
+</svg>

@@ -1013,7 +1013,7 @@ def _build_sidebar(nav_tree, current_page, base=""):
         if not has_children:
             # Leaf section (no children) — clickable title
             section_cls = "active" if section_id == current_page else ""
-            href = section.get("href", f"{base}{section_id}.html")
+            href = base + section.get("href", f"{section_id}.html")
             html += f'<div class="sidebar-links" style="padding-top:6px;">\n'
             html += f'<a href="{href}" class="{section_cls}" style="padding-left:16px; font-weight:600;"><span class="emoji">{icon}</span>{title}</a>\n'
             html += '</div>\n'
@@ -1069,7 +1069,7 @@ def _build_sidebar(nav_tree, current_page, base=""):
                         for gchild in grand_children:
                             gchild_children = gchild.get("children", [])
                             if not gchild_children:
-                                # Leaf (e.g. L1D Variables, Indices & AOD)
+                                # Leaf (e.g. L1C Variables, Indices & AOD)
                                 ghref = gchild.get("href", "#")
                                 gtitle = gchild.get("title", "")
                                 gicon = gchild.get("icon", "")
@@ -1215,14 +1215,14 @@ def _build_mask_conclusions(mask_summary):
     cw = mask_summary.get('clear_water_percent', 0)
     cloud = mask_summary.get('cloud_percent', 0)
     land = mask_summary.get('land_percent', 0)
-    shadow = mask_summary.get('cloud_shadow_percent', 0)
+    shadow = mask_summary.get('saturated_percent', 0)
 
     if cw > 70:
-        conclusions.append(("good", f"<b>Scene quality:</b> Excellent — {cw:.1f}% clear water pixels available for analysis."))
+        conclusions.append(("good", f"<b>Scene quality:</b> Excellent — {cw:.1f}% water pixels (no flags set) available for analysis."))
     elif cw > 40:
-        conclusions.append(("good", f"<b>Scene quality:</b> Good — {cw:.1f}% clear water, sufficient for bio-optical algorithms."))
+        conclusions.append(("good", f"<b>Scene quality:</b> Good — {cw:.1f}% water (no flags set), sufficient for bio-optical algorithms."))
     else:
-        conclusions.append(("warning", f"<b>Scene quality:</b> Poor — only {cw:.1f}% clear water. Results should be interpreted with caution."))
+        conclusions.append(("warning", f"<b>Scene quality:</b> Poor — only {cw:.1f}% water (no flags set). Results should be interpreted with caution."))
 
     if cloud > 30:
         conclusions.append(("warning", f"<b>WARNING:</b> High cloud coverage ({cloud:.1f}%) severely limits valid water pixels."))
@@ -1267,11 +1267,11 @@ def _build_bgc_conclusions(bgc_stats):
 # ── Stats panel builder ─────────────────────────────────────────────────────
 
 def _build_stats_panel(page_key, stats, bgc_stats, iop_info, mask_summary):
-    # Spectral pages (L1D, L2A per AC)
-    if page_key.startswith("l1d") or page_key.startswith("l2a_"):
+    # Spectral pages (L1C, L2A per AC)
+    if page_key.startswith("l1c") or page_key.startswith("l2a_"):
         key = None
-        if page_key == "l1d":
-            key = "L1D"
+        if page_key == "l1c":
+            key = "L1C"
         else:
             # page_key like "l2a_rrs_ocsmart" → reconstruct "L2A_RRS_ocsmart"
             parts = page_key.split("_")
@@ -1290,9 +1290,9 @@ def _build_stats_panel(page_key, stats, bgc_stats, iop_info, mask_summary):
         conclusions = _build_mask_conclusions(mask_summary)
         grid = f'''<div class="stats-grid">
   <div class="stat-item"><span>Total pixels</span><span class="stat-value">{mask_summary['total_pixels']:,}</span></div>
-  <div class="stat-item"><span>Clear water</span><span class="stat-value">{mask_summary['clear_water_percent']:.1f}%</span></div>
+  <div class="stat-item"><span>Water</span><span class="stat-value">{mask_summary['clear_water_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Cloud</span><span class="stat-value">{mask_summary['cloud_percent']:.1f}%</span></div>
-  <div class="stat-item"><span>Cloud shadow</span><span class="stat-value">{mask_summary['cloud_shadow_percent']:.1f}%</span></div>
+  <div class="stat-item"><span>Saturated</span><span class="stat-value">{mask_summary['saturated_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Land</span><span class="stat-value">{mask_summary['land_percent']:.1f}%</span></div>
   <div class="stat-item"><span>Valid (non-cloud)</span><span class="stat-value">{mask_summary['valid_percent']:.1f}%</span></div>
 </div>'''
@@ -1329,7 +1329,7 @@ def _build_stats_panel(page_key, stats, bgc_stats, iop_info, mask_summary):
         return f'<div class="stats-panel"><h4>📊 AUX Products — {ac_name}</h4>\n<div class="conclusion"><b>Solar Zenith:</b> Angle between sun and vertical. ~0° = overhead, 90° = horizon.</div>\n<div class="conclusion"><b>Sensor Zenith:</b> Satellite look angle. Lower values (~0-30°) indicate near-nadir viewing.</div>\n<div class="conclusion"><b>Relative Azimuth:</b> Difference between sun and sensor azimuth. ~0° or 180° = principal plane.</div>\n<div class="conclusion"><b>Pixel Flags:</b> Quality and classification flags per pixel.</div>\n</div>'
 
     if page_key == "comparison":
-        return '<div class="stats-panel"><h4>📊 Comparison Notes</h4>\n<div class="conclusion">L2A RRS should be <em>substantially lower</em> than L1D rhot in NIR (~800 nm) if atmospheric correction succeeded. Large positive differences in the difference map indicate incomplete correction.</div>\n</div>'
+        return '<div class="stats-panel"><h4>📊 Comparison Notes</h4>\n<div class="conclusion">L2A RRS should be <em>substantially lower</em> than L1C rhot in NIR (~800 nm) if atmospheric correction succeeded. Large positive differences in the difference map indicate incomplete correction.</div>\n</div>'
 
     return ""
 
@@ -1337,7 +1337,7 @@ def _build_stats_panel(page_key, stats, bgc_stats, iop_info, mask_summary):
 def _build_download_links(page_key, outdir, base=""):
     """Detect CSV data files for a page and return a download bar HTML."""
     csv_map = {
-        "l1d": [
+        "l1c": [
             ("spectral_analysis/rhot_spectrum_mean.csv", "📥 Mean Spectrum (CSV)"),
             ("spectral_analysis/rhot_spectrum_std.csv", "📥 Std Dev (CSV)"),
             ("spectral_analysis/rhot_sample.csv", "📥 Sample Pixels (CSV)"),
@@ -1375,16 +1375,17 @@ def _build_download_links(page_key, outdir, base=""):
 
     # Resolve page key to lookup key
     lookup_key = None
-    if page_key == "l1d":
-        lookup_key = "l1d"
+    if page_key == "l1c":
+        lookup_key = "l1c"
     elif page_key.startswith("l2a_"):
         parts = page_key.split("_")
         if len(parts) >= 2:
             lookup_key = f"l2a_{parts[1].lower()}"
-    elif page_key.startswith("bgc_"):
-        lookup_key = "bgc"
-    elif page_key.startswith("iop_"):
-        lookup_key = "iop"
+    elif page_key.startswith(("bgc_", "iop_")):                      # per AC method: bgc_<ac>..., iop_<ac>...
+        group, ac = page_key.split("_")[:2]
+        lookup_key = f"{group}_{ac}"
+        csv_map[lookup_key] = [(p.replace("/ocsmart/", f"/{ac}/") if group == "iop" else p.replace("bgc_products/", f"bgc_products/{ac}/"), label)
+                               for p, label in csv_map[group]]
     elif page_key.startswith("comparison_"):
         lookup_key = "comparison"
     elif page_key in csv_map:
@@ -1534,17 +1535,17 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
         
         return var_key, meta_key
     
-    # ── 2. Level 1 section (L1A→L1D) ────────────────────────────────────────
+    # ── 2. Level 1 section (L1A→L1C) ────────────────────────────────────────
     l1_level_children = []
     
-    for level in ("L1A", "L1B", "L1C", "L1D"):
+    for level in ("L1A", "L1B", "L1C"):
         level_lower = level.lower()
         has_product = products and products.get(level)
         
         if has_product:
-            # Determine figures: L1D has figures, L1A/B/C do not
+            # Determine figures: L1C has figures, L1A/B do not
             figures = []
-            if level == "L1D" and "L1D" in stats:
+            if level == "L1C" and "L1C" in stats:
                 figures = [
                     ("spectral_analysis/rhot_rgb_natural.png", "auto"),
                     ("spectral_analysis/rhot_rgb_coastal.png", "auto"),
@@ -1557,7 +1558,7 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                 title=f"Level {level[1:]}",
                 product_key=level_lower,
                 figures=figures,
-                stats_key="L1D" if level == "L1D" else None,
+                stats_key="L1C" if level == "L1C" else None,
             )
             
             level_nav_children = [
@@ -1578,7 +1579,7 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
             l1_level_children.append({
                 "id": f"level_{level_lower}",
                 "title": f"Level {level[1:]}",
-                "icon": "📄" if level != "L1D" else "🛰️",
+                "icon": "📄" if level != "L1C" else "🛰️",
                 "children": level_nav_children,
                 "collapsed": True,
             })
@@ -1587,7 +1588,7 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
             l1_level_children.append({
                 "id": f"level_{level_lower}_missing",
                 "title": f"Level {level[1:]}",
-                "icon": "📄" if level != "L1D" else "🛰️",
+                "icon": "📄" if level != "L1C" else "🛰️",
                 "disabled": True,
                 "children": [],
                 "collapsed": True,
@@ -1648,8 +1649,8 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                         "title": f"Level 2A {qty}",
                         "icon": "",
                         "children": [
-                            {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/l2a_{qty.lower()}_variables.html"},
-                            {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/l2a_{qty.lower()}_metadata.html"},
+                            {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/l2a_{qty.lower()}_{ac_lower}_variables.html"},
+                            {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/l2a_{qty.lower()}_{ac_lower}_metadata.html"},
                         ],
                     })
         
@@ -1675,8 +1676,8 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                 "title": "Level 2A AUX",
                 "icon": "",
                 "children": [
-                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/aux_variables.html"},
-                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/aux_metadata.html"},
+                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/aux_{ac_lower}_variables.html"},
+                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/aux_{ac_lower}_metadata.html"},
                 ],
             })
         
@@ -1713,12 +1714,9 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
         bgc_product_children = []
         if "L2B" in ac_registry and "BGC" in ac_registry["L2B"] and ac_name in ac_registry["L2B"]["BGC"]:
             product_key = f"bgc_{ac_lower}"
-            bgc_figures = [
-                ("bgc_products/chlor_a_oci_map.png", "auto"),
-                ("bgc_products/chlor_a_yoc_map.png", "auto"),
-                ("bgc_products/tsm_yoc_map.png", "auto"),
-                ("bgc_products/bgc_scatter.png", "auto"),
-            ]
+            bgc_dir = Path(outdir) / "bgc_products" / ac_lower          # every map this method's analysis made
+            bgc_figures = [(f"bgc_products/{ac_lower}/{f.name}", "auto") for f in sorted(bgc_dir.glob("*_map.png"))]
+            bgc_figures += [(f"bgc_products/{ac_lower}/bgc_scatter.png", "auto")] if (bgc_dir / "bgc_scatter.png").is_file() else []
             var_key, meta_key = _add_product_pages(
                 base_key=f"bgc_{ac_lower}",
                 title="Level 2B BGC",
@@ -1732,8 +1730,8 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                 "title": "Level 2B BGC",
                 "icon": "",
                 "children": [
-                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/bgc_variables.html"},
-                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/bgc_metadata.html"},
+                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/bgc_{ac_lower}_variables.html"},
+                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/bgc_{ac_lower}_metadata.html"},
                 ],
             })
         
@@ -1760,14 +1758,14 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                 "title": "Level 2B IOP",
                 "icon": "",
                 "children": [
-                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/iop_variables.html"},
-                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/iop_metadata.html"},
+                    {"id": var_key, "title": "Variables", "icon": "📊", "href": f"{ac_lower}/iop_{ac_lower}_variables.html"},
+                    {"id": meta_key, "title": "Metadata", "icon": "📋", "href": f"{ac_lower}/iop_{ac_lower}_metadata.html"},
                 ],
             })
         
-        # --- L1D Comparison (derived analysis, not a product — single page) ---
+        # --- L1C Comparison (derived analysis, not a product — single page) ---
         comp_children = []
-        if "L1D" in stats and (l2a_product_children or aux_product_children or bgc_product_children or iop_product_children):
+        if "L1C" in stats and (l2a_product_children or aux_product_children or bgc_product_children or iop_product_children):
             first_qty = None
             if "L2A" in ac_registry:
                 for qty in sorted(ac_registry["L2A"].keys()):
@@ -1777,14 +1775,14 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
             if first_qty:
                 page_key = f"comparison_{ac_lower}"
                 comp_figures = [
-                    (f"comparison/comparison_rgb_l1d_{ac_lower}.png", "auto"),
+                    (f"comparison/comparison_rgb_l1c_{ac_lower}.png", "auto"),
                     (f"comparison/comparison_rgb_l2a_{ac_lower}.png", "auto"),
                     (f"comparison/comparison_rgb_diff_{ac_lower}.png", "auto"),
                     (f"comparison/comparison_spectra_{ac_lower}.png", "auto"),
                 ]
                 if _has_any_figure(outdir, comp_figures):
                     pages[page_key] = {
-                        "title": "L1D Comparison",
+                        "title": "L1C Comparison",
                         "icon": "⚖️",
                         "description": f"Atmospheric correction assessment for {ac_name.upper()}",
                         "figures": comp_figures,
@@ -1796,7 +1794,7 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
                     }
                     comp_children.append({
                         "id": page_key,
-                        "title": "L1D Comparison",
+                        "title": "L1C Comparison",
                         "icon": "⚖️",
                         "href": f"{ac_lower}/comparison.html",
                     })
@@ -1880,7 +1878,7 @@ def _build_page_registry(outdir, stats, bgc_stats, iop_info, ac_registry, ac_com
         ("masks/mask_rgb.png", "auto"),
         ("masks/mask_overlay.png", "auto"),
         ("masks/cloud_mask.png", "auto"),
-        ("masks/cloud_shadow_mask.png", "auto"),
+        ("masks/saturated_mask.png", "auto"),
         ("masks/land_mask.png", "auto"),
         ("masks/mask_pie.png", "auto"),
         ("masks/mask_spectra.png", "auto"),
@@ -1978,21 +1976,15 @@ PRODUCT_INFO = {
     },
     "L1B": {
         "title": "Level-1B (Calibrated Radiance)",
-        "description": "Radiometrically calibrated radiance. Sensor counts converted to physical radiance units using calibration matrices.",
+        "description": "Radiometrically calibrated radiance, usually georeferenced. Sensor counts converted to physical radiance units using calibration matrices.",
         "variables": "Lt_[wavelength] — top-of-atmosphere radiance",
         "level": "L1B",
     },
     "L1C": {
-        "title": "Level-1C (Geometrically Corrected)",
-        "description": "Geometrically corrected (orthorectified) radiance. Each pixel mapped to geographic coordinates.",
-        "variables": "Lt_[wavelength] — orthorectified radiance",
-        "level": "L1C",
-    },
-    "L1D": {
-        "title": "Level-1D (Top-of-Atmosphere)",
-        "description": "Calibrated top-of-atmosphere spectral radiance/reflectance. Observed sensor radiance without atmospheric correction. The starting point for all downstream processing.",
+        "title": "Level-1D (Top-of-Atmosphere Reflectance)",
+        "description": "Top-of-atmosphere spectral reflectance from georeferenced radiance. Observed sensor radiance without atmospheric correction. The starting point for all downstream processing.",
         "variables": "rhot_[wavelength] — top-of-atmosphere reflectance",
-        "level": "L1D",
+        "level": "L1C",
     },
     "L2A_RRS": {
         "title": "Level-2A Remote Sensing Reflectance (RRS)",
@@ -2073,7 +2065,7 @@ def _build_downloads_body(products, outdir, base="", granule_name="", tle_path=N
     src_items = []
     
     # L1 products: show all levels, with placeholder for missing ones
-    for l1_level in ("L1A", "L1B", "L1C", "L1D"):
+    for l1_level in ("L1A", "L1B", "L1C"):
         info = PRODUCT_INFO.get(l1_level, {"title": f"Level-{l1_level}", "description": "", "variables": "", "level": l1_level})
         if products.get(l1_level):
             p = products[l1_level]["path"]
@@ -2643,18 +2635,18 @@ def _build_capture_metadata_page(meta, granule_name):
 
 def _build_provenance_page(meta, product_metadata, products):
     """Build HTML body for the processing provenance page."""
-    # Extract L1D processing history
-    l1d_meta = product_metadata.get("l1d", {})
-    history = l1d_meta.get("history", "")
-    institution = l1d_meta.get("institution", meta.get("institution", "NTNU SmallSat Lab"))
-    publisher = l1d_meta.get("publisher_name", "NTNU SmallSat Lab")
-    publisher_url = l1d_meta.get("publisher_url", "https://hypso.space")
-    date_created = l1d_meta.get("date_created", "N/A")
+    # Extract L1C processing history
+    l1c_meta = product_metadata.get("l1c", {})
+    history = l1c_meta.get("history", "")
+    institution = l1c_meta.get("institution", meta.get("institution", "NTNU SmallSat Lab"))
+    publisher = l1c_meta.get("publisher_name", "NTNU SmallSat Lab")
+    publisher_url = l1c_meta.get("publisher_url", "https://hypso.space")
+    date_created = l1c_meta.get("date_created", "N/A")
     
     # ── Processing Timeline: gather timestamped events from all products ────
     timeline_events = []  # list of (timestamp_str, event_description)
     
-    # L1D history entries (old format: "YYYY-MM-DDTHH:MM:SSZ: description")
+    # L1C history entries (old format: "YYYY-MM-DDTHH:MM:SSZ: description")
     if history:
         for line in history.strip().split("\n"):
             line = line.strip()
@@ -2736,7 +2728,7 @@ def _build_provenance_page(meta, product_metadata, products):
     
     # Combine into one timeline HTML
     timeline_rows = ""
-    # First show L1D history if any
+    # First show L1C history if any
     for ts, desc in sorted_events:
         ts_display = ts if ts else "—"
         timeline_rows += f"""<tr>
@@ -2786,10 +2778,10 @@ def _build_provenance_page(meta, product_metadata, products):
                     return ts
             return "—"
         
-        # L1D
-        if products.get("L1D"):
-            l1d_ts = product_time_map.get("l1d", ("L1D", "—"))[1]
-            hierarchy_rows += f'<tr><td>L1D</td><td>Top-of-Atmosphere Radiance</td><td>—</td><td style="white-space:nowrap;font-family:monospace;font-size:0.85em;">{l1d_ts}</td><td>—</td></tr>\n'
+        # L1C
+        if products.get("L1C"):
+            l1c_ts = product_time_map.get("l1c", ("L1C", "—"))[1]
+            hierarchy_rows += f'<tr><td>L1C</td><td>Top-of-Atmosphere Reflectance</td><td>—</td><td style="white-space:nowrap;font-family:monospace;font-size:0.85em;">{l1c_ts}</td><td>—</td></tr>\n'
         
         # L2A products
         for qty, ac_dict in products.get("L2A", {}).items():
@@ -2824,7 +2816,7 @@ def _build_provenance_page(meta, product_metadata, products):
     # Analysis pipeline
     analysis_steps = [
         ("Spectral Analysis", "RGB composites, mean spectra, and wavelength profiles"),
-        ("Atmospheric Correction Comparison", "L1D vs L2A side-by-side RGB and spectral comparisons"),
+        ("Atmospheric Correction Comparison", "L1C vs L2A side-by-side RGB and spectral comparisons"),
         ("Mask Generation", "Cloud, land, shadow, and glint pixel classification"),
         ("Biogeochemical Products", "Chlorophyll, TSM, and derived indices"),
         ("Inherent Optical Properties", "Absorption and backscatter coefficients"),
@@ -2852,7 +2844,7 @@ def _build_provenance_page(meta, product_metadata, products):
             versions_found[label] = ver
     if versions_found or "hypso-package" in (history or ""):
         version_rows = ""
-        # L1D / package version from history
+        # L1C / package version from history
         if "hypso-package" in (history or ""):
             m = re.search(r'hypso-package\s+([\w\.\+\-]+)', history)
             if m:
@@ -2877,7 +2869,7 @@ def _build_provenance_page(meta, product_metadata, products):
     ]
     cal_rows = ""
     for attr, label in cal_attrs:
-        val = l1d_meta.get(attr)
+        val = l1c_meta.get(attr)
         if val is not None:
             val_str = str(val) if val != "None" else "Not used"
             cal_rows += f"<tr><td>{label}</td><td>{val_str}</td></tr>\n"
@@ -2894,7 +2886,7 @@ def _build_provenance_page(meta, product_metadata, products):
 <tr><th>Parameter</th><th>Value</th></tr>
 <tr><td>Institution</td><td>{institution}</td></tr>
 <tr><td>Publisher</td><td>{publisher}</td></tr>
-<tr><td>L1D Product Created</td><td>{date_created}</td></tr>
+<tr><td>L1C Product Created</td><td>{date_created}</td></tr>
 </table>"""
     
     return f"""{timeline_html}
@@ -2912,7 +2904,7 @@ def _build_geometry_page(meta, product_metadata, ac_registry=None, tle_info=None
     if sza is not None:
         cards.append(_build_stat_card("Solar Zenith", f"{sza:.1f}°", "☀️"))
     
-    # Try to find sensor zenith from L1D or AUX metadata
+    # Try to find sensor zenith from L1C or AUX metadata
     vza = meta.get('sensor_zenith_angle') or meta.get('sat_zenith_angle')
     if vza is not None:
         cards.append(_build_stat_card("Sensor Zenith", f"{vza:.1f}°", "🛰️"))
@@ -3061,7 +3053,7 @@ def _build_qc_overview_page(qc_flags):
     sections = []
     
     # Group by product category
-    l1_products = [(k, v) for k, v in qc_flags.items() if k in ("l1a", "l1b", "l1c", "l1d")]
+    l1_products = [(k, v) for k, v in qc_flags.items() if k in ("l1a", "l1b", "l1c")]
     l2a_products = [(k, v) for k, v in qc_flags.items() if k.startswith("l2a_") or k.startswith("aux_")]
     l2b_products = [(k, v) for k, v in qc_flags.items() if k.startswith("bgc_") or k.startswith("iop_")]
     
@@ -3130,10 +3122,10 @@ def _build_product_tab_bar(page_key, active_tab):
 
 def _build_contact_page(meta, product_metadata):
     """Build HTML body for the contact page."""
-    l1d_meta = product_metadata.get("l1d", {})
-    institution = l1d_meta.get("institution", meta.get("institution", "NTNU SmallSat Lab"))
-    publisher = l1d_meta.get("publisher_name", "NTNU SmallSat Lab")
-    publisher_url = l1d_meta.get("publisher_url", "https://hypso.space")
+    l1c_meta = product_metadata.get("l1c", {})
+    institution = l1c_meta.get("institution", meta.get("institution", "NTNU SmallSat Lab"))
+    publisher = l1c_meta.get("publisher_name", "NTNU SmallSat Lab")
+    publisher_url = l1c_meta.get("publisher_url", "https://hypso.space")
     
     granule = meta.get("location_description", "Unknown")
     acquisition = meta.get("timestamp_acquired_string", "Unknown")
@@ -3170,8 +3162,8 @@ Trondheim, Norway</p>
 
 def _build_info_page(meta, product_metadata, granule_name=""):
     """Build HTML body for the Information / Documentation page."""
-    l1d_meta = product_metadata.get("l1d", {})
-    publisher_url = l1d_meta.get("publisher_url", "https://hypso.space")
+    l1c_meta = product_metadata.get("l1c", {})
+    publisher_url = l1c_meta.get("publisher_url", "https://hypso.space")
     resolved_name = _resolve_location_name(meta, granule_name)
     raw_name = meta.get('location_description', '') or granule_name
     
@@ -3208,8 +3200,7 @@ def _build_info_page(meta, product_metadata, granule_name=""):
 <tr><th>Level</th><th>Description</th></tr>
 <tr><td>L1A</td><td>Raw sensor counts (unprocessed)</td></tr>
 <tr><td>L1B</td><td>Radiometrically calibrated radiance</td></tr>
-<tr><td>L1C</td><td>Geometrically corrected (orthorectified)</td></tr>
-<tr><td>L1D</td><td>Destriped and quality-controlled</td></tr>
+<tr><td>L1C</td><td>Top-of-atmosphere reflectance</td></tr>
 <tr><td>L2A</td><td>Atmospherically corrected (RRS/RHOS)</td></tr>
 <tr><td>L2B</td><td>Derived bio-optical products (BGC/IOP)</td></tr>
 </table>
@@ -3228,13 +3219,13 @@ Please cite the mission appropriately in publications.</p>"""
 
 def _build_citation_page(meta, product_metadata, products, granule_name=""):
     """Build HTML body for the Citation / BibTeX page."""
-    l1d_meta = product_metadata.get("l1d", {})
-    institution = l1d_meta.get("institution", meta.get("institution", "NTNU SmallSat Lab"))
-    publisher = l1d_meta.get("publisher_name", "NTNU SmallSat Lab")
-    publisher_url = l1d_meta.get("publisher_url", "https://hypso.space")
-    doi = l1d_meta.get("doi", "")
+    l1c_meta = product_metadata.get("l1c", {})
+    institution = l1c_meta.get("institution", meta.get("institution", "NTNU SmallSat Lab"))
+    publisher = l1c_meta.get("publisher_name", "NTNU SmallSat Lab")
+    publisher_url = l1c_meta.get("publisher_url", "https://hypso.space")
+    doi = l1c_meta.get("doi", "")
     
-    acquisition = meta.get("timestamp_acquired") or meta.get("timestamp_acquired_string", "")
+    acquisition = meta.get("timestamp_acquired_string") or meta.get("timestamp_acquired", "")   # the number is Unix time
     year = month = day = hour = minute = ""
     date_str = ""
     datetime_str = ""
@@ -3274,8 +3265,8 @@ def _build_citation_page(meta, product_metadata, products, granule_name=""):
     
     # Build product list for extra info
     product_types = []
-    if products.get("L1D"):
-        product_types.append("L1D")
+    if products.get("L1C"):
+        product_types.append("L1C")
     for lvl in ("L2A", "L2B"):
         for qty in sorted(products.get(lvl, {}).keys()):
             acs = ", ".join(sorted(products[lvl][qty].keys()))
@@ -3348,15 +3339,15 @@ def _build_mission_status(meta, mask_summary, ac_registry):
     """Generate verdict cards for capture quality assessment."""
     cards = []
     
-    # Clear water verdict
+    # Water verdict (pixels with no flag set)
     if mask_summary:
         cw = mask_summary['clear_water_percent']
         if cw > 70:
-            cards.append(('✅', 'Clear Water', f'{cw:.1f}% clear — BGC and IOP products viable', 'ok'))
+            cards.append(('✅', 'Water', f'{cw:.1f}% water — BGC and IOP products viable', 'ok'))
         elif cw > 30:
-            cards.append(('⚠️', 'Clear Water', f'{cw:.1f}% clear — reduced coverage for bio-optical products', 'warn'))
+            cards.append(('⚠️', 'Water', f'{cw:.1f}% water — reduced coverage for bio-optical products', 'warn'))
         else:
-            cards.append(('❌', 'Clear Water', f'{cw:.1f}% clear — insufficient for reliable bio-optical retrievals', 'bad'))
+            cards.append(('❌', 'Water', f'{cw:.1f}% water — insufficient for reliable bio-optical retrievals', 'bad'))
     
     # Solar zenith
     sza = meta.get('solar_zenith_angle', 0) or 0
@@ -3412,7 +3403,7 @@ def _build_breadcrumbs(page_key, ac_registry, base=""):
     
     # ── Level 1 pages ───────────────────────────────────────────────────────
     if page_key in ("l1a_variables", "l1a_metadata", "l1b_variables", "l1b_metadata",
-                    "l1c_variables", "l1c_metadata", "l1d_variables", "l1d_metadata"):
+                    "l1c_variables", "l1c_metadata"):
         level = page_key[2].upper()
         page_type = "Variables" if "_variables" in page_key else "Metadata"
         crumbs.append("Level 1")
@@ -3466,7 +3457,7 @@ def _build_breadcrumbs(page_key, ac_registry, base=""):
         elif page_key.startswith("iop_"):
             crumbs.append("Level 2B IOP")
         elif page_key.startswith("comparison_"):
-            crumbs.append("L1D Comparison")
+            crumbs.append("L1C Comparison")
         elif page_key.startswith("indices_"):
             crumbs.append("Indices & AOD")
         elif page_key.startswith("aux_"):
@@ -3538,7 +3529,7 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
     tle_info = tle_info or {}
     
     # Clean up stale HTML files from previous report versions
-    stale_files = ["l1a.html", "l1d.html", "masks.html", "quality_control.html"]
+    stale_files = ["l1a.html", "l1d.html", "l1c.html", "masks.html", "quality_control.html"]
     discovered_acs = set()
     for lvl in ("L2A", "L2B"):
         if lvl in (ac_registry or {}):
@@ -3569,17 +3560,17 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
     # ── Dashboard cards organized by section (mirrors sidebar) ────────────
     dash_sections = []
     
-    # L1D
-    l1d_cards = ""
-    if "l1d" in pages:
-        info = pages["l1d"]
-        l1d_cards += f'''<a href="l1d.html" class="dash-card">
+    # L1C
+    l1c_cards = ""
+    if "l1c" in pages:
+        info = pages["l1c"]
+        l1c_cards += f'''<a href="l1c.html" class="dash-card">
 <span class="emoji">{info["icon"]}</span><span style="font-weight:600;">{info["title"]}</span>
 <p>{info["description"]}</p>
 </a>
 '''
-    if l1d_cards:
-        dash_sections.append(("🛰️ L1D Analysis", l1d_cards))
+    if l1c_cards:
+        dash_sections.append(("🛰️ L1C Analysis", l1c_cards))
     
     # L2 Analysis per AC
     l2_section = next((s for s in nav_tree if s["id"] == "l2_analysis"), None)
@@ -3654,7 +3645,7 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
     
     # ── Find preview images for overview ───────────────────────────────────
     preview_images = []
-    # Try L1D natural color first, then L2A products
+    # Try L1C natural color first, then L2A products
     for img_path in [
         outdir / "spectral_analysis" / "rhot_rgb_natural.png",
         outdir / "spectral_analysis" / "rhos_rgb_natural.png",
@@ -3667,9 +3658,9 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
     # Gallery thumbnails
     gallery_items = []
     gallery_specs = [
-        ("spectral_analysis/rhot_rgb_coastal.png", "L1D Coastal"),
-        ("spectral_analysis/rhot_rgb_red-edge.png", "L1D Red Edge"),
-        ("spectral_analysis/rhot_spectrum_mean.png", "L1D Spectrum"),
+        ("spectral_analysis/rhot_rgb_coastal.png", "L1C Coastal"),
+        ("spectral_analysis/rhot_rgb_red-edge.png", "L1C Red Edge"),
+        ("spectral_analysis/rhot_spectrum_mean.png", "L1C Spectrum"),
         ("masks/mask_rgb.png", "Mask Overview"),
     ]
     for rel_path, label in gallery_specs:
@@ -3691,7 +3682,7 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
         diff_path = f"comparison/comparison_rgb_diff_{ac_lower}.png"
         p = outdir / diff_path
         if p.exists():
-            gallery_items.append((diff_path, f"L1D−L2A Diff ({ac_lower.upper()})"))
+            gallery_items.append((diff_path, f"L1C−L2A Diff ({ac_lower.upper()})"))
     
     # Hero image section
     hero_html = ""
@@ -3725,20 +3716,20 @@ def build_html(outdir, meta, stats, bgc_stats, iop_info, mask_summary=None, gran
         cw = mask_summary['clear_water_percent']
         cloud = mask_summary['cloud_percent']
         land = mask_summary['land_percent']
-        shadow = mask_summary['cloud_shadow_percent']
+        shadow = mask_summary['saturated_percent']
         quality_label = "Excellent" if cw > 70 else "Good" if cw > 40 else "Poor"
         quality_color = "#50fa7b" if cw > 70 else "#ff9f43" if cw > 40 else "#ff6b6b"
         mask_section = f'''<h2>🎭 Pixel Classification</h2>
 <div style="background:var(--card);border:1px solid var(--figure-border);border-radius:10px;padding:16px;">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
 <span style="font-weight:600;">Scene Quality:</span>
-<span style="color:{quality_color};font-weight:700;">{quality_label} — {cw:.1f}% clear water</span>
+<span style="color:{quality_color};font-weight:700;">{quality_label} — {cw:.1f}% water</span>
 </div>
 <div class="quality-meter">
 <div class="clear" style="width:{cw:.1f}%;"></div>
 </div>
 <div style="display:flex;gap:16px;margin-top:12px;font-size:0.85em;flex-wrap:wrap;">
-<div><span style="color:#50fa7b;">●</span> Clear water: <b>{cw:.1f}%</b></div>
+<div><span style="color:#50fa7b;">●</span> Water: <b>{cw:.1f}%</b></div>
 <div><span style="color:#ff9f43;">●</span> Cloud: <b>{cloud:.1f}%</b></div>
 <div><span style="color:#bd93f9;">●</span> Land: <b>{land:.1f}%</b></div>
 <div><span style="color:#6272a4;">●</span> Shadow: <b>{shadow:.1f}%</b></div>

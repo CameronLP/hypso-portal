@@ -1,0 +1,111 @@
+# The pictures of products that the website shows (portal.renders): which variable of which product, its title, heading
+# and scale. A picture's key names its files (f_<key>.webp) and its filters: do not rename a key, add a new one.
+# Another file: HYPSO_PORTAL_PRODUCTS=/path/to/products.yaml. After a change: Administration, Rescan, Pictures of products
+# (only the captures that have the products are made again).
+#
+# scales: a picture's colours and range, the same in every capture so that captures compare; values outside it take
+# the colour of its end. colours: a matplotlib colour map.
+# pictures: level, group (L2A: RRS, RHOS; L2B: BGC, IOP) and method say which product; variable is a name in it, or
+# [prefix, nm] for a band (the nearest within 6 nm). With methods: one picture per method, its key and title from
+# key/title with {method} (keys: names kept from before for some methods). kind: masks (pixel_flags) or quality (the AC
+# tool's flags; flags: name, bit, colour, the later wins in the picture).
+
+methods: {ocsmart: OC-SMART, polymer: POLYMER, acolite: ACOLITE, dps: DPS, machi: MACHI}
+
+# kinds: what a variable is, whatever an AC tool calls it (variables: a regular expression on the variable's name, case
+# ignored). The pictures, the analysis page (units and colours of its BGC maps) and the Capture Overview use them, so a
+# new AC method or variable needs no code: only a name that matches. figures: how the analysis page names a kind's
+# figure when it is not "<variable>_map.png" (the RGBs).
+kinds:
+  chl: {title: Chlorophyll-a, variables: "^(chlor_a|chla$|chl_)", units: "mg m⁻³"}
+  spm: {title: Suspended matter, variables: "^(tsm|spm)", units: "g m⁻³"}
+  ndci: {title: NDCI, variables: "^ndci$", units: ""}
+  aod: {title: Aerosol optical depth, variables: "^aod", units: ""}
+  iop: {title: Inherent optical properties, variables: "^(adg|aph|apg|bbp|bp|at|bt)(_|$)", units: "m⁻¹"}
+  rrs: {title: Remote-sensing reflectance, variables: "^rrs", units: "sr⁻¹"}
+  rhos: {title: Surface reflectance, variables: "^rhos", units: ""}
+  rgb: {title: RGB, figures: "^(Rrs|rhos)_rgb_natural\\.png$"}
+
+# The Capture Overview: its preview figures and statistics, by kind, for every method that has them.
+#   methods: their order (methods not listed come after them, by name).
+#   previews: in this order; toa (the L1C RGB) and masks are the capture's own, a kind is each method's (per_method:
+#   how many figures of that kind per method, its variables in their order in the file). most: at most so many.
+#   statistics: the kinds whose pictures (above) get a median and 10-90 % range per method in the overview's About.
+overview:
+  methods: [ocsmart, polymer, acolite, machi, dps]
+  previews: [toa, rgb, chl, spm, masks, aod]
+  per_method: 1
+  most: 14
+  statistics: [chl, spm]
+
+scales:
+  chl: {units: "mg m⁻³", log: true, min: 0.1, max: 30, colours: viridis}
+  spm: {units: "g m⁻³", log: true, min: 0.1, max: 50, colours: YlOrBr}
+  adg: {units: "m⁻¹", log: true, min: 0.01, max: 3, colours: copper}
+  aph: {units: "m⁻¹", log: true, min: 0.003, max: 1, colours: viridis}
+  bbp: {units: "m⁻¹", log: true, min: 0.0005, max: 0.1, colours: magma}
+  rrs_blue: {units: "sr⁻¹", log: false, min: 0, max: 0.015, colours: cividis}
+  rrs_green: {units: "sr⁻¹", log: false, min: 0, max: 0.02, colours: cividis}
+  rrs_red: {units: "sr⁻¹", log: false, min: 0, max: 0.01, colours: cividis}
+  rhos: {units: "1", log: false, min: 0, max: 0.15, colours: cividis}
+  aod: {units: "1", log: false, min: 0, max: 0.5, colours: inferno}
+
+pictures:
+  # Water: chlorophyll-a and suspended matter, each AC tool's own
+  - {key: chl_yoc, title: "Chlorophyll-a (YOC)", heading: Water, level: L2B, group: BGC, method: ocsmart, variable: chlor_a_yoc, scale: chl}
+  - {key: chl_oci, title: "Chlorophyll-a (OCI)", heading: Water, level: L2B, group: BGC, method: ocsmart, variable: chlor_a_oci, scale: chl}
+  - {key: chl_polymer, title: "Chlorophyll-a (POLYMER)", heading: Water, level: L2B, group: BGC, method: polymer, variable: chla, scale: chl}
+  - {key: chl_mishra_acolite, title: "Chlorophyll-a (ACOLITE, Mishra red edge)", heading: Water, level: L2B, group: BGC, method: acolite, variable: chl_re_mishra, scale: chl}
+  - {key: chl_moses3b_acolite, title: "Chlorophyll-a (ACOLITE, Moses 3-band)", heading: Water, level: L2B, group: BGC, method: acolite, variable: chl_re_moses3b, scale: chl}
+  - {key: tsm_yoc, title: "Suspended matter (YOC)", heading: Water, level: L2B, group: BGC, method: ocsmart, variable: tsm_yoc, scale: spm}
+  - {key: spm_polymer, title: "Suspended matter (POLYMER)", heading: Water, level: L2B, group: BGC, method: polymer, variable: SPM, scale: spm}
+  - {key: spm_nechad_acolite, title: "Suspended matter (ACOLITE, Nechad 2010, 664 nm)", heading: Water, level: L2B, group: BGC, method: acolite, variable: SPM_Nechad2010_664, scale: spm}
+  # Water: inherent optical properties
+  - {key: adg_443, title: "Absorption of detritus and gelbstoff, 443 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [adg, 443], scale: adg}
+  - {key: aph_443, title: "Absorption of phytoplankton, 443 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [aph, 443], scale: aph}
+  - {key: bbp_555, title: "Particle backscatter, 555 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [bbp, 555], scale: bbp}
+  # Reflectance: Rrs of every method that makes it, surface reflectance of the others
+  - {key: "rrs_443_{method}", keys: {ocsmart: rrs_443}, title: "Rrs 443 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 443], scale: rrs_blue}
+  - {key: "rrs_490_{method}", keys: {ocsmart: rrs_490}, title: "Rrs 490 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 490], scale: rrs_blue}
+  - {key: "rrs_560_{method}", keys: {ocsmart: rrs_560}, title: "Rrs 560 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 560], scale: rrs_green}
+  - {key: "rrs_665_{method}", keys: {ocsmart: rrs_665}, title: "Rrs 665 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 665], scale: rrs_red}
+  - {key: "rhos_560_{method}", title: "Surface reflectance 560 nm, {method}", heading: Reflectance, level: L2A, group: RHOS, methods: [dps, machi], variable: [rhos, 560], scale: rhos}
+  # Atmosphere and masks
+  - {key: aod_560, title: "Aerosol optical depth, 560 nm", heading: Atmosphere and masks, level: L2A, group: RRS, method: ocsmart, variable: [aod, 560], scale: aod}
+  - {key: flags, title: Masks, heading: Atmosphere and masks, level: L1C, kind: masks, variable: pixel_flags}
+  # OC-SMART's and ACOLITE's flags are not named in their files: OC-SMART's from OCSMART.py (one code per pixel, the last
+  # test that failed), ACOLITE's from its defaults (flag_exponent_*). POLYMER's are checked against the file's
+  # flag_meanings and flag_masks; a file that differs gets no picture.
+  - key: q_ocsmart
+    title: "Quality flags, OC-SMART"
+    heading: Atmosphere and masks
+    level: L2A
+    group: RRS
+    method: ocsmart
+    kind: quality
+    variable: ocsmart_l2_flags
+    flags: [[invalid radiance, 1, "#b0159a"], [sun or view angle too high, 4, "#6b4c9a"], [land, 16, "#8a9a5b"],
+            [negative Rayleigh-corrected reflectance, 1024, "#e4572e"], [cloud, 64, "#f2f2f2"], [outside the training range, 256, "#f4b400"]]
+  - key: q_polymer
+    title: "Quality flags, POLYMER"
+    heading: Atmosphere and masks
+    level: L2A
+    group: RRS
+    method: polymer
+    kind: quality
+    variable: polymer_flags
+    flags: [[CASE2, 1024, "#7fc8a9"], [ANOMALY_RWMOD_BLUE, 4096, "#c9a0dc"], [INCONSISTENCY, 2048, "#f4b400"],
+            [HIGH_AIR_MASS, 128, "#6b4c9a"], [THICK_AEROSOL, 64, "#d98b5f"], [EXTERNAL_MASK, 512, "#999999"],
+            [EXCEPTION, 32, "#e4572e"], [OUT_OF_BOUNDS, 16, "#ff8c69"], [L1_INVALID, 4, "#b0159a"],
+            [CLOUD_BASE, 2, "#f2f2f2"], [LAND, 1, "#8a9a5b"]]
+  - key: q_acolite
+    title: "Quality flags, ACOLITE"
+    heading: Atmosphere and masks
+    level: L2A
+    group: RRS
+    method: acolite
+    kind: quality
+    variable: acolite_l2_flags
+    flags: [[mixed pixel, 32, "#c9a0dc"], [negative water reflectance, 8, "#e4572e"], [cirrus, 2, "#d9d9f2"],
+            [high TOA reflectance, 4, "#f2f2f2"], [DEM shadow, 64, "#555555"], [non-water (SWIR), 1, "#8a9a5b"],
+            [outside the scene, 16, "#b0159a"]]

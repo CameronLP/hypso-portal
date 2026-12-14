@@ -30,9 +30,9 @@ fi
 
 # Install dependencies if missing
 echo "🔧 Checking dependencies …"
-$PYTHON -m pip install -q -r "$SCRIPT_DIR/requirements.txt" 2>/dev/null || {
+$PYTHON -m pip install -q -r "$SCRIPT_DIR/requirements-gui.txt" 2>/dev/null || {
     echo "⚠️  pip install failed. Trying with --user flag …"
-    $PYTHON -m pip install -q --user -r "$SCRIPT_DIR/requirements.txt"
+    $PYTHON -m pip install -q --user -r "$SCRIPT_DIR/requirements-gui.txt"
 }
 
 # Prefer Wayland on GNOME, fall back to xcb

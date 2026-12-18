@@ -375,7 +375,7 @@ function quickFacts(c) {
 // pictures of the analysis, each leading to its product's page
 /* The Capture Overview's previews and statistics, from products.yaml (overview, kinds; in renders.json): by kind of product,
    for every AC method that has it, not by file names, so a new method or variable needs no change here. */
-const OVERVIEW = { methods: ["ocsmart", "polymer", "acolite", "machi", "dps"], previews: ["toa", "rgb", "chl", "spm", "masks", "aod"], per_method: 1, most: 14, statistics: ["chl", "spm"] };
+const OVERVIEW = { methods: ["ocsmart", "polymer", "acolite", "machi", "dps", "toybox"], previews: ["toa", "rgb", "chl", "spm", "masks", "aod"], per_method: 1, most: 14, statistics: ["chl", "spm"] };
 const overviewSetting = () => ({ ...OVERVIEW, ...(state.renders.overview || {}) });
 const NOT_METHODS = new Set(["toa", "compare", "quality", "geometry", "metadata", "provenance"]);
 export const methodOrder = list => { const o = overviewSetting().methods || [], at = m => (o.indexOf(m) + 1 || 999); return [...list].sort((a, b) => at(a) - at(b) || (a < b ? -1 : 1)); };

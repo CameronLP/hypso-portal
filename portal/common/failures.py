@@ -14,7 +14,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-TOOLS = {"polymer": "POLYMER", "acolite": "ACOLITE", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI"}
+TOOLS = {"polymer": "POLYMER", "acolite": "ACOLITE", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "toybox": "Toybox"}
 LOG_TAIL = 200_000                                   # bytes of the end of capture.log read, for errors the step did not keep
 SUN_LIMIT = 70                                       # solar zenith (degrees) above which the water methods find no pixel
 GEOREF_DAYS = 30                                     # a capture older than this without indirect georeferencing on the server is not expected to get it

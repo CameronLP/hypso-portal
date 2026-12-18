@@ -216,3 +216,18 @@ def test_slow_corrections_need_their_permission(tmp_path):
     assert out["methods"] == [*standard, "polymer"] and "profile" not in out                                 # Also with: standard and POLYMER
     with pytest.raises(AccountError, match="ac_polymer"):
         Handler.with_setup(me, {"permissions": ["request"]}, {"captures": ask["captures"], "methods": [*standard, "polymer"], "reason": "x"})
+
+
+def test_toybox_is_offered_with_its_permission(tmp_path):
+    """TODO 175: toybox can be asked for beside the standard methods, with ac_toybox only."""
+    from types import SimpleNamespace
+
+    import pytest
+    from portal.web.accounts import AccountError, Accounts
+    from portal.web.serve import Handler
+    accounts = Accounts(tmp_path / "a.sqlite")
+    me = SimpleNamespace(runs=SimpleNamespace(setup=SimpleNamespace(available=lambda: False)), accounts=accounts)
+    ask = {"captures": ["venice_1 HYPSO-2"], "methods": ["dps", "machi", "ocsmart", "toybox"], "reason": "x"}
+    assert Handler.with_setup(me, {"permissions": ["request", "ac_toybox"]}, dict(ask))["methods"] == ask["methods"]
+    with pytest.raises(AccountError, match="ac_toybox"):
+        Handler.with_setup(me, {"permissions": ["request", "ac_polymer"]}, dict(ask))

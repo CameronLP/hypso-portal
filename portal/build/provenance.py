@@ -23,10 +23,10 @@ from portal.common.paths import library_of
 
 FILE, VERSION = "provenance.json", 2
 FIELDS = {"calibration": "Calibration release", "radiometric": "Radiometric file", "spectral": "Spectral file", "smile": "Smile file", "destriping": "Destriping file",
-          "package": "HYPSO package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
+          "package": "HYPSO package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
           "profile": "Profile", "processed": "Processed on", "release": "AC release"}
-METHODS = ("ocsmart", "dps", "machi", "polymer", "acolite")
-NAMES = {"ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE"}
+METHODS = ("ocsmart", "dps", "machi", "polymer", "acolite", "toybox")
+NAMES = {"ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox"}
 
 
 def _text(value) -> str:

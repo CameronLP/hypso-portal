@@ -10,7 +10,7 @@
 # key/title with {method} (keys: names kept from before for some methods). kind: masks (pixel_flags) or quality (the AC
 # tool's flags; flags: name, bit, colour, the later wins in the picture).
 
-methods: {ocsmart: OC-SMART, polymer: POLYMER, acolite: ACOLITE, dps: DPS, machi: MACHI}
+methods: {ocsmart: OC-SMART, polymer: POLYMER, acolite: ACOLITE, dps: DPS, machi: MACHI, toybox: Toybox}
 
 # kinds: what a variable is, whatever an AC tool calls it (variables: a regular expression on the variable's name, case
 # ignored). The pictures, the analysis page (units and colours of its BGC maps) and the Capture Overview use them, so a
@@ -32,7 +32,7 @@ kinds:
 #   how many figures of that kind per method, its variables in their order in the file). most: at most so many.
 #   statistics: the kinds whose pictures (above) get a median and 10-90 % range per method in the overview's About.
 overview:
-  methods: [ocsmart, polymer, acolite, machi, dps]
+  methods: [ocsmart, polymer, acolite, machi, dps, toybox]
   previews: [toa, rgb, chl, spm, masks, aod]
   per_method: 1
   most: 14
@@ -57,18 +57,20 @@ pictures:
   - {key: chl_polymer, title: "Chlorophyll-a (POLYMER)", heading: Water, level: L2B, group: BGC, method: polymer, variable: chla, scale: chl}
   - {key: chl_mishra_acolite, title: "Chlorophyll-a (ACOLITE, Mishra red edge)", heading: Water, level: L2B, group: BGC, method: acolite, variable: chl_re_mishra, scale: chl}
   - {key: chl_moses3b_acolite, title: "Chlorophyll-a (ACOLITE, Moses 3-band)", heading: Water, level: L2B, group: BGC, method: acolite, variable: chl_re_moses3b, scale: chl}
+  - {key: chl_oci_toybox, title: "Chlorophyll-a (toybox, OCI)", heading: Water, level: L2B, group: BGC, method: toybox, variable: chlor_a, scale: chl}
   - {key: tsm_yoc, title: "Suspended matter (YOC)", heading: Water, level: L2B, group: BGC, method: ocsmart, variable: tsm_yoc, scale: spm}
   - {key: spm_polymer, title: "Suspended matter (POLYMER)", heading: Water, level: L2B, group: BGC, method: polymer, variable: SPM, scale: spm}
   - {key: spm_nechad_acolite, title: "Suspended matter (ACOLITE, Nechad 2010, 664 nm)", heading: Water, level: L2B, group: BGC, method: acolite, variable: SPM_Nechad2010_664, scale: spm}
+  - {key: spm_nechad_toybox, title: "Suspended matter (toybox, Nechad 2010, 665 nm)", heading: Water, level: L2B, group: BGC, method: toybox, variable: spm_nechad2010_665, scale: spm}
   # Water: inherent optical properties
   - {key: adg_443, title: "Absorption of detritus and gelbstoff, 443 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [adg, 443], scale: adg}
   - {key: aph_443, title: "Absorption of phytoplankton, 443 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [aph, 443], scale: aph}
   - {key: bbp_555, title: "Particle backscatter, 555 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [bbp, 555], scale: bbp}
   # Reflectance: Rrs of every method that makes it, surface reflectance of the others
-  - {key: "rrs_443_{method}", keys: {ocsmart: rrs_443}, title: "Rrs 443 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 443], scale: rrs_blue}
-  - {key: "rrs_490_{method}", keys: {ocsmart: rrs_490}, title: "Rrs 490 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 490], scale: rrs_blue}
-  - {key: "rrs_560_{method}", keys: {ocsmart: rrs_560}, title: "Rrs 560 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 560], scale: rrs_green}
-  - {key: "rrs_665_{method}", keys: {ocsmart: rrs_665}, title: "Rrs 665 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite], variable: [Rrs, 665], scale: rrs_red}
+  - {key: "rrs_443_{method}", keys: {ocsmart: rrs_443}, title: "Rrs 443 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite, toybox], variable: [Rrs, 443], scale: rrs_blue}
+  - {key: "rrs_490_{method}", keys: {ocsmart: rrs_490}, title: "Rrs 490 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite, toybox], variable: [Rrs, 490], scale: rrs_blue}
+  - {key: "rrs_560_{method}", keys: {ocsmart: rrs_560}, title: "Rrs 560 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite, toybox], variable: [Rrs, 560], scale: rrs_green}
+  - {key: "rrs_665_{method}", keys: {ocsmart: rrs_665}, title: "Rrs 665 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite, toybox], variable: [Rrs, 665], scale: rrs_red}
   - {key: "rhos_560_{method}", title: "Surface reflectance 560 nm, {method}", heading: Reflectance, level: L2A, group: RHOS, methods: [dps, machi], variable: [rhos, 560], scale: rhos}
   # Atmosphere and masks
   - {key: aod_560, title: "Aerosol optical depth, 560 nm", heading: Atmosphere and masks, level: L2A, group: RRS, method: ocsmart, variable: [aod, 560], scale: aod}

@@ -36,7 +36,7 @@ All optional; lists are comma-separated, names in any capitals.
 | `target`, `dataset` | `venice`, `aoc_matchups` | |
 | `q` | `erie` | Text in the capture's name |
 | `processed` | `true` | Processed here (has products) or not |
-| `level`, `method`, `product`, `release` | `L2A`, `ocsmart`, `RRS`, `v31v2spec` | Has a file with all of these (level L1A to L2B; method ocsmart, machi, dps, polymer, acolite; product group RRS, RHOS, IOP, BGC, AUX; calibration release) |
+| `level`, `method`, `product`, `release` | `L2A`, `ocsmart`, `RRS`, `v31v2spec` | Has a file with all of these (level L1A to L2B; method ocsmart, machi, dps, polymer, acolite, toybox; product group RRS, RHOS, IOP, BGC, AUX; calibration release) |
 | `max_cloud`, `max_land` | `0.3` | Largest cloud or land fraction (0 to 1) |
 | `ac_release` | `OC-SMART 2026.11` | Text in an AC release tag of the capture's products (several: comma-separated) |
 | `processed_from`, `processed_to` | `2026-12-01` | Processed here on or after, on or before these days |

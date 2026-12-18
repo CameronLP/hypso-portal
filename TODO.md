@@ -1107,8 +1107,13 @@ with downloads by script switched off, the links of single files still work with
   analysis page now), its matchups made if it is at a site, and the site's and the whole validation's tables and figures
   made again; pages per site (matchups over time, scatter per band and AC, statistics) and on each capture (its matchup,
   with the in-situ spectrum). Which windows and limits: those of hypso-calval's defaults (not the legacy ones).
-- [ ] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
+- [x] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
   chosen (requests, reprocess, 171), its products shown and filtered as the others (`METHODS` in core.js, renders, swaths,
   provenance), in the validation (174). Waits for the toybox-ac port to the new code (hypso-package, L1C; hypso-prod
   PLAN.md TODO 3, `~/hypso_prod/toybox-ac/PORT_PLAN.md`, steps 1-2 worked on 2026-12-15) and a method in hypso-package and
   hypso-workflow; its model version as the AC release (171).
+  Done 2026-12-19 (branch toybox): asked for beside the standard methods with ac_toybox (requests, setups, reprocess);
+  pictures (Rrs 443 to 665 nm, RGB, chlorophyll-a OCI, SPM Nechad 665 nm), Capture Overview, provenance and AC release
+  (its bundle name as ac_version), failure names, /api/v1 method filter. hypso-workflow runs it (PR #1 there, HYPSO-2
+  only, in no profile). Offered on the website once production runs a hypso-package with the toybox method (origin/main,
+  not in v26.12.4) and that hypso-workflow: the setup options list it then. In the validation: with 174.

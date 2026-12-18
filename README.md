@@ -207,6 +207,12 @@ name in other capitals is the same account. Visitors without an account may down
     python -m portal.accounts disable|enable|reset NAME
     python -m portal.accounts approver NAME [processing] [target]        # who is told of requests and approves or denies them
     python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]  # show or set what someone may do
+    python -m portal.accounts keys [NAME]                                # API keys (docs/API_KEYS.md); key, key-account, rotate-key, revoke-key
+
+API keys (docs/API_KEYS.md): an admin gives a key to an account, or to a new account that has keys only (no password, no
+e-mail address), in Administration, API keys or with the commands above. The key stands for its account (permissions, quotas)
+on the API for scripts (`/api/v1/`, docs/API.md, OpenAPI at `/api/v1/openapi.json`, a client in `clients/hypso_api.py`), on the
+file downloads and on the website's sign-in. Only its hash is kept; keys expire, rotate and can be revoked.
 
 Management, Log (admins): the steps of every capture, the jobs with the end of their logs, and what people did, with CSV. Under Settings there: switch off
 recording what people do, and automatic deletion (what people did 180 days at first; the rest is kept until a number of days is set). Management, Accounts:

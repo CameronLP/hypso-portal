@@ -52,6 +52,7 @@ from starlette.routing import Route
 
 from portal.web.accounts import ASKABLE, CAPTURE, PERMISSIONS, AccountError, Accounts, GEOREFERENCING, check_request, level
 from portal.web.own_places import OwnPlaces
+from portal.web import api_v1
 from portal.web.hides import Hides
 from portal.web.ratings import Ratings
 from portal.web.featured import Featured, may_feature
@@ -219,6 +220,7 @@ class Handler:
         self.query = request.url.query
         self.parts = [unquote(p) for p in self.path.split("/") if p]
         self._user = ...
+        self.key_problem = None                                             # (status, reason) of an API key that was sent and refused
 
     def __getattr__(self, name):
         if name == "portal":                                                # not set (a test's Handler.__new__)
@@ -308,9 +310,24 @@ class Handler:
             return None
         return morsel.value if morsel else None
 
+    def api_key(self) -> str | None:
+        """An API key sent with the request (docs/API_KEYS.md): Authorization: Bearer hyp_..., or X-API-Key."""
+        auth = self.headers.get("Authorization", "")
+        if auth[:7].lower() == "bearer ":
+            return auth[7:].strip()[:200] or None
+        return (self.headers.get("X-API-Key") or "").strip()[:200] or None
+
     def user(self):
+        """The person asking: by the website's session, else by an API key (which stands for its account)."""
         if self._user is ...:                                               # once per request
             self._user = self.accounts.user(self.token())
+            if self._user is None and (key := self.api_key()):
+                try:
+                    self._user = self.accounts.api_user(key, self.address())
+                    if self._user is None:
+                        self.key_problem = (401, "this API key is not valid (wrong, expired, revoked, or API keys are switched off)")
+                except AccountError as error:
+                    self.key_problem = (429, str(error))
         return self._user
 
     def key_opens(self, parts) -> bool:
@@ -625,9 +642,9 @@ def api_health(h: Handler) -> Response:
 
 def api_me(h: Handler) -> Response:
     user = h.user()
-    return h.send_json({"user": user and {"name": user["name"], "role": user["role"], "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **h.accounts.counts(user),
+    return h.send_json({"user": user and {"name": user["name"], "role": user["role"], "api_only": bool(user.get("api_only")), "permissions": user["permissions"], "approves": user["approves"], "publishes": user["publishes"], "starts": user["starts"], **h.accounts.counts(user),
                                           **({"servers": SERVERS} if user["role"] == "admin" or "servers" in user["permissions"] else {})},
-                        "required": h.require_login, "needs_email": h.accounts.needs_email(user), "may": h.may(user), "limits": h.accounts.order_limits(user), "asking": h.accounts.asking(), "scripts": bool(h.accounts.option("scripts")), "metered": h.usage.limited(),
+                        "required": h.require_login, "needs_email": h.accounts.needs_email(user), "may": h.may(user), "limits": h.accounts.order_limits(user), "asking": h.accounts.asking(), "scripts": bool(h.accounts.option("scripts")), "api_keys": bool(h.accounts.option("api_keys")), "metered": h.usage.limited(),
                         "email_signin": list(h.accounts.signin_domains), "mail": h.mail_sent(), "banner": h.accounts.banner(), "site": site_version()})
 
 
@@ -639,7 +656,7 @@ def api_admin(h: Handler) -> Response:
     if parts == ["api", "admin"]:
         a = h.accounts
         return h.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(h.catalog)), "users": a.users(), "permissions": PERMISSIONS, "askable": ASKABLE, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": h.jobs.view(), "audit": a.audit(),
-                            "system": system(h.root, h.catalog, h.reports), "mail": h.mail_state(user), "runs_cleared": a.runs_cleared(), "banner": a.banner(), "default_setup": a.default_setup()})
+                            "system": system(h.root, h.catalog, h.reports), "mail": h.mail_state(user), "runs_cleared": a.runs_cleared(), "banner": a.banner(), "default_setup": a.default_setup(), "api_keys": a.api_keys()})
     if parts == ["api", "admin", "usage"]:
         u = h.usage
         return h.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS})
@@ -925,6 +942,11 @@ def files(h: Handler) -> Response:
     on the servers. Where a file is comes from the catalog, never from the address."""
     parts = by_capture(h.catalog, h.parts)
     path = None
+    if h.api_key() and h.user() is None and h.key_problem:                 # a script with a wrong key: told so, not served as a visitor
+        r = h.send_json({"error": h.key_problem[1], "status": h.key_problem[0]}, h.key_problem[0])
+        if h.key_problem[0] == 429:
+            r.headers["Retry-After"] = "900"
+        return r
     if h.require_login and parts and parts[0] not in OPEN_FOLDERS and parts[0] not in OPEN and not h.user() and not h.key_opens(parts):
         return h.sign_in_first()
     # datasets shown to admins only (until an admin shows them): for everyone else the dataset is not in the list of
@@ -1002,7 +1024,7 @@ GETS = [("/api/health", api_health), ("/api/me", api_me), ("/api/admin", api_adm
         ("/api/requests/of/{capture}", api_requests_of), ("/api/requests/open", api_requests_open), ("/api/requests/{id:int}/log", api_request_log),
         ("/api/queue/file/{where}/{name}", api_queue_file), ("/api/setup", api_setup), ("/api/setups", api_setups), ("/api/decide", api_decide),
         *((f"/api/{what}", api_own) for what in ("orders", "requests", "inbox", "profile", "my_data")),
-        ("/{path:path}", files)]
+        *api_v1.ROUTES, ("/{path:path}", files)]
 
 
 # ---- the actions (POST /api/<action>, a JSON body, only from this site's own pages)
@@ -1012,6 +1034,11 @@ def word(data: dict, key: str) -> str:
 
 def act_login(h, data, user):
     return h.send_json({"ok": True}, cookie=h.cookie(h.accounts.login(word(data, "name"), word(data, "password"), h.address())))
+
+
+def act_login_key(h, data, user):
+    """Sign in on the website with an API key (accounts that have no password): a session cookie, as with a password."""
+    return h.send_json({"ok": True}, cookie=h.cookie(h.accounts.key_login(word(data, "key"), h.address())))
 
 
 def act_join(h, data, user):
@@ -1437,7 +1464,7 @@ def act_requests_delete(h, data, user):
     return h.send_json({"ok": True})
 
 
-OPEN_ACTIONS = {"login": act_login, "join": act_join, "logout": act_logout, "ask_account": act_ask_account, "forgot": act_forgot,
+OPEN_ACTIONS = {"login": act_login, "login/key": act_login_key, "join": act_join, "logout": act_logout, "ask_account": act_ask_account, "forgot": act_forgot,
                 "reset": act_reset, "verify": act_verify, "signin/ask": act_signin_ask, "signin": act_signin}     # also without an account
 ACTIONS = {"password": act_password, "orders": act_orders, "orders/delete": act_orders_delete, "orders/place": act_orders_place, "orders/key": act_orders_key,
            "requests": act_requests, "requests/withdraw": act_requests_withdraw, "requests/delete": act_requests_delete, "seen": act_seen, "decide": act_decide,

@@ -134,18 +134,28 @@ CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, time REAL NOT NULL, ad
 CREATE TABLE IF NOT EXISTS mails (id INTEGER PRIMARY KEY, time REAL NOT NULL, user INTEGER, address TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL,
     body TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0, done REAL, error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, kind TEXT NOT NULL, user INTEGER, address TEXT NOT NULL DEFAULT '', expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS key_sessions (token TEXT PRIMARY KEY, key TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, user INTEGER NOT NULL REFERENCES users(id), label TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL, by TEXT NOT NULL DEFAULT '', expires REAL, last_used REAL, last_address TEXT NOT NULL DEFAULT '', revoked REAL, revoked_by TEXT NOT NULL DEFAULT '');
 """
 KINDS = ("processing", "target")
 OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
            "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720), "account_days": (365, 3650), "library_every": (24, 720),
-           "checksum_gb": (80, 2000), "checksum_hour": (2, 23), "request_workers": (1, 4)}   # the library's checksums: GB verified a night (0: none), the hour it starts   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
+           "checksum_gb": (80, 2000), "checksum_hour": (2, 23), "request_workers": (1, 4),
+           "api_keys": (1, 1), "api_key_days": (365, 3650)}   # the library's checksums: GB verified a night (0: none), the hour it starts   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
+# API keys (docs/API_KEYS.md): hyp_<id>_<secret>; only the secret's SHA-256 is kept. At most so many live keys per account; the
+# days a key is still valid after a rotation; failed tries per address in 15 minutes before a pause; last_used written at most
+# once a minute
+API_PREFIX, API_KEYS_PER_ACCOUNT, API_OVERLAP_DAYS, API_FAILURES = "hyp", 20, 7, 30
+API_KEY = re.compile(r"hyp_([0-9a-f]{12})_([A-Za-z0-9_-]{40,60})")
 KEY_DAYS, KEYS = 7, 200                                                # a download key of a script: valid for days, at most per person
 ASK_DAYS, ASK_OPEN, ASK_HOUR = 90, 100, 3      # from the first to the last step; kept for days; open at most; per address and hour
 EXPIRY_WARN_DAYS = 14                                                  # the warning before an account expires
 ORDER_LIMITS = {"order_max": (100, 5000), "order_wait": (0, 10080)}     # default, largest: captures in one order, minutes between two; 0 is no limit
 COLUMNS = {"users": {"permissions": "TEXT", "approves": "TEXT NOT NULL DEFAULT ''", "publishes": "INTEGER NOT NULL DEFAULT 0", "starts": "INTEGER NOT NULL DEFAULT 0",
                      "order_max": "INTEGER", "order_wait": "INTEGER", "last_order": "REAL", "last_order_key": "TEXT NOT NULL DEFAULT ''", "last_seen": "REAL",
-                     "email_login": "TEXT", "expires": "REAL", "expiry_warned": "REAL"},     # expires: the account stops (NULL: never)                                       # signs in with a link mailed to this address (no password)                  # added to databases made before
+                     "email_login": "TEXT", "expires": "REAL", "expiry_warned": "REAL",
+                     "api_only": "INTEGER NOT NULL DEFAULT 0"},     # api_only: made for API keys (no password, no e-mail); see docs/API_KEYS.md     # expires: the account stops (NULL: never)                                       # signs in with a link mailed to this address (no password)                  # added to databases made before
            "requests": {"decided_by": "TEXT NOT NULL DEFAULT ''", "unseen": "INTEGER NOT NULL DEFAULT 0", "edited_by": "TEXT NOT NULL DEFAULT ''", "edited": "REAL",
                         "direct": "INTEGER NOT NULL DEFAULT 0",
                         "hidden_own": "INTEGER NOT NULL DEFAULT 0", "hidden_staff": "INTEGER NOT NULL DEFAULT 0"},   # out of My requests / Processing requests          # processed directly by its person (permission process), not approved by another
@@ -198,6 +208,10 @@ SETUP_METHODS = ("polymer", "acolite")
 
 
 DAY, CAPTURE = re.compile(r"\d{4}-\d{2}-\d{2}"), re.compile(r"[A-Za-z0-9_.-]{3,120} HYPSO-[12]")      # as in a capture list: name satellite
+
+
+def word_of(data: dict, key: str) -> str:
+    return data[key].strip() if isinstance(data.get(key), str) else ""
 
 
 class AccountError(Exception):
@@ -298,7 +312,8 @@ class Accounts:
         with self._db() as db:
             rows = [dict(r) for r in db.execute("SELECT u.name, u.role, u.permissions, u.enabled, u.approves, u.publishes, u.starts, u.order_max, u.order_wait, u.password IS NOT NULL AS joined, u.last_login, u.last_seen, u.created, "
                     "u.last_order, u.expires, p.profile, p.settings, (SELECT count(*) FROM orders WHERE user = u.id) AS orders, (SELECT count(*) FROM requests WHERE user = u.id) AS requests, (SELECT count(*) FROM sets WHERE owner = u.id) AS sets, "
-                    "(SELECT count(*) FROM sessions WHERE user = u.id AND expires > ?) AS sessions FROM users u LEFT JOIN profiles p ON p.user = u.id ORDER BY u.name", (self.clock(),))]
+                    "(SELECT count(*) FROM sessions WHERE user = u.id AND expires > ?) AS sessions, u.api_only, "
+                    "(SELECT count(*) FROM api_keys WHERE user = u.id AND revoked IS NULL AND (expires IS NULL OR expires > ?)) AS keys FROM users u LEFT JOIN profiles p ON p.user = u.id ORDER BY u.name", (self.clock(), self.clock()))]
         for r in rows:
             r["permissions"] = sorted((r["permissions"] or "").split(), key=list(PERMISSIONS).index)
             profile, settings = json.loads(r.pop("profile") or "{}"), json.loads(r.pop("settings") or "{}")
@@ -348,7 +363,7 @@ class Accounts:
                 self._drop_set(db, mine)
             db.execute("DELETE FROM set_people WHERE user = ?", (row["id"],))
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "own_places", "usage_limits", "ratings", "tokens", "mails"):
+            for table in ("sessions", "invites", "orders", "requests", "messages", "profiles", "account_requests", "download_keys", "api_keys", "own_places", "usage_limits", "ratings", "tokens", "mails"):
                 if table in tables:
                     db.execute(f"DELETE FROM {table} WHERE user = ?", (row["id"],))
             db.execute("DELETE FROM audit WHERE admin = ? AND kind = 'user'", (row["name"],))
@@ -520,6 +535,23 @@ class Accounts:
         if action == "runs_clear":
             self.clear_runs(admin, data)
             return out
+        if action in ("key_add", "key_account", "key_revoke", "key_rotate"):     # API keys (Administration, API keys); audited in the methods
+            days = data.get("days")
+            if days is not None and (isinstance(days, bool) or not isinstance(days, int)):
+                raise AccountError("days: a whole number (0: never expires)")
+            label = word_of(data, "label")
+            if action == "key_add":
+                if name not in known:
+                    raise AccountError("no such account")
+                key, info = self.make_key(name, label, days, by=admin["name"])
+            elif action == "key_account":
+                key, info = self.key_account(word_of(data, "name"), data.get("permissions", list(NEW_PERMISSIONS)), label, days, by=admin["name"])
+            elif action == "key_rotate":
+                key, info = self.rotate_key(word_of(data, "id"), by=admin["name"])
+            else:
+                self.revoke_key(word_of(data, "id"), by=admin["name"])
+                return out
+            return out | {"key": key, "info": info}
         if action == "dataset_shown":
             dataset = data.get("dataset")
             if not isinstance(dataset, str) or not dataset or len(dataset) > 100 or not isinstance(data.get("shown"), bool):
@@ -615,6 +647,140 @@ class Accounts:
             raise AccountError("no such action")
         self.note(admin["name"], action, f"{name} {data.get('role') or ''} {' '.join(data['kinds']) if action == 'approver' else ''}".strip())
         return out
+
+    # ---- API keys (docs/API_KEYS.md): a key stands for its account, with that account's permissions and quotas
+    def _key_days(self, db, days) -> float | None:
+        """When a new key ends: after the days given, else the set default (option api_key_days); 0: never."""
+        if days is None:
+            days = (db.execute("SELECT value FROM options WHERE name = 'api_key_days'").fetchone() or [OPTIONS["api_key_days"][0]])[0]
+        if not 0 <= days <= OPTIONS["api_key_days"][1]:
+            raise AccountError(f"days: 0 (never) to {OPTIONS['api_key_days'][1]}")
+        return self.clock() + days * 86400 if days else None
+
+    def _new_key(self, db, user: int, label: str, expires: float | None, by: str) -> tuple[str, str]:
+        if len(label) > 100:
+            raise AccountError("a label of at most 100 characters")
+        live = db.execute("SELECT count(*) FROM api_keys WHERE user = ? AND revoked IS NULL AND (expires IS NULL OR expires > ?)", (user, self.clock())).fetchone()[0]
+        if live >= API_KEYS_PER_ACCOUNT:
+            raise AccountError(f"this account has {API_KEYS_PER_ACCOUNT} valid keys already: revoke one first")
+        key_id, secret = secrets.token_hex(6), secrets.token_urlsafe(32)
+        db.execute("INSERT INTO api_keys (id, hash, user, label, created, by, expires) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (key_id, digest(secret), user, label, self.clock(), by, expires))
+        return f"{API_PREFIX}_{key_id}_{secret}", key_id
+
+    def make_key(self, name: str, label: str = "", days: int | None = None, by: str = "") -> tuple[str, dict]:
+        """A new key of an existing account: the key itself (shown once, never kept) and what is kept of it."""
+        with self._db() as db:
+            row = db.execute("SELECT id, name FROM users WHERE name = ? COLLATE NOCASE", (name.strip(),)).fetchone()
+            if row is None:
+                raise AccountError(f"no account {name}")
+            key, key_id = self._new_key(db, row["id"], label.strip(), self._key_days(db, days), by)
+        self.note(by or "(server)", "key_add", f"{row['name']} {key_id} {label.strip()}".strip())
+        return key, self.api_key(key_id)
+
+    def key_account(self, name: str, permissions, label: str = "", days: int | None = None, by: str = "") -> tuple[str, dict]:
+        """A new account that has only API keys (no password, no e-mail address), and its first key. Its expiry is the
+        set account days, as for invited accounts; an e-mail address and a password can be added later (docs/API_KEYS.md)."""
+        name = (name or "").strip()
+        if not NAME.fullmatch(name):
+            raise AccountError("names: 2 to 32 of A-Z a-z 0-9 . _ -, starting with a letter or digit")
+        given = permission_list(permissions)
+        if "admin" in given:
+            raise AccountError("an admin account needs a password: invite it instead")
+        with self._db() as db:
+            if db.execute("SELECT 1 FROM users WHERE name = ? COLLATE NOCASE", (name,)).fetchone():
+                raise AccountError("this account exists: give it a key instead")
+            db.execute("INSERT INTO users (name, role, permissions, created, expires, api_only) VALUES (?, 'user', ?, ?, ?, 1)",
+                       (name, " ".join(given), self.clock(), self._lifetime(db, "user")))
+            user = db.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()["id"]
+            key, key_id = self._new_key(db, user, label.strip(), self._key_days(db, days), by)
+        self.note(by or "(server)", "key_account", f"{name} {' '.join(given)} {key_id}")
+        return key, self.api_key(key_id)
+
+    def api_keys(self, name: str | None = None) -> list[dict]:
+        """The keys (never their secrets), newest first; of one account, or all. state: valid, expired, revoked."""
+        with self._db() as db:
+            rows = db.execute("SELECT k.id, u.name AS user, k.label, k.created, k.by, k.expires, k.last_used, k.last_address, k.revoked, k.revoked_by, u.api_only "
+                              "FROM api_keys k JOIN users u ON u.id = k.user" + (" WHERE u.name = ? COLLATE NOCASE" if name else "") + " ORDER BY k.created DESC, k.rowid DESC",
+                              (name,) if name else ()).fetchall()
+        now = self.clock()
+        return [dict(r) | {"api_only": bool(r["api_only"]), "state": "revoked" if r["revoked"] else "expired" if r["expires"] is not None and r["expires"] <= now else "valid"} for r in rows]
+
+    def api_key(self, key_id: str) -> dict:
+        found = [k for k in self.api_keys() if k["id"] == key_id]
+        if not found:
+            raise AccountError("no such key")
+        return found[0]
+
+    def revoke_key(self, key_id: str, by: str = "") -> None:
+        """The key stops at once (kept in the list, revoked); sessions it opened on the website end too."""
+        key = self.api_key(key_id)
+        with self._db() as db:
+            db.execute("UPDATE api_keys SET revoked = ?, revoked_by = ? WHERE id = ? AND revoked IS NULL", (self.clock(), by, key_id))
+            db.execute("DELETE FROM sessions WHERE token IN (SELECT token FROM key_sessions WHERE key = ?)", (key_id,))
+        self.note(by or "(server)", "key_revoke", f"{key['user']} {key_id}")
+
+    def rotate_key(self, key_id: str, by: str = "", overlap_days: int = API_OVERLAP_DAYS) -> tuple[str, dict]:
+        """A new key for the same account, label and length of validity; the old one still works for overlap_days (to
+        change the scripts), then ends."""
+        old = self.api_key(key_id)
+        if old["state"] != "valid":
+            raise AccountError(f"this key is {old['state']}: give the account a new one instead")
+        with self._db() as db:
+            user = db.execute("SELECT user FROM api_keys WHERE id = ?", (key_id,)).fetchone()["user"]
+            span = old["expires"] - old["created"] if old["expires"] else None
+            key, new_id = self._new_key(db, user, old["label"], self.clock() + span if span else None, by)
+            ends = self.clock() + overlap_days * 86400
+            db.execute("UPDATE api_keys SET expires = ? WHERE id = ? AND (expires IS NULL OR expires > ?)", (ends, key_id, ends))
+        self.note(by or "(server)", "key_rotate", f"{old['user']} {key_id} -> {new_id}, old valid {overlap_days} days")
+        return key, self.api_key(new_id)
+
+    def _key_tries(self, address: str, failed: bool | None = None) -> bool:
+        """Failed keys per address: True when there were too many in the last 15 minutes. failed=True counts one more,
+        False forgets them (a good key)."""
+        k, now = f"k:{address}", self.clock()
+        with self.lock:
+            tries = [t for t in self.failures.get(k, []) if now - t < 900]
+            if failed:
+                tries.append(now)
+            if tries and failed is not False:
+                self.failures[k] = tries
+            else:
+                self.failures.pop(k, None)
+        return len(tries) > API_FAILURES
+
+    def api_user(self, key: str | None, address: str = "") -> dict | None:
+        """The account a key stands for (as user() gives it, with the key's id), or None for a key that is not valid.
+        AccountError when this address tried too many wrong keys."""
+        if not key or not self.option("api_keys"):
+            return None
+        if self._key_tries(address):
+            raise AccountError("too many wrong keys; try again in 15 minutes")
+        m = API_KEY.fullmatch(key.strip())
+        now = self.clock()
+        with self._db() as db:
+            row = m and db.execute("SELECT u.id, u.name, u.role, u.permissions, u.api_only, k.hash, k.last_used FROM api_keys k JOIN users u ON u.id = k.user "
+                                   "WHERE k.id = ? AND k.revoked IS NULL AND (k.expires IS NULL OR k.expires > ?) AND u.enabled = 1 AND (u.expires IS NULL OR u.expires > ?)",
+                                   (m.group(1), now, now)).fetchone()
+            if not row or not hmac.compare_digest(row["hash"], digest(m.group(2))):
+                self._key_tries(address, True)
+                return None
+            if (row["last_used"] or 0) < now - 60:
+                db.execute("UPDATE api_keys SET last_used = ?, last_address = ? WHERE id = ?", (now, address[:64], m.group(1)))
+                db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (now, row["id"]))
+        self._key_tries(address, False)
+        return self._who(row) | {"key": m.group(1)}
+
+    def key_login(self, key: str, address: str = "") -> str:
+        """Website sign-in with an API key: a session like a password's, which ends when the key is revoked."""
+        user = self.api_user(key, address)
+        if user is None:
+            raise AccountError("this key is not valid (wrong, expired, revoked, or API keys are switched off)")
+        with self._db() as db:
+            token = self._session(db, user["id"])
+            db.execute("INSERT INTO key_sessions VALUES (?, ?)", (digest(token), user["key"]))
+        self.act(user["name"], "sign in with an API key", user["key"])
+        return token
 
     # ---- a message shown to everyone at the top of every page (e.g. where the server runs now), set by admins; a file
     # beside the database, so that it lives with this installation and not in the code
@@ -762,6 +928,7 @@ class Accounts:
             if row is None or not row["enabled"]:
                 raise AccountError("this invitation is not valid (any more)")
             self._set_password(db, row["user"], password)
+            db.execute("UPDATE users SET api_only = 0 WHERE id = ?", (row["user"],))      # a key-only account that now has a password (docs/API_KEYS.md)
             db.execute("DELETE FROM invites WHERE user = ?", (row["user"],))
             sent = db.execute("SELECT address FROM mails WHERE user = ? AND kind = 'invite' AND state = 'sent' ORDER BY id DESC LIMIT 1", (row["user"],)).fetchone()
             settings = self._settings(db, row["user"])
@@ -804,16 +971,22 @@ class Accounts:
         if not token:
             return None
         with self._db() as db:
-            row = db.execute("SELECT u.id, u.name, u.role, u.permissions, u.last_seen FROM sessions s JOIN users u ON u.id = s.user "
+            row = db.execute("SELECT u.id, u.name, u.role, u.permissions, u.last_seen, u.api_only FROM sessions s JOIN users u ON u.id = s.user "
                              "WHERE s.token = ? AND s.expires > ? AND u.enabled = 1 AND (u.expires IS NULL OR u.expires > ?)", (digest(token), self.clock(), self.clock())).fetchone()
             if row and (row["last_seen"] or 0) < self.clock() - 300:             # to five minutes
                 db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (self.clock(), row["id"]))
+        return self._who(row)
+
+    @staticmethod
+    def _who(row) -> dict | None:
+        """A signed-in person as the server passes them around (from a row with id, name, permissions, api_only)."""
         if not row:
             return None
         given = set((row["permissions"] or "").split())
         allowed = effective(given)
         return {"id": row["id"], "name": row["name"], "role": role_of(given), "permissions": sorted(allowed, key=list(PERMISSIONS).index),
-                "approves": [k for k in KINDS if f"approve_{k}" in given], "publishes": "publish" in allowed, "starts": "start_processing" in allowed}
+                "approves": [k for k in KINDS if f"approve_{k}" in given], "publishes": "publish" in allowed, "starts": "start_processing" in allowed,
+                "api_only": bool(row["api_only"])}
 
     def logout(self, token: str, everywhere: bool = False) -> None:
         with self._db() as db:
@@ -1145,7 +1318,7 @@ class Accounts:
 
     def needs_email(self, user: dict | None) -> bool:
         """An account other than an admin's without an e-mail address (made before addresses were needed): asked to add one."""
-        if not user or user["role"] == "admin":
+        if not user or user["role"] == "admin" or user.get("api_only"):
             return False
         with self._db() as db:
             return not self._settings(db, user["id"]).get("email")
@@ -1798,6 +1971,22 @@ def main(argv=None) -> int:
     p.add_argument("id", type=int)
     p.add_argument("status", choices=STATUSES)
     p.add_argument("note", nargs="?", default="")
+    p = sub.add_parser("keys", help="API keys (never their secrets): all, or one account's")
+    p.add_argument("name", nargs="?")
+    p = sub.add_parser("key", help="a new API key for an existing account: printed once, never kept")
+    p.add_argument("name")
+    p.add_argument("--label", default="", help="what the key is for (a script, a person, a machine)")
+    p.add_argument("--days", type=int, help="valid for so many days (default: the setting api_key_days; 0: never ends)")
+    p = sub.add_parser("key-account", help="a new account with API keys only (no password, no e-mail) and its first key")
+    p.add_argument("name")
+    p.add_argument("--permissions", nargs="+", default=list(NEW_PERMISSIONS), metavar="PERM", help="what the account may do (not admin). PERM: " + ", ".join(ASKABLE))
+    p.add_argument("--label", default="")
+    p.add_argument("--days", type=int)
+    p = sub.add_parser("revoke-key", help="end an API key at once")
+    p.add_argument("id", help="the key's id: the 12 characters after hyp_")
+    p = sub.add_parser("rotate-key", help="a new key for the same account; the old one works OVERLAP more days")
+    p.add_argument("id")
+    p.add_argument("--overlap", type=int, default=API_OVERLAP_DAYS, help=f"days the old key still works (default {API_OVERLAP_DAYS}; 0: ends now)")
     args = parser.parse_args(argv)
     accounts = Accounts(args.accounts)
     try:
@@ -1833,6 +2022,23 @@ def main(argv=None) -> int:
                 print(f"{m['id']:5} {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['time']))} {m['state']:8} {m['kind']:7} {m['address']:32} {m['subject']}{'  (' + m['error'] + ')' if m['error'] else ''}")
         elif args.command == "decide":
             accounts.set_request(args.id, args.status, args.note)
+        elif args.command == "keys":
+            day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t)) if t else "-"   # noqa: E731
+            print(f"{'id':12} {'account':20} {'state':8} {'made':10} {'ends':10} {'last used':10} label")
+            for k in accounts.api_keys(args.name):
+                print(f"{k['id']:12} {k['user']:20} {k['state']:8} {day(k['created']):10} {day(k['expires']) if k['expires'] else 'never':10} {day(k['last_used']):10} {k['label']}")
+        elif args.command in ("key", "key-account", "rotate-key"):
+            if args.command == "key":
+                key, info = accounts.make_key(args.name, args.label, args.days, by="(server)")
+            elif args.command == "key-account":
+                key, info = accounts.key_account(args.name, args.permissions, args.label, args.days, by="(server)")
+            else:
+                key, info = accounts.rotate_key(args.id, by="(server)", overlap_days=args.overlap)
+            ends = time.strftime("%Y-%m-%d", time.gmtime(info["expires"])) if info["expires"] else "never"
+            print(f"API key of {info['user']} (id {info['id']}, valid until {ends}). It is shown only now: give it to its holder over a safe channel.\n{key}")
+        elif args.command == "revoke-key":
+            accounts.revoke_key(args.id, by="(server)")
+            print(f"key {args.id} revoked")
         else:
             accounts.change(args.name, enabled=int(args.command == "enable"))
     except AccountError as error:

@@ -50,7 +50,7 @@ setInterval(siteRecheck, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", siteRecheck);
 export async function whoAmI() {
   const before = state.user?.name;
-  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.emailSignin = me?.email_signin || []; state.mail = !!me?.mail; state.scripts = me ? !!me.scripts : true; state.metered = !!me?.metered; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
+  const me = await api("me").catch(() => null); state.user = me && me.user; state.required = !!(me && me.required); state.may = me?.may || "order"; state.limits = me?.limits || {}; state.demo = !!me?.demo; state.asking = !!me?.asking; state.emailSignin = me?.email_signin || []; state.apiKeys = !!me?.api_keys; state.mail = !!me?.mail; state.scripts = me ? !!me.scripts : true; state.metered = !!me?.metered; document.body.classList.toggle("no-order", state.may !== "order"); document.body.classList.toggle("no-download", state.may === "view");
   siteCheck(me);
   { let bar = $("#sitebanner"); if (me?.banner) { if (!bar) { bar = document.createElement("div"); bar.id = "sitebanner"; bar.setAttribute("role", "note"); const h = document.querySelector("body > header"); if (h) h.after(bar); else page.before(bar); } bar.textContent = me.banner; } else bar?.remove(); }
   { let bar = $("#needmail"); if (me?.needs_email) { if (!bar) { bar = document.createElement("div"); bar.id = "needmail"; bar.setAttribute("role", "status"); page.before(bar); } bar.innerHTML = `Your account needs an e-mail address: every account except an admin's is linked to one. <a href="#/account/settings">Add it in Account, Settings</a>`; } else bar?.remove(); }
@@ -73,9 +73,17 @@ export function signIn() {
     page.innerHTML = `<div class="home account"><h1>Sign in</h1><p class="mute">With your ${ends.map(esc).join(" or ")} address: a link to sign in comes by e-mail. The first time, it makes your account. No password.</p>
       <form id="byemail"><label for="se">E-mail address</label><input id="se" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="name${esc(ends[0])}"><p class="problem" role="alert"></p><button class="primary">Send me a link</button></form>
       <details class="fold"><summary>Sign in with a name and password</summary><form id="bypw"><label for="name">Name</label><input id="name" name="name" autocomplete="username" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required><p class="problem" role="alert"></p><button>Sign in</button></form><p class="mute small">For accounts made by an admin.${forgot}</p></details></div>`;
+    keyForm();
     onForm($("#byemail"), async f => { await api("signin/ask", f); $("#byemail").outerHTML = `<p><b>Check your inbox.</b> A link was sent to ${esc(f.email)}; it works for 30 minutes. Nothing there? Look in the spam folder, or <a href="#/account" data-reload>try again</a>.</p>`; $("[data-reload]").onclick = () => location.reload(); });
   } else page.innerHTML = formBox("Sign in", [["name", "Name", "text", "username"], ["password", "Password", "password", "current-password"]], "Sign in", `<p class="mute">${state.asking ? 'No account yet? <a href="#/ask">Request one</a>.' : "Accounts are by invitation."} Without one you can still look around, where the portal allows it.${forgot}</p>`);
+  if (!ends.length) keyForm();
   onForm($("#bypw") || $("form"), async f => { const locked = state.required; await api("login", f); await whoAmI(); if (locked) return location.reload(); location.hash = "#/account"; route(); });
+}
+/* an API key signs in on the website too (accounts made for keys have no password; docs/API_KEYS.md) */
+function keyForm() {
+  if (!state.apiKeys) return;
+  $(".home.account").insertAdjacentHTML("beforeend", `<details class="fold"><summary>Sign in with an API key</summary><form id="bykey"><label for="apikey">API key</label><input id="apikey" name="key" type="password" autocomplete="off" required maxlength="200" placeholder="hyp_..."><p class="problem" role="alert"></p><button>Sign in</button></form><p class="mute small">For accounts that were given a key by an admin. The key is for you alone: keep it like a password.</p></details>`);
+  onForm($("#bykey"), async f => { const locked = state.required; await api("login/key", f); await whoAmI(); if (locked) return location.reload(); location.hash = "#/account"; route(); });
 }
 // asking for an account, or with one for a higher role; admins answer (Administration,Accounts) and can switch this off
 // what an account may do is its permissions only; admin gives everything. Boxes to tick them, and the ticked ones of a form

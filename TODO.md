@@ -1059,7 +1059,7 @@ with downloads by script switched off, the links of single files still work with
   side by side is TODO 164.
 - [x] 170. **No L1A swath picture for most captures** (2026-12-12): library L1A files have a variable per band (dn_<nm>,
   with their wavelength), not the products/dn cube; swaths.rgb_of_l1a reads both. The missing pictures filled once.
-- [ ] 171. **Simpler AC reprocessing, with its version and date** (the user, 2026-12-18: "Simplify AC reprocessing including
+- [x] 171. **Simpler AC reprocessing, with its version and date** (the user, 2026-12-18: "Simplify AC reprocessing including
   version/date of processing (as tags too) and easy way to select which AC(s) to process with, depending on perms").
   Builds on: the library reprocess (163: levels, corrections, `only_methods`), processing on request (methods chosen),
   the product releases (calYYYYMM L1, L2 slots; IDs in hypso-package) and `reports/provenance.json` (calibration, package
@@ -1067,6 +1067,16 @@ with downloads by script switched off, the links of single files still work with
   these ACs", the ACs offered being those the person may use (a permission per method, or per release slot); each
   product's AC version and processing date as tags on the capture and in Explore's filters (e.g. `ocsmart 3.1v2spec`,
   `processed 2026-12`), and "only those processed before X or with an older version" as a choice.
+  Done 2026-12-19 (branch ac-reprocess): permissions ac_polymer, ac_acolite, ac_toybox (OC-SMART, MACHI, DPS need none beyond
+  request or process); the server refuses a slow correction without its permission, in a plain request, a setup of one's own
+  or a profile (the admins' default setup excepted); everyone who could choose a setup got ac_polymer and ac_acolite once
+  (option ac_perms). Request forms and the basket: "Also with" POLYMER, ACOLITE beside the standard setup, for those allowed
+  (toybox once hypso-workflow runs it, TODO 175). Library reprocess: narrowed to a dataset, to products made before a day, and
+  to corrections made with another version than the newest product of that correction (provenance.json); shown in its status.
+  Versions and dates as filters: Explore's "Advanced: processing and calibration" (already there); the API: `ac_release`,
+  `processed_from`, `processed_to`, and each capture's `processing`. Still open: reprocess of a selection from Explore (the
+  server takes a list of captures already), "older" by version order rather than "not the newest".
+
 - [x] 172. **An API to search, read and download the data** (the user, 2026-12-18). Today the site's `/api/*` and the
   catalog JSON are for the site only, and scripts download with a per-order key (`X-Download-Key`, 7 days). To do: a
   documented, versioned API (`/api/v1/`): search captures (time, place or polygon, satellite, dataset, level, product, AC,

@@ -14,6 +14,11 @@ import { inform } from "../app.js";
 const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${what}</h1><p>${state.user ? `Your account (${esc(kindOf(state.user))}) cannot make requests. ${state.asking ? `<a href="#/ask">Request permissions</a>` : "An admin can change that."}` : `Requests need an account. <a href="#/account">Sign in</a>, or ${state.asking ? `<a href="#/ask">request an account</a>` : `ask the ${LAB} for an invitation`}.`}</p></div>`; };
 export const mayNow = () => may("process_now");      // and at once, beside the queue (2026-12-07)
 export const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];
+/* the slow or experimental corrections, each with its permission ac_<method> (admins: all); added to the standard setup's */
+export const SLOW_METHODS = [["polymer", "POLYMER", "slow: several minutes a capture"], ["acolite", "ACOLITE", "slow: about ten minutes a capture"], ["toybox", "Toybox", "experimental neural-network correction"]];
+export const slowAllowed = () => SLOW_METHODS.filter(([m]) => (state.user?.role === "admin" || (state.user?.permissions || []).includes("ac_" + m)) && (setupInfo?.options?.methods || []).some(x => x.name === m));   /* only what the processing can run (toybox: TODO 175) */
+export const alsoMethods = root => [...(root?.querySelectorAll("[name=alsoac]:checked") || [])].map(i => i.value);
+const alsoRow = (on = []) => { const ok = slowAllowed(); return ok.length ? `<fieldset class="wide alsoac"><legend class="small">Also with (the standard setup only; a profile or your own setup lists its own)</legend>${ok.map(([m, t, why]) => `<label class="check" title="${esc(why)}">${t}<input type="checkbox" name="alsoac" value="${m}" ${on.includes(m) ? "checked" : ""}></label>`).join("")}</fieldset>` : ""; };
 let onServers = null;                        // the captures on the HYPSO servers: { name, sat, time, target }, newest first
 export async function serverCaptures() {
   if (!onServers) {
@@ -264,7 +269,7 @@ export async function requestProcessing(first, edit) {
     box.checked = false; box.disabled = true; note.hidden = false; note.innerHTML = `${s.email ? "Your e-mail address is not confirmed yet" : "No e-mail address in your account"}: add or confirm one in <a href="#/account/settings">Account, Settings</a>. The Inbox tells you in any case.`; }).catch(() => {});
   onForm($("#reqform"), async (f, b) => {
     if (!chosen.size) throw Error("choose captures first"); if (chosen.size > 500) throw Error("500 captures at most");
-    const data = { captures: [...chosen], methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: f.reason, ...setupData(f.setupchoice, f.priority, f.upto, f.georefmode), ...(f.notify ? { notify: true } : {}), ...(f.pages ? { pages: true } : {}) }, how = direct ? b?.value || "queue" : "request";
+    const data = { captures: [...chosen], methods: [...REQUEST_METHODS.map(m => m[0]), ...(f.setupchoice ? [] : alsoMethods($("#reqform")))], mask: true, reason: f.reason, ...setupData(f.setupchoice, f.priority, f.upto, f.georefmode), ...(f.notify ? { notify: true } : {}), ...(f.pages ? { pages: true } : {}) }, how = direct ? b?.value || "queue" : "request";
     if (how === "request") { if (!f.reason.trim()) throw Error("please say what it is for"); await sendRequest(edit, "processing", data); location.hash = "#/basket?requests"; return; }
     if (how === "now" && !confirm(`Process ${chosen.size} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
     const r = await api("process", { data, mode: how }); location.hash = "#/basket?requests";
@@ -298,7 +303,7 @@ export function setupChoice(choice, priority, upTo, georef) {
   return `<div class="fieldgrid setupchoice">${setupMenu}
     <label>Priority<select name="priority" title="Its place in the queue: Urgent first, then High, Normal, Low; the oldest first within each. Who approves may change it">${PRIORITIES.map(([k, t]) => `<option value="${k}" ${k === (priority || "normal") ? "selected" : ""} ${k === "urgent" && !may.urgent ? "disabled" : ""}>${t}${k === "urgent" && !may.urgent ? " (needs the permission process_now)" : ""}</option>`).join("")}</select></label>
     <label>Process up to<select name="upto" title="How far the processing goes: the atmospheric corrections of the setup (L2), or only the calibrated top-of-atmosphere reflectance (L1C), the corrections left for later"><option value="L2">L2: with the atmospheric corrections</option><option value="L1C" ${upTo === "L1C" ? "selected" : ""}>L1C only: calibration, no atmospheric correction</option></select></label>
-    ${georefMenu(georef || georefDefault())}
+    ${georefMenu(georef || georefDefault())}${alsoRow()}
     <p class="mute small wide">Every option of the processing, with what it does: <a href="#/setup">Processing setup</a>. Captures that have all the results of the setup already are left out.</p></div>`;
 }
 export const setupData = (choice, priority, upTo, georef) => ({ ...(upTo === "L1C" ? { up_to: "L1C" } : {}), ...(georef ? { georeferencing: georef } : {}), ...(choice === "mine" && read("setup", "") ? { setup: read("setup", "") } : choice?.startsWith("p:") ? { profile: choice.slice(2) } : {}), ...(priority && priority !== "normal" ? { priority } : {}) });

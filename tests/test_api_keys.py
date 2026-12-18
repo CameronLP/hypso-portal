@@ -128,6 +128,8 @@ def server(tmp_path, request):
     db.execute("INSERT INTO dataset_captures VALUES ('open', 'venice_2026-12-01T10-00-00Z', ?)", (str(folder),))
     db.commit()
     db.close()
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "provenance.json").write_text(json.dumps({"captures": {"venice_2026-12-01T10-00-00Z": {"values": {"release": ["OC-SMART 2026.11"], "processed": ["2026-12-06"], "ocsmart": ["git (848b5fc2)"]}}}}))
     s = make_server(catalog, port=0, reports=tmp_path / "reports", accounts=tmp_path / "a.sqlite", require_login=getattr(request, "param", False))
     s.portal.accounts.manage({"name": "root", "role": "admin", "id": 0}, "dataset_shown", {"dataset": "hush", "shown": False})
     threading.Thread(target=s.serve_forever, daemon=True).start()
@@ -150,7 +152,8 @@ def test_search_and_one_capture(server):
     assert page["captures"][0]["datasets"] == ["open"] and page["captures"][0]["products"] == ["L2A.RRS.ocsmart"]   # the hidden dataset left out
     for query, names in (("start=2026-11-15", ["venice"]), ("end=2026-11-02", ["erie"]), ("bbox=12.5,45.5,14,47", ["venice"]), ("bbox=170,40,-80,43", ["erie"]),
                          ("satellite=HYPSO-1", ["erie"]), ("max_cloud=0.5", ["venice"]), ("method=ocsmart&product=RRS", ["venice"]), ("processed=false", ["erie"]),
-                         ("dataset=hush", []), ("q=eri", ["erie"]), ("sort=time", ["erie", "venice"]), ("level=L2A&release=v31", ["venice"])):
+                         ("dataset=hush", []), ("q=eri", ["erie"]), ("sort=time", ["erie", "venice"]), ("level=L2A&release=v31", ["venice"]), ("ac_release=oc-smart%202026.11", ["venice"]), ("ac_release=POLYMER", []),
+                         ("processed_from=2026-12-01&processed_to=2026-12-06", ["venice"]), ("processed_from=2026-12-07", [])):
         assert [c["target"] for c in get(server, "/api/v1/captures?" + query, key)[1]["captures"]] == names, query
     first = get(server, "/api/v1/captures?limit=1", key)[1]
     assert first["next"] and get(server, first["next"], key)[1]["captures"][0]["target"] == "erie"
@@ -162,6 +165,7 @@ def test_search_and_one_capture(server):
     assert nc["url"] == "/files/2026/2026_12/venice_2026-12-01T10-00-00Z/a.L2A.RRS.ocsmart.nc" and nc["downloadable"] and one["pictures"] == {"thumb": "/files/2026/2026_12/venice_2026-12-01T10-00-00Z/images/thumb.webp"}
     status, body, _ = get(server, nc["url"], key)
     assert status == 200 and body == bytes(range(100))
+    assert one["processing"]["release"] == ["OC-SMART 2026.11"]
     assert get(server, "/api/v1/captures/nothing", key)[0] == 404
     assert [d["name"] for d in get(server, "/api/v1/datasets", key)[1]["datasets"]] == ["open"]
     me = get(server, "/api/v1/me", key)[1]

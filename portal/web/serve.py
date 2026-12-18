@@ -50,7 +50,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from portal.web.accounts import ASKABLE, CAPTURE, PERMISSIONS, AccountError, Accounts, GEOREFERENCING, check_request, level
+from portal.web.accounts import ASKABLE, CAPTURE, METHODS, PERMISSIONS, methods_for, AccountError, Accounts, GEOREFERENCING, check_request, level
 from portal.web.own_places import OwnPlaces
 from portal.web import api_v1
 from portal.web.hides import Hides
@@ -478,7 +478,8 @@ class Handler:
         out = dict(data)
         if (before or {}).get("data", {}).get("priority") != "urgent" or out.get("priority") != "urgent":
             check_priority(user, out.get("priority"))
-        if "choose_setup" not in user["permissions"]:                  # the default setup; kept when someone else's request is changed
+        given_setup = "choose_setup" not in user["permissions"]      # the admins' default setup: its methods need no permission of this person
+        if given_setup:                                                # the default setup; kept when someone else's request is changed
             kept = (before or {}).get("data", {})
             out.pop("setup", None)
             if kept.get("setup") is not None:
@@ -486,6 +487,8 @@ class Handler:
             else:
                 out["profile"] = kept.get("profile") or self.accounts.default_setup()
             if out.get("profile") == "standard" and not setup.available():   # nothing to check it with here: no profile is standard
+                out.pop("profile")
+            elif out.get("profile") == "standard" and set(out.get("methods") or []) - set(METHODS):   # standard and slow ones beside it (TODO 171)
                 out.pop("profile")
         if out.get("setup") is not None or out.get("profile") is not None:
             if out.get("setup") is not None and out.get("profile") is not None:
@@ -497,6 +500,11 @@ class Handler:
             methods = checked["settings"]["methods"]
             out["methods"] = sorted({m["method"] for m in methods})
             out["mask"] = all(m["masked"] for m in methods)
+        given_setup = given_setup and (out.get("profile") is not None or out.get("setup") is not None)   # else the methods are their own choice
+        kept = set((before or {}).get("data", {}).get("methods") or [])    # an approver may change someone's request that has them
+        refused = set() if given_setup else set(out.get("methods") or []) - set(methods_for(user["permissions"])) - kept
+        if refused:
+            raise AccountError(", ".join(f"{m.upper() if m != 'toybox' else 'toybox'} needs the permission ac_{m}" for m in sorted(refused)))
         captures = out.get("captures")
         if setup.available() and isinstance(captures, list) and captures and all(isinstance(c, str) and CAPTURE.fullmatch(c) for c in captures):
             _, text = setup.profile_of({**out, "methods": out.get("methods") or []})
@@ -666,10 +674,12 @@ def api_admin(h: Handler) -> Response:
         q = parse_qs(h.query or "")                # ?up_to=L2A&methods=ocsmart,machi (no methods: all); the plan is the same whatever the georeferencing
         methods = q["methods"][0].split(",") if q.get("methods") else None
         try:
-            plan = h.reprocess.plan((q.get("up_to") or ["L2"])[0], methods)
+            which = reprocess_which(h, {"dataset": (q.get("dataset") or [""])[0], "captures": [c for c in (q.get("captures") or [""])[0].split(",") if c] or None,
+                                        "before": (q.get("before") or [""])[0], "older": (q.get("older") or [""])[0] in ("1", "true")})
+            plan = h.reprocess.plan((q.get("up_to") or ["L2"])[0], methods, which)
         except AccountError as e:
             return h.send_json({"error": str(e)}, 400)
-        return h.send_json({"captures": len(plan["captures"]), "library": plan["library"], "median": plan["median"], "found": plan["found"],
+        return h.send_json({"captures": len(plan["captures"]), "library": plan["library"], "median": plan["median"], "found": plan["found"], "which": plan["which"], "newest": plan["newest"],
                             "levels": LEVELS, "georeferencing": REPROCESS_GEOREF, "hours": {w: round(h.reprocess.hours(plan, w), 1) for w in (1, 2, 3, 4)}})
     if parts == ["api", "admin", "logs", "summary"]:
         return h.send_json(logs.summary(h.root))
@@ -1122,14 +1132,35 @@ def admin_banner(h, data, user):
     return h.send_json({"banner": text})
 
 
+def reprocess_which(h, data: dict) -> dict:
+    """What a reprocess is narrowed to (TODO 171): a dataset's captures or a list of captures, steps done before a day,
+    corrections of an older version."""
+    dataset, captures = data.get("dataset") or "", data.get("captures")
+    names, scope = None, "the library"
+    if dataset:
+        if not isinstance(dataset, str):
+            raise AccountError("dataset: a name")
+        names = {c["name"] for c in load_json(Path(h.catalog) / "captures.json")["captures"] if any(d["dataset"] == dataset for d in c.get("datasets", []))}
+        if not names:
+            raise AccountError(f"no dataset {dataset} (or it has no captures)")
+        scope = f"dataset {dataset}"
+    elif captures is not None:
+        if not isinstance(captures, list) or not 1 <= len(captures) <= 20000 or not all(isinstance(c, str) for c in captures):
+            raise AccountError("captures: a list of 1 to 20000 names")
+        names, scope = {c.split()[0] for c in captures if c.strip()}, f"{len(captures)} chosen captures"
+    return {"names": names, "before": data.get("before") or None, "older": bool(data.get("older")), "scope": scope}
+
+
 def admin_reprocess(h, data, user):
     """Start the library reprocess (workers 1 to 4) or stop the one running (finished captures stay reprocessed)."""
     action = data.get("action")
     if action == "start":
         up_to, methods, georef = data.get("up_to") or "L2", data.get("methods"), data.get("georeferencing")
-        n = h.reprocess.start(user["name"], data.get("workers"), up_to, methods, georef)
+        which = reprocess_which(h, data)
+        n = h.reprocess.start(user["name"], data.get("workers"), up_to, methods, georef, which)
         h.accounts.note(user["name"], "reprocess start", f"{n}: {data.get('workers')} workers, {up_to}, " + (", ".join(methods) if methods else "all corrections")
-                        + (f", georeferencing {georef}" if georef else ""))
+                        + (f", georeferencing {georef}" if georef else "") + (f", {which['scope']}" if which.get("scope") else "")
+                        + (f", done before {which['before']}" if which.get("before") else "") + (", older versions only" if which.get("older") else ""))
         return h.send_json({"id": n})
     if action == "stop" and isinstance(data.get("id"), int):
         h.reprocess.stop(data["id"], user["name"])

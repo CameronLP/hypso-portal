@@ -34,6 +34,9 @@ PERMISSIONS = {"view": "look at captures", "download": "download files", "order"
                "process": "put processing straight into the queue without approval, within one's allocation",
                "process_now": "process directly at once, beside the queue, and give processing the Urgent priority",
                "choose_setup": "choose the processing setup (otherwise the default setup, set in Administration)",
+               "ac_polymer": "process with POLYMER (slow: several minutes a capture)",
+               "ac_acolite": "process with ACOLITE (slow: about ten minutes a capture)",
+               "ac_toybox": "process with toybox (experimental neural-network correction)",
                "reprocess": "process captures again that were processed here before or failed (without approval)",
                "experimental": "make and remove experimental L2 slots (exp-<name>) to compare processing",
                "queue": "manage the processing queue: pause, stop, resume, take jobs out",
@@ -205,6 +208,15 @@ STATUSES = ("new", "accepted", "queued", "running", "done", "partial", "failed",
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 #: Also in a processing setup or a profile (slow: not offered with the plain request)
 SETUP_METHODS = ("polymer", "acolite")
+#: The slow or experimental corrections: each needs its own permission (ac_<method>); OC-SMART, MACHI and DPS need none
+#: beyond request or process (TODO 171, the user 2026-12-19)
+SLOW_METHODS = ("polymer", "acolite", "toybox")
+
+
+def methods_for(permissions) -> tuple:
+    """The corrections this person may process with."""
+    given = effective(permissions)
+    return METHODS + tuple(m for m in SLOW_METHODS if f"ac_{m}" in given)
 
 
 DAY, CAPTURE = re.compile(r"\d{4}-\d{2}-\d{2}"), re.compile(r"[A-Za-z0-9_.-]{3,120} HYPSO-[12]")      # as in a capture list: name satellite
@@ -268,6 +280,10 @@ class Accounts:
                 for r in db.execute("SELECT id, permissions FROM users WHERE permissions IS NOT NULL").fetchall():
                     db.execute("UPDATE users SET permissions = ? WHERE id = ?", (" ".join(split_permissions(r["permissions"].split())), r["id"]))
                 db.execute("INSERT INTO options (name, value) VALUES ('perm_split', 1)")
+            if not db.execute("SELECT 1 FROM options WHERE name = 'ac_perms'").fetchone():          # once (2026-12-19): who chose setups could run POLYMER and ACOLITE
+                for r in db.execute("SELECT id, permissions FROM users WHERE ' ' || coalesce(permissions, '') || ' ' LIKE '% choose_setup %'").fetchall():
+                    db.execute("UPDATE users SET permissions = ? WHERE id = ?", (" ".join(sorted(set(r["permissions"].split()) | {"ac_polymer", "ac_acolite"})), r["id"]))
+                db.execute("INSERT INTO options (name, value) VALUES ('ac_perms', 1)")
             db.execute("UPDATE users SET role = CASE WHEN ' ' || coalesce(permissions, '') || ' ' LIKE '% admin %' THEN 'admin' ELSE 'user' END WHERE role NOT IN ('user', 'admin') "
                        "OR role != CASE WHEN ' ' || coalesce(permissions, '') || ' ' LIKE '% admin %' THEN 'admin' ELSE 'user' END")   # viewer, downloader, member, custom: user
         os.chmod(self.path, 0o600)
@@ -1897,7 +1913,7 @@ def check_request(kind, data, known=None) -> dict:
         missing = [c for c in captures if known and not known(*reversed(c.split(" ")))]
         if missing:
             raise AccountError(f"not on the servers: {', '.join(missing[:5])}")
-        allowed = METHODS + SETUP_METHODS if data.get("setup") is not None or data.get("profile") is not None else METHODS
+        allowed = METHODS + SETUP_METHODS                # who may use which: methods_for, checked by the server (Portal.with_setup); toybox once hypso-workflow runs it (TODO 175)
         if not isinstance(methods, list) or not methods or any(m not in allowed for m in methods):
             raise AccountError("choose atmospheric correction methods: " + ", ".join(allowed))
         out = {"captures": sorted(set(captures)), "methods": sorted(set(methods)), "mask": bool(data.get("mask", True)), "reason": reason}

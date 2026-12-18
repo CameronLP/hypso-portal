@@ -10,10 +10,10 @@ import { inform, okText } from "../app.js";
 const GROUP_ABOUT = { Data: "seeing captures and getting their files", Processing: "having captures processed", Approving: "deciding on other people's requests",
   "Datasets and front page": "collections of captures, and what the front page shows", "Running the portal": "the processing queue and setups", Other: "" };
 const NEEDS = { download: ["view"], order: ["download"], servers: ["view"], process_now: ["process"], start_processing: ["approve_processing"], publish: ["datasets"],
-  choose_setup: ["request", "process"], reprocess: ["request", "process"], experimental: ["request", "process"], feature: ["view"] };
+  choose_setup: ["request", "process"], reprocess: ["request", "process"], ac_polymer: ["request", "process"], ac_acolite: ["request", "process"], ac_toybox: ["request", "process"], experimental: ["request", "process"], feature: ["view"] };
 const SHORT = { view: "View", download: "Download", order: "Order", servers: "Server links", request: "Request", process: "Queue", process_now: "At once", choose_setup: "Setup",
   reprocess: "Reprocess", experimental: "Exp. slots", approve_processing: "Processing", approve_target: "Targets", start_processing: "Start", datasets: "Make",
-  publish: "Publish", feature: "Feature", queue: "Queue", setups: "Setups", admin: "Admin" };
+  publish: "Publish", feature: "Feature", queue: "Queue", setups: "Setups", admin: "Admin", ac_polymer: "POLYMER", ac_acolite: "ACOLITE", ac_toybox: "Toybox" };
 const pname = k => PERMISSION_NAMES[k] || k;
 const needText = k => NEEDS[k] ? `needs ${NEEDS[k].map(pname).join(" or ")}` : "";
 const permGroupsOf = keys => { const set = new Set(keys), seen = new Set(PERM_GROUPS.flatMap(([, ks]) => ks));

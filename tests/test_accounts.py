@@ -455,9 +455,9 @@ def test_old_roles_and_flags_become_permissions(tmp_path):
     db.close()
     a = Accounts(tmp_path / "a.sqlite")
     got = {u["name"]: (u["role"], u["permissions"]) for u in a.users()}               # user or admin; the old roles become their permissions
-    assert got == {"vv": ("user", ["view"]), "dd": ("user", ["view", "download"]), "mm": ("user", ["view", "download", "order", "request", "datasets", "feature", "choose_setup"]),
+    assert got == {"vv": ("user", ["view"]), "dd": ("user", ["view", "download"]), "mm": ("user", ["view", "download", "order", "request", "datasets", "feature", "choose_setup", "ac_polymer", "ac_acolite"]),
                    "aa": ("admin", ["admin"]),
-                   "pp": ("user", ["view", "download", "order", "request", "datasets", "feature", "publish", "approve_processing", "approve_target", "start_processing", "choose_setup"])}
+                   "pp": ("user", ["view", "download", "order", "request", "datasets", "feature", "publish", "approve_processing", "approve_target", "start_processing", "choose_setup", "ac_polymer", "ac_acolite"])}
     p = a.user(a.join(a.invite("pp"), "a long password"))
     assert p["approves"] == ["processing", "target"] and p["publishes"] and p["starts"]
     boss = a.user(a.join(a.invite("aa"), "a long password"))
@@ -567,3 +567,14 @@ def test_an_order_downloads_only_processed_captures(server, tmp_path):
     assert status == 200
     with a._db() as db:
         assert json.loads(db.execute("SELECT captures FROM download_keys").fetchone()[0]) == ["done_1"]
+
+
+def test_slow_corrections_need_their_permission(accounts):
+    from portal.web.accounts import methods_for
+    assert methods_for(["process"]) == ("ocsmart", "machi", "dps")
+    assert methods_for(["process", "ac_polymer"]) == ("ocsmart", "machi", "dps", "polymer") and "acolite" in methods_for(["admin"])
+    accounts.invite("old", ["view", "request", "choose_setup"])
+    with accounts._db() as db:                                      # an account from before the permissions: the grant is made once
+        db.execute("DELETE FROM options WHERE name = 'ac_perms'")
+    again = Accounts(accounts.path, accounts.clock)
+    assert {"ac_polymer", "ac_acolite"} <= again.permissions("old") and "ac_toybox" not in again.permissions("old")

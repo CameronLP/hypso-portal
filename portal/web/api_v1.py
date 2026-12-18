@@ -73,6 +73,15 @@ def _listed(dataset: str, hidden: set) -> bool:
     return dataset not in hidden and not dataset.startswith("_")
 
 
+def _provenance(h) -> dict:
+    """{capture: {field: [values]}}: how each was processed (portal.build.provenance): AC versions and releases, processed on."""
+    try:
+        caps = load_json(Path(h.reports) / "provenance.json")["captures"]
+    except (OSError, ValueError, KeyError):
+        return {}
+    return {name: c.get("values") or {} for name, c in caps.items()}
+
+
 def _captures(h) -> list:
     return load_json(Path(h.catalog) / "captures.json")["captures"]
 
@@ -87,12 +96,12 @@ def _summary(c: dict, hidden: set) -> dict:
             "url": f"/api/v1/captures/{quote(c['name'])}"}
 
 
-def _detail(c: dict, hidden: set, downloads: bool) -> dict:
+def _detail(c: dict, hidden: set, downloads: bool, processing: dict | None = None) -> dict:
     products = [{**{k: p.get(k) for k in PRODUCT}, "url": file_url(c["name"], p["file"]),
                  "downloadable": downloads or p.get("role") == "overview"} for p in c.get("products", [])]
     return {**{k: c.get(k) for k in DETAIL}, "datasets": [{"dataset": d["dataset"], "matchups": d.get("matchups", 0)} for d in c.get("datasets", []) if _listed(d["dataset"], hidden)],
             "products": products, "pictures": {Path(p["file"]).stem: p["url"] for p in products if p["role"] == "overview" and p["file"].endswith(".webp")},
-            "page": f"/#/capture/{quote(c['name'])}"}
+            "page": f"/#/capture/{quote(c['name'])}", "processing": processing or {}}
 
 
 def _args(h) -> dict:
@@ -155,6 +164,9 @@ def search(h, user, q: dict) -> dict:
     if "processed" in q and q["processed"] not in ("true", "false"):
         raise Problem(400, "processed: true or false")
     text = q.get("q", "").strip().lower()
+    ac_release = [x.strip().lower() for x in q.get("ac_release", "").split(",") if x.strip()]
+    p_from, p_to = (_time(q[k], k)[:10] if q.get(k) else None for k in ("processed_from", "processed_to"))
+    prov = _provenance(h) if ac_release or p_from or p_to else {}
     found = []
     for c in _captures(h):
         t = (c.get("time") or "").removesuffix("Z")
@@ -174,6 +186,12 @@ def search(h, user, q: dict) -> dict:
             continue
         if "dataset" in want and not {d["dataset"].lower() for d in c.get("datasets", []) if _listed(d["dataset"], hidden)} & set(want["dataset"]):
             continue
+        if ac_release and not any(any(w in r.lower() for w in ac_release) for r in prov.get(c["name"], {}).get("release", [])):
+            continue
+        if p_from or p_to:
+            days = prov.get(c["name"], {}).get("processed", [])
+            if not any((not p_from or d >= p_from) and (not p_to or d[:10] <= p_to) for d in days):
+                continue
         data = [p for p in c.get("products", []) if p.get("role") == "data"]
         if any(k in want for k in ("level", "method", "product", "release")):
             if not any(("level" not in want or (p.get("level") or "").lower() in want["level"]) and ("method" not in want or (p.get("method") or "").lower() in want["method"])
@@ -238,7 +256,7 @@ def v1_capture(h):
     found = next((c for c in _captures(h) if c["name"] == name), None)
     if found is None:
         return _error(h, 404, f"no capture {name}")
-    return h.send_json(_detail(found, _hidden(h, user), _may_download(h, user)))
+    return h.send_json(_detail(found, _hidden(h, user), _may_download(h, user), _provenance(h).get(name)))
 
 
 def v1_missing(h):
@@ -279,7 +297,9 @@ OPENAPI = {
             _param("processed", "true or false", "boolean"), _param("level", "A product level the capture has: L1A, L1B, L1C, L2A, L2B"),
             _param("method", "Atmospheric correction: ocsmart, machi, dps, polymer, acolite"), _param("product", "Product group: RRS, RHOS, IOP, BGC, AUX"),
             _param("release", "Calibration release label, e.g. v31v2spec"), _param("max_cloud", "Largest cloud fraction, 0 to 1", "number"),
-            _param("max_land", "Largest land fraction, 0 to 1", "number"), _param("sort", "time, name or cloud; a leading - for descending (default -time)"),
+            _param("max_land", "Largest land fraction, 0 to 1", "number"),
+            _param("ac_release", "AC release tag, e.g. OC-SMART 2026.11 or POLYMER (text in the tag; several: comma-separated)"),
+            _param("processed_from", "Processed here on or after this day"), _param("processed_to", "Processed here on or before this day"), _param("sort", "time, name or cloud; a leading - for descending (default -time)"),
             _param("limit", f"Captures per page, 1 to {MAX_LIMIT} (default {LIMIT})", "integer"), _param("offset", "Captures to skip (see next)", "integer")],
             "responses": {"200": {"description": "{total, offset, limit, next, captures: [...]}; next is the URL of the next page or null"}, **_ERRORS}}},
         "/api/v1/captures/{name}": {"get": {"summary": "One capture: metadata, products with download URLs and SHA-256, pictures",

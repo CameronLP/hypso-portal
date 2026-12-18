@@ -5,6 +5,7 @@ import { MONTHS, latlon } from "./explore.js";
 import { csvText, dataSheet, foldBox, wireFolds, setHref } from "./capture.js";
 import { onForm, signIn, whoAmI } from "./session.js";
 import { accountsTab } from "./people.js";
+import { keysTab } from "./keys.js";
 import { blank, colResize } from "./tables.js";
 import { GEOREF_CHOICES, GEOREF_TIP, PRIORITIES, editButton, georefDefault, georefLabel, georefText, loadSetup, mayNow, requestText, setupInfo } from "./processing.js";
 import { account, manages } from "./account.js";
@@ -186,7 +187,7 @@ export const permsOf = u => u.permissions || [];
 const workerNote = s => s && s.worker && !s.worker.alive ? `<p class="problem" role="alert">The portal's worker is not running, so rescans and requests cannot start and watched places are not checked. Start it on the server: <code>python -m portal.worker</code> (see the README).</p>` : "";
 export async function adminPage(tab = "overview", sub) {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Administration</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
-  const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["datasets", "Datasets"], ["processing", "Processing"], ["jobs", "Rescan"], ["system", "Status"], ["mail", "E-mail"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
+  const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["keys", "API keys"], ["datasets", "Datasets"], ["processing", "Processing"], ["jobs", "Rescan"], ["system", "Status"], ["mail", "E-mail"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
   const early = tab === "overview" ? overviewData() : null;     /* asked beside api("admin"), not after it (TODO 149) */
   const d = await api("admin"); if (location.hash !== at) return;
   const tabName = tabs.find(x => x[0] === tab)[1];
@@ -198,6 +199,8 @@ export async function adminPage(tab = "overview", sub) {
   const showLink = (who, token, mailed = "") => { const box = $("#link"); box.innerHTML = `<p>${mailed ? `${state.mail ? "Mailed" : "Saved as a mail (no mail server set; see python -m portal.accounts mails)"} to <b>${esc(mailed)}</b>. The link, in case it does not arrive` : `Give this link to <b>${esc(who)}</b>`}. It works once, for 7 days. Anyone who has it can set the password.</p><div class="row nowrap"><pre>${esc(link(token))}</pre><button type="button" data-copy-link>Copy</button></div>`; $("[data-copy-link]").onclick = async e => { try { await navigator.clipboard.writeText(link(token)); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select it"; } }; box.hidden = false; };
   if (tab === "users") {
     accountsTab(el, d, { act, showLink });
+  } else if (tab === "keys") {
+    keysTab(el, d, { act });
   } else if (tab === "overview") {
     await adminOverview(el, d, at, early);
   } else if (tab === "datasets") {                        // datasets of the catalog: shown to everyone, or to admins only; and those made in the portal

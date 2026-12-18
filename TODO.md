@@ -1067,18 +1067,29 @@ with downloads by script switched off, the links of single files still work with
   these ACs", the ACs offered being those the person may use (a permission per method, or per release slot); each
   product's AC version and processing date as tags on the capture and in Explore's filters (e.g. `ocsmart 3.1v2spec`,
   `processed 2026-12`), and "only those processed before X or with an older version" as a choice.
-- [ ] 172. **An API to search, read and download the data** (the user, 2026-12-18). Today the site's `/api/*` and the
+- [x] 172. **An API to search, read and download the data** (the user, 2026-12-18). Today the site's `/api/*` and the
   catalog JSON are for the site only, and scripts download with a per-order key (`X-Download-Key`, 7 days). To do: a
   documented, versioned API (`/api/v1/`): search captures (time, place or polygon, satellite, dataset, level, product, AC,
   cloud, matchups), a capture's metadata and files, download (ranges, the same quotas), and later STAC (catalog and items)
   so existing tools can read it. With 173 for who may use it; OpenAPI description and a small Python client.
-- [ ] 173. **API keys instead of accounts, for now** (the user, 2026-12-18: "Instead of account, access "API key" to send
+  Done 2026-12-18 (branch api-keys): `/api/v1/` me, datasets, captures (search: time, bbox, satellite, target, dataset, text,
+  processed, level, method, product group, release, cloud, land; sort, pages with next), captures/{name} (products with download
+  URL, size, SHA-256; pictures), errors as JSON with 429 and Retry-After, 300 requests a minute per account, OpenAPI 3.1 at
+  `/api/v1/openapi.json`, docs/API.md, client `clients/hypso_api.py` (search, resumable checked downloads). Still open: polygon
+  search, matchups filter, STAC, and the POST actions (orders, requests) for scripts.
+- [x] 173. **API keys instead of accounts, for now** (the user, 2026-12-18: "Instead of account, access "API key" to send
   to users ... so we do not have to manage user data like email and password. work around for now until the portal gets
   more mature. still with existing quotas"). An admin makes a key with a label (who it is for, kept only as text), its
   permissions and its quotas, and sends it; the key signs in on the site (pasted once, kept in a cookie) and works in a
   header for the API (172) and scripts. No e-mail address or password stored. Builds on the accounts' permissions,
   `usage_limits` and the `tokens` table; a key is a user row without e-mail or password, so quotas, usage and the audit
   log stay as they are. Keys can expire, be revoked and be replaced; only their hash is kept. Existing accounts keep working.
+  Done 2026-12-18 (branch api-keys): table `api_keys` (hyp_<id>_<secret>, SHA-256 only), keys for existing accounts or for new
+  key-only accounts (`users.api_only`: no password, no e-mail), Bearer or X-API-Key header on the API and the files, website
+  sign-in with a key, expiry (365 days default), rotation with a 7-day overlap, revocation (also of the sessions it opened), a
+  switch for all, a pause after 30 wrong keys from an address. Managed in Administration, API keys and with
+  `python -m portal.accounts keys|key|key-account|rotate-key|revoke-key`; how to add e-mail and a password later in
+  docs/API_KEYS.md. Quotas per key (rather than per account) not done: give a key its own account for its own quota.
 - [ ] 174. **AERONET-OC and HYPERNETS validation in the portal, kept up to date** (the user, 2026-12-18: "build-in AEORNET
   and HYPERNET validation into portal. When new captures processed, add them to the analysis"). Builds on hypso-calval
   (matchups: AERONET-OC, PACE, OLCI; WATERHYPERNET is PLAN_CALVAL step 6, waiting for the Release #2 registration) and

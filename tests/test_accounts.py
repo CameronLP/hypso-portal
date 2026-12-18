@@ -144,7 +144,7 @@ def test_api(server):
     status, _, cookie = call(server, "POST", "/api/join", {"token": token, "password": "a long password"})
     assert status == 200 and "HttpOnly" in cookie and "SameSite=Strict" in cookie
     session = cookie.split(";")[0].split("=", 1)[1]
-    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "user", "permissions": ["view", "download", "order", "request", "datasets", "feature"], "approves": [], "publishes": False, "starts": False, "decide": 0, "answers": 0, "inbox": 0}
+    assert json.loads(call(server, "GET", "/api/me", cookie=session)[1])["user"] == {"name": "ann", "role": "user", "api_only": False, "permissions": ["view", "download", "order", "request", "datasets", "feature"], "approves": [], "publishes": False, "starts": False, "decide": 0, "answers": 0, "inbox": 0}
     assert json.loads(call(server, "GET", "/api/me")[1])["user"] is None
     order = {"name": "o", "items": ["a"], "kinds": []}
     for bad in ({"origin": None}, {"origin": "http://evil.example"}, {"kind": "text/plain"}):

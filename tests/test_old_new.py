@@ -90,6 +90,7 @@ def normal(answer, base: Path, port: int):
     text = re.sub(r"\b1[7-9]\d{8}(\.\d+)?\b", "<epoch>", text)                        # seconds since 1970
     text = re.sub(r'"(memory_gb|disk_tb|load)": [0-9.]+', r'"\1": <machine>', text)
     text = re.sub(r'"key": "[\w-]+"', '"key": "<key>"', text)
+    text = re.sub(r'"api_only": (true|false), |"api_keys": (true|false), |, "api_keys": \[[^\]]*\]', "", text)     # added with API keys (TODO 173), not in the old server
     kept = {k: headers.get(k) for k in HEADERS}
     kept["set-cookie"] = re.sub(r"session=[^;]+", "session=<token>", headers.get("set-cookie", ""))
     kept["etag"] = bool(headers.get("etag"))

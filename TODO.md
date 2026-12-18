@@ -1089,5 +1089,5 @@ with downloads by script switched off, the links of single files still work with
 - [ ] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
   chosen (requests, reprocess, 171), its products shown and filtered as the others (`METHODS` in core.js, renders, swaths,
   provenance), in the validation (174). Waits for the toybox-ac port to the new code (hypso-package, L1C; hypso-prod
-  PLAN.md TODO 3, `~/hypso_prod/toybox-ac/PORT_PLAN.md`: steps 1-2 done 2026-12-15) and a method in hypso-package and
+  PLAN.md TODO 3, `~/hypso_prod/toybox-ac/PORT_PLAN.md`, steps 1-2 worked on 2026-12-15) and a method in hypso-package and
   hypso-workflow; its model version as the AC release (171).

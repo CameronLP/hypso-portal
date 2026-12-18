@@ -95,7 +95,7 @@ def made(tree, tmp_path, monkeypatch):
     root = tmp_path / "root"
     root.mkdir()
     accounts = Accounts(tmp_path / "a.sqlite")
-    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request choose_setup datasets feature"), ("pat", "view download order request datasets feature"))}
+    people = {n: accounts.join(accounts.invite(n, r), "a long password") for n, r in (("boss", "admin"), ("ann", "view download order request choose_setup ac_polymer datasets feature"), ("pat", "view download order request datasets feature"))}
     accounts.set_approver("pat", ["processing"])
     accounts.manage(accounts.user(people["boss"]), "starter", {"name": "pat", "on": True})
     monkeypatch.setattr(runs_module, "free_gb", lambda: 40)
@@ -188,3 +188,31 @@ def test_with_the_real_workflow(tmp_path):
     assert {m["name"] for m in o["methods"]} >= {"machi", "ocsmart"} and [p["name"] for p in o["profiles"]] == ["standard"]
     assert s.check("methods: [ocsmart]")["files"]["l2a"] == ["l2a.ocsmart"]
     assert s.todo(STANDARD, ["venice_1"]) == {"venice_1": ["l2a.machi", "l2a.dps", "l2a.ocsmart"]}
+
+
+
+def test_slow_corrections_need_their_permission(tmp_path):
+    """TODO 171: POLYMER, ACOLITE and toybox each need ac_<method>, also in a setup of one's own; the admins' default setup does not."""
+    from types import SimpleNamespace
+
+    import pytest
+    from portal.web.accounts import AccountError, Accounts
+    from portal.web.serve import Handler
+    accounts = Accounts(tmp_path / "a.sqlite")
+    setup = SimpleNamespace(available=lambda: False, profile_text=lambda name: name,
+                            check=lambda text: {"ok": True, "settings": {"methods": [{"method": "polymer", "masked": True}]}})
+    me = SimpleNamespace(runs=SimpleNamespace(setup=setup), accounts=accounts)
+    me.with_setup = lambda *a: Handler.with_setup(me, *a)
+    ask = {"captures": ["venice_1 HYPSO-2"], "methods": ["dps"], "setup": "methods: [polymer]", "reason": "x"}
+    chooser = {"permissions": ["request", "choose_setup"]}
+    with pytest.raises(AccountError, match="ac_polymer"):
+        Handler.with_setup(me, chooser, dict(ask))
+    with pytest.raises(AccountError, match="ac_acolite"):
+        Handler.with_setup(me, chooser, {"captures": ask["captures"], "methods": ["acolite", "dps"], "reason": "x"})
+    assert Handler.with_setup(me, {"permissions": ["request", "choose_setup", "ac_polymer"]}, dict(ask))["methods"] == ["polymer"]
+    assert Handler.with_setup(me, {"permissions": ["request"]}, dict(ask))["methods"] == ["dps"]       # without choose_setup: the default setup, not its own
+    standard = ["dps", "machi", "ocsmart"]
+    out = Handler.with_setup(me, {"permissions": ["request", "ac_polymer"]}, {"captures": ask["captures"], "methods": [*standard, "polymer"], "reason": "x"})
+    assert out["methods"] == [*standard, "polymer"] and "profile" not in out                                 # Also with: standard and POLYMER
+    with pytest.raises(AccountError, match="ac_polymer"):
+        Handler.with_setup(me, {"permissions": ["request"]}, {"captures": ask["captures"], "methods": [*standard, "polymer"], "reason": "x"})

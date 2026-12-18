@@ -95,7 +95,7 @@ class Reprocess:
                 steps = json.loads(state_file.read_text())
             except (OSError, ValueError):
                 continue
-            done = [(k, v["settings"]["release"]) for k, v in steps.items() if isinstance(v, dict) and v.get("status") == "done"
+            done = [(k, v["settings"]["release"], v.get("time_utc") or "") for k, v in steps.items() if isinstance(v, dict) and v.get("status") == "done"
                     and (v.get("settings") or {}).get("release") and (k == "l1c" or k.startswith(("l1c.", "l2a.")))]
             for k, v in steps.items():
                 if isinstance(v, dict) and v.get("status") == "done" and isinstance(v.get("seconds"), (int, float)):
@@ -108,30 +108,63 @@ class Reprocess:
         self.scanned = (now, out)
         return out
 
-    def plan(self, up_to: str = "L2", methods: list[str] | None = None) -> dict:
+    def versions(self) -> dict:
+        """{capture: {method: [versions]}} from the reports' provenance.json (the versions its products were made with; two
+        when its variants, e.g. direct and indirect, were made with different ones)."""
+        try:
+            caps = json.loads((self.root / "reports" / "provenance.json").read_text())["captures"]
+        except (OSError, ValueError, KeyError):
+            return {}
+        return {name: {k: list(v) if isinstance(v, list) else [str(v)] for k, v in (c.get("values") or {}).items()} for name, c in caps.items()}
+
+    def plan(self, up_to: str = "L2", methods: list[str] | None = None, which: dict | None = None) -> dict:
         """The captures a reprocess redoes and an estimate from the library's own median step times. As
         hypso-workflow's profiles_of_capture: up_to L1C redoes every L1C file; methods (only_methods) keeps those
-        corrections and the L1C releases they use."""
+        corrections and the L1C releases they use. which (TODO 171) narrows it: names (the captures of a dataset or a
+        list), before (a day: only steps done before it), older (only corrections made with another version than the
+        newest product of that correction in the library)."""
         if up_to not in LEVELS:
             raise AccountError(f"up_to: one of {', '.join(LEVELS)}")
+        which = check_which(which)
         scan = self._scan()
         median = scan["median"]
         found: dict[str, int] = {}
         for steps in scan["steps_of"].values():
-            for m in {_kind(k) for k, _ in steps if k.startswith("l2a.")}:
+            for m in {_kind(k) for k, _, _ in steps if k.startswith("l2a.")}:
                 found[m] = found.get(m, 0) + 1
+        names, before = which.get("names"), which.get("before")
+        versions = self.versions() if which.get("older") else {}
+        newest: dict[str, tuple[str, str]] = {}                          # method: (time, version) of its newest product
+        for folder, steps in scan["steps_of"].items():
+            for k, _, t in steps:
+                m = _kind(k)
+                v = versions.get(folder.name, {}).get(m) or []
+                if k.startswith("l2a.") and len(v) == 1 and t > newest.get(m, ("", ""))[0]:   # the newest product made with one version
+                    newest[m] = (t, v[0])
+
+        def wanted(folder, k, t) -> bool:
+            if before and not t < before:
+                return False
+            if which.get("older") and k.startswith("l2a."):
+                m = _kind(k)
+                return m in newest and any(v != newest[m][1] for v in versions.get(folder.name, {}).get(m) or [""])
+            return True
         if methods is not None:
             if not methods or set(methods) - set(found):
                 raise AccountError(f"corrections: some of {', '.join(sorted(found))}")
         total = ocsmart = 0.0
         captures = []
         for folder, steps in scan["steps_of"].items():
+            if names is not None and folder.name not in names:
+                continue
             if up_to == "L1C":
-                keep = [k for k, _ in steps if not k.startswith("l2a.")]
+                keep = [k for k, _, t in steps if not k.startswith("l2a.") and wanted(folder, k, t)]
             else:
-                l2a = [(k, r) for k, r in steps if k.startswith("l2a.") and (methods is None or _kind(k) in methods)]
+                l2a = [(k, r) for k, r, t in steps if k.startswith("l2a.") and (methods is None or _kind(k) in methods) and wanted(folder, k, t)]
+                if (before or which.get("older")) and not l2a:
+                    continue
                 used = {r for _, r in l2a}
-                keep = [k for k, r in steps if not k.startswith("l2a.") and (methods is None or r in used)] + [k for k, _ in l2a]
+                keep = [k for k, r, _ in steps if not k.startswith("l2a.") and (methods is None or r in used)] + [k for k, _ in l2a]
             if not keep:
                 continue
             sat = _satellite(folder)
@@ -141,7 +174,9 @@ class Reprocess:
             total += sum(median.get(_kind(k), 60) for k in keep)
             ocsmart += sum(median["ocsmart"] for k in keep if _kind(k) == "ocsmart")
         return {"captures": sorted(captures), "seconds": round(total), "ocsmart_seconds": round(ocsmart), "library": scan["library"],
-                "median": {k: round(v) for k, v in median.items()}, "up_to": up_to, "methods": methods, "found": found}
+                "median": {k: round(v) for k, v in median.items()}, "up_to": up_to, "methods": methods, "found": found,
+                "which": {k: v for k, v in which.items() if k != "names"} | ({"captures_chosen": len(names)} if names is not None else {}),
+                "newest": {m: v for m, (_, v) in newest.items()}}
 
     @staticmethod
     def hours(plan: dict, workers: int) -> float:
@@ -149,7 +184,7 @@ class Reprocess:
         return max(plan["seconds"] / max(workers, 1), plan["ocsmart_seconds"]) / 3600
 
     # ---- start and stop
-    def start(self, by: str, workers, up_to: str = "L2", methods: list[str] | None = None, georeferencing: str | None = None) -> int:
+    def start(self, by: str, workers, up_to: str = "L2", methods: list[str] | None = None, georeferencing: str | None = None, which: dict | None = None) -> int:
         """methods None: every correction a capture has."""
         if not isinstance(workers, int) or not 1 <= workers <= 4:
             raise AccountError("workers: 1 to 4")
@@ -166,9 +201,9 @@ class Reprocess:
             if self.active() is not None:
                 raise AccountError(f"reprocess {self.active()} is not finished: stop it first")
             self.scanned = None                                          # a fresh look at the library
-            plan = self.plan(up_to, methods)
+            plan = self.plan(up_to, methods, which)
             if not plan["captures"]:
-                raise AccountError("no captures in the library have anything to redo")
+                raise AccountError("no captures have anything to redo with these choices")
             n = (self.numbers() or [0])[-1] + 1
             folder, now = self.folder(n), time.time()
             folder.mkdir(parents=True)
@@ -246,13 +281,27 @@ class Reprocess:
         rate = rate_6h or rate_all
         state = self.state(n)
         out = {"id": n, "state": state, "by": by, "started": started, "workers": plan.get("workers"), "up_to": plan.get("up_to") or "L2",
-               "methods": plan.get("methods"), "georeferencing": plan.get("georeferencing"), "total": len(names), "done": len(done),
+               "methods": plan.get("methods"), "georeferencing": plan.get("georeferencing"), "which": plan.get("which") or {}, "total": len(names), "done": len(done),
                "failed": failed, "left": left, "busy": busy[:8], "rate_6h": round(rate_6h, 2), "rate_all": round(rate_all, 2),
                "eta": _utc(now + left / rate * 3600) if rate and left and state in ACTIVE else None, "hours_planned": plan.get("hours"),
                "library": plan.get("library"), "last_done": done[-1] if done else None, "failures": sorted(failures, key=lambda f: f["time"])[-10:][::-1],
                "job": self.job(n), "ended": _utc((folder / "state").stat().st_mtime) if state in ("done", "failed", "cancelled") else None}
         self.cached[n] = (now, out)
         return out
+
+
+def check_which(which) -> dict:
+    """The narrowing of a reprocess: {names: [captures] or None, before: "YYYY-MM-DD" or None, older: bool, scope: text}."""
+    which = which or {}
+    if not isinstance(which, dict):
+        raise AccountError("which: names, before, older")
+    names, before = which.get("names"), which.get("before")
+    if names is not None and (not isinstance(names, (list, set, tuple)) or not all(isinstance(n, str) for n in names)):
+        raise AccountError("captures: a list of names")
+    if before and (not isinstance(before, str) or not re.fullmatch(r"\d{4}-\d\d-\d\d", before)):
+        raise AccountError("before: a day, YYYY-MM-DD")
+    scope = which.get("scope") if isinstance(which.get("scope"), str) else ""
+    return {"names": set(names) if names is not None else None, "before": before or None, "older": bool(which.get("older")), "scope": scope[:120]}
 
 
 def _kind(step: str) -> str:

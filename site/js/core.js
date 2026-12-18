@@ -28,7 +28,7 @@ export function localTime(c) {                      // clock time at the capture
 }
 export const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 export const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
-export const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE" };
+export const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE", toybox: "Toybox" };
 export const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, renders: { fields: {}, captures: {}, kinds: {}, overview: {}, methods: {} }, prov: { fields: {}, captures: {} }, sets: [], user: null };
 state.maps = [];
 

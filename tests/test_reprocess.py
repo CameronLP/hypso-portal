@@ -104,3 +104,25 @@ def test_georeferencing(made):
     rp.stop(n, "boss")
     n = rp.start("boss", 1)
     assert "  georeferencing:" not in (rp.folder(n) / "workflow.yaml").read_text() and rp.status()["georeferencing"] is None   # the library's default
+
+
+def test_narrowed_to_a_dataset_a_day_or_older_versions(made):
+    """TODO 171: only some captures, only what was made before a day, only corrections of an older version."""
+    rp, root, _ = made
+    capture(root, "venice_2026-03-04T10-38-05Z", {"l1c": {**STD, "time_utc": "2026-12-01T00:00:00Z"}, "l2a.ocsmart": {**STD, "time_utc": "2026-12-01T00:00:00Z", "settings": {"release": "V3.1v2spec"}}})
+    capture(root, "oslo_2026-03-05T10-38-05Z", {"l1c": {**STD, "time_utc": "2026-12-15T00:00:00Z"}, "l2a.machi": {**STD, "time_utc": "2026-12-15T00:00:00Z"}})
+    capture(root, "bergen_2026-03-07T10-38-05Z", {"l1c": {**STD, "time_utc": "2026-12-16T00:00:00Z"}, "l2a.machi": {**STD, "time_utc": "2026-12-16T00:00:00Z"}})
+    (root / "reports").mkdir()
+    (root / "reports" / "provenance.json").write_text(json.dumps({"captures": {"oslo_2026-03-05T10-38-05Z": {"values": {"machi": ["hypso 1"]}},
+                                                                               "bergen_2026-03-07T10-38-05Z": {"values": {"machi": ["hypso 2"]}},
+                                                                               "venice_2026-03-04T10-38-05Z": {"values": {"ocsmart": ["3.1"]}}}}))
+    rp.scanned = None
+    names = lambda plan: [c.split()[0][:5] for c in plan["captures"]]  # noqa: E731
+    assert names(rp.plan(which={"names": ["oslo_2026-03-05T10-38-05Z"]})) == ["oslo_"]
+    assert names(rp.plan(which={"before": "2026-12-10"})) == ["venic"]
+    plan = rp.plan(which={"older": True})
+    assert names(plan) == ["oslo_"] and plan["newest"] == {"machi": "hypso 2", "ocsmart": "3.1"}
+    with pytest.raises(AccountError):
+        rp.plan(which={"before": "yesterday"})
+    n = rp.start("boss", 1, which={"older": True, "scope": "the library"})
+    assert (root / "reprocess" / str(n) / "captures.txt").read_text().split()[0].startswith("oslo") and rp.status(n)["which"]["older"]

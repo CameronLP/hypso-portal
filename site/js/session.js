@@ -92,7 +92,7 @@ export const myPermissions = u => { const have = permsOf(u); if (have.includes("
   return `${have.length ? `<ul class="myperms">${have.map(k => `<li><b>${esc(PERMISSION_NAMES[k] || k)}</b>${PERMISSION_HELP[k] && PERMISSION_HELP[k] !== PERMISSION_NAMES[k] ? `<span class="mute">: ${esc(PERMISSION_HELP[k])}</span>` : ""}</li>`).join("")}</ul>` : `<p>None yet.</p>`}${state.asking ? `<p class="small"><a href="#/ask">Request permissions</a></p>` : ""}`; };
 export const kindOf = u => !u ? "" : u.role === "admin" ? "admin" : "user";
 /* permissions grouped by what they are for, as toggle chips (a checkbox each, styled); admin alone, above the others */
-export const PERM_GROUPS = [["Data", ["view", "download", "order", "servers"]], ["Processing", ["request", "process", "process_now", "choose_setup", "reprocess", "experimental"]], ["Approving", ["approve_processing", "approve_target", "start_processing"]],
+export const PERM_GROUPS = [["Data", ["view", "download", "order", "servers"]], ["Processing", ["request", "process", "process_now", "choose_setup", "reprocess", "experimental", "ac_polymer", "ac_acolite", "ac_toybox"]], ["Approving", ["approve_processing", "approve_target", "start_processing"]],
   ["Datasets and front page", ["datasets", "publish", "feature"]], ["Running the portal", ["queue", "setups"]]];
 const permChip = (k, on, name, attrs = "") => `<label class="pchip" title="${esc(PERMISSION_HELP[k] || "")}"><input type="checkbox" name="${name}" value="${k}" ${on ? "checked" : ""} ${attrs}><span>${esc(PERMISSION_NAMES[k] || k)}</span></label>`;
 /* presets for who gives permissions (the user, 2026-12-07): each one sets the Data, Processing, Approving and Running groups

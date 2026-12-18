@@ -2,7 +2,7 @@
 import { $, SITE, api, basket, copyText, demo, esc, fail, filesOf, keep, kind, loadSets, mayProcess, mayRequest, orderId, orderNote, orderSort, page, place, placeOrder, read, size, stamp, state, toggleBasket, url, useKey } from "./core.js";
 import { datasetMenu, wireSetMenu } from "./capture.js";
 import { whoAmI } from "./session.js";
-import { REQUEST_METHODS, editButton, georefDefault, loadSetup, mayNow, requestText, setupChoice, setupData, setupInfo } from "./processing.js";
+import { REQUEST_METHODS, alsoMethods, editButton, georefDefault, loadSetup, mayNow, requestText, setupChoice, setupData, setupInfo } from "./processing.js";
 import { ago, capWhy, requestDetail, requestTable, startActions, wireStart } from "./requests.js";
 import { inform, okText } from "../app.js";
 let allowNow = null;                             // the person's allocation (Account, Usage), for the estimates
@@ -160,7 +160,7 @@ function showBasket() {
   if (state.scripts && $("#script", box)) { $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines); $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n"); }
   box.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
     const how = b.dataset.run, text = $("#breason", box).value, bad = $("#processbad", box); bad.textContent = "";
-    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: REQUEST_METHODS.map(m => m[0]), mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef || georefDefault()), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
+    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: [...REQUEST_METHODS.map(m => m[0]), ...(procChoice.choice ? [] : alsoMethods(box))], mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef || georefDefault()), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
     if (how === "request" && !text.trim()) { bad.textContent = "Please say what it is for."; return; }
     if (how === "now" && !confirm(`Process ${todo.length} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
     box.querySelectorAll("[data-run]").forEach(x => { x.disabled = true; });

@@ -38,10 +38,14 @@ All optional; lists are comma-separated, names in any capitals.
 | `processed` | `true` | Processed here (has products) or not |
 | `level`, `method`, `product`, `release` | `L2A`, `ocsmart`, `RRS`, `v31v2spec` | Has a file with all of these (level L1A to L2B; method ocsmart, machi, dps, polymer, acolite; product group RRS, RHOS, IOP, BGC, AUX; calibration release) |
 | `max_cloud`, `max_land` | `0.3` | Largest cloud or land fraction (0 to 1) |
+| `ac_release` | `OC-SMART 2026.11` | Text in an AC release tag of the capture's products (several: comma-separated) |
+| `processed_from`, `processed_to` | `2026-12-01` | Processed here on or after, on or before these days |
 | `sort` | `-time` | `time`, `name` or `cloud`; a leading `-` for descending |
 | `limit`, `offset` | `100`, `0` | Page size (1 to 1000, default 100) and start |
 
 The answer: `{"total", "offset", "limit", "next", "captures": [...]}`. `next` is the URL of the next page, or `null` on the last.
+
+A capture's answer also has `processing`: how it was processed (AC versions and release tags, calibration files, `processed` days).
 
 ### Errors
 

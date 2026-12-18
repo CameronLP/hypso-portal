@@ -209,6 +209,12 @@ name in other capitals is the same account. Visitors without an account may down
     python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]  # show or set what someone may do
     python -m portal.accounts keys [NAME]                                # API keys (docs/API_KEYS.md); key, key-account, rotate-key, revoke-key
 
+Atmospheric corrections (TODO 171): OC-SMART, MACHI and DPS for everyone who may request or process; POLYMER, ACOLITE and
+toybox each need their permission (ac_polymer, ac_acolite, ac_toybox), checked by the server whatever the setup, except the
+admins' default setup. The request forms offer them as "Also with" beside the standard setup. The library reprocess
+(Administration, Processing) can be narrowed to a dataset, to products made before a day, and to corrections made with an older
+version than the library's newest product of that correction (`reports/provenance.json`).
+
 API keys (docs/API_KEYS.md): an admin gives a key to an account, or to a new account that has keys only (no password, no
 e-mail address), in Administration, API keys or with the commands above. The key stands for its account (permissions, quotas)
 on the API for scripts (`/api/v1/`, docs/API.md, OpenAPI at `/api/v1/openapi.json`, a client in `clients/hypso_api.py`), on the

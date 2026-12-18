@@ -295,7 +295,7 @@ OPENAPI = {
             _param("bbox", "west,south,east,north in degrees: captures whose map overlaps it"), _param("satellite", "HYPSO-1 or HYPSO-2 (several: comma-separated)"),
             _param("target", "Target names, comma-separated"), _param("dataset", "Dataset names, comma-separated"), _param("q", "Text in the capture's name"),
             _param("processed", "true or false", "boolean"), _param("level", "A product level the capture has: L1A, L1B, L1C, L2A, L2B"),
-            _param("method", "Atmospheric correction: ocsmart, machi, dps, polymer, acolite"), _param("product", "Product group: RRS, RHOS, IOP, BGC, AUX"),
+            _param("method", "Atmospheric correction: ocsmart, machi, dps, polymer, acolite, toybox"), _param("product", "Product group: RRS, RHOS, IOP, BGC, AUX"),
             _param("release", "Calibration release label, e.g. v31v2spec"), _param("max_cloud", "Largest cloud fraction, 0 to 1", "number"),
             _param("max_land", "Largest land fraction, 0 to 1", "number"),
             _param("ac_release", "AC release tag, e.g. OC-SMART 2026.11 or POLYMER (text in the tag; several: comma-separated)"),

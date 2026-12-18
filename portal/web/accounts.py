@@ -207,7 +207,7 @@ LINKS_IN_MAIL = 100                                           # captures linked 
 STATUSES = ("new", "accepted", "queued", "running", "done", "partial", "failed", "rejected")   # partial: some captures processed, others not
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
 #: Also in a processing setup or a profile (slow: not offered with the plain request)
-SETUP_METHODS = ("polymer", "acolite")
+SETUP_METHODS = ("polymer", "acolite", "toybox")
 #: The slow or experimental corrections: each needs its own permission (ac_<method>); OC-SMART, MACHI and DPS need none
 #: beyond request or process (TODO 171, the user 2026-12-19)
 SLOW_METHODS = ("polymer", "acolite", "toybox")
@@ -1913,7 +1913,7 @@ def check_request(kind, data, known=None) -> dict:
         missing = [c for c in captures if known and not known(*reversed(c.split(" ")))]
         if missing:
             raise AccountError(f"not on the servers: {', '.join(missing[:5])}")
-        allowed = METHODS + SETUP_METHODS                # who may use which: methods_for, checked by the server (Portal.with_setup); toybox once hypso-workflow runs it (TODO 175)
+        allowed = METHODS + SETUP_METHODS                # who may use which: methods_for, checked by the server (Portal.with_setup)
         if not isinstance(methods, list) or not methods or any(m not in allowed for m in methods):
             raise AccountError("choose atmospheric correction methods: " + ", ".join(allowed))
         out = {"captures": sorted(set(captures)), "methods": sorted(set(methods)), "mask": bool(data.get("mask", True)), "reason": reason}

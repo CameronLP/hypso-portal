@@ -1059,3 +1059,35 @@ with downloads by script switched off, the links of single files still work with
   side by side is TODO 164.
 - [x] 170. **No L1A swath picture for most captures** (2026-12-12): library L1A files have a variable per band (dn_<nm>,
   with their wavelength), not the products/dn cube; swaths.rgb_of_l1a reads both. The missing pictures filled once.
+- [ ] 171. **Simpler AC reprocessing, with its version and date** (the user, 2026-12-18: "Simplify AC reprocessing including
+  version/date of processing (as tags too) and easy way to select which AC(s) to process with, depending on perms").
+  Builds on: the library reprocess (163: levels, corrections, `only_methods`), processing on request (methods chosen),
+  the product releases (calYYYYMM L1, L2 slots; IDs in hypso-package) and `reports/provenance.json` (calibration, package
+  and method versions, processed on). To do: one place to say "these captures (a selection, a dataset or the library) with
+  these ACs", the ACs offered being those the person may use (a permission per method, or per release slot); each
+  product's AC version and processing date as tags on the capture and in Explore's filters (e.g. `ocsmart 3.1v2spec`,
+  `processed 2026-12`), and "only those processed before X or with an older version" as a choice.
+- [ ] 172. **An API to search, read and download the data** (the user, 2026-12-18). Today the site's `/api/*` and the
+  catalog JSON are for the site only, and scripts download with a per-order key (`X-Download-Key`, 7 days). To do: a
+  documented, versioned API (`/api/v1/`): search captures (time, place or polygon, satellite, dataset, level, product, AC,
+  cloud, matchups), a capture's metadata and files, download (ranges, the same quotas), and later STAC (catalog and items)
+  so existing tools can read it. With 173 for who may use it; OpenAPI description and a small Python client.
+- [ ] 173. **API keys instead of accounts, for now** (the user, 2026-12-18: "Instead of account, access "API key" to send
+  to users ... so we do not have to manage user data like email and password. work around for now until the portal gets
+  more mature. still with existing quotas"). An admin makes a key with a label (who it is for, kept only as text), its
+  permissions and its quotas, and sends it; the key signs in on the site (pasted once, kept in a cookie) and works in a
+  header for the API (172) and scripts. No e-mail address or password stored. Builds on the accounts' permissions,
+  `usage_limits` and the `tokens` table; a key is a user row without e-mail or password, so quotas, usage and the audit
+  log stay as they are. Keys can expire, be revoked and be replaced; only their hash is kept. Existing accounts keep working.
+- [ ] 174. **AERONET-OC and HYPERNETS validation in the portal, kept up to date** (the user, 2026-12-18: "build-in AEORNET
+  and HYPERNET validation into portal. When new captures processed, add them to the analysis"). Builds on hypso-calval
+  (matchups: AERONET-OC, PACE, OLCI; WATERHYPERNET is PLAN_CALVAL step 6, waiting for the Release #2 registration) and
+  hypso-analysis (validation figures and tables). To do: after a capture is processed (`portal.worker.after`, as its
+  analysis page now), its matchups made if it is at a site, and the site's and the whole validation's tables and figures
+  made again; pages per site (matchups over time, scatter per band and AC, statistics) and on each capture (its matchup,
+  with the in-situ spectrum). Which windows and limits: those of hypso-calval's defaults (not the legacy ones).
+- [ ] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
+  chosen (requests, reprocess, 171), its products shown and filtered as the others (`METHODS` in core.js, renders, swaths,
+  provenance), in the validation (174). Waits for the toybox-ac port to the new code (hypso-package, L1C; hypso-prod
+  PLAN.md TODO 3, `~/hypso_prod/toybox-ac/PORT_PLAN.md`: steps 1-2 done 2026-12-15) and a method in hypso-package and
+  hypso-workflow; its model version as the AC release (171).

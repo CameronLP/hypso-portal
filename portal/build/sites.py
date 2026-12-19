@@ -1,7 +1,8 @@
 """Which matchup sites a capture has: ``python -m portal.sites SITES.yaml ...`` writes ``<reports>/sites.json``.
 
 A site belongs to a capture when it is inside the capture's outline; for a capture without outline (not processed), when
-the capture's target is the site's. An entry may name its ``network``; without it, it is AERONET-OC.
+the capture's target is the site's. An entry may name its ``network``; without it, it is AERONET-OC. hypso-calval's
+WATERHYPERNET list (sites_hypernets.yaml) names its targets in ``hypso_names`` and its network ``hypernets``.
 """
 from __future__ import annotations
 
@@ -34,15 +35,21 @@ def rings(geometry) -> list:
     return [c[0]] if geometry.get("type") == "Polygon" else [p[0] for p in c] if geometry.get("type") == "MultiPolygon" else []
 
 
+NETWORKS = {"hypernets": "WATERHYPERNET", "waterhypernet": "WATERHYPERNET"}   # as the portal names them
+
+
 def read_sites(paths) -> list[dict]:
-    """The sites, each once; a site can belong to several targets."""
+    """The sites, each once; a site can belong to several targets (or none: then only its outline finds it)."""
     out: dict = {}
     for path in paths:
         for s in yaml.safe_load(Path(path).expanduser().read_text())["sites"]:
-            name, network = s.get("aoc_name") or s.get("name") or s["hypso_name"], s.get("network", "AERONET-OC")
+            targets = s.get("hypso_names") or ([s["hypso_name"]] if s.get("hypso_name") else [])
+            name = s.get("aoc_name") or s.get("name") or s["hypso_name"]
+            network = s.get("network", "AERONET-OC")
+            network = NETWORKS.get(network.lower(), network)
             site = out.setdefault((network, name), {"name": name, "network": network, "lat": float(s["latitude"]),
                                                     "lon": float(s["longitude"]), "place": s.get("place"), "targets": []})
-            site["targets"].append(s["hypso_name"].lower())
+            site["targets"] += [t.lower() for t in targets if t.lower() not in site["targets"]]
     return list(out.values())
 
 

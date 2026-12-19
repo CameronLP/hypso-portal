@@ -49,7 +49,7 @@ state.serverDirs = {};
 export const serverUrl = (name, sat) => { const base = state.user?.servers?.[sat]; return base && /^[A-Za-z0-9_.-]+$/.test(name) ? `${base}/${encodeURIComponent(state.serverDirs[sat]?.[name] || name.replace(/_[^_]*$/, ""))}/${encodeURIComponent(name)}/` : ""; };
 /* captures in open processing requests ({name: {id?, status, state, own}}, /api/requests/open): Capture processing marks them and links the request */
 state.openReqs = {};
-export const OPEN_STATE = { started: "processing", waiting: "queued", failed: "step failed", new: "asked for", accepted: "approved" };
+export const OPEN_STATE = { started: "processing", waiting: "queued", failed: "step failed", partial: "AC method failed", new: "asked for", accepted: "approved" };
 document.addEventListener("click", e => { const a = e.target.closest?.("a[data-openreq]"); if (a) state.reqOpen = +a.dataset.openreq; });
 const showReqOpen = el => { if (!state.reqOpen) return; const t = el.querySelector(`tr.reqrow[data-r="${state.reqOpen}"]`); state.reqOpen = null; if (t) { t.scrollIntoView({ block: "center" }); t.focus({ preventScroll: true }); } };
 async function myRequests(el) {                 // my requests (processing and targets): what was sent from the basket or Capture processing, and its answers

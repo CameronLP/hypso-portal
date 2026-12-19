@@ -1115,6 +1115,17 @@ with downloads by script switched off, the links of single files still work with
   `datasets/portal_matchups`; PACE and OLCI off. After each capture (worker), Administration rescan, refresh.sh. Pages:
   Validation, one per site, each capture's In-situ matchups. Later: WATERHYPERNET Release #2 beyond 2026-07-31; the
   validation in the API (172); matchup filter in Explore.
+  Then (2026-12-19, branch validation-rescan): the user asked "is it possible to rescan for aeronet data if there is an
+  aeronet capture that initially does not have it?", "i want a button for admin or privileged user" and "I also want the
+  MdSA, bias, pooled, etc analysis plots and tables". A capture's In-situ matchups says why it has none (calval's notes,
+  kept in done.json) and offers Look again to admins and the new permission insitu: the worker runs
+  `portal.build.validation --capture NAME --fresh` (AERONET-OC asked again, not its kept "no data" answers). The
+  Validation page's Analysis view shows hypso-analysis' report against each network (make_report, its new
+  `reference`: hypso-analysis PR), figures and main tables, made again with the statistics. The admin's Make figures
+  again failed (serve.py had no outbox import): fixed.
+  The user: "can you make the tables more like spread sheet?": every validation table is the portal's spreadsheet
+  (dataSheet, as a capture's Metadata: sort, Find, CSV, column widths), numbers kept as numbers, the 95 % intervals as
+  low and high columns, offsets and RMSE in 10⁻³ sr⁻¹ as in the papers.
 - [x] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
   chosen (requests, reprocess, 171), its products shown and filtered as the others (`METHODS` in core.js, renders, swaths,
   provenance), in the validation (174). Waits for the toybox-ac port to the new code (hypso-package, L1C; hypso-prod

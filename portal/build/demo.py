@@ -338,12 +338,17 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     if (reports / "validation.json").is_file():                       # Validation (TODO 174): the statistics are the portal's, of all its
         value = json.loads((reports / "validation.json").read_text())  # matchups; the points and capture links only of the captures here
         value["captures"] = [c for c in value.get("captures", []) if c in names]
+        value["unmatched"] = {c: u for c, u in value.get("unmatched", {}).items() if c in names}
         for ref in value.get("references", {}).values():
             ref["pairs"] = [p for p in ref.get("pairs", []) if p[1] in names]
         write(out / "reports/validation.json", value)
         for name in value["captures"]:
             if (reports / "validation" / f"{name}.json").is_file():
                 write(out / "reports/validation" / f"{name}.json", json.loads((reports / "validation" / f"{name}.json").read_text()))
+        for path in sorted((reports / "validation" / "report").glob("*/*/*")) + sorted((reports / "validation" / "report").glob("*/index.json")):
+            if path.is_file() and not any(part.startswith(".") for part in path.relative_to(reports).parts):     # the analysis, of all matchups
+                (out / path.relative_to(reports)).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, out / path.relative_to(reports))
     servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has
     for c in captures:
         servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])

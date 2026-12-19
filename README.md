@@ -109,7 +109,7 @@ State in `~/HYPSO/portal/watchdog.json`, output in `watchdog.log`. The crontab l
 | `reports/server_captures.json` captures on the HYPSO servers, for requests | `python -m portal.server_captures`, seconds, needs hypso-workflow |
 | `reports/provenance.json` software of each product, AC release tags | `python -m portal.provenance [--releases FILE]`, seconds per capture |
 | `reports/positions.json` captures away from their target (Administration, Status) | `python -m portal.build.positions`, seconds; after each capture by itself |
-| `reports/validation.json`, `reports/validation/<capture>.json` matchups with in-situ measurements (Validation page) | `python -m portal.build.validation`, seconds per capture; after each capture by itself |
+| `reports/validation.json`, `reports/validation/<capture>.json`, `reports/validation/report/` matchups with in-situ measurements and their analysis (Validation page) | `python -m portal.build.validation`, seconds per capture; after each capture by itself |
 | `portal/accounts.sqlite` accounts | `python -m portal.accounts` |
 
 **AC release tags**: each L2 file shows which release of its method made it (capture page, Files; filter "AC release" in
@@ -128,7 +128,17 @@ Methods compared: OC-SMART and toybox. To add one, list it in that dataset's `pr
 `python -m portal.build.validation` (the captures with it are matched again); PACE OCI and OLCI rows come with
 `pace.enabled`, `olci.enabled` in its `calval.yaml`. The worker runs it after each processed capture, Administration's
 rescans as "Matchups with in-situ measurements". Pages: Validation (`#/validation`, per site `#/validation/<site>`) and
-each matched capture's "In-situ matchups".
+each capture's "In-situ matchups" (its matchups, or why it has none).
+
+The Validation page's Analysis view (`#/validation?view=analysis&ref=aeronet_oc|hypernets`) is hypso-analysis' report
+(`make_report`, as for the papers: MdSA, bias and offset by band, over bands, pooled scatter, errors, Bland-Altman,
+residuals, sites, with their tables), made against each network into `reports/validation/report/<network>/` whenever
+the statistics are (`--no-report` leaves it out; about 20 s a network).
+
+AERONET-OC's answers are kept by hypso-calval (`<shared>/aeronet`), its "no data" ones too, so a capture matched before
+AERONET-OC published its day stays without a matchup. Its In-situ matchups part then offers **Look again** to admins and
+the permission insitu: the worker runs `python -m portal.build.validation --capture NAME --fresh` (AERONET-OC asked
+again). The same by hand on the server for any captures.
 
 Only the catalog is required; what else is missing is simply not shown. Run the commands again after new captures: each does
 only what is new. `refresh.sh` of hypso-prod does all of it while the processing queue runs. Only files that the catalog lists

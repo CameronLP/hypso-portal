@@ -29,12 +29,14 @@ def write_matchups(root: Path, n: int = 6, gains=None) -> None:
             base = {"matchup_id": f"{capture}__{site}", "capture": capture, "target": "aeronetvenice", "site": site, "network": network,
                     "hypso_time_utc": capture[14:24] + "T10:00:00+00:00"}
             ref = {b: 0.002 + 0.0005 * k + 0.0001 * i for k, b in enumerate(BANDS)}
-            m.append({**base, "source": network, "window": "", "ac_method": "", "release": "", "time_diff_min": 5.0 * (i + 1), "mean_solar_zenith": 40.0, "rrs_geometry": "nadir"})
+            m.append({**base, "source": network, "window": "", "ac_method": "", "release": "", "time_diff_min": 5.0 * (i + 1), "mean_solar_zenith": 40.0, "rrs_geometry": "nadir",
+                      "center_latitude": 45.31, "center_longitude": 12.51, "time_utc": capture[14:24] + "T10:05:00+00:00"})
             s += [{**base, "source": network, "window": "", "ac_method": "", "release": "", "grid": "aeronet", "product": "rrs", "wavelength_nm": float(b), "mean": v}
                   for b, v in ref.items()]
             for method, gain in gains.items():
                 row = {**base, "source": "hypso", "window": "calval", "ac_method": method, "release": "v31v2spec" if method == "ocsmart" else "v31"}
-                m.append({**row, "time_diff_min": 0.0, "cv_median": 0.05, "percent_valid": 100.0, "passes_quality": True, "rrs_geometry": "nadir"})
+                m.append({**row, "time_diff_min": 0.0, "cv_median": 0.05, "percent_valid": 100.0, "passes_quality": True, "rrs_geometry": "nadir",
+                      "mean_solar_zenith": 40.0, "mean_sensor_zenith": 10.0, "mean_relative_azimuth": 90.0})
                 s += [{**row, "grid": "aeronet", "product": "rrs", "wavelength_nm": float(b), "mean": gain * v} for b, v in ref.items()]
                 s += [{**row, "grid": "native", "product": "rrs", "wavelength_nm": w, "mean": 0.003} for w in (400.0, 500.0, 600.0)]
         pd.DataFrame(m).to_csv(folder / "matchups.csv", index=False)
@@ -99,3 +101,74 @@ def test_validation_files_over_http(server, tmp_path):
     assert status == 200 and body["capture"] == "venice_2026-12-01T10-00-00Z"
     assert get(server, "/reports/validation/..%2Fvalidation.json")[0] == 404
     assert get(server, "/reports/validation/missing_2026-12-01T10-00-00Z.json")[0] == 404
+
+
+def test_looking_again_asks_aeronet_oc_again(tmp_path, monkeypatch):
+    """A capture without a matchup: done.json keeps why (calval's notes), the overview lists it (unmatched), and --fresh
+    matches it again with AERONET-OC asked again (use_cache False), even when its files did not change."""
+    import hypso_calval.matchups as calval_matchups
+    config = config_of(tmp_path)
+    config.data_dir.mkdir(parents=True)
+    name = "aeronetvenice_2026-12-18T10-00-00Z"
+    monkeypatch.setattr(validation, "candidates", lambda config, sites, names=None: {name: (tmp_path, "f.nc:1")})
+    asked = []
+
+    def match_capture(folder, config, sites, use_cache=True):
+        asked.append(use_cache)
+        return {"status": "skipped", "matchups": 0, "notes": {"AAOT": "no AERONET-OC data", "AAOT:f.nc": "site outside the swath"}}
+    monkeypatch.setattr(calval_matchups, "match_capture", match_capture)
+    assert validation.match(config, SITES) == [name] and asked == [True]
+    assert validation.match(config, SITES) == [] and asked == [True]                 # files unchanged: not again
+    assert validation.match(config, SITES, [name], fresh=True) == [name] and asked == [True, False]
+    looked = validation.looked(config)
+    assert looked[name]["notes"] == {"AAOT": "no AERONET-OC data"} and looked[name]["time"]
+
+
+def test_analysis_report(tmp_path):
+    """hypso-analysis' report against each network with pairs, put in place whole, with index.json for the website."""
+    config = config_of(tmp_path)
+    write_matchups(config.data_dir)
+    reports = tmp_path / "reports"
+    out = validation.statistics(config, SITES)
+    assert validation.analysis(config, reports, out) == ["aeronet_oc", "hypernets"]
+    index = json.loads((reports / "validation" / "report" / "aeronet_oc" / "index.json").read_text())
+    names = {f["name"] for f in index["figures"]}
+    assert {"metrics_by_wavelength", "pooled_scatter", "scatter_ocsmart"} <= names and index["matchups"] == 6
+    assert {"metrics_by_band", "summary", "counts", "by_site"} <= set(index["tables"]) and "metrics_by_band.csv" in index["files"]
+    assert all((reports / "validation" / "report" / "aeronet_oc" / "figures" / f"{n}.png").is_file() for n in names)
+    assert not list((reports / "validation" / "report").glob(".*"))                    # no part or old folder left
+    validation.analysis(config, reports, {**out, "references": {"aeronet_oc": out["references"]["aeronet_oc"]}})
+    assert not (reports / "validation" / "report" / "hypernets").exists()               # no pairs any more: its report goes
+
+
+def test_look_again_action(tmp_path):
+    """POST /api/validation/again: admins and the permission insitu; the worker gets an insitu job and matches with --fresh."""
+    from portal.common import outbox
+    from portal.web.accounts import AccountError
+    from portal.web.serve import act_validation_again
+    from portal.worker.after import AfterCapture
+    root = tmp_path / "root"
+    (root / "portal").mkdir(parents=True)
+    name = "aeronetvenice_2026-12-18T10-00-00Z"
+    notes = []
+    h = SimpleNamespace(capture_names=lambda: {name}, gone_for=lambda user: set(), jobs=SimpleNamespace(root=root),
+                        accounts=SimpleNamespace(note=lambda *a: notes.append(a)), send_json=lambda data, status=200: (status, data))
+    with pytest.raises(AccountError):
+        act_validation_again(h, {"captures": [name]}, {"name": "ann", "permissions": ["view"]})
+    with pytest.raises(AccountError):
+        act_validation_again(h, {"captures": ["other_2026-01-01T00-00-00Z"]}, {"name": "ann", "permissions": ["view", "insitu"]})
+    with pytest.raises(AccountError):                                                  # no worker
+        act_validation_again(h, {"captures": [name]}, {"name": "ann", "permissions": ["view", "insitu"]})
+    outbox.beat(root)
+    assert act_validation_again(h, {"captures": [name]}, {"name": "ann", "permissions": ["view", "insitu"]}) == (200, {"ok": True, "captures": 1})
+    (job,) = [j for _, j in outbox.waiting(root)]
+    assert job["kind"] == "insitu" and job["captures"] == [name] and notes
+
+    ran = []
+    after = AfterCapture(root, SimpleNamespace(commands=lambda: {"validation": ["python", "-m", "portal.build.validation"]}, jobs={}), tmp_path / "reports",
+                         tmp_path / "catalog", lambda: True, lambda: False)
+    after._run = lambda what, cmd, timeout: ran.append(cmd) or 0
+    after.insitu([name])
+    assert AfterCapture(root, None, tmp_path / "reports", tmp_path / "catalog", lambda: True, lambda: False).again == [name]   # kept for a restart
+    after._work([])
+    assert ran == [["python", "-m", "portal.build.validation", "--capture", name, "--fresh"]] and after.again == []

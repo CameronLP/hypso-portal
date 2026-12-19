@@ -73,6 +73,8 @@ class Worker:
                     self.runs.launch(int(job["id"]), job["mode"])
                 elif job.get("kind") == "regenerate" and isinstance(job.get("captures"), list):
                     self.after.regenerate([str(c) for c in job["captures"]])
+                elif job.get("kind") == "insitu" and isinstance(job.get("captures"), list):
+                    self.after.insitu([str(c) for c in job["captures"]])
                 elif job.get("kind") == "queue":
                     self.runs.queue_launch(str(job.get("action")), job.get("job"), bool(job.get("resume")))
                 else:

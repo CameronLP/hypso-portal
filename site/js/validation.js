@@ -2,8 +2,8 @@
 // WATERHYPERNET). The numbers are made by portal.build.validation (hypso-calval's matchups, hypso-analysis' filters and
 // statistics) into reports/validation.json and reports/validation/<capture>.json; this module only shows them: the
 // Validation page, a page per site, and the In-situ matchups part of a capture.
-import { $, METHODS, esc, page } from "./core.js";
-import { homeTable } from "./pages.js";
+import { $, METHODS, api, esc, may, page } from "./core.js";
+import { dataSheet } from "./capture.js";
 import { notFound } from "../app.js";
 
 let asked = null;
@@ -86,20 +86,62 @@ function spectrum(sources, reference) {
   return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spectra of the matchup">${frame(W, H, P, xs, ys, ticks(w0, w1, false), ticks(lo, hi, false), "Wavelength (nm)", RRS)}${sources.filter(s => s.source !== reference).map(s => draw(s, `s${methods.indexOf(s.method) % 4}`, methods.indexOf(s.method))).join("")}${ref ? draw(ref, "ref", 0) : ""}</svg>`;
 }
 
+/* a table as the portal's spreadsheet (dataSheet: sorted by a column, Find, CSV, columns resized): cols [title, value,
+   (unused), link]; numbers to 4 significant digits and kept numbers (they sort as numbers, CSV keeps them); a column
+   with a link makes the rows open it */
+const num = v => typeof v === "number" && isFinite(v) ? +v.toPrecision(4) : v ?? "";
+function sheet(el, cols, rows, name = "validation") {
+  const link = cols.find(c => c[3]), data = rows.map(r => Object.assign(cols.map(c => num(c[1](r))), { src: r }));
+  dataSheet(el, cols.map(c => c[0]), data, { name, open: link ? (a, check) => check || (location.hash = link[3](a.src)) : null });
+}
+const lowHigh = (title, k, f = 1) => [[`${title} low`, x => x[k + "_low"] == null ? null : f * x[k + "_low"]], [`${title} high`, x => x[k + "_high"] == null ? null : f * x[k + "_high"]]];
+const E3 = v => v == null ? null : 1e3 * v;        // sr-1 to 10-3 sr-1, as in the papers
+
+/* the Analysis view: hypso-analysis' report against the network chosen (its figures and main tables, as in the papers),
+   made by portal.build.validation into reports/validation/report/<network>/ */
+const FIGURE_ORDER = ["metrics_by_wavelength", "pooled_scatter", "errors_by_wavelength", "scatter_", "bland_altman_", "residuals", "spectra", "spectra_by_site", "matchup_spectra_", "shapes", "spectral_angle", "roughness", "variation", "retrieval_rate", "by_solar_zenith", "by_aod", "site_map"];
+const figureRank = n => { const i = FIGURE_ORDER.findIndex(k => k.endsWith("_") ? n.startsWith(k) : n === k); return i < 0 ? FIGURE_ORDER.length : i; };
+async function analysisView(el, v, ref) {
+  el.innerHTML = `<p class="mute">Loading…</p>`;
+  const base = `reports/validation/report/${ref}`, d = await fetch(`${base}/index.json`).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!d) { el.innerHTML = `<p class="mute">The analysis against ${esc(nameOf(ref))} has not been made yet.</p>`; return; }
+  const named = x => ({ ...x, name: nameOf(x.method) }), T = d.tables || {}, rows = k => (T[k] || []).filter(x => x.n !== 0).map(named);   // a method without the band: not listed
+  const short = c => c.split(" Dataset ")[0];
+  const figs = [...d.figures].sort((a, b) => figureRank(a.name) - figureRank(b.name) || (a.name < b.name ? -1 : 1));
+  el.innerHTML = `<p class="mute small" title="${esc(`Filters: ${Object.entries(d.filters || {}).map(([k, x]) => `${k} ${x}`).join(", ")}. Releases: ${Object.entries(d.release || {}).map(([m, x]) => `${nameOf(m)} ${x}`).join(", ")}. Bootstrap: ${d.bootstrap} draws for the 95 % intervals. hypso-analysis ${d.code || ""}.`)}">hypso-analysis' report, as made for the papers: ${d.matchups} ${esc(d.label)} matchups at ${d.sites} sites, ${(d.methods || []).map(nameOf).map(esc).join(", ")}. Made ${esc((d.made || "").slice(0, 16).replace("T", " "))} UTC. Hover for the filters and releases.</p>
+    <h2>By band</h2><div id="atband"></div>
+    <h2>Over bands</h2><p class="mute small">Mean and median over the bands of MdSA, bias and offset, over two ranges of bands.</p><div id="atsum"></div>
+    <h2>Errors</h2><p class="mute small">Median percent difference and random error (positive pairs), MAPD (all pairs), with 95 % intervals.</p><div id="aterr"></div>
+    <h2>Counts</h2><p class="mute small">Matchups with a valid pair before and after the filters, and pairs per band after.</p><div id="atcount"></div>
+    <h2>By site</h2><div id="atsite"></div>
+    ${T.by_solar_zenith ? `<h2>By sun zenith</h2><div id="atsza"></div>` : ""}${T.by_aod ? `<h2>By aerosol optical depth</h2><div id="ataod"></div>` : ""}
+    <h2>Figures</h2><div class="afigs">${figs.map(f => `<figure class="${f.inches >= 6 ? "wide" : ""}"><a href="${base}/figures/${f.name}.png" target="_blank" rel="noopener"><img src="${base}/figures/${f.name}.png" alt="${esc(short(f.caption))}" loading="lazy" style="${f.inches ? `max-width:${Math.round(f.inches * 110)}px` : ""}"></a><figcaption class="mute small" title="${esc(f.caption)}">${esc(short(f.caption))} <a href="${base}/figures/${f.name}.pdf" title="The figure as PDF">PDF</a></figcaption></figure>`).join("")}</div>
+    <h2>Files</h2><p class="small">${(d.files || []).map(n => `<a href="${base}/tables/${encodeURIComponent(n)}">${esc(n)}</a>`).join(" · ")}</p>`;
+  sheet($("#atband", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ...lowHigh("Bias", "bias"), ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)], ...lowHigh("Offset", "offset", 1e3), ["Slope", x => x.slope], ["Intercept (10⁻³ sr⁻¹)", x => E3(x.intercept)], ["R²", x => x.r2], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]], rows("metrics_by_band"), `validation_${ref}_by_band`);
+  sheet($("#atsum", el), [["Method", x => x.name], ["Bands (nm)", x => x.range], ["Bands", x => x.bands], ["MdSA mean (%)", x => x.mdsa_mean, v => fmt(v)], ["MdSA median (%)", x => x.mdsa_median, v => fmt(v)], ["Bias mean", x => x.bias_mean, v => fmt(v)], ["Bias median", x => x.bias_median, v => fmt(v)], ["Offset mean (10⁻³ sr⁻¹)", x => E3(x.offset_mean)], ["Offset median (10⁻³ sr⁻¹)", x => E3(x.offset_median)]], rows("summary"), `validation_${ref}_over_bands`);
+  sheet($("#aterr", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["Percent difference (%)", x => x.percent_difference], ...lowHigh("Percent difference", "percent_difference"), ["Random error (%)", x => x.random_error], ...lowHigh("Random error", "random_error"), ["MAPD (%)", x => x.mapd], ...lowHigh("MAPD", "mapd")], rows("error_metrics"), `validation_${ref}_errors`);
+  const nb = Object.keys((T.counts || [])[0] || {}).filter(k => /^n_\d+$/.test(k));
+  sheet($("#atcount", el), [["Method", x => x.name], ["Before filters", x => x.before], ["After", x => x.after], ...nb.map(k => [`${k.slice(2)} nm`, x => x[k]])], rows("counts"), `validation_${ref}_counts`);
+  sheet($("#atsite", el), [["Site", x => x.site, null, x => `#/validation/${encodeURIComponent(x.site)}`], ["Method", x => x.name], ["Matchups", x => x.matchups], ["Values", x => x.values], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ["Bias", x => x.bias, v => fmt(v)], ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)]], rows("by_site"), `validation_${ref}_by_site`);
+  for (const [id, k, head] of [["#atsza", "by_solar_zenith", "Sun zenith (°)"], ["#ataod", "by_aod", "AOD at 560 nm"]]) {
+    const at = $(id, el); if (at) sheet(at, [[head, x => x[k === "by_aod" ? "aod" : "solar_zenith"]], ["Method", x => x.name], ["Matchups", x => x.matchups], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)]], rows(k), `validation_${ref}_${k}`);
+  }
+}
+
 /* the reference and band chosen, kept in the address (?ref=hypernets&band=560) */
 function chosenView(v, f) {
   const refs = Object.keys(v.references), ref = refs.includes(f.ref) ? f.ref : refs[0], r = v.references[ref];
   const band = r && r.bands.includes(+f.band) ? +f.band : r && (r.bands.includes(560) ? 560 : r.bands[0]);
   return { refs, ref, r, band };
 }
-function choices(v, c, base, network = true) {
-  const go = (k, val) => { const q = new URLSearchParams({ ref: c.ref, band: c.band, [k]: val }); location.hash = `${base}?${q}`; };
-  setTimeout(() => { const a = $("#vref"), b = $("#vband"); if (a) a.onchange = () => go("ref", a.value); if (b) b.onchange = () => go("band", b.value); });
-  return `<div class="vchoices">${network ? `<label class="vrow">In-situ network<select id="vref" title="Which in-situ measurements HYPSO is compared with">${c.refs.map(k => `<option value="${k}" ${k === c.ref ? "selected" : ""}>${esc(v.references[k].label)} (${v.references[k].matchups} matchups)</option>`).join("")}</select></label>` : ""}
-    <label class="vrow">Band<select id="vband" title="The in-situ band the charts show">${c.r.bands.map(b => `<option value="${b}" ${b === c.band ? "selected" : ""}>${b} nm</option>`).join("")}</select></label></div>`;
+function choices(v, c, base, network = true, view = "") {
+  const go = (k, val) => { const q = new URLSearchParams({ ref: c.ref, band: c.band, ...(view ? { view } : {}), [k]: val }); if (!q.get("view")) q.delete("view"); location.hash = `${base}?${q}`; };
+  setTimeout(() => { const a = $("#vref"), b = $("#vband"); if (a) a.onchange = () => go("ref", a.value); if (b) b.onchange = () => go("band", b.value); document.querySelectorAll("[data-vview]").forEach(x => x.onclick = () => go("view", x.dataset.vview)); });
+  return `<div class="vchoices">${network ? `<span class="pair views" role="group" aria-label="What is shown"><button type="button" data-vview="" class="${view ? "" : "on"}" title="The charts and statistics of one band, the sites">Overview</button><button type="button" data-vview="analysis" class="${view ? "on" : ""}" title="hypso-analysis' report, as made for the papers: MdSA, bias and offset by band, pooled, errors, counts, sites, and its figures">Analysis</button></span>` : ""}${network ? `<label class="vrow">In-situ network<select id="vref" title="Which in-situ measurements HYPSO is compared with">${c.refs.map(k => `<option value="${k}" ${k === c.ref ? "selected" : ""}>${esc(v.references[k].label)} (${v.references[k].matchups} matchups)</option>`).join("")}</select></label>` : ""}
+    ${view ? "" : `<label class="vrow">Band<select id="vband" title="The in-situ band the charts show">${c.r.bands.map(b => `<option value="${b}" ${b === c.band ? "selected" : ""}>${b} nm</option>`).join("")}</select></label>`}</div>`;
 }
 const metricRows = r => r.metrics.map(x => ({ ...x, name: nameOf(x.method) }));
-const METRIC_COLS = [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ["Bias", x => x.bias, v => fmt(v)], ["Slope", x => x.slope, v => fmt(v)], ["R²", x => x.r2, v => fmt(v)], ["RMSE (sr⁻¹)", x => x.rmse, v => fmt(v)]];
+const METRIC_COLS = [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ["Bias", x => x.bias, v => fmt(v)], ["Slope", x => x.slope, v => fmt(v)], ["R²", x => x.r2, v => fmt(v)], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]];
 
 export async function validationPage(site, f = {}) {
   const v = await loadValidation();
@@ -110,9 +152,13 @@ export async function validationPage(site, f = {}) {
   const ref = site ? info.network : c.ref, r = v.references[ref], band = r.bands.includes(c.band) ? c.band : r.bands[0], cc = { ...c, ref, r, band };
   const pairs = r.pairs.filter(p => p[5] === band && (!site || p[2] === site)), methods = r.methods;
   document.title = `${site ? site + " - " : ""}Validation`;
+  if (!site && f.view === "analysis") {
+    page.innerHTML = `<div class="home wideinfo validation"><h1>Validation</h1>${choices(v, cc, base, true, "analysis")}<div id="vanalysis"></div></div>`;
+    return analysisView($("#vanalysis"), v, ref);
+  }
   page.innerHTML = `<div class="home wideinfo validation">${site ? `<p><a href="#/validation">‹ Validation</a></p>` : ""}<h1>${site ? `${esc(site)} <span class="mute small">${esc(nameOf(info.network))}</span>` : "Validation"}</h1>
     <p class="mute" title="${esc(ABOUT(v))}">HYPSO's remote-sensing reflectance against in-situ measurements, made again when captures at a site are processed. Compared: ${methods.map(nameOf).map(esc).join(", ")}. Hover for how the matchups and statistics are made.</p>
-    ${choices(v, cc, base, !site)}
+    ${choices(v, cc, base, !site, "")}
     ${legend(methods, ref)}
     <div class="vcharts"><figure>${scatter(pairs, methods, ref)}<figcaption class="mute small">${band} nm, ${pairs.filter(p => p[7] != null && !p[8]).length} pairs; hollow: left out by the filters. Click a point for its capture.</figcaption></figure>
       <figure>${overTime(pairs, methods)}<figcaption class="mute small">HYPSO divided by ${esc(nameOf(ref))} at ${band} nm (1: agree); pairs kept by the filters.</figcaption></figure></div>
@@ -120,22 +166,32 @@ export async function validationPage(site, f = {}) {
     ${site ? `<h2>Matchups</h2><div id="vmatchups"></div>` : `<h2>Sites</h2><div id="vsites"></div>`}
     <p class="mute small">Made ${esc((v.built || "").slice(0, 16).replace("T", " "))} UTC. Releases: ${Object.entries(v.releases || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}.</p></div>`;
   if (site) {
-    homeTable($("#vmetrics"), METRIC_COLS, (r.site_metrics?.[site] || []).map(x => ({ ...x, name: nameOf(x.method) })));
+    sheet($("#vmetrics"), METRIC_COLS, (r.site_metrics?.[site] || []).map(x => ({ ...x, name: nameOf(x.method) })), `validation_${site}_by_band`);
     const byMatchup = new Map(); for (const p of r.pairs.filter(p => p[2] === site && p[5] === band)) { const m = byMatchup.get(p[0]) || { capture: p[1], time: p[3] }; m[p[4]] = p[7] != null && !p[8] && p[6] > 0 ? p[7] / p[6] : null; m.ref = p[6]; byMatchup.set(p[0], m); }
-    homeTable($("#vmatchups"), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], [`In-situ at ${band} nm`, x => x.ref, v => fmt(v)], ...methods.map(m => [`${nameOf(m)} / in-situ`, x => x[m], v => fmt(v)])], [...byMatchup.values()].sort((a, b) => a.time < b.time ? 1 : -1));
+    sheet($("#vmatchups"), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], [`In-situ at ${band} nm`, x => x.ref, v => fmt(v)], ...methods.map(m => [`${nameOf(m)} / in-situ`, x => x[m], v => fmt(v)])], [...byMatchup.values()].sort((a, b) => a.time < b.time ? 1 : -1));
   } else {
-    homeTable($("#vmetrics"), METRIC_COLS, metricRows(r));
+    sheet($("#vmetrics"), METRIC_COLS, metricRows(r), `validation_${ref}_by_band`);
     const rows = Object.entries(v.sites).filter(([, s]) => s.matchups).map(([name, s]) => { const row = { name, network: nameOf(s.network), matchups: s.matchups }; for (const x of (v.references[s.network]?.by_site || []).filter(x => x.site === name)) { row[x.method + "_mdsa"] = x.mdsa; row[x.method + "_bias"] = x.bias; } return row; });
-    homeTable($("#vsites"), [["Site", x => x.name, null, x => `#/validation/${encodeURIComponent(x.name)}`], ["Network", x => x.network], ["Matchups", x => x.matchups], ...methods.flatMap(m => [[`${nameOf(m)} MdSA (%)`, x => x[m + "_mdsa"], v => fmt(v)], [`${nameOf(m)} bias`, x => x[m + "_bias"], v => fmt(v)]])], rows);
+    sheet($("#vsites"), [["Site", x => x.name, null, x => `#/validation/${encodeURIComponent(x.name)}`], ["Network", x => x.network], ["Matchups", x => x.matchups], ...methods.flatMap(m => [[`${nameOf(m)} MdSA (%)`, x => x[m + "_mdsa"], v => fmt(v)], [`${nameOf(m)} bias`, x => x[m + "_bias"], v => fmt(v)]])], rows);
   }
 }
 /* a capture's part "In-situ matchups": each site it matched, with the spectra and the windows' quality */
+const NOTE = { "no AERONET-OC data": "AERONET-OC had no data for its days (may come later: AERONET-OC publishes days after)", "no AERONET-OC record within the limits": "no AERONET-OC measurement close enough in time" };
+function againButton(c) {
+  if (!may("insitu")) return "";
+  setTimeout(() => { const b = $("#vagain"); if (b) b.onclick = () => { b.disabled = true; api("validation/again", { captures: [c.name] }).then(() => { b.textContent = "Asked: looking again"; $("#vagainnote").textContent = "The worker looks within a minute; open this part again in a few minutes."; }).catch(e => { b.disabled = false; $("#vagainnote").textContent = e.message; }); }; });
+  return `<p class="row"><button type="button" id="vagain" title="Look for this capture's in-situ matchups again, asking AERONET-OC again for its days instead of the answers kept from before (for a capture matched before its in-situ data was published). The statistics and the analysis are made again too">Look again</button><span class="mute small" id="vagainnote" role="status"></span></p>`;
+}
 export async function captureValidation(el, c) {
   el.innerHTML = `<p class="mute">Loading…</p>`;
-  const d = await fetch(`reports/validation/${encodeURIComponent(c.name)}.json`).then(r => r.ok ? r.json() : null).catch(() => null);
-  if (!d || !d.matchups.length) { el.innerHTML = `<p class="mute">This capture has no matchup with in-situ measurements.</p>`; return; }
-  el.innerHTML = d.matchups.map((m, k) => { const ref = m.sources.find(s => s.source === m.network), methods = m.sources.filter(s => s !== ref).map(s => s.method);
+  const v = await loadValidation(), d = v?.captures?.includes(c.name) ? await fetch(`reports/validation/${encodeURIComponent(c.name)}.json`).then(r => r.ok ? r.json() : null).catch(() => null) : null;
+  if (!d || !d.matchups.length) {
+    const u = v?.unmatched?.[c.name], notes = Object.entries(u?.notes || {});
+    el.innerHTML = `<p class="mute">This capture has no matchup with in-situ measurements${u ? `, looked ${esc((u.time || "").slice(0, 16).replace("T", " "))} UTC` : ""}.</p>${notes.length ? `<ul class="small">${notes.map(([s, n]) => `<li>${s ? `${esc(s)}: ` : ""}${esc(NOTE[n] || n)}</li>`).join("")}</ul>` : ""}${againButton(c)}`;
+    return;
+  }
+  el.innerHTML = againButton(c) + d.matchups.map((m, k) => { const ref = m.sources.find(s => s.source === m.network), methods = m.sources.filter(s => s !== ref).map(s => s.method);
     return `<section class="vmatch"><h3><a href="#/validation/${encodeURIComponent(m.site)}">${esc(m.site)}</a> <span class="mute small">${esc(nameOf(m.network))}${ref && ref.time_diff_min != null ? `, ${fmt(Math.abs(ref.time_diff_min), 2)} min ${ref.time_diff_min < 0 ? "before" : "after"} the capture` : ""}</span></h3>
       ${legend(methods, m.network)}<figure>${spectrum(m.sources, m.network)}<figcaption class="mute small">Lines: each on its own bands; markers: at the in-situ bands, as compared.</figcaption></figure><div id="vq${k}"></div></section>`; }).join("") + `<p><a href="#/validation">All matchups: Validation</a></p>`;
-  d.matchups.forEach((m, k) => homeTable($(`#vq${k}`, el), [["Method", x => nameOf(x.method)], ["Release", x => x.release], ["Valid pixels (%)", x => x.percent_valid, v => fmt(v)], ["CV, 405 to 570 nm", x => x.cv_median, v => fmt(v)], ["Passes quality", x => x.passes_quality == null ? "" : x.passes_quality ? "Yes" : "No"]], m.sources.filter(s => s.source !== m.network)));
+  d.matchups.forEach((m, k) => sheet($(`#vq${k}`, el), [["Method", x => nameOf(x.method)], ["Release", x => x.release], ["Valid pixels (%)", x => x.percent_valid, v => fmt(v)], ["CV, 405 to 570 nm", x => x.cv_median, v => fmt(v)], ["Passes quality", x => x.passes_quality == null ? "" : x.passes_quality ? "Yes" : "No"]], m.sources.filter(s => s.source !== m.network)));
 }

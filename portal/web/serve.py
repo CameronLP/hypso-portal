@@ -58,7 +58,7 @@ from portal.web.ratings import Ratings
 from portal.web.featured import Featured, may_feature
 from portal.web.popular import Popular
 from portal.web.usage import KINDS, SETTINGS, OverAllocation, Usage
-from portal.common import config, mail, security
+from portal.common import config, mail, outbox, security
 from portal.common.servers import SERVERS
 from portal.common import failures
 from portal.web import logs
@@ -87,6 +87,8 @@ def site_version() -> str:
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
 VALIDATION_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{2,119}\.json")       # reports/validation/<capture>.json (TODO 174)
+ANALYSIS_FILE = re.compile(r"[a-z0-9_]{1,80}\.(png|pdf|txt|csv|tex)")              # reports/validation/report/<network>/<figures|tables>/<file>
+NETWORKS = ("aeronet_oc", "hypernets")
 OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/ and js/
 OPEN_FOLDERS = ("vendor", "js")
 mimetypes.add_type("image/webp", ".webp")
@@ -980,6 +982,9 @@ def files(h: Handler) -> Response:
         path = h.reports / parts[1]
     elif len(parts) == 3 and parts[:2] == ["reports", "validation"] and VALIDATION_FILE.fullmatch(parts[2]):
         path = h.reports / "validation" / parts[2]
+    elif parts[:3] == ["reports", "validation", "report"] and len(parts) in (5, 6) and parts[3] in NETWORKS \
+            and (parts[4:] == ["index.json"] or (len(parts) == 6 and parts[4] in ("figures", "tables") and ANALYSIS_FILE.fullmatch(parts[5]))):
+        path = h.reports.joinpath(*parts[1:])                  # the analysis report of the validation (hypso-analysis' make_report)
     elif parts[:1] == ["swaths"] and (len(parts) == 4 or (len(parts) == 5 and parts[3] in ("direct", "indirect"))):   # a georeferencing version's in its folder
         path = find_report(h.catalog, h.reports / "swaths", parts[1], parts[2], "/".join(parts[3:]))
     elif parts[:1] == ["reports"] and len(parts) >= 4:
@@ -1199,6 +1204,25 @@ def admin_regenerate(h, data, user):
 ADMIN_ACTIONS = {"prune": admin_prune, "regenerate": admin_regenerate, "usage_settings": lambda h, d, u: admin_usage(h, d, u, "usage_settings"),
                  "usage_limits": lambda h, d, u: admin_usage(h, d, u, "usage_limits"), "default_setup": admin_default_setup,
                  "banner": admin_banner, "run": admin_run, "reprocess": admin_reprocess}
+
+
+def act_validation_again(h, data, user):
+    """A capture's in-situ matchups looked for again (Validation), by the worker: AERONET-OC asked again for its days instead
+    of the answers kept from before, for a capture matched before its in-situ data was published. Admins and the permission
+    insitu."""
+    if "insitu" not in user["permissions"]:
+        raise AccountError("looking for in-situ data again needs the permission insitu")
+    names = data.get("captures")
+    if not isinstance(names, list) or not names or len(names) > 50 or not all(isinstance(n, str) for n in names):
+        raise AccountError("give the captures, at most 50")
+    unknown = sorted(set(names) - (h.capture_names() - h.gone_for(user)))
+    if unknown:
+        raise AccountError(f"not in the catalog: {', '.join(unknown[:5])}")
+    if not outbox.alive(h.jobs.root):
+        raise AccountError("the portal's worker is not running (python -m portal.worker): nothing can be started")
+    outbox.put(h.jobs.root, "insitu", captures=sorted(set(names)))
+    h.accounts.note(user["name"], "in-situ again", ", ".join(sorted(set(names))[:20]))
+    return h.send_json({"ok": True, "captures": len(set(names))})
 
 
 def act_admin(h, data, user, what):
@@ -1511,7 +1535,7 @@ ACTIONS = {"password": act_password, "orders": act_orders, "orders/delete": act_
            "hidden/set": act_hidden_set, "featured/set": lambda h, d, u: act_featured(h, d, u, "set"), "featured/order": lambda h, d, u: act_featured(h, d, u, "order"),
            "setup/check": act_setup_check, "setup/save": lambda h, d, u: act_setup(h, d, u, "save"), "setup/change": lambda h, d, u: act_setup(h, d, u, "change"),
            "setup/delete": lambda h, d, u: act_setup(h, d, u, "delete"), "requests/priority": act_requests_priority, "requests/hide": act_requests_hide,
-           "queue": act_queue, "queue/again": act_queue_again}                                                                                       # signed in
+           "queue": act_queue, "queue/again": act_queue_again, "validation/again": act_validation_again}                                                                                       # signed in
 
 
 def act(h: Handler, raw: bytes) -> Response:

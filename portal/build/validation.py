@@ -9,8 +9,13 @@ it enables them. The pairing, filters and statistics are hypso-analysis's (``dat
 ``statistics.metrics_by_band`` and ``by_site``), against AERONET-OC and against WATERHYPERNET.
 
 Every library capture whose target has a site is matched once, and again when its L2A files change (``done.json`` in the
-table's folder keeps each capture's files). Then the tables (``tables/``: CSV, Parquet, SQLite) and the website's files:
-``<reports>/validation.json`` (statistics and every pair) and ``<reports>/validation/<capture>.json`` (its spectra).
+table's folder keeps each capture's files and why it has no matchup, when it has none). AERONET-OC's answers are kept
+(hypso-calval's cache, ``<shared>/aeronet``), also its "no data" ones: a capture matched before its day was published is
+matched again with ``--capture NAME --fresh`` (asks AERONET-OC again), which a capture's In-situ matchups part offers to
+admins and the permission insitu (the worker runs it). Then the tables (``tables/``: CSV, Parquet, SQLite) and the website's files:
+``<reports>/validation.json`` (statistics and every pair) and ``<reports>/validation/<capture>.json`` (its spectra),
+and per network hypso-analysis' report (``make_report``: the papers' figures and tables, MdSA, bias, pooled scatter,
+errors, residuals, sites) in ``<reports>/validation/report/<network>/`` (figures/, tables/, index.json for the website).
 """
 from __future__ import annotations
 
@@ -80,13 +85,14 @@ def _write(path: Path, data) -> None:
     os.replace(tmp, path)
 
 
-def match(config, sites, names=None, most: int = 0, force: bool = False) -> list[str]:
-    """Matchups of the captures not matched yet or whose L2A files changed; returns the ones done."""
+def match(config, sites, names=None, most: int = 0, force: bool = False, fresh: bool = False) -> list[str]:
+    """Matchups of the captures not matched yet or whose L2A files changed (all of them: ``force``; ``fresh``: also
+    AERONET-OC asked again instead of its kept answers); returns the ones done."""
     from hypso_calval.matchups import match_capture
     done_file = config.data_dir / "done.json"
     done = _read(done_file, {})
     found = candidates(config, sites, names)
-    todo = sorted(n for n, (_, sig) in found.items() if force or done.get(n, {}).get("files") != sig)
+    todo = sorted(n for n, (_, sig) in found.items() if force or fresh or done.get(n, {}).get("files") != sig)
     if most:
         todo = todo[:most]
     made = []
@@ -94,12 +100,12 @@ def match(config, sites, names=None, most: int = 0, force: bool = False) -> list
         folder, sig = found[name]
         start = time.time()
         try:
-            out = match_capture(folder, config, sites)
-            status, note = out.get("status", "?"), out.get("reason", "")
+            out = match_capture(folder, config, sites, use_cache=not fresh)
+            status, note, notes = out.get("status", "?"), out.get("reason", ""), out.get("notes") or {}
         except Exception as error:                         # noqa: BLE001: one capture's failure must not stop the others
             logger.exception("%s: matchups failed", name)
-            status, note = "failed", str(error)[:300]
-        done[name] = {"files": sig, "status": status, "note": note, "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+            status, note, notes = "failed", str(error)[:300], {}
+        done[name] = {"files": sig, "status": status, "note": note, "notes": notes, "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         made.append(name)
         logger.info("%d/%d %s: %s (%.0f s)", i, len(todo), name, status, time.time() - start)
         if i % 10 == 0:
@@ -135,13 +141,24 @@ def _releases(tables) -> dict:
     return {method: str(g["release"].value_counts().index[0]) for method, g in h.groupby("ac_method")} if len(h) else {}
 
 
+def looked(config) -> dict:
+    """{capture: {"time": when last looked, "notes": {site: why there is no matchup}}} of the captures at a site without
+    one (the In-situ matchups part of a capture says why and offers to look again)."""
+    out = {}
+    for name, d in _read(config.data_dir / "done.json", {}).items():
+        if d.get("status") != "done":
+            notes = {k: v for k, v in (d.get("notes") or {}).items() if ":" not in k} or ({"": d["note"]} if d.get("note") else {})
+            out[name] = {"time": d.get("time_utc", ""), "notes": notes}
+    return out
+
+
 def statistics(config, sites) -> dict:
     """The tables from every capture's matchups, and the website's overview (statistics and pairs)."""
     import pandas as pd
     from hypso_calval.tables import combine, write_index, write_parquet
     from hypso_calval_analysis import data, statistics as stats
     matchups_csv, spectra_csv = combine(config.outputs_root, config.tables_dir)
-    out = {"built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "references": {}, "sites": {}, "captures": [],
+    out = {"built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "references": {}, "sites": {}, "captures": [], "unmatched": looked(config),
            "settings": {"box_size": config.matchups.box_size, "max_time_diff_min": config.matchups.max_time_diff_min,
                         "hypernets_max_time_diff_min": config.hypernets.max_time_diff_min, "min_percent_valid": config.matchups.min_percent_valid,
                         "aeronet_sza_max": config.matchups.aeronet_sza_max, "window": "calval", "filters": asdict(data.Filters()),
@@ -182,6 +199,65 @@ def statistics(config, sites) -> dict:
             "pairs": [[r.matchup_id, r.capture, r.site, str(r.hypso_time_utc)[:19], r.method, int(r.band), _number(r.ref), _number(r.sat), r.filtered or ""]
                       for r in listed.itertuples()]}
     return out
+
+
+PNG_DPI = 200                                    # hypso-analysis' plots.save
+
+
+def png_inches(path: Path) -> float:
+    """A PNG's width in inches (its IHDR width at PNG_DPI): the website shows each figure at about its size."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return round(int.from_bytes(head[16:20], "big") / PNG_DPI, 2) if head[:8] == b"\x89PNG\r\n\x1a\n" else 0.0
+
+
+ANALYSIS_TABLES = ("metrics_by_band", "summary", "error_metrics", "counts", "by_site", "retrieval", "by_solar_zenith", "by_aod")
+
+
+def analysis(config, reports: Path, overview: dict) -> list[str]:
+    """hypso-analysis' report against each network with pairs, made into a new folder and then put in place of the old
+    one (the website never sees half of one); index.json lists its figures (with their captions) and holds the main
+    tables. Returns the networks done."""
+    import shutil
+    from hypso_calval_analysis.report import make_report
+    root = Path(reports) / FOLDER / "report"
+    done = []
+    for reference in REFERENCES:
+        target = root / reference
+        if reference not in overview.get("references", {}):
+            shutil.rmtree(target, ignore_errors=True)
+            continue
+        part = root / f".{reference}.part"
+        shutil.rmtree(part, ignore_errors=True)
+        try:
+            about = make_report(config.tables_dir, part, release=overview.get("releases") or None, n_boot=N_BOOT, owt=None,
+                                name="portal", reference=reference)
+        except Exception:                                  # noqa: BLE001: the statistics are there without it
+            logger.exception("analysis report against %s failed", reference)
+            shutil.rmtree(part, ignore_errors=True)
+            continue
+        figures = sorted(part.glob("figures/*.png"))
+        tables = {}
+        for key in ANALYSIS_TABLES:
+            csv = part / "tables" / f"{key}.csv"
+            if csv.is_file() and csv.stat().st_size > 1:
+                import pandas as pd
+                tables[key] = _records(pd.read_csv(csv), 4)
+        index = {"reference": reference, "label": REFERENCES[reference], "made": about.get("made"), "matchups": about.get("matchups"),
+                 "sites": about.get("sites"), "methods": about.get("methods"), "release": about.get("release"), "code": about.get("code"),
+                 "filters": about.get("filters"), "bootstrap": N_BOOT,
+                 "figures": [{"name": f.stem, "inches": png_inches(f), "caption": (f.with_suffix(".txt").read_text().strip() if f.with_suffix(".txt").is_file() else "")}
+                             for f in figures],
+                 "tables": tables, "files": sorted(p.name for p in (part / "tables").glob("*") if p.suffix in (".csv", ".tex"))}
+        _write(part / "index.json", index)
+        old = root / f".{reference}.old"
+        shutil.rmtree(old, ignore_errors=True)
+        if target.exists():
+            os.replace(target, old)
+        os.replace(part, target)
+        shutil.rmtree(old, ignore_errors=True)
+        done.append(reference)
+    return done
 
 
 def capture_files(config, reports: Path, names=None) -> int:
@@ -229,17 +305,25 @@ def capture_files(config, reports: Path, names=None) -> int:
     return written
 
 
-def update(reports: Path, names=None, most: int = 0, force: bool = False, path: Path | None = None) -> dict:
+def update(reports: Path, names=None, most: int = 0, force: bool = False, path: Path | None = None, fresh: bool = False,
+           report: bool = True) -> dict:
     config, sites = load(path)
     config.data_dir.mkdir(parents=True, exist_ok=True)
     with open(config.data_dir / ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)                  # the worker's and refresh.sh's runs one after another
-        made = match(config, sites, names, most, force)
+        made = match(config, sites, names, most, force, fresh)
         overview, done = Path(reports) / FILE, config.data_dir / "done.json"
-        stale = not overview.is_file() or (done.is_file() and done.stat().st_mtime > overview.stat().st_mtime)
-        if made or stale or force:                         # also when an earlier run matched and then failed here
-            _write(overview, statistics(config, sites))
+        stale = not overview.is_file() or (done.is_file() and done.stat().st_mtime > overview.stat().st_mtime) \
+            or (report and not (Path(reports) / FOLDER / "report").is_dir())       # no report made yet
+        if made or stale or force or fresh:                         # also when an earlier run matched and then failed here
+            made_overview = statistics(config, sites)
+            _write(overview, made_overview)
+            if report:
+                analysis(config, reports, made_overview)
             capture_files(config, reports, names if names and not stale else None)
+            for name in names or []:                       # matched before, none now: its old file goes
+                if name in made and (Path(reports) / FOLDER / f"{name}.json").is_file() and _read(config.data_dir / "done.json", {}).get(name, {}).get("status") != "done":
+                    (Path(reports) / FOLDER / f"{name}.json").unlink()
     return {"matched": len(made)}
 
 
@@ -250,9 +334,11 @@ def main(argv=None) -> int:
     parser.add_argument("--capture", nargs="*", help="only these captures (when at a site)")
     parser.add_argument("--most", type=int, default=0, help="at most so many captures matched this time (0: all)")
     parser.add_argument("--force", action="store_true", help="match again even when their files did not change")
+    parser.add_argument("--no-report", action="store_true", help="without hypso-analysis' report (figures and tables)")
+    parser.add_argument("--fresh", action="store_true", help="match again and ask AERONET-OC again instead of its kept answers (with --capture)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    out = update(args.reports, args.capture, args.most, args.force, args.config)
+    out = update(args.reports, args.capture, args.most, args.force, args.config, args.fresh, not args.no_report)
     print(f"validation: {out['matched']} captures matched")
     return 0
 

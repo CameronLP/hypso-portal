@@ -13,10 +13,18 @@ def test_outline_first_then_target(tmp_path):
     p = tmp_path / "s.yaml"
     p.write_text("sites:\n- {hypso_name: venice, aoc_name: AAOT, place: 'Venice, Italy', latitude: 41, longitude: 11}\n- {hypso_name: other, name: O, network: HYPERNETS, latitude: 0, longitude: 0}\n- {hypso_name: lagoon, aoc_name: AAOT, latitude: 41, longitude: 11}\n")
     sites = read_sites([p])
-    assert [s["network"] for s in sites] == ["AERONET-OC", "HYPERNETS"]
+    assert [s["network"] for s in sites] == ["AERONET-OC", "WATERHYPERNET"]
     captures = [{"name": "a", "target": "x"}, {"name": "b", "target": "Venice"}, {"name": "c", "target": "venice"}]
     far = {"type": "Polygon", "coordinates": [[[50, 50], [51, 50], [51, 51], [50, 50]]]}
     assert sites_of(captures, {"a": {"type": "Polygon", "coordinates": [BOX]}, "c": far}, sites) == {"a": [0], "b": [0]}
     found = {"a": [0], "b": [0]}
     assert places_of(captures, found, sites) == {"b": "Venice, Italy", "c": "Venice, Italy"}
     assert sites[0]["targets"] == ["venice", "lagoon"]
+
+
+def test_waterhypernet_list(tmp_path):
+    p = tmp_path / "h.yaml"
+    p.write_text("sites:\n- {name: VEIT, network: hypernets, hypso_names: [aeronetvenice, Venice], latitude: 41, longitude: 11}\n- {name: THFR, network: hypernets, hypso_names: [], latitude: 43, longitude: 3}\n")
+    sites = read_sites([p])
+    assert [(s["name"], s["network"], s["targets"]) for s in sites] == [("VEIT", "WATERHYPERNET", ["aeronetvenice", "venice"]), ("THFR", "WATERHYPERNET", [])]
+    assert sites_of([{"name": "a", "target": "venice"}, {"name": "b", "target": "x"}], {"b": {"type": "Polygon", "coordinates": [BOX]}}, sites) == {"a": [0], "b": [0]}

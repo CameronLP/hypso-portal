@@ -105,7 +105,7 @@ export function makeMap(el, { globe = read("globe", true), colour = "satellite",
         { id: "mine-fill", type: "fill", source: "mine", paint: { "fill-color": ["get", "colour"], "fill-opacity": 0.12 } },
         { id: "mine-line", type: "line", source: "mine", paint: { "line-color": ["get", "colour"], "line-width": 2.2, "line-dasharray": [3, 1.5] } },
         { id: "mine-name", type: "symbol", source: "mine", minzoom: 3, layout: { "text-field": ["get", "name"], "text-font": ["Open Sans Bold"], "text-size": 12 }, paint: { "text-color": ["get", "colour"], "text-halo-color": "#fff", "text-halo-width": 1.4 } },
-        { id: "sites", type: "circle", source: "sites", minzoom: 4, paint: { "circle-color": "#fff", "circle-radius": 4, "circle-stroke-color": "#d11149", "circle-stroke-width": 2.5 } }] } });
+        { id: "sites", type: "circle", source: "sites", minzoom: 4, paint: { "circle-color": "#fff", "circle-radius": 4, "circle-stroke-color": ["match", ["get", "network"], "WATERHYPERNET", "#1f5fa8", "#d11149"], "circle-stroke-width": 2.5 } }] } });
   map.addControl(new maplibregl.NavigationControl(), "top-right");
   padControl(map);
   // the coordinates under the mouse
@@ -217,7 +217,7 @@ export const mapBox = (player, more, inner) => { const x = showParts(...more); r
 // goes through a gate that keeps a hidden group hidden; the others are View's own switches (the same setting, both places).
 const LAYERS = [["captures", "Captures", "outlines, shading, dots, numbers, pins, heatmap, dense areas", ["fp-fill", "fp-line", "cluster", "point", "cluster-count", "heat", "pins"], "nocaptures"],
   ["pictures", "Pictures", "the RGB pictures on the map", [], "nopictures"], ["selected", "Selected", "the outlines of the selected captures", ["tick-fill", "tick-line", "tick-pt"], "noselected"],
-  ["mine", "My places", "your own pins and areas", ["mine-fill", "mine-line", "mine-name"], "nomine"], ["sites", "Calibration sites", "AERONET-OC and other sites", ["sites"], "nosites"], ["satnow", "HYPSO now", "where the satellites are, with their track 50 min back and ahead", ["satnow-past", "satnow-next", "satnow-dot", "satnow-name", "satnow-3d", "satnow-hit"], "nosatnow"]];
+  ["mine", "My places", "your own pins and areas", ["mine-fill", "mine-line", "mine-name"], "nomine"], ["sites", "Calibration sites", "AERONET-OC (red) and WATERHYPERNET (blue) sites", ["sites"], "nosites"], ["satnow", "HYPSO now", "where the satellites are, with their track 50 min back and ahead", ["satnow-past", "satnow-next", "satnow-dot", "satnow-name", "satnow-3d", "satnow-hit"], "nosatnow"]];
 // set elsewhere: in the Layers menu only a shortcut to their home (one place per setting), saying whether they are on
 const VIEW_LAYERS = [["tip", "Name and picture", "Look › Captures", "view", '[data-show="pointTip"]', () => !!extras().pointTip], ["labels", "Place names", "Look › Map", "view", '[data-show="labels"]', () => !!extras().labels],
   ["grid", "Grid", "Look › Map", "view", '[data-show="grid"]', () => !!extras().grid], ["night", "Night side", "Look › Map", "view", '[data-show="night"]', () => !!extras().night],

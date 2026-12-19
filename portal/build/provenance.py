@@ -21,7 +21,7 @@ import netCDF4
 from portal.common import config
 from portal.common.paths import library_of
 
-FILE, VERSION = "provenance.json", 2
+FILE, VERSION = "provenance.json", 3   # 3: AC ancillary data of every method (ACOLITE from its L2R)
 FIELDS = {"calibration": "Calibration release", "radiometric": "Radiometric file", "spectral": "Spectral file", "smile": "Smile file", "destriping": "Destriping file",
           "package": "HYPSO package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox", "ancillary": "AC ancillary data", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
           "profile": "Profile", "processed": "Processed on", "release": "AC release"}
@@ -79,14 +79,39 @@ def of_files(folder: Path, files, tools: dict | None = None) -> dict:
                 parts = [f"{p} {attribute(f'ac_{p}_git_commit')[:8]}" for p in ("eoread", "eotools", "core") if attribute(f"ac_{p}_git_commit")]   # POLYMER's other checkouts
                 text = f"{version}{f' ({commit})' if commit and commit not in version else ''}{', modified' if attribute('ac_git_dirty') == 'true' else ''}{'; ' + ', '.join(parts) if parts else ''}"
                 out[tool].add(text)
-                ancillary = attribute("ac_ancillary")          # hypso-package PR #133: where the ozone, water vapour,
-                if ancillary:                                   # pressure and wind came from; "none: ..." without
-                    out["ancillary"].add(f"{NAMES[tool]}: " + ("none, fixed values" if ancillary.startswith("none") else ancillary.split(" + ")[0].split(";")[0]))
+                ancillary = attribute("ac_ancillary") or (acolite_l2r_ancillary(folder) if tool == "acolite" else "")
+                if ancillary:                                   # where the ozone, water vapour, pressure and wind came from
+                    out["ancillary"].add(f"{NAMES[tool]}: " + ancillary_short(ancillary))
                 if tools is not None:
                     tools[name] = [tool, text]
             if attribute("product_format_version"):
                 out["format"].add(attribute("product_format_version"))
     return out
+
+
+def ancillary_short(text: str) -> str:
+    """ac_ancillary (hypso-package: "<source>; <details>", "none: ...", "unknown: ...") as a provenance value."""
+    if text.startswith("none"):
+        return "none, fixed values"
+    if text.startswith("unknown"):
+        return "unknown"
+    return text.split(";")[0].split(" + OMI")[0].replace(" (ACOLITE)", "").replace(" (OC-SMART)", "").replace(" (POLYMER)", "").strip()
+
+
+def acolite_l2r_ancillary(folder: Path) -> str:
+    """For ACOLITE files made before hypso-package wrote ac_ancillary: the values in the L2R kept in work/ (AERONET-OC
+    captures and older runs). ACOLITE's defaults (ozone 0.3 cm-atm, water vapour 1.5 g cm-2) mean it had no ancillary
+    data (2026-12-15: no Earthdata login found). "" without an L2R."""
+    found = sorted(Path(folder).glob("work/acolite*/acolite/*_L2R.nc"))
+    if not found:
+        return ""
+    try:
+        with netCDF4.Dataset(found[0]) as ds:
+            uoz, uwv = float(ds.uoz), float(ds.uwv)
+            defaults = float(getattr(ds, "uoz_default", 0.3)), float(getattr(ds, "uwv_default", 1.5))
+    except (OSError, AttributeError, TypeError, ValueError):
+        return ""
+    return "none: ACOLITE defaults" if (uoz, uwv) == defaults else "GMAO"
 
 
 def of_capture(folder: Path, files, created: str, tools: dict | None = None) -> dict:

@@ -48,3 +48,22 @@ def test_ancillary_of_the_ac(tmp_path):
             ds.setncatts({"ac_tool": "toybox", "ac_version": "bundle", "ac_ancillary": value})
     assert provenance.of_files(tmp_path, [("a.L2A.RRS.toybox.nc", "", True)])["ancillary"] == {"Toybox: none, fixed values"}
     assert provenance.of_files(tmp_path, [("b.L2A.RRS.toybox.nc", "", True)])["ancillary"] == {"Toybox: GMAO GEOS-IT (near real time)"}
+
+
+def test_ancillary_of_every_method(tmp_path):
+    """ac_ancillary of ACOLITE, POLYMER, OC-SMART (hypso-package PR) shortened; older ACOLITE files without it: the L2R
+    in work/ (defaults: none)."""
+    for name, tool, value in (("p.L2A.RRS.polymer.nc", "polymer", "NASA GMAO (POLYMER); POLYMER stops without ancillary data"),
+                              ("o.L2A.RRS.ocsmart.nc", "ocsmart", "GMAO GEOS-IT (near real time) (OC-SMART)"),
+                              ("a.L2A.RRS.acolite.nc", "acolite", "GMAO (ACOLITE); ozone 0.305 cm-atm, water vapour 4.73 g cm-2")):
+        with netCDF4.Dataset(tmp_path / name, "w") as ds:
+            ds.setncatts({"ac_tool": tool, "ac_version": "x", "ac_ancillary": value})
+    got = provenance.of_files(tmp_path, [(n, "", True) for n in ("p.L2A.RRS.polymer.nc", "o.L2A.RRS.ocsmart.nc", "a.L2A.RRS.acolite.nc")])["ancillary"]
+    assert got == {"POLYMER: NASA GMAO", "OC-SMART: GMAO GEOS-IT (near real time)", "ACOLITE: GMAO"}
+    old = tmp_path / "old"
+    (old / "work/acolite-unmasked/acolite").mkdir(parents=True)
+    with netCDF4.Dataset(old / "b.L2A.RRS.acolite.unmasked.nc", "w") as ds:
+        ds.setncatts({"ac_tool": "acolite", "ac_version": "x"})
+    with netCDF4.Dataset(old / "work/acolite-unmasked/acolite/X_L2R.nc", "w") as ds:
+        ds.setncatts({"uoz": 0.3, "uwv": 1.5, "uoz_default": 0.3, "uwv_default": 1.5})
+    assert provenance.of_files(old, [("b.L2A.RRS.acolite.unmasked.nc", "", True)])["ancillary"] == {"ACOLITE: none, fixed values"}

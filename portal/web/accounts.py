@@ -41,6 +41,7 @@ PERMISSIONS = {"view": "look at captures", "download": "download files", "order"
                "experimental": "make and remove experimental L2 slots (exp-<name>) to compare processing",
                "queue": "manage the processing queue: pause, stop, resume, take jobs out",
                "setups": "add, change and delete processing setups (the profiles of datasets and requests)",
+               "insitu": "look for a capture's in-situ matchups again (Validation), asking AERONET-OC again for its days",
                "admin": "everything: accounts, all requests, logs, settings"}
 NEW_PERMISSIONS = ("view", "download")      # a new account's, unless others are given (invitations, approved requests)
 SIGNIN_PERMISSIONS = ("view", "download", "order", "request", "choose_setup", "datasets", "feature")   # the first sign-in by an institution's mailed link

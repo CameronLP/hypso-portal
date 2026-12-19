@@ -23,7 +23,7 @@ from portal.common.paths import library_of
 
 FILE, VERSION = "provenance.json", 2
 FIELDS = {"calibration": "Calibration release", "radiometric": "Radiometric file", "spectral": "Spectral file", "smile": "Smile file", "destriping": "Destriping file",
-          "package": "HYPSO package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
+          "package": "HYPSO package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox", "ancillary": "AC ancillary data", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
           "profile": "Profile", "processed": "Processed on", "release": "AC release"}
 METHODS = ("ocsmart", "dps", "machi", "polymer", "acolite", "toybox")
 NAMES = {"ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox"}
@@ -79,6 +79,9 @@ def of_files(folder: Path, files, tools: dict | None = None) -> dict:
                 parts = [f"{p} {attribute(f'ac_{p}_git_commit')[:8]}" for p in ("eoread", "eotools", "core") if attribute(f"ac_{p}_git_commit")]   # POLYMER's other checkouts
                 text = f"{version}{f' ({commit})' if commit and commit not in version else ''}{', modified' if attribute('ac_git_dirty') == 'true' else ''}{'; ' + ', '.join(parts) if parts else ''}"
                 out[tool].add(text)
+                ancillary = attribute("ac_ancillary")          # hypso-package PR #133: where the ozone, water vapour,
+                if ancillary:                                   # pressure and wind came from; "none: ..." without
+                    out["ancillary"].add(f"{NAMES[tool]}: " + ("none, fixed values" if ancillary.startswith("none") else ancillary.split(" + ")[0].split(";")[0]))
                 if tools is not None:
                     tools[name] = [tool, text]
             if attribute("product_format_version"):

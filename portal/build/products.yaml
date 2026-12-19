@@ -57,11 +57,11 @@ pictures:
   - {key: chl_polymer, title: "Chlorophyll-a (POLYMER)", heading: Water, level: L2B, group: BGC, method: polymer, variable: chla, scale: chl}
   - {key: chl_mishra_acolite, title: "Chlorophyll-a (ACOLITE, Mishra red edge)", heading: Water, level: L2B, group: BGC, method: acolite, variable: chl_re_mishra, scale: chl}
   - {key: chl_moses3b_acolite, title: "Chlorophyll-a (ACOLITE, Moses 3-band)", heading: Water, level: L2B, group: BGC, method: acolite, variable: chl_re_moses3b, scale: chl}
-  - {key: chl_oci_toybox, title: "Chlorophyll-a (toybox, OCI)", heading: Water, level: L2B, group: BGC, method: toybox, variable: chlor_a, scale: chl}
+  - {key: chl_oci_toybox, title: "Chlorophyll-a (Toybox, OCI)", heading: Water, level: L2B, group: BGC, method: toybox, variable: chlor_a, scale: chl}
   - {key: tsm_yoc, title: "Suspended matter (YOC)", heading: Water, level: L2B, group: BGC, method: ocsmart, variable: tsm_yoc, scale: spm}
   - {key: spm_polymer, title: "Suspended matter (POLYMER)", heading: Water, level: L2B, group: BGC, method: polymer, variable: SPM, scale: spm}
   - {key: spm_nechad_acolite, title: "Suspended matter (ACOLITE, Nechad 2010, 664 nm)", heading: Water, level: L2B, group: BGC, method: acolite, variable: SPM_Nechad2010_664, scale: spm}
-  - {key: spm_nechad_toybox, title: "Suspended matter (toybox, Nechad 2010, 665 nm)", heading: Water, level: L2B, group: BGC, method: toybox, variable: spm_nechad2010_665, scale: spm}
+  - {key: spm_nechad_toybox, title: "Suspended matter (Toybox, Nechad 2010, 665 nm)", heading: Water, level: L2B, group: BGC, method: toybox, variable: spm_nechad2010_665, scale: spm}
   # Water: inherent optical properties
   - {key: adg_443, title: "Absorption of detritus and gelbstoff, 443 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [adg, 443], scale: adg}
   - {key: aph_443, title: "Absorption of phytoplankton, 443 nm", heading: Water, level: L2B, group: IOP, method: ocsmart, variable: [aph, 443], scale: aph}

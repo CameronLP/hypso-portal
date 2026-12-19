@@ -345,7 +345,10 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
         for name in value["captures"]:
             if (reports / "validation" / f"{name}.json").is_file():
                 write(out / "reports/validation" / f"{name}.json", json.loads((reports / "validation" / f"{name}.json").read_text()))
-        for path in sorted((reports / "validation" / "report").glob("*/*/*")) + sorted((reports / "validation" / "report").glob("*/index.json")):
+                for suffix in (".matchups.csv", ".spectra.csv"):          # its rows, to download
+                    if (reports / "validation" / f"{name}{suffix}").is_file():
+                        shutil.copyfile(reports / "validation" / f"{name}{suffix}", out / "reports/validation" / f"{name}{suffix}")
+        for path in sorted((reports / "validation" / "report").rglob("*")):     # with the hyperspectral part (WATERHYPERNET)
             if path.is_file() and not any(part.startswith(".") for part in path.relative_to(reports).parts):     # the analysis, of all matchups
                 (out / path.relative_to(reports)).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, out / path.relative_to(reports))

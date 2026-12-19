@@ -30,9 +30,12 @@ def write_matchups(root: Path, n: int = 6, gains=None) -> None:
                     "hypso_time_utc": capture[14:24] + "T10:00:00+00:00"}
             ref = {b: 0.002 + 0.0005 * k + 0.0001 * i for k, b in enumerate(BANDS)}
             m.append({**base, "source": network, "window": "", "ac_method": "", "release": "", "time_diff_min": 5.0 * (i + 1), "mean_solar_zenith": 40.0, "rrs_geometry": "nadir",
-                      "center_latitude": 45.31, "center_longitude": 12.51, "time_utc": capture[14:24] + "T10:05:00+00:00"})
+                      "center_latitude": 45.31, "center_longitude": 12.51, "time_utc": capture[14:24] + "T10:05:00+00:00", "foq_chl": 1.5, "foq_wind": 4.0})
             s += [{**base, "source": network, "window": "", "ac_method": "", "release": "", "grid": "aeronet", "product": "rrs", "wavelength_nm": float(b), "mean": v}
                   for b, v in ref.items()]
+            if network == "aeronet_oc":                   # the photometer's aerosol optical depth
+                s += [{**base, "source": network, "window": "", "ac_method": "", "release": "", "grid": "aeronet", "product": "aod", "wavelength_nm": w, "mean": v}
+                      for w, v in ((443.0, 0.2), (865.0, 0.1))]
             for method, gain in gains.items():
                 row = {**base, "source": "hypso", "window": "calval", "ac_method": method, "release": "v31v2spec" if method == "ocsmart" else "v31"}
                 m.append({**row, "time_diff_min": 0.0, "cv_median": 0.05, "percent_valid": 100.0, "passes_quality": True, "rrs_geometry": "nadir",
@@ -72,16 +75,29 @@ def test_statistics_and_capture_files(tmp_path):
     assert len(out["captures"]) == 6 and (config.tables_dir / "matchups.sqlite").is_file()
 
     reports = tmp_path / "reports"
-    assert validation.capture_files(config, reports) == 6
+    assert validation.capture_files(config, reports, sites=SITES) == 6
     first = json.loads((reports / "validation" / "aeronetvenice_2026-01-01T10-00-00Z.json").read_text())
+    record = first["matchups"][0]["reference"]                            # the in-situ record: details, aerosol, where it comes from
+    assert record["foq_chl"] == 1.5 and record["mean_solar_zenith"] == 40 and record["aod"] == [[443.0, 0.2], [865.0, 0.1]]
+    assert record["data_level"] == "1.5" and "site=AAOT" in record["source_url"] and "year=2026&month=1&day=1" in record["source_url"]
+    assert "aod" not in first["matchups"][1]["reference"] and "source_url" not in first["matchups"][1]["reference"]       # WATERHYPERNET
+    rows = pd.read_csv(reports / "validation" / "aeronetvenice_2026-01-01T10-00-00Z.matchups.csv")       # the capture's rows, to download
+    assert set(rows["capture"]) == {"aeronetvenice_2026-01-01T10-00-00Z"} and len(rows) == 6
+    assert set(pd.read_csv(reports / "validation" / "aeronetvenice_2026-01-01T10-00-00Z.spectra.csv")["product"]) == {"rrs", "aod"}
     assert [x["site"] for x in first["matchups"]] == ["AAOT", "VEIT"]
     sources = {s["method"]: s for s in first["matchups"][0]["sources"]}
     assert set(sources) == {"aeronet_oc", "ocsmart", "toybox"} and len(sources["ocsmart"]["aeronet"]) == len(BANDS) and len(sources["ocsmart"]["native"]) == 3
     assert sources["toybox"]["percent_valid"] == 100 and sources["aeronet_oc"]["time_diff_min"] == 5
 
     (reports / "validation" / "gone_2020-01-01T00-00-00Z.json").write_text("{}")            # no longer in the table: removed
+    (reports / "validation" / "gone_2020-01-01T00-00-00Z.spectra.csv").write_text("")
     validation.capture_files(config, reports)
     assert not (reports / "validation" / "gone_2020-01-01T00-00-00Z.json").exists()
+    assert not (reports / "validation" / "gone_2020-01-01T00-00-00Z.spectra.csv").exists()
+
+    assert validation.table_files(config, reports) == ["matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet"]
+    assert (reports / "validation" / "tables" / "spectra.csv").read_bytes() == (config.tables_dir / "spectra.csv").read_bytes()
+    assert not list((reports / "validation" / "tables").glob(".*"))
 
 
 def test_no_matchups_yet(tmp_path):
@@ -101,6 +117,18 @@ def test_validation_files_over_http(server, tmp_path):
     assert status == 200 and body["capture"] == "venice_2026-12-01T10-00-00Z"
     assert get(server, "/reports/validation/..%2Fvalidation.json")[0] == 404
     assert get(server, "/reports/validation/missing_2026-12-01T10-00-00Z.json")[0] == 404
+    (reports / "validation" / "venice_2026-12-01T10-00-00Z.spectra.csv").write_text("a,b\n1,2\n")     # the capture's rows
+    (reports / "validation" / "tables").mkdir()
+    (reports / "validation" / "tables" / "matchups.csv").write_text("a\n1\n")                          # the whole table
+    hyper = reports / "validation" / "report" / "hypernets" / "hyperspectral" / "figures" / "matchups"
+    hyper.mkdir(parents=True)
+    (hyper / "venice_2026-12-01T10-00-00Z__VEIT.png").write_bytes(b"\x89PNG")                          # a matchup's figure
+    for path in ("/reports/validation/venice_2026-12-01T10-00-00Z.spectra.csv", "/reports/validation/tables/matchups.csv",
+                 "/reports/validation/report/hypernets/hyperspectral/figures/matchups/venice_2026-12-01T10-00-00Z__VEIT.png"):
+        assert get(server, path)[0] == 200, path
+    for path in ("/reports/validation/tables/other.csv", "/reports/validation/report/hypernets/hyperspectral/other/x.png",
+                 "/reports/validation/report/aeronet_oc/hyperspectral/figures/x.png", "/reports/validation/report/hypernets/hyperspectral/figures/..%2F..%2Findex.json"):
+        assert get(server, path)[0] == 404, path
 
 
 def test_looking_again_asks_aeronet_oc_again(tmp_path, monkeypatch):
@@ -135,6 +163,8 @@ def test_analysis_report(tmp_path):
     names = {f["name"] for f in index["figures"]}
     assert {"metrics_by_wavelength", "pooled_scatter", "scatter_ocsmart"} <= names and index["matchups"] == 6
     assert {"metrics_by_band", "summary", "counts", "by_site"} <= set(index["tables"]) and "metrics_by_band.csv" in index["files"]
+    assert index["hyperspectral"] is None                                              # only against WATERHYPERNET
+    assert "hyperspectral" in json.loads((reports / "validation" / "report" / "hypernets" / "index.json").read_text())
     assert all((reports / "validation" / "report" / "aeronet_oc" / "figures" / f"{n}.png").is_file() for n in names)
     assert not list((reports / "validation" / "report").glob(".*"))                    # no part or old folder left
     validation.analysis(config, reports, {**out, "references": {"aeronet_oc": out["references"]["aeronet_oc"]}})

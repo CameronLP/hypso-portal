@@ -38,7 +38,8 @@ function ticks(lo, hi, log) {
   const step = 10 ** Math.floor(Math.log10((hi - lo) / 4 || 1)), n = [1, 2, 5, 10].find(k => (hi - lo) / (k * step) <= 6) * step;
   const out = []; for (let v = Math.ceil(lo / n) * n; v <= hi + n * 1e-9; v += n) out.push(+v.toPrecision(10)); return out;
 }
-function frame(W, H, P, xs, ys, xt, yt, xlab, ylab, xfmt = fmt, yfmt = fmt) {
+const tick = v => String(+v.toPrecision(3));           // 0.0005, not 5.00e-4
+function frame(W, H, P, xs, ys, xt, yt, xlab, ylab, xfmt = tick, yfmt = tick) {
   return `<g class="axis">${xt.map(v => `<path d="M${xs(v)} ${P.t}V${H - P.b}" class="grid"/><text x="${xs(v)}" y="${H - P.b + 15}" text-anchor="middle">${xfmt(v)}</text>`).join("")}
     ${yt.map(v => `<path d="M${P.l} ${ys(v)}H${W - P.r}" class="grid"/><text x="${P.l - 5}" y="${ys(v) + 4}" text-anchor="end">${yfmt(v)}</text>`).join("")}
     <rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}" class="box"/>

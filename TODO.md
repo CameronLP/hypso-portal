@@ -1164,3 +1164,10 @@ with downloads by script switched off, the links of single files still work with
   - The same view everywhere a run log is shown: the queue's panel, Requests, a basket's own requests, and for admins
     the dataset runs (run.status) and Administration's logs (portal.web.logs), as one component in site/js (as
     dataSheet is for tables), per DESIGN.md.
+- [ ] 177. **Remove individual items from the basket** (the user, 2026-12-19: "ability to remove individual items from
+  basket"). Now: the Basket page's table has a × per capture (`data-drop`, basket.js) and nothing else; the whole
+  basket goes only by emptying it. To do: check boxes on the rows (as the queue's tables) with Remove chosen and Keep
+  only chosen; the × also where the basket's captures are listed elsewhere (Explore's basket view, a capture's page:
+  In the basket, with Take out); single files: take one file or one product kind out for one capture (now the file
+  kinds are chosen for the whole basket only); Undo for a few seconds after a removal; removed items kept out of the
+  saved order or set when it is saved again. Ask the user which of these they meant before building.

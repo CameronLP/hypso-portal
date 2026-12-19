@@ -12,6 +12,8 @@ export function tags(c, long, { georef = true } = {}) {   /* georef: false where
   if (c.matchups) t.push(`<span class="badge has-matchup">${c.matchups} matchup${c.matchups > 1 ? "s" : ""}</span>`);
   if (c.versions) { if (georef) t.push(`<span class="badge georef" title="Processed with both georeferencings: Georeferencing shown chooses which one the pictures and outlines are of">${c._geo === "direct" || (!c._geo && c.georeferencing === "direct") ? "Direct" : "Indirect"} shown, both made</span>`); }
   else if (c._geoOther) t.push(`<span class="badge georef" title="No version with the georeferencing chosen in Georeferencing shown: this capture's own is shown">${c.georeferencing === "direct" ? "Direct" : "Indirect"} only</span>`);
+  const noAnc = (state.prov?.captures?.[c.name]?.values?.ancillary || []).filter(x => /: none/.test(x)).map(x => x.split(":")[0]);
+  if (noAnc.length) t.push(`<span class="badge noanc" title="${esc(`${noAnc.join(", ")} corrected without ancillary data (ozone, water vapour, pressure and wind): fixed values were used, so its Rrs is less reliable. See Processing provenance, AC ancillary data`)}">No ancillary: ${esc(noAnc.join(", "))}</span>`);
   const rb = rateBadge(c); if (rb) t.push(rb); const hb = hideBadge(c); if (hb) t.push(hb); t.push(`<span class="badge faved" data-favbadge="${esc(c.name)}" title="One of your favourites" ${rates.favs.has(c.name) ? "" : "hidden"}>♥</span>`);
   return t.length ? `<span class="badges">${t.join("")}</span>` : "";
 }

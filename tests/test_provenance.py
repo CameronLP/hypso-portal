@@ -37,3 +37,14 @@ def test_release_names():
     assert provenance.release_of("polymer", "v2 (46e3bbab); eoread 75d2918a", names) == "POLYMER 2026.12"
     assert provenance.release_of("dps", "hypso 26.12.0 (fcea03ad)", names) == "DPS 26.12.0"
     assert provenance.release_of("acolite", "git checkout (15d17319)", names) == "ACOLITE untagged (15d17319)"
+
+
+def test_ancillary_of_the_ac(tmp_path):
+    """ac_ancillary (hypso-package PR #133): where an AC method's ozone, water vapour, pressure and wind came from, or
+    none (fixed values), as the provenance field "ancillary" (the site's No ancillary badge)."""
+    for name, value in (("a.L2A.RRS.toybox.nc", "none: fixed values (onboard); AncillaryError: no GMAO files"),
+                        ("b.L2A.RRS.toybox.nc", "GMAO GEOS-IT (near real time) + OMI NO2 climatology")):
+        with netCDF4.Dataset(tmp_path / name, "w") as ds:
+            ds.setncatts({"ac_tool": "toybox", "ac_version": "bundle", "ac_ancillary": value})
+    assert provenance.of_files(tmp_path, [("a.L2A.RRS.toybox.nc", "", True)])["ancillary"] == {"Toybox: none, fixed values"}
+    assert provenance.of_files(tmp_path, [("b.L2A.RRS.toybox.nc", "", True)])["ancillary"] == {"Toybox: GMAO GEOS-IT (near real time)"}

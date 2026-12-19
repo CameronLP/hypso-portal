@@ -109,6 +109,7 @@ State in `~/HYPSO/portal/watchdog.json`, output in `watchdog.log`. The crontab l
 | `reports/server_captures.json` captures on the HYPSO servers, for requests | `python -m portal.server_captures`, seconds, needs hypso-workflow |
 | `reports/provenance.json` software of each product, AC release tags | `python -m portal.provenance [--releases FILE]`, seconds per capture |
 | `reports/positions.json` captures away from their target (Administration, Status) | `python -m portal.build.positions`, seconds; after each capture by itself |
+| `reports/validation.json`, `reports/validation/<capture>.json` matchups with in-situ measurements (Validation page) | `python -m portal.build.validation`, seconds per capture; after each capture by itself |
 | `portal/accounts.sqlite` accounts | `python -m portal.accounts` |
 
 **AC release tags**: each L2 file shows which release of its method made it (capture page, Files; filter "AC release" in
@@ -116,6 +117,18 @@ Explore). The names come from `ac_releases.yaml` beside `reports/` (or `$HYPSO_A
 commit of OC-SMART, POLYMER or ACOLITE to a name such as `2026.12`; MACHI and DPS take the hypso-package version. A commit
 without a name shows as "untagged (commit)", and a changed checkout adds "(modified)". After adding a name, run
 `portal.provenance` again.
+
+**Validation** (TODO 174): the portal keeps a matchup table of its own, `~/HYPSO/portal/matchups` (tables in `tables/`:
+CSV, Parquet, SQLite), apart from the cal/val datasets' tables. It is a hypso-calval dataset on the library
+(`datasets/portal_matchups/calval.yaml` of hypso-prod, or `$HYPSO_PORTAL_MATCHUPS`): every library capture at an
+AERONET-OC or WATERHYPERNET site is matched with hypso-calval's `match_capture` and its calval window, the settings of
+the `aoc_matchups` and `hypernets_matchups` datasets; again when its L2A files change (`done.json`). The pairs and
+statistics are hypso-analysis's (`data.pairs` with its default filters, `statistics.metrics_by_band`, `by_site`).
+Methods compared: OC-SMART and toybox. To add one, list it in that dataset's `profile.yaml` and run
+`python -m portal.build.validation` (the captures with it are matched again); PACE OCI and OLCI rows come with
+`pace.enabled`, `olci.enabled` in its `calval.yaml`. The worker runs it after each processed capture, Administration's
+rescans as "Matchups with in-situ measurements". Pages: Validation (`#/validation`, per site `#/validation/<site>`) and
+each matched capture's "In-situ matchups".
 
 Only the catalog is required; what else is missing is simply not shown. Run the commands again after new captures: each does
 only what is new. `refresh.sh` of hypso-prod does all of it while the processing queue runs. Only files that the catalog lists

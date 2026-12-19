@@ -86,6 +86,7 @@ def site_version() -> str:
         return ""
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
+VALIDATION_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{2,119}\.json")       # reports/validation/<capture>.json (TODO 174)
 OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/ and js/
 OPEN_FOLDERS = ("vendor", "js")
 mimetypes.add_type("image/webp", ".webp")
@@ -977,6 +978,8 @@ def files(h: Handler) -> Response:
         return h.send_json(available_reports(h.catalog, h.reports))
     elif len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1]):
         path = h.reports / parts[1]
+    elif len(parts) == 3 and parts[:2] == ["reports", "validation"] and VALIDATION_FILE.fullmatch(parts[2]):
+        path = h.reports / "validation" / parts[2]
     elif parts[:1] == ["swaths"] and (len(parts) == 4 or (len(parts) == 5 and parts[3] in ("direct", "indirect"))):   # a georeferencing version's in its folder
         path = find_report(h.catalog, h.reports / "swaths", parts[1], parts[2], "/".join(parts[3:]))
     elif parts[:1] == ["reports"] and len(parts) >= 4:

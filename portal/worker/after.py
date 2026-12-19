@@ -4,7 +4,7 @@ at once, not when the whole batch (a request or a dataset's queue job) has ended
 
 The worker looks every half minute (``scan``): only the state.json files whose time changed are read. For the captures
 finished since the last look it runs, one after another in a thread of their own, the catalog index and the website's
-facts, RGBs, pictures of products (chlorophyll-a, Rrs), provenance and place names (all of them only do new or changed
+facts, RGBs, pictures of products (chlorophyll-a, Rrs), provenance, place names and the matchups with in-situ measurements (all of them only do new or changed
 captures), then the captures' analysis pages (``portal.reports --capture``), like the rescan pages: only when no pages are
 being made and there is the memory (PAGE_MEMORY_GB), else at the next look. ``<root>/portal/after.json`` keeps which
 finish was handled, the pages still to make and the captures an admin asked to make again (``regenerate``: pictures
@@ -23,7 +23,7 @@ from pathlib import Path
 from portal.common import config
 from portal.common.paths import capture_files
 
-BUILDS = ("index", "facts", "swaths", "renders", "provenance", "places", "positions")    # in this order: the catalog first
+BUILDS = ("index", "facts", "swaths", "renders", "provenance", "places", "positions", "validation")    # in this order: the catalog first
 STATE_FILE = "state.json"
 
 

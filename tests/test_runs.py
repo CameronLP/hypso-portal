@@ -139,6 +139,24 @@ def test_a_run_that_died_is_noticed(made):
     assert accounts.request(r)["status"] == "failed"
 
 
+def test_one_ac_method_failed_is_partial(made):
+    """A capture processed with one AC method failed and another made: the request ends partial, with the failure
+    explained, not failed (the user, 2026-12-19)."""
+    runs, accounts, who, root = made
+    r = accounts.add_request(who("ann"), "processing", ASK)
+    accounts.decide(who("pat"), r, True, "")
+    request, _ = accounts.claim_start(who("boss"), r, "queue")
+    runs.start(request, "queue")
+    step(root, "venice_2025-03-04T10-38-05Z", fetch="done", record="done", finished="done")
+    step(root, "oslo_2025-03-05T10-38-05Z", fetch="done", l1c="done", **{"l2a.ocsmart": "done", "l2a.toybox": "failed"}, finished="done")
+    (root / f"requests/{r}/state").write_text("done\n")
+    runs.follow()
+    assert accounts.request(r)["status"] == "partial"
+    assert "2 of 2 captures processed, 1 of them without every AC method" in accounts.inbox(who("ann"))[0]["text"]
+    progress = runs.with_progress(accounts.requests(who("ann")))[0]
+    assert progress["progress"]["oslo_2025-03-05T10-38-05Z"] == "partial" and "oslo_2025-03-05T10-38-05Z" in progress["failures"]
+
+
 def test_counted_at_start_given_back_when_not_processed(made):
     runs, accounts, who, root = made
     usage = Usage(accounts)
@@ -373,6 +391,11 @@ def test_done_only_when_finished_in_this_run(made):
     assert state(fetch=("done", t1), record=("done", t3), l1c=("done", t2), finished=("done", t3)) == "done"
     assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", old)}, finished=("done", t2)) == "done"   # an old failure
     assert state(l1c=("done", t1), **{"l2a.ocsmart": ("failed", t2)}) == "failed"
+    # one AC method failed, another made its products, processing over: partial, not failed (the user, 2026-12-19)
+    assert state(l1c=("done", t1), **{"l2a.ocsmart": ("done", t2), "l2a.toybox": ("failed", t2)}, finished=("done", t3)) == "partial"
+    assert state(l1c=("done", t1), **{"l2a.toybox": ("failed", t2)}, finished=("done", t3)) == "failed"            # no AC made
+    assert state(l1c=("failed", t1), **{"l2a.ocsmart": ("done", t2)}, finished=("done", t3)) == "failed"           # not an AC step
+    assert state(l1c=("done", t1), **{"l2a.ocsmart": ("done", t2), "l2a.toybox": ("failed", t2)}) == "failed"       # still running
     assert state(l1c=("done", old), finished=("done", old)) == "waiting"
     assert runs.status(folder.name) == "done"                                                               # ever done
 

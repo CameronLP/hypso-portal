@@ -94,7 +94,7 @@ class Runs:
         return "\n".join(line.replace(home, "~") for line in lines if not SECRETISH.search(line))
 
     def progress(self, request: int) -> dict:
-        """{capture: "done" | "failed" | "started" | "waiting"}."""
+        """{capture: "done" | "partial" | "failed" | "started" | "waiting"}."""
         out = {}
         try:
             lines = (self.folder(request) / "captures.txt").read_text().split("\n")
@@ -120,19 +120,21 @@ class Runs:
         error only for who answers requests (it has the machine's paths)."""
         out = {}
         for name, state in self.progress(request).items():
-            if state == "failed":
+            if state in ("failed", "partial"):
                 steps = failures.of_capture(self.capture_folder(name))
                 out[name] = steps if raw else [{k: v for k, v in x.items() if k != "raw"} for x in steps]
         return out
 
     def status(self, name: str, since: str = "") -> str:
-        """Of one capture in the library: "done" | "failed" | "started" | "waiting". ``since``: the request's start; only
+        """Of one capture in the library: "done" | "partial" | "failed" | "started" | "waiting". ``since``: the request's start; only
         its steps count (a capture done before it and processed again is "started" until its processing is over).
 
         Done: hypso-workflow's step "finished" (the last of a capture's processing). A record alone does not say it: one
         is written after the fetch and after each product. States from before "finished": the record written after
         every processing step, if older than FINISHED_SINCE (a record newer than that is one written after a product,
-        with the processing still going on). Failed: a step failed (shown at once, while the others still run)."""
+        with the processing still going on). Failed: a step failed (shown at once, while the others still run). Partial:
+        processing finished and only atmospheric corrections failed (l2a.*, l2b.*) while another one was made: the capture
+        has products, one method's are missing (the user, 2026-12-19: not "failed" when another AC succeeds)."""
         try:
             steps = json.loads((self.capture_folder(name) / "state.json").read_text())
             at = {k: (v.get("time_utc") or "") for k, v in steps.items()}
@@ -146,8 +148,11 @@ class Runs:
         else:                                       # states from before the "finished" step only: a record after the products
             finished = (ok.get("record") == "done" and "record" in mine and bool(work) and at["record"] < FINISHED_SINCE
                         and all(at[k] <= at["record"] for k in work))
-        if any(ok[k] == "failed" for k in mine):
-            return "failed"
+        failed = [k for k in mine if ok[k] == "failed"]
+        if failed:
+            ac = lambda k: k.split(".")[0] in ("l2a", "l2b")                  # noqa: E731: an AC method's own step
+            made = any(ac(k) and ok[k] == "done" for k in mine)
+            return "partial" if finished and made and all(ac(k) for k in failed) else "failed"
         if finished:
             return "done"
         return "started" if any(k in mine for k in work) else "waiting"
@@ -463,18 +468,21 @@ class Runs:
                 (self.folder(r["id"]) / "cancel").write_text("taken out of the queue (cleared from the processing queue)\n")
                 (self.folder(r["id"]) / "state").write_text("cancelled\n")
             state, done = self.state(r["id"]), self.progress(r["id"])
-            n = {k: sum(v == k for v in done.values()) for k in ("done", "failed")}
+            n = {k: sum(v == k for v in done.values()) for k in ("done", "partial", "failed")}
             if state == "running" and r["status"] == "queued":
                 self.accounts.run_status(r["id"], "running", "")
             elif state in ("done", "failed"):
                 good = n["done"] == len(done) and done
-                status = "done" if good else "partial" if n["done"] else "failed"       # partial: some processed, the others not
-                failed = self.failures(r["id"]) if n["failed"] else {}
+                made = n["done"] + n["partial"]                          # a partial capture is processed, one AC method missing
+                status = "done" if good else "partial" if made else "failed"       # partial: some processed, the others not
+                failed = self.failures(r["id"]) if n["failed"] or n["partial"] else {}
                 why = failures.summary(failed)
                 reasons = {c: "; ".join(f"{x['name']}: {x['reason']}" for x in steps) for c, steps in failed.items() if steps}
-                self.accounts.run_status(r["id"], status, "" if good else f"{n['done']} of {len(done)} captures processed, {n['failed']} with a failed step" + (f". Why: {why}" if why else ""), reasons)
+                note = f"{made} of {len(done)} captures processed" + (f", {n['partial']} of them without every AC method" if n["partial"] else "") \
+                    + (f", {n['failed']} with a failed step" if n["failed"] else "")
+                self.accounts.run_status(r["id"], status, "" if good else note + (f". Why: {why}" if why else ""), reasons)
                 total = len(r["data"].get("captures", []))
-                lost = total - n["done"]
+                lost = total - made
                 if lost > 0 and self.usage is not None:             # the captures that were not processed: given back
                     self.usage.refund_process(r["user"], lost, f"request {r['id']}", f"{lost} of {total} captures not processed")
             elif state == "waiting" and r["status"] == "running":     # stopped between captures (queue.sh pause-after)
@@ -510,7 +518,7 @@ class Runs:
         for r in requests:
             if r["kind"] == "processing" and r["status"] in ("queued", "running", "done", "partial", "failed"):
                 r = {**r, "progress": self.progress(r["id"])}
-                if "failed" in r["progress"].values():
+                if {"failed", "partial"} & set(r["progress"].values()):
                     r["failures"] = self.failures(r["id"], raw)
             out.append(r)
         return out

@@ -1171,3 +1171,18 @@ with downloads by script switched off, the links of single files still work with
   In the basket, with Take out); single files: take one file or one product kind out for one capture (now the file
   kinds are chosen for the whole basket only); Undo for a few seconds after a removal; removed items kept out of the
   saved order or set when it is saved again. Ask the user which of these they meant before building.
+- [ ] 178. **Rerun AC methods that ran without the day's ancillary data, once the data exists** (the user, 2026-12-19,
+  after "No ancillary" badges). Most of the gaps are temporary: a dropped connection to OBPG, or MERRA-2 not yet out
+  (it comes some weeks after the date; GEOS-IT near real time covers the days before). To do:
+  - **Find them**: from provenance (`ancillary` field): an AC product whose `ac_ancillary` starts with `none:` or
+    `climatology` (toybox from 2026.12d), and ACOLITE products on its defaults (`none: ACOLITE defaults`, 176 of 355
+    in the library on 2026-12-19; most of them for want of an Earthdata login, not a missing file).
+  - **Wait, then try**: a capture is queued for that method only (library reprocess, the one method) when the files
+    should be there: GEOS-IT after a day, MERRA-2 after about four weeks, with a small check first that the GMAO file
+    for its hour downloads (toybox.ancillary.download), so nothing reruns for nothing. At most a few a night, as the
+    checksums job (its own settings in Administration: on/off, how many a night).
+  - **Keep the old one** until the new one is there and better (its `ac_ancillary` no longer `none`/`climatology`);
+    the request names it as a rerun for ancillary data, its own badge in the queue.
+  - Not for POLYMER (it stops without ancillary data, so has none of these) nor for products made in mode onboard on
+    purpose (`mode_asked` onboard).
+  Depends on toybox-ac 2026.12d (climatology) and hypso-package's label for it.

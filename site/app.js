@@ -14,6 +14,7 @@ import { satFlying } from "./js/slides.js";
 import { adminPage, filesPage, queuePage, setupsPage } from "./js/requests.js";
 import { ACCOUNT_TABS, account, favouritesPage, manages, minePage } from "./js/account.js";
 import { PAGES, datasetCite, home, infoPage, satPage, wireCopy } from "./js/pages.js";
+import { validationPage } from "./js/validation.js";
 export const notFound = () => { page.innerHTML = `<div class="home"><h1>Not found</h1><p>This capture or dataset is not in the catalog. <a href="#/">Home</a></p></div>`; };
 
 export function route() {
@@ -58,6 +59,7 @@ export function route() {
   else if (p[0] === "files") filesPage(p.slice(1), f.q || "");  else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();
+  else if (p[0] === "validation") validationPage(p[1], f);
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1]) && p[2] === "cite") { const d = state.datasets.find(x => x.name === p[1]); infoPage("cite", datasetCite(d)); document.title = `Cite ${d.title} - ${SITE}`; wireCopy(page); }
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1], f.mode);
   else notFound();

@@ -10,6 +10,7 @@ import { serverCaptures } from "./processing.js";
 import { ago, madeOn, releaseOf } from "./requests.js";
 import { asPair, captureCite, datasetCard, homeTable, setCite, wireCopy } from "./pages.js";
 import { notFound, okText, route } from "../app.js";
+import { captureValidation, loadValidation } from "./validation.js";
 
 
 // ---------------------------------------------------------------- one capture
@@ -125,7 +126,7 @@ function figureProduct(f, m) {             // the product a figure of a method's
 const pageKey = (p, files) => productKey(p) + (twinOf(p, files) ? "." + p.label : "");   // the plain key when there is no default one beside it
 const twinOf = (p, files) => !!p.label && !p.level.startsWith("L1") && files.some(x => x !== p && !x.label && productKey(x) === productKey(p));   // the report describes the default one
 const hasRgb = p => p.level === "L1A" || p.level === "L1C" || (p.level === "L2A" && ["RRS", "RHOS"].includes(p.grp));
-function captureTree(c, files, made) {
+function captureTree(c, files, made, matched) {
   const sec = id => made && made.sections.find(x => x.id === id), figs = m => sec(m)?.figures || [], leaf = (id, title) => ({ id, title });
   const main = files.filter(p => p.level && !(p.level.startsWith("L1") && p.label)), levels = l => main.filter(p => p.level.startsWith(l));
   const pages = p => ({ title: (p.grp ? `${p.level} ${p.grp}` : p.level) + (p.label && !p.level.startsWith("L1") ? ` (${p.label})` : ""), children: [...(hasRgb(p) && !twinOf(p, main) ? [leaf(pageKey(p, main) + "_rgb", "RGB")] : []), leaf(pageKey(p, main) + "_variables", "Variables"), leaf(pageKey(p, main) + "_metadata", "Metadata")] });
@@ -135,7 +136,7 @@ function captureTree(c, files, made) {
     { title: "Level 1", open: true, children: levels("L1").sort((a, b) => a.level < b.level ? -1 : 1).map(pages) },
     { title: "Level 2", open: true, children: methods.map(m => ({ title: METHODS[m] || m, children: [...levels("L2").filter(p => p.method === m).sort((a, b) => kind(a) < kind(b) ? -1 : 1).map(pages),
         ...[["indices", "AOD"], ["comparison", "Comparison with L1C"]].filter(([k]) => figs(m).some(f => figureProduct(f, m) === k)).map(([k, t]) => leaf(`${m}_${k}`, t))] })) },
-    ...(sec("compare") ? [{ title: "Comparison", open: true, children: [leaf("compare", "Methods")] }] : []),
+    ...(sec("compare") || matched ? [{ title: "Comparison", open: true, children: [...(sec("compare") ? [leaf("compare", "Methods")] : []), ...(matched ? [leaf("validation", "In-situ matchups")] : [])] }] : []),
     leaf("cite", "Cite this capture")].filter(n => n.id || n.children.length);
 }
 const leaves = (nodes, up = []) => nodes.flatMap(n => n.children ? leaves(n.children, [...up, n.title]) : [{ ...n, up }]);
@@ -159,9 +160,9 @@ export async function capturePage(name, dataset, tab = "overview") {
   if (dataset && !c.datasets.some(d => d.dataset === dataset)) return notFound();
   const list = state.captures.filter(x => !dataset || x.datasets.some(d => d.dataset === dataset)), same = read("sameTarget", false), walk = same ? list.filter(x => x.target === c.target) : list, i = walk.indexOf(c), targets = list.filter(x => x.target === c.target).length;
   const base = x => `#/${dataset ? "datasets/" + encodeURIComponent(dataset) + "/" : ""}captures/${encodeURIComponent(x.name)}`;
-  const at = location.hash, from = reportBase(c, dataset), made = from ? await pageOf(from) : null;
+  const at = location.hash, from = reportBase(c, dataset), [made, val] = await Promise.all([from ? pageOf(from) : null, c.processed ? loadValidation() : null]);
   if (location.hash !== at) return;
-  const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
+  const files = c.processed ? filesOf(c, dataset) : [], tree = captureTree(c, files, made, !!val?.captures?.includes(c.name)), all = leaves(tree), now = all.find(l => l.id === tab && !l.href) || all[0];
   page.innerHTML = `<div class="capture-page"><div class="capture-head"><div class="row"><div><button type="button" class="drawerbtn" data-drawer aria-expanded="false" title="The parts of this capture">☰ Parts</button><h2>${heading(c)}</h2><div class="sub mute">${esc(c.name)}</div>${tags(c, true, { georef: false })}<p class="hidnote small" data-hidnote="${esc(c.name)}" ${hideOf(c.name) ? "" : "hidden"}>${hideNote(c)}</p><p class="capreqs small" id="capreqs" data-cap="${esc(c.name)}" hidden></p></div><div class="row captools">${geoSelect(c)}<span class="tg tgwalk"><span class="pair">${[["Newer", walk[i - 1], "‹ Newer"], ["Older", walk[i + 1], "Older ›"]].map(([k, x, t]) => x ? `<a class="button" href="${base(x)}" title="${k}: ${esc(title(x))}">${t}</a>` : `<span class="button off">${t}</span>`).join("")}</span><label class="check sametarget" title="Newer and Older go through the captures of ${esc(c.target)} only"><input type="checkbox" id="same" ${same ? "checked" : ""}> Same target <span class="mute small">${same ? `${i + 1} of ` : ""}${targets}</span></label></span><span class="tg tgmine">${favButton(c)}${rateMenu(c)}${hideMenu(c)}</span><span class="tg tggo"><a class="button" href="#/captures?${new URLSearchParams({ at: c.name })}" title="Where it is on the map, among the other captures">Show in Explore</a>${state.user?.servers?.[c.satellite] ? `<a class="button capsrv" hidden target="_blank" rel="noopener" data-name="${esc(c.name)}" data-sat="${esc(c.satellite)}" title="Its folder on the ${esc(c.satellite)} capture server, with the files as downlinked (opens in the NTNU network)">Open on ${esc(c.satellite)} server</a>` : ""}${elsewhereMenu(c)}</span><span class="tg tgtake">${datasetMenu([c.name])}${orderButton(c)}</span></div></div></div>
     <nav class="side" aria-label="Parts of this capture"><a class="backto" href="${esc(state.lastExplore || (dataset ? "#/datasets/" + encodeURIComponent(dataset) : "#/captures"))}">‹ ${state.lastExplore ? "Back to the captures" : dataset ? esc(state.datasets.find(d => d.name === dataset)?.title || dataset) : "All captures"}</a>${treeHtml(tree, base(c), now.id)}</nav>
     <div class="part"><p class="crumbs mute">${esc([...now.up, now.title].join(" / "))}</p><div id="tab"></div></div></div>`;
@@ -173,6 +174,7 @@ export async function capturePage(name, dataset, tab = "overview") {
   if (now.id === "overview") return overview(el, c, dataset, made, from, base(c));
   if (now.id === "cite") { el.innerHTML = `<div class="info">${captureCite(c, dataset)}</div>`; return wireCopy(el); }
   if (now.id === "downloads") return downloads(el, c, dataset, files, made, from);
+  if (now.id === "validation") return captureValidation(el, c);
   if (sec(now.id)) return showSection(el, now.id === "metadata" ? { ...sec("metadata"), products: [] } : sec(now.id), from);
   const method = made && made.sections.find(x => new RegExp(`^${x.id}_(indices|comparison)$`).test(now.id));
   if (method) return showSection(el, { figures: method.figures.filter(f => `${method.id}_${figureProduct(f, method.id)}` === now.id) }, from);

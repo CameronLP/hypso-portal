@@ -1100,13 +1100,21 @@ with downloads by script switched off, the links of single files still work with
   switch for all, a pause after 30 wrong keys from an address. Managed in Administration, API keys and with
   `python -m portal.accounts keys|key|key-account|rotate-key|revoke-key`; how to add e-mail and a password later in
   docs/API_KEYS.md. Quotas per key (rather than per account) not done: give a key its own account for its own quota.
-- [ ] 174. **AERONET-OC and HYPERNETS validation in the portal, kept up to date** (the user, 2026-12-18: "build-in AEORNET
+- [x] 174. **AERONET-OC and HYPERNETS validation in the portal, kept up to date** (the user, 2026-12-18: "build-in AEORNET
   and HYPERNET validation into portal. When new captures processed, add them to the analysis"). Builds on hypso-calval
   (matchups: AERONET-OC, PACE, OLCI; WATERHYPERNET is PLAN_CALVAL step 6, waiting for the Release #2 registration) and
   hypso-analysis (validation figures and tables). To do: after a capture is processed (`portal.worker.after`, as its
   analysis page now), its matchups made if it is at a site, and the site's and the whole validation's tables and figures
   made again; pages per site (matchups over time, scatter per band and AC, statistics) and on each capture (its matchup,
   with the in-situ spectrum). Which windows and limits: those of hypso-calval's defaults (not the legacy ones).
+  Done 2026-12-19 (branch validation): a matchup table of the portal's own (the user: "a separate matchup table, one part
+  of the hypso-portal; same calval matchup methodology"), `~/HYPSO/portal/matchups`, made by `portal.build.validation`
+  with hypso-calval's `match_capture` (calval window, the cal/val datasets' settings) and hypso-analysis's pairs, filters
+  and statistics (hypso-analysis PR #14: HYPERNETS as reference). Only OC-SMART and toybox (the user: "only do OC-SMART
+  and toybox, with the option to do others"; "not enabled for all products"): others by the profile of
+  `datasets/portal_matchups`; PACE and OLCI off. After each capture (worker), Administration rescan, refresh.sh. Pages:
+  Validation, one per site, each capture's In-situ matchups. Later: WATERHYPERNET Release #2 beyond 2026-07-31; the
+  validation in the API (172); matchup filter in Explore.
 - [x] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
   chosen (requests, reprocess, 171), its products shown and filtered as the others (`METHODS` in core.js, renders, swaths,
   provenance), in the validation (174). Waits for the toybox-ac port to the new code (hypso-package, L1C; hypso-prod

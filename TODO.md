@@ -1123,6 +1123,9 @@ with downloads by script switched off, the links of single files still work with
   Validation page's Analysis view shows hypso-analysis' report against each network (make_report, its new
   `reference`: hypso-analysis PR), figures and main tables, made again with the statistics. The admin's Make figures
   again failed (serve.py had no outbox import): fixed.
+  The user: "can you make the tables more like spread sheet?": every validation table is the portal's spreadsheet
+  (dataSheet, as a capture's Metadata: sort, Find, CSV, column widths), numbers kept as numbers, the 95 % intervals as
+  low and high columns, offsets and RMSE in 10⁻³ sr⁻¹ as in the papers.
 - [x] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
   chosen (requests, reprocess, 171), its products shown and filtered as the others (`METHODS` in core.js, renders, swaths,
   provenance), in the validation (174). Waits for the toybox-ac port to the new code (hypso-package, L1C; hypso-prod

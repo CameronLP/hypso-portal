@@ -67,3 +67,8 @@ def test_ancillary_of_every_method(tmp_path):
     with netCDF4.Dataset(old / "work/acolite-unmasked/acolite/X_L2R.nc", "w") as ds:
         ds.setncatts({"uoz": 0.3, "uwv": 1.5, "uoz_default": 0.3, "uwv_default": 1.5})
     assert provenance.of_files(old, [("b.L2A.RRS.acolite.unmasked.nc", "", True)])["ancillary"] == {"ACOLITE: none, fixed values"}
+
+
+def test_ancillary_climatology_short():
+    from portal.build.provenance import ancillary_short
+    assert ancillary_short("climatology (MERRA-2 monthly means 2015-2024) + OMI NO2 climatology; AncillaryError: no GMAO files") == "climatology (MERRA-2 monthly means 2015-2024)"

@@ -1148,3 +1148,19 @@ with downloads by script switched off, the links of single files still work with
   (its bundle name as ac_version), failure names, /api/v1 method filter. hypso-workflow runs it (PR #1 there, HYPSO-2
   only, in no profile). Offered on the website once production runs a hypso-package with the toybox method (origin/main,
   not in v26.12.4) and that hypso-workflow: the setup options list it then. In the validation: with 174.
+- [ ] 176. **A better view of the processing log in the queue and on requests (baskets)** (the user, 2026-12-19: "is it
+  possible to have better view of processing log in queue/baskets?"). Now: "Log of the processing" is a fold with the last
+  64 KB of `run.log` as plain text (Read again, Copy; `runs.log_tail`). Possible, all from what is there already:
+  - **Lines parsed** (`HH:MM:SS logger: message`): time, source and message in columns; errors, warnings and
+    tracebacks set apart (a traceback folded under its line, open by click); the paths shown with ~ as now.
+  - **Per capture**: the log cut at hypso-workflow's `[n] <capture>` lines into one fold per capture, with that
+    capture's steps from its state.json beside it (done, failed, partial, with the time each took) and the failure
+    reason (portal.common.failures) on top, so a failed toybox step is one click away (request 31: the GMAO error at
+    line ~60 of 118).
+  - **Find and filter**: a find box, Errors only, one capture, one step (l2a.toybox ...).
+  - **Live while it runs**: read again every few seconds while the fold is open and the run is running (only the new
+    bytes: an offset in the call), kept at the end unless scrolled up.
+  - **The whole log**: Download (the full run.log, not only the tail) beside Copy; the tail stays the default view.
+  - The same view everywhere a run log is shown: the queue's panel, Requests, a basket's own requests, and for admins
+    the dataset runs (run.status) and Administration's logs (portal.web.logs), as one component in site/js (as
+    dataSheet is for tables), per DESIGN.md.

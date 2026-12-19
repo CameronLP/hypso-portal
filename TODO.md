@@ -1126,6 +1126,18 @@ with downloads by script switched off, the links of single files still work with
   The user: "can you make the tables more like spread sheet?": every validation table is the portal's spreadsheet
   (dataSheet, as a capture's Metadata: sort, Find, CSV, column widths), numbers kept as numbers, the 95 % intervals as
   low and high columns, offsets and RMSE in 10⁻³ sr⁻¹ as in the papers.
+  Then (2026-12-19, branch validation-more) the user: "do you plot the full hypernet spectra, etc. anyway to present
+  that?" ("okay" to a section of its own), "possibility to download the matchup data, spectra, etc. also some
+  information about the aeronet matchup", "map of matchup sites too?", "have the tables use the full width in
+  validation page", "what is the feasibility of adding OWTs?", "also aerosol, etc from in-situ". Done: the Analysis view
+  against WATERHYPERNET has "On HYPSO's bands" (hypso-analysis PR #16, its hypernets module: MdSA and bias per HYPSO
+  band as charts and a table, its figures; each WATERHYPERNET matchup's figure on the capture); against AERONET-OC the
+  water types (by type, same type as in-situ, by site; the water type and AVW of each spectrum on the capture); the
+  Validation page has a map of the sites (circle area by matchups, a click opens the site) and the downloads (the whole
+  table, CSV and Parquet); a capture's In-situ matchups shows the in-situ record (time, geometry, chlorophyll and wind
+  of the f/Q, AOD spectrum and an Ångström exponent computed from it, the AERONET-OC data of the day, WATERHYPERNET's
+  instrument and checks) and its rows to download. Every validation table is the page's full width (the page itself
+  up to 1600 px).
 - [x] 175. **Toybox AC** (the user, 2026-12-18: "also toybox support"). Toybox as another AC method: offered where ACs are
   chosen (requests, reprocess, 171), its products shown and filtered as the others (`METHODS` in core.js, renders, swaths,
   provenance), in the validation (174). Waits for the toybox-ac port to the new code (hypso-package, L1C; hypso-prod

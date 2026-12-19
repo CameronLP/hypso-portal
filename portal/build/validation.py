@@ -211,7 +211,32 @@ def png_inches(path: Path) -> float:
     return round(int.from_bytes(head[16:20], "big") / PNG_DPI, 2) if head[:8] == b"\x89PNG\r\n\x1a\n" else 0.0
 
 
-ANALYSIS_TABLES = ("metrics_by_band", "summary", "error_metrics", "counts", "by_site", "retrieval", "by_solar_zenith", "by_aod")
+ANALYSIS_TABLES = ("metrics_by_band", "summary", "error_metrics", "counts", "by_site", "retrieval", "by_solar_zenith", "by_aod",
+                   "by_owt", "owt_sites", "owt_agreement")
+HYPER_FIGURES = ("ratio_vs_wavelength", "spectra", "scatter_bands", "hypernets_vs_aeronet", "foq_factor")
+
+
+def _figures(folder: Path) -> list[dict]:
+    return [{"name": f.stem, "inches": png_inches(f), "caption": (f.with_suffix(".txt").read_text().strip() if f.with_suffix(".txt").is_file() else "")}
+            for f in sorted(folder.glob("*.png"))]
+
+
+def hyperspectral(config, part: Path) -> dict | None:
+    """HYPSO against WATERHYPERNET on HYPSO's own bands (hypso-analysis' hypernets module) into ``part``/hyperspectral:
+    the summary figures, MdSA and bias per HYPSO band, one figure per matchup. None when the module is not there."""
+    try:
+        from hypso_calval_analysis import hypernets
+    except ImportError:
+        return None
+    import pandas as pd
+    out = part / "hyperspectral"
+    if not hypernets.make_all(config.tables_dir, out, "calval", name="portal"):
+        return None
+    csv = out / "tables" / "metrics_hyperspectral.csv"
+    return {"figures": [f for f in _figures(out / "figures") if f["name"] in HYPER_FIGURES],
+            "metrics": _records(pd.read_csv(csv), 4) if csv.is_file() and csv.stat().st_size > 1 else [],
+            "matchups": sorted(f.stem for f in (out / "figures" / "matchups").glob("*.png")),
+            "files": sorted(f.name for f in (out / "tables").glob("*.csv"))}
 
 
 def analysis(config, reports: Path, overview: dict) -> list[str]:
@@ -230,13 +255,18 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
         part = root / f".{reference}.part"
         shutil.rmtree(part, ignore_errors=True)
         try:
-            about = make_report(config.tables_dir, part, release=overview.get("releases") or None, n_boot=N_BOOT, owt=None,
-                                name="portal", reference=reference)
+            about = make_report(config.tables_dir, part, release=overview.get("releases") or None, n_boot=N_BOOT,
+                                owt="auto" if reference == "aeronet_oc" else None, name="portal", reference=reference)
         except Exception:                                  # noqa: BLE001: the statistics are there without it
             logger.exception("analysis report against %s failed", reference)
             shutil.rmtree(part, ignore_errors=True)
             continue
-        figures = sorted(part.glob("figures/*.png"))
+        hyper = None
+        if reference == "hypernets":
+            try:
+                hyper = hyperspectral(config, part)
+            except Exception:                              # noqa: BLE001: the report is there without it
+                logger.exception("hyperspectral figures failed")
         tables = {}
         for key in ANALYSIS_TABLES:
             csv = part / "tables" / f"{key}.csv"
@@ -246,8 +276,7 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
         index = {"reference": reference, "label": REFERENCES[reference], "made": about.get("made"), "matchups": about.get("matchups"),
                  "sites": about.get("sites"), "methods": about.get("methods"), "release": about.get("release"), "code": about.get("code"),
                  "filters": about.get("filters"), "bootstrap": N_BOOT,
-                 "figures": [{"name": f.stem, "inches": png_inches(f), "caption": (f.with_suffix(".txt").read_text().strip() if f.with_suffix(".txt").is_file() else "")}
-                             for f in figures],
+                 "figures": _figures(part / "figures"), "hyperspectral": hyper,
                  "tables": tables, "files": sorted(p.name for p in (part / "tables").glob("*") if p.suffix in (".csv", ".tex"))}
         _write(part / "index.json", index)
         old = root / f".{reference}.old"
@@ -260,8 +289,47 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
     return done
 
 
-def capture_files(config, reports: Path, names=None) -> int:
-    """<reports>/validation/<capture>.json: each matchup of the capture with the in-situ and the satellites' spectra."""
+REFERENCE_KEYS = ("time_utc", "time_diff_min", "center_latitude", "center_longitude", "mean_solar_zenith", "mean_sensor_zenith",
+                  "mean_relative_azimuth", "foq_chl", "foq_wind", "satellite", "quantity", "clear_sky_ratio_750", "quality_flag",
+                  "n_records", "n_passing", "file", "brdf", "foq_factor_443", "foq_factor_560", "foq_factor_667")
+
+
+def water_types(reports: Path) -> dict:
+    """{(matchup_id, source, ac_method): (optical water type, AVW nm)} from the AERONET-OC report's pyOWT table (every
+    spectrum of the table, in-situ and HYPSO); {} without it."""
+    import pandas as pd
+    path = Path(reports) / FOLDER / "report" / "aeronet_oc" / "tables" / "owt.csv"
+    if not path.is_file():
+        return {}
+    o = pd.read_csv(path, low_memory=False, usecols=lambda c: c in ("matchup_id", "source", "ac_method", "window", "owt", "AVW"))
+    o = o[o["owt"].notna()]
+    o = o[o["window"].fillna("").isin(["", "calval"])]
+    return {(r.matchup_id, r.source, "" if r.ac_method != r.ac_method else r.ac_method): (str(r.owt), _number(r.AVW, 4)) for r in o.itertuples()}
+
+
+def table_files(config, reports: Path) -> list[str]:
+    """The whole matchup table to download: <reports>/validation/tables/ (CSV and Parquet), copied whole then renamed."""
+    import shutil
+    folder = Path(reports) / FOLDER / "tables"
+    folder.mkdir(parents=True, exist_ok=True)
+    done = []
+    for name in TABLE_FILES:
+        src = config.tables_dir / name
+        if src.is_file():
+            tmp = folder / f".{name}.part"
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, folder / name)
+            done.append(name)
+    return done
+
+
+TABLE_FILES = ("matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet")
+
+
+def capture_files(config, reports: Path, names=None, sites=()) -> int:
+    """<reports>/validation/<capture>.json: each matchup of the capture with the in-situ and the satellites' spectra, the
+    in-situ record's details (time, geometry, chlorophyll, wind, AOD; for WATERHYPERNET its instrument and checks), the
+    water types; and the capture's own rows of the table, <capture>.matchups.csv and <capture>.spectra.csv."""
     import pandas as pd
     folder = Path(reports) / FOLDER
     m_path, s_path = config.tables_dir / "matchups.csv", config.tables_dir / "spectra.csv"
@@ -276,13 +344,36 @@ def capture_files(config, reports: Path, names=None) -> int:
                         "mean_solar_zenith", "mean_sensor_zenith", "aot_865", "time_utc", "satellite")}
     written = 0
     present = set(matchups["capture"])
+    types = water_types(reports)
+    aoc_names = {s["name"]: s.get("aoc_name") or s["name"] for s in sites}
+    folder.mkdir(parents=True, exist_ok=True)
+    level = getattr(config.matchups, "aeronet_data_level", 15)
     for capture, rows in matchups.groupby("capture"):
         if names and capture not in names:
             continue
         sp = spectra[spectra["capture"] == capture]
+        rows.to_csv(folder / f".{capture}.matchups.csv.part", index=False)
+        os.replace(folder / f".{capture}.matchups.csv.part", folder / f"{capture}.matchups.csv")
+        sp.to_csv(folder / f".{capture}.spectra.csv.part", index=False)
+        os.replace(folder / f".{capture}.spectra.csv.part", folder / f"{capture}.spectra.csv")
         items = []
         for site, group in rows.groupby("site"):
-            entry = {"site": site, "network": str(group["network"].iloc[0]), "sources": []}
+            network = str(group["network"].iloc[0])
+            entry = {"site": site, "network": network, "sources": []}
+            ref = group[group["source"] == network]
+            if len(ref):
+                r = ref.iloc[0].to_dict()
+                details = {k: (_number(r[k]) if isinstance(r[k], float) else (r[k].item() if hasattr(r[k], "item") else r[k]))
+                           for k in REFERENCE_KEYS if k in r and r[k] == r[k] and r[k] != ""}
+                aod = sp[(sp["site"] == site) & (sp["source"] == network) & (sp["product"] == "aod")].sort_values("wavelength_nm")
+                if len(aod):
+                    details["aod"] = [[_number(w, 5), _number(v, 4)] for w, v in zip(aod["wavelength_nm"], aod["mean"]) if v == v]
+                if network == "aeronet_oc":
+                    from hypso_calval import aeronet
+                    day = pd.Timestamp(r["time_utc"]).date()
+                    details["data_level"] = f"{level / 10:.1f}"
+                    details["source_url"] = aeronet.query_url(aoc_names.get(site, site), day, level)
+                entry["reference"] = details
             for r in group.to_dict("records"):
                 if r["source"] not in REFERENCES and r.get("window") not in ("calval", ""):
                     continue
@@ -294,13 +385,16 @@ def capture_files(config, reports: Path, names=None) -> int:
                     g = sp[key & (sp["grid"] == grid)].sort_values("wavelength_nm")
                     if len(g):
                         source[grid] = [[_number(w, 5), _number(v)] for w, v in zip(g["wavelength_nm"], g["mean"])]
+                kind = types.get((r["matchup_id"], r["source"], r["ac_method"] or ""))
+                if kind:
+                    source["owt"], source["avw"] = kind
                 entry["sources"].append(source)
             items.append(entry)
         _write(folder / f"{capture}.json", {"capture": capture, "matchups": items})
         written += 1
     if not names and folder.is_dir():                     # captures no longer in the table
-        for path in folder.glob("*.json"):
-            if path.stem not in present:
+        for path in [*folder.glob("*.json"), *folder.glob("*.csv")]:
+            if path.name.split(".")[0] not in present:
                 path.unlink()
     return written
 
@@ -320,10 +414,12 @@ def update(reports: Path, names=None, most: int = 0, force: bool = False, path: 
             _write(overview, made_overview)
             if report:
                 analysis(config, reports, made_overview)
-            capture_files(config, reports, names if names and not stale else None)
+            table_files(config, reports)
+            capture_files(config, reports, names if names and not stale else None, sites)
             for name in names or []:                       # matched before, none now: its old file goes
                 if name in made and (Path(reports) / FOLDER / f"{name}.json").is_file() and _read(config.data_dir / "done.json", {}).get(name, {}).get("status") != "done":
-                    (Path(reports) / FOLDER / f"{name}.json").unlink()
+                    for suffix in (".json", ".matchups.csv", ".spectra.csv"):
+                        (Path(reports) / FOLDER / f"{name}{suffix}").unlink(missing_ok=True)
     return {"matched": len(made)}
 
 

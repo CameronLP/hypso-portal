@@ -86,7 +86,9 @@ def site_version() -> str:
         return ""
 CATALOG_FILES = ("captures.json", "datasets.json", "footprints.json")
 REPORT_FILE = re.compile(r"[a-z_]+\.json")
-VALIDATION_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{2,119}\.json")       # reports/validation/<capture>.json (TODO 174)
+VALIDATION_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{2,119}\.(json|csv)")   # reports/validation/<capture>.json, .matchups.csv, .spectra.csv (TODO 174)
+VALIDATION_TABLES = ("matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet")   # reports/validation/tables/: the whole table
+HYPER_FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,150}\.(png|pdf|txt|csv)")     # .../hypernets/hyperspectral/figures[/matchups]/<file>
 ANALYSIS_FILE = re.compile(r"[a-z0-9_]{1,80}\.(png|pdf|txt|csv|tex)")              # reports/validation/report/<network>/<figures|tables>/<file>
 NETWORKS = ("aeronet_oc", "hypernets")
 OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/ and js/
@@ -985,6 +987,11 @@ def files(h: Handler) -> Response:
     elif parts[:3] == ["reports", "validation", "report"] and len(parts) in (5, 6) and parts[3] in NETWORKS \
             and (parts[4:] == ["index.json"] or (len(parts) == 6 and parts[4] in ("figures", "tables") and ANALYSIS_FILE.fullmatch(parts[5]))):
         path = h.reports.joinpath(*parts[1:])                  # the analysis report of the validation (hypso-analysis' make_report)
+    elif parts[:5] == ["reports", "validation", "report", "hypernets", "hyperspectral"] and HYPER_FILE.fullmatch(parts[-1]) \
+            and (parts[5:-1] in (["figures"], ["tables"], ["figures", "matchups"])):
+        path = h.reports.joinpath(*parts[1:])                  # HYPSO against WATERHYPERNET on HYPSO's bands
+    elif len(parts) == 4 and parts[:3] == ["reports", "validation", "tables"] and parts[3] in VALIDATION_TABLES:
+        path = h.reports.joinpath(*parts[1:])                  # the whole matchup table, to download
     elif parts[:1] == ["swaths"] and (len(parts) == 4 or (len(parts) == 5 and parts[3] in ("direct", "indirect"))):   # a georeferencing version's in its folder
         path = find_report(h.catalog, h.reports / "swaths", parts[1], parts[2], "/".join(parts[3:]))
     elif parts[:1] == ["reports"] and len(parts) >= 4:

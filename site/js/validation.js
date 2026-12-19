@@ -4,6 +4,7 @@
 // Validation page, a page per site, and the In-situ matchups part of a capture.
 import { $, METHODS, api, esc, may, page } from "./core.js";
 import { dataSheet } from "./capture.js";
+import { css, makeMap, ready, wireBase } from "./maps.js";
 import { notFound } from "../app.js";
 
 let asked = null;
@@ -14,6 +15,7 @@ const nameOf = m => NAMES[m] || m;
 const SHAPES = ["circle", "square", "triangle", "diamond"], DASHES = ["", "6 3", "2 3", "9 3 2 3"];
 const fmt = (v, d = 3) => v == null || !isFinite(v) ? "" : Math.abs(v) >= 1000 || (Math.abs(v) < 0.001 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(d));
 const capLink = c => `#/captures/${encodeURIComponent(c)}/validation`;
+const OWT_ABOUT = "Optical water types by pyOWT (Bi et al. 2023), from each Rrs spectrum's shape and brightness: 1, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6 and 7, from clear to turbid water. AVW: the apparent visible wavelength (Vandermeulen et al. 2020), the Rrs-weighted harmonic mean of the wavelengths, low for blue water and high for green to brown water. Classified by hypso-analysis' owt module";
 const ABOUT = v => `Matchups by hypso-calval (its calval window: ${v.settings.box_size} × ${v.settings.box_size} pixels around the site, flagged pixels left out, AERONET-OC within ${v.settings.max_time_diff_min} min and WATERHYPERNET within ${v.settings.hypernets_max_time_diff_min} min of the capture, sun zenith up to ${v.settings.aeronet_sza_max}°). Pairs and statistics by hypso-analysis with its default filters: a method's window is left out when fewer than ${v.settings.filters.min_percent_valid} % of its pixels are valid or its CV (405 to 570 nm) is above ${v.settings.filters.cv_max}, a single value when it is more than ${v.settings.filters.std_max} robust standard deviations from the method's others. MdSA: median symmetric accuracy. Bias: median ratio of HYPSO to in-situ. Slope and R²: type II regression.`;
 
 function marker(i, x, y, r = 3.6) {             // the method's marker: shape by its place in the list
@@ -99,15 +101,39 @@ const E3 = v => v == null ? null : 1e3 * v;        // sr-1 to 10-3 sr-1, as in t
 
 /* the Analysis view: hypso-analysis' report against the network chosen (its figures and main tables, as in the papers),
    made by portal.build.validation into reports/validation/report/<network>/ */
-const FIGURE_ORDER = ["metrics_by_wavelength", "pooled_scatter", "errors_by_wavelength", "scatter_", "bland_altman_", "residuals", "spectra", "spectra_by_site", "matchup_spectra_", "shapes", "spectral_angle", "roughness", "variation", "retrieval_rate", "by_solar_zenith", "by_aod", "site_map"];
+const FIGURE_ORDER = ["metrics_by_wavelength", "pooled_scatter", "errors_by_wavelength", "scatter_", "bland_altman_", "residuals", "spectra", "spectra_by_site", "matchup_spectra_", "shapes", "spectral_angle", "roughness", "variation", "retrieval_rate", "by_solar_zenith", "by_aod", "by_owt", "owt_sites", "owt_agreement", "site_map",
+  "ratio_vs_wavelength", "scatter_bands", "hypernets_vs_aeronet", "foq_factor"];
 const figureRank = n => { const i = FIGURE_ORDER.findIndex(k => k.endsWith("_") ? n.startsWith(k) : n === k); return i < 0 ? FIGURE_ORDER.length : i; };
+const shortCaption = c => (c || "").split(" Dataset ")[0];
+const figureList = (list, base) => `<div class="afigs">${[...list].sort((a, b) => figureRank(a.name) - figureRank(b.name) || (a.name < b.name ? -1 : 1)).map(f => `<figure class="${f.inches >= 6 ? "wide" : ""}"><a href="${base}/figures/${f.name}.png" target="_blank" rel="noopener"><img src="${base}/figures/${f.name}.png" alt="${esc(shortCaption(f.caption))}" loading="lazy" style="${f.inches ? `max-width:${Math.round(f.inches * 110)}px` : ""}"></a><figcaption class="mute small" title="${esc(f.caption)}">${esc(shortCaption(f.caption))} <a href="${base}/figures/${f.name}.pdf" title="The figure as PDF">PDF</a></figcaption></figure>`).join("")}</div>`;
+const fileLinks = (names, base) => `<p class="small">${names.map(n => `<a href="${base}/tables/${encodeURIComponent(n)}" download>${esc(n)}</a>`).join(" · ")}</p>`;
+
+/* MdSA or bias against wavelength, one line per method (HYPSO against WATERHYPERNET on each HYPSO band) */
+function overWavelength(rows, methods, key, label, one = null) {
+  const W = 560, H = 280, P = { l: 56, r: 14, t: 12, b: 42 };
+  const ok = rows.filter(r => r[key] != null && isFinite(r[key]));
+  if (!ok.length) return `<p class="mute">No values.</p>`;
+  const w = ok.map(r => r.wavelength_nm), v = ok.map(r => r[key]), w0 = Math.min(...w) - 5, w1 = Math.max(...w) + 5;
+  const lo = Math.min(one ?? Infinity, ...v), hi = Math.max(one ?? -Infinity, ...v), pad = (hi - lo) * 0.06 || 1;
+  const xs = scale(w0, w1, P.l, W - P.r, false), ys = scale(lo - pad, hi + pad, H - P.b, P.t, false);
+  const lines = methods.map((m, i) => { const pts = ok.filter(r => r.method === m).sort((a, b) => a.wavelength_nm - b.wavelength_nm);
+    return pts.length ? `<g class="s${i % 4}"><path d="${pts.map((r, k) => `${k ? "L" : "M"}${xs(r.wavelength_nm).toFixed(1)} ${ys(r[key]).toFixed(1)}`).join("")}" fill="none" stroke-dasharray="${DASHES[i % 4]}"/>${pts.map(r => `<g>${marker(i, xs(r.wavelength_nm).toFixed(1), ys(r[key]).toFixed(1), 2.4)}<title>${esc(`${nameOf(m)}, ${fmt(r.wavelength_nm, 4)} nm: ${label} ${fmt(r[key])} (${r.n} pairs)`)}</title></g>`).join("")}</g>` : ""; }).join("");
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)} against wavelength">${frame(W, H, P, xs, ys, ticks(w0, w1, false), ticks(lo - pad, hi + pad, false), "Wavelength (nm)", esc(label))}${one != null ? `<path d="M${P.l} ${ys(one)}H${W - P.r}" class="one"/>` : ""}${lines}</svg>`;
+}
+/* HYPSO against WATERHYPERNET on HYPSO's own bands (hypso-analysis' hypernets module): the full spectra, not only the
+   bands AERONET-OC has */
+function hyperspectralPart(el, h, base, ref) {
+  const methods = [...new Set(h.metrics.map(x => x.method))], hb = `${base}/hyperspectral`;
+  el.innerHTML = `<h2>On HYPSO's bands</h2><p class="mute small" title="WATERHYPERNET measures 400 to 900 nm in steps of a few nm: it is convolved to each HYPSO band (its spectral response), so HYPSO is compared at every band from about 400 to 800 nm, not only at the AERONET-OC bands. Pairs: the HYPSO window's median against the WATERHYPERNET record, f/Q normalised as in the report. A band is listed with ${3} or more pairs. Hover a point for its numbers">HYPSO against WATERHYPERNET at every HYPSO band, from its hyperspectral record. Hover for how.</p>
+    ${legend(methods)}<div class="vcharts two"><figure>${overWavelength(h.metrics, methods, "mdsa", "MdSA (%)")}<figcaption class="mute small">Median symmetric accuracy at each HYPSO band.</figcaption></figure><figure>${overWavelength(h.metrics, methods, "bias", "Bias", 1)}<figcaption class="mute small">Bias: median ratio of HYPSO to WATERHYPERNET (1: none).</figcaption></figure></div>
+    <div id="athyper"></div>${figureList(h.figures, hb)}<h3>Files</h3>${fileLinks(h.files || [], hb)}`;
+  sheet($("#athyper", el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ["Bias", x => x.bias], ["Ratio, first quartile", x => x.ratio_q1], ["Ratio, third quartile", x => x.ratio_q3]], h.metrics.map(x => ({ ...x, name: nameOf(x.method) })), `validation_${ref}_hyperspectral`);
+}
 async function analysisView(el, v, ref) {
   el.innerHTML = `<p class="mute">Loading…</p>`;
   const base = `reports/validation/report/${ref}`, d = await fetch(`${base}/index.json`).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!d) { el.innerHTML = `<p class="mute">The analysis against ${esc(nameOf(ref))} has not been made yet.</p>`; return; }
   const named = x => ({ ...x, name: nameOf(x.method) }), T = d.tables || {}, rows = k => (T[k] || []).filter(x => x.n !== 0).map(named);   // a method without the band: not listed
-  const short = c => c.split(" Dataset ")[0];
-  const figs = [...d.figures].sort((a, b) => figureRank(a.name) - figureRank(b.name) || (a.name < b.name ? -1 : 1));
   el.innerHTML = `<p class="mute small" title="${esc(`Filters: ${Object.entries(d.filters || {}).map(([k, x]) => `${k} ${x}`).join(", ")}. Releases: ${Object.entries(d.release || {}).map(([m, x]) => `${nameOf(m)} ${x}`).join(", ")}. Bootstrap: ${d.bootstrap} draws for the 95 % intervals. hypso-analysis ${d.code || ""}.`)}">hypso-analysis' report, as made for the papers: ${d.matchups} ${esc(d.label)} matchups at ${d.sites} sites, ${(d.methods || []).map(nameOf).map(esc).join(", ")}. Made ${esc((d.made || "").slice(0, 16).replace("T", " "))} UTC. Hover for the filters and releases.</p>
     <h2>By band</h2><div id="atband"></div>
     <h2>Over bands</h2><p class="mute small">Mean and median over the bands of MdSA, bias and offset, over two ranges of bands.</p><div id="atsum"></div>
@@ -115,8 +141,13 @@ async function analysisView(el, v, ref) {
     <h2>Counts</h2><p class="mute small">Matchups with a valid pair before and after the filters, and pairs per band after.</p><div id="atcount"></div>
     <h2>By site</h2><div id="atsite"></div>
     ${T.by_solar_zenith ? `<h2>By sun zenith</h2><div id="atsza"></div>` : ""}${T.by_aod ? `<h2>By aerosol optical depth</h2><div id="ataod"></div>` : ""}
-    <h2>Figures</h2><div class="afigs">${figs.map(f => `<figure class="${f.inches >= 6 ? "wide" : ""}"><a href="${base}/figures/${f.name}.png" target="_blank" rel="noopener"><img src="${base}/figures/${f.name}.png" alt="${esc(short(f.caption))}" loading="lazy" style="${f.inches ? `max-width:${Math.round(f.inches * 110)}px` : ""}"></a><figcaption class="mute small" title="${esc(f.caption)}">${esc(short(f.caption))} <a href="${base}/figures/${f.name}.pdf" title="The figure as PDF">PDF</a></figcaption></figure>`).join("")}</div>
-    <h2>Files</h2><p class="small">${(d.files || []).map(n => `<a href="${base}/tables/${encodeURIComponent(n)}">${esc(n)}</a>`).join(" · ")}</p>`;
+    ${T.by_owt ? `<h2>By water type</h2><p class="mute small" title="${esc(OWT_ABOUT)}">The matchups grouped by the optical water type of the in-situ spectrum. Hover for how the types are found.</p><div id="atowt"></div>` : ""}
+    ${T.owt_agreement ? `<h2>Same water type as in-situ</h2><p class="mute small" title="Each HYPSO spectrum and its in-situ spectrum classified on their own: how often they get the same type, the same main type (the number, 3a and 3b both 3), and Cohen's kappa (agreement beyond chance: 0 none, 1 complete)">How often HYPSO's spectrum gets the in-situ spectrum's water type. Hover for the columns.</p><div id="atowtsame"></div>` : ""}
+    ${T.owt_sites ? `<h2>Water types by site</h2><div id="atowtsite"></div>` : ""}
+    <div id="athyperpart"></div>
+    <h2>Figures</h2>${figureList(d.figures, base)}
+    <h2>Files</h2>${fileLinks(d.files || [], base)}`;
+  if (d.hyperspectral?.metrics?.length) hyperspectralPart($("#athyperpart", el), d.hyperspectral, base, ref);
   sheet($("#atband", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ...lowHigh("Bias", "bias"), ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)], ...lowHigh("Offset", "offset", 1e3), ["Slope", x => x.slope], ["Intercept (10⁻³ sr⁻¹)", x => E3(x.intercept)], ["R²", x => x.r2], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]], rows("metrics_by_band"), `validation_${ref}_by_band`);
   sheet($("#atsum", el), [["Method", x => x.name], ["Bands (nm)", x => x.range], ["Bands", x => x.bands], ["MdSA mean (%)", x => x.mdsa_mean, v => fmt(v)], ["MdSA median (%)", x => x.mdsa_median, v => fmt(v)], ["Bias mean", x => x.bias_mean, v => fmt(v)], ["Bias median", x => x.bias_median, v => fmt(v)], ["Offset mean (10⁻³ sr⁻¹)", x => E3(x.offset_mean)], ["Offset median (10⁻³ sr⁻¹)", x => E3(x.offset_median)]], rows("summary"), `validation_${ref}_over_bands`);
   sheet($("#aterr", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["Percent difference (%)", x => x.percent_difference], ...lowHigh("Percent difference", "percent_difference"), ["Random error (%)", x => x.random_error], ...lowHigh("Random error", "random_error"), ["MAPD (%)", x => x.mapd], ...lowHigh("MAPD", "mapd")], rows("error_metrics"), `validation_${ref}_errors`);
@@ -126,6 +157,10 @@ async function analysisView(el, v, ref) {
   for (const [id, k, head] of [["#atsza", "by_solar_zenith", "Sun zenith (°)"], ["#ataod", "by_aod", "AOD at 560 nm"]]) {
     const at = $(id, el); if (at) sheet(at, [[head, x => x[k === "by_aod" ? "aod" : "solar_zenith"]], ["Method", x => x.name], ["Matchups", x => x.matchups], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)]], rows(k), `validation_${ref}_${k}`);
   }
+  if ($("#atowt", el)) sheet($("#atowt", el), [["Water type", x => x.owt], ["Method", x => x.name], ["Matchups", x => x.matchups], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)]], rows("by_owt"), `validation_${ref}_by_water_type`);
+  if ($("#atowtsame", el)) sheet($("#atowtsame", el), [["Method", x => x.name], ["Matchups", x => x.matchups], ["Same type", x => x.same], ["Same type (%)", x => x.same_percent], ["Same main type", x => x.same_main], ["Same main type (%)", x => x.same_main_percent], ["Kappa", x => x.kappa]], rows("owt_agreement"), `validation_${ref}_water_type_agreement`);
+  if ($("#atowtsite", el)) { const types = Object.keys(T.owt_sites[0] || {}).filter(k => /^n_/.test(k));
+    sheet($("#atowtsite", el), [["Site", x => x.site, null, x => `#/validation/${encodeURIComponent(x.site)}`], ["Matchups", x => x.matchups], ...types.map(k => [`Type ${k.slice(2)}`, x => x[k]]), ["Most common", x => x.main], ["Its share (%)", x => x.main_share == null ? null : 100 * x.main_share]], T.owt_sites, `validation_${ref}_water_types_by_site`); }
 }
 
 /* the reference and band chosen, kept in the address (?ref=hypernets&band=560) */
@@ -142,6 +177,24 @@ function choices(v, c, base, network = true, view = "") {
 }
 const metricRows = r => r.metrics.map(x => ({ ...x, name: nameOf(x.method) }));
 const METRIC_COLS = [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ["Bias", x => x.bias, v => fmt(v)], ["Slope", x => x.slope, v => fmt(v)], ["R²", x => x.r2, v => fmt(v)], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]];
+
+/* the sites with matchups on a map: a circle each, its area by its matchups; a click opens the site's page */
+async function sitesMap(el, v) {
+  const list = Object.entries(v.sites).filter(([, s]) => s.matchups && s.latitude != null);
+  if (!el || !list.length) return;
+  const map = makeMap(el, { globe: false, day: true }); map.scrollZoom.disable();
+  await ready(map); if (!document.body.contains(el)) return;
+  for (const l of ["cluster", "cluster-count", "point", "fp-fill", "fp-line", "sites"]) if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", "none");
+  wireBase(map);
+  const most = Math.max(...list.map(([, s]) => s.matchups));
+  map.addSource("vsites", { type: "geojson", data: { type: "FeatureCollection", features: [...list].sort((a, b) => b[1].matchups - a[1].matchups).map(([name, s]) => ({ type: "Feature", properties: { name, network: nameOf(s.network), matchups: s.matchups, r: 5 + 13 * Math.sqrt(s.matchups / most) }, geometry: { type: "Point", coordinates: [s.longitude, s.latitude] } })) } });
+  map.addLayer({ id: "vsites", type: "circle", source: "vsites", paint: { "circle-radius": ["get", "r"], "circle-color": css("--accent"), "circle-opacity": 0.55, "circle-stroke-color": css("--card"), "circle-stroke-width": 1.5 } });
+  const b = new maplibregl.LngLatBounds(); list.forEach(([, s]) => b.extend([s.longitude, s.latitude])); map.fitBounds(b, { padding: 40, maxZoom: 6, animate: false });
+  const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
+  map.on("mouseenter", "vsites", e => { map.getCanvas().style.cursor = "pointer"; const p = e.features[0].properties; tip.setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${esc(p.name.replace(/_/g, " "))}</b><br>${esc(p.network)}, ${p.matchups} matchups`).addTo(map); });
+  map.on("mouseleave", "vsites", () => { map.getCanvas().style.cursor = ""; tip.remove(); });
+  map.on("click", "vsites", e => { tip.remove(); location.hash = `#/validation/${encodeURIComponent(e.features[0].properties.name)}`; });
+}
 
 export async function validationPage(site, f = {}) {
   const v = await loadValidation();
@@ -163,7 +216,8 @@ export async function validationPage(site, f = {}) {
     <div class="vcharts"><figure>${scatter(pairs, methods, ref)}<figcaption class="mute small">${band} nm, ${pairs.filter(p => p[7] != null && !p[8]).length} pairs; hollow: left out by the filters. Click a point for its capture.</figcaption></figure>
       <figure>${overTime(pairs, methods)}<figcaption class="mute small">HYPSO divided by ${esc(nameOf(ref))} at ${band} nm (1: agree); pairs kept by the filters.</figcaption></figure></div>
     <h2>By band</h2><div id="vmetrics"></div>
-    ${site ? `<h2>Matchups</h2><div id="vmatchups"></div>` : `<h2>Sites</h2><div id="vsites"></div>`}
+    ${site ? `<h2>Matchups</h2><div id="vmatchups"></div>` : `<h2>Sites</h2><div class="vmap"><div class="map"></div></div><p class="mute small">Circles: sites with matchups, larger with more; click one for its page.</p><div id="vsites"></div>`}
+    <h2>Downloads</h2><p class="small" title="matchups: one row per capture, site and source (HYPSO's methods, the in-situ record, the other satellites) with the window's quality and the in-situ record's details. spectra: every spectrum of those rows (Rrs and, for AERONET-OC, the aerosol optical depth) on each grid. Parquet: the same tables, smaller">${["matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet"].map(n => `<a href="reports/validation/tables/${n}" download>${n}</a>`).join(" · ")} <span class="mute">The whole matchup table of every network, as hypso-calval makes it. Hover for the columns.</span></p>
     <p class="mute small">Made ${esc((v.built || "").slice(0, 16).replace("T", " "))} UTC. Releases: ${Object.entries(v.releases || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}.</p></div>`;
   if (site) {
     sheet($("#vmetrics"), METRIC_COLS, (r.site_metrics?.[site] || []).map(x => ({ ...x, name: nameOf(x.method) })), `validation_${site}_by_band`);
@@ -173,9 +227,49 @@ export async function validationPage(site, f = {}) {
     sheet($("#vmetrics"), METRIC_COLS, metricRows(r), `validation_${ref}_by_band`);
     const rows = Object.entries(v.sites).filter(([, s]) => s.matchups).map(([name, s]) => { const row = { name, network: nameOf(s.network), matchups: s.matchups }; for (const x of (v.references[s.network]?.by_site || []).filter(x => x.site === name)) { row[x.method + "_mdsa"] = x.mdsa; row[x.method + "_bias"] = x.bias; } return row; });
     sheet($("#vsites"), [["Site", x => x.name, null, x => `#/validation/${encodeURIComponent(x.name)}`], ["Network", x => x.network], ["Matchups", x => x.matchups], ...methods.flatMap(m => [[`${nameOf(m)} MdSA (%)`, x => x[m + "_mdsa"], v => fmt(v)], [`${nameOf(m)} bias`, x => x[m + "_bias"], v => fmt(v)]])], rows);
+    sitesMap($(".vmap .map"), v);
   }
 }
+/* the aerosol optical depth of the AERONET-OC record against wavelength */
+function aodChart(aod) {
+  const W = 460, H = 220, P = { l: 52, r: 14, t: 12, b: 42 }, ok = aod.filter(p => p[1] != null);
+  const w0 = Math.min(...ok.map(p => p[0])) - 15, w1 = Math.max(...ok.map(p => p[0])) + 15, hi = Math.max(...ok.map(p => p[1])) * 1.1 || 0.1;
+  const xs = scale(w0, w1, P.l, W - P.r, false), ys = scale(0, hi, H - P.b, P.t, false);
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Aerosol optical depth against wavelength">${frame(W, H, P, xs, ys, ticks(w0, w1, false), ticks(0, hi, false), "Wavelength (nm)", "Aerosol optical depth")}<g class="ref"><path d="${ok.map((p, k) => `${k ? "L" : "M"}${xs(p[0]).toFixed(1)} ${ys(p[1]).toFixed(1)}`).join("")}" fill="none"/>${ok.map(p => `<g>${marker(0, xs(p[0]).toFixed(1), ys(p[1]).toFixed(1), 3)}<title>${esc(`${fmt(p[0], 4)} nm: ${fmt(p[1])}`)}</title></g>`).join("")}</g></svg>`;
+}
+/* the Ångström exponent from the AOD at the bands nearest 440 and 870 nm: computed here, not AERONET-OC's own */
+function angstrom(aod) {
+  const near = w => aod.filter(p => p[1] > 0).reduce((a, p) => !a || Math.abs(p[0] - w) < Math.abs(a[0] - w) ? p : a, null), a = near(440), b = near(870);
+  return a && b && a[0] !== b[0] && Math.abs(a[0] - 440) < 15 && Math.abs(b[0] - 870) < 15 ? { value: -Math.log(a[1] / b[1]) / Math.log(a[0] / b[0]), bands: [a[0], b[0]] } : null;
+}
+const stat = (value, label, title = "") => value == null || value === "" ? "" : `<div class="stat" ${title ? `title="${esc(title)}"` : ""}><b>${value}</b><span>${label}</span></div>`;
+/* the in-situ record of a matchup: when, the geometry, the f/Q inputs, the aerosol (AERONET-OC) or the instrument's
+   checks (WATERHYPERNET), and its water type */
+function recordPart(m, ref) {
+  const r = m.reference || {}, aoc = m.network === "aeronet_oc", aod = r.aod || [], ang = aod.length ? angstrom(aod) : null, at = aod.find(p => Math.abs(p[0] - 865) < 3);
+  const cards = [
+    stat(r.time_utc ? esc(r.time_utc.slice(11, 16)) : null, "Measured (UTC)", r.time_utc ? `${r.time_utc.slice(0, 19).replace("T", " ")} UTC` : ""),
+    stat(r.time_diff_min != null ? `${fmt(Math.abs(r.time_diff_min), 2)} min` : null, r.time_diff_min < 0 ? "Before the capture" : "After the capture"),
+    stat(r.mean_solar_zenith != null ? `${fmt(r.mean_solar_zenith, 3)}°` : null, "Sun zenith"),
+    stat(r.mean_sensor_zenith != null ? `${fmt(r.mean_sensor_zenith, 3)}°, ${fmt(r.mean_relative_azimuth, 3)}°` : null, "View zenith, relative azimuth"),
+    stat(r.foq_chl != null ? `${fmt(r.foq_chl)} mg m⁻³` : null, "Chlorophyll-a", "The chlorophyll-a estimate used for the f/Q normalisation of the in-situ Rrs (from the in-situ spectrum, not a measurement)"),
+    stat(r.foq_wind != null ? `${fmt(r.foq_wind)} m s⁻¹` : null, "Wind speed", "The wind speed used for the f/Q normalisation"),
+    stat(at ? fmt(at[1]) : null, "AOD, 865 nm", "Aerosol optical depth measured by the AERONET-OC photometer at 865 nm"),
+    stat(ang ? fmt(ang.value) : null, `Ångström exponent, ${fmt(ang?.bands[0], 3)}/${fmt(ang?.bands[1], 3)} nm`, "Computed here from the AOD at these two bands: −ln(τ₁/τ₂) / ln(λ₁/λ₂). Low (below about 1): large particles such as sea salt or dust; high: small particles such as smoke or pollution"),
+    stat(r.data_level ? `Level ${esc(r.data_level)}` : null, "AERONET-OC data", "Level 1.5: cloud-screened and quality-controlled, not yet the final calibration of level 2.0"),
+    stat(r.satellite ? esc(r.satellite) : null, "Instrument"),
+    stat(r.n_records != null ? `${r.n_passing ?? "?"} of ${r.n_records}` : null, "Records passing", "WATERHYPERNET's measurement sequences in the time window and how many pass its quality checks"),
+    stat(r.clear_sky_ratio_750 != null ? fmt(r.clear_sky_ratio_750) : null, "Sky check, 750 nm", "The clear-sky test at 750 nm: sky radiance divided by downwelling irradiance; a record passes below 0.05 (hypso-calval's limit)"),
+    stat(r.brdf ? esc(r.brdf === "morel" ? "Morel f/Q" : r.brdf) : null, "Normalisation"),
+    stat(ref?.owt ? `${esc(ref.owt)}${ref.avw != null ? `, ${fmt(ref.avw, 3)} nm` : ""}` : null, "Water type, AVW", OWT_ABOUT),
+  ].join("");
+  return `<div class="stats vstats">${cards}</div>
+    ${aod.length ? `<figure class="vaod">${aodChart(aod)}<figcaption class="mute small">Aerosol optical depth at the AERONET-OC record.</figcaption></figure>` : ""}
+    ${aoc && r.source_url ? `<p class="small"><a href="${esc(r.source_url)}" target="_blank" rel="noopener" title="The AERONET-OC record of the day as AERONET-OC serves it (level ${esc(r.data_level || "")}, every measurement of the day)">AERONET-OC data of the day</a></p>` : ""}
+    ${r.file ? `<p class="mute small" title="The WATERHYPERNET file the record comes from">${esc(r.file)}</p>` : ""}`;
+}
 /* a capture's part "In-situ matchups": each site it matched, with the spectra and the windows' quality */
+const HYPER_MATCHUPS = "reports/validation/report/hypernets/hyperspectral/figures/matchups";
 const NOTE = { "no AERONET-OC data": "AERONET-OC had no data for its days (may come later: AERONET-OC publishes days after)", "no AERONET-OC record within the limits": "no AERONET-OC measurement close enough in time" };
 function againButton(c) {
   if (!may("insitu")) return "";
@@ -192,6 +286,9 @@ export async function captureValidation(el, c) {
   }
   el.innerHTML = againButton(c) + d.matchups.map((m, k) => { const ref = m.sources.find(s => s.source === m.network), methods = m.sources.filter(s => s !== ref).map(s => s.method);
     return `<section class="vmatch"><h3><a href="#/validation/${encodeURIComponent(m.site)}">${esc(m.site)}</a> <span class="mute small">${esc(nameOf(m.network))}${ref && ref.time_diff_min != null ? `, ${fmt(Math.abs(ref.time_diff_min), 2)} min ${ref.time_diff_min < 0 ? "before" : "after"} the capture` : ""}</span></h3>
-      ${legend(methods, m.network)}<figure>${spectrum(m.sources, m.network)}<figcaption class="mute small">Lines: each on its own bands; markers: at the in-situ bands, as compared.</figcaption></figure><div id="vq${k}"></div></section>`; }).join("") + `<p><a href="#/validation">All matchups: Validation</a></p>`;
-  d.matchups.forEach((m, k) => sheet($(`#vq${k}`, el), [["Method", x => nameOf(x.method)], ["Release", x => x.release], ["Valid pixels (%)", x => x.percent_valid, v => fmt(v)], ["CV, 405 to 570 nm", x => x.cv_median, v => fmt(v)], ["Passes quality", x => x.passes_quality == null ? "" : x.passes_quality ? "Yes" : "No"]], m.sources.filter(s => s.source !== m.network)));
+      ${legend(methods, m.network)}<figure>${spectrum(m.sources, m.network)}<figcaption class="mute small">Lines: each on its own bands; markers: at the in-situ bands, as compared.</figcaption></figure><div id="vq${k}"></div>
+      ${m.network === "hypernets" ? `<figure class="vhyper" hidden><img alt="HYPSO against WATERHYPERNET on HYPSO's bands" src="${HYPER_MATCHUPS}/${encodeURIComponent(`${c.name}__${m.site}`)}.png"><figcaption class="mute small">On HYPSO's bands: WATERHYPERNET convolved to each HYPSO band, and HYPSO over it (hypso-analysis' hypernets module). <a href="${HYPER_MATCHUPS}/${encodeURIComponent(`${c.name}__${m.site}`)}.pdf">PDF</a></figcaption></figure>` : ""}
+      <h4>${esc(nameOf(m.network))} record</h4>${recordPart(m, ref)}</section>`; }).join("") + `<p class="small" title="This capture's rows of the matchup table and their spectra, as on the Validation page's downloads">Downloads: <a href="reports/validation/${encodeURIComponent(c.name)}.matchups.csv" download>matchups.csv</a> · <a href="reports/validation/${encodeURIComponent(c.name)}.spectra.csv" download>spectra.csv</a></p><p><a href="#/validation">All matchups: Validation</a></p>`;
+  el.querySelectorAll(".vhyper img").forEach(i => { i.onload = () => { i.closest("figure").hidden = false; }; });
+  d.matchups.forEach((m, k) => sheet($(`#vq${k}`, el), [["Method", x => nameOf(x.method)], ["Release", x => x.release], ["Valid pixels (%)", x => x.percent_valid, v => fmt(v)], ["CV, 405 to 570 nm", x => x.cv_median, v => fmt(v)], ["Passes quality", x => x.passes_quality == null ? "" : x.passes_quality ? "Yes" : "No"], ["Water type", x => x.owt], ["AVW (nm)", x => x.avw]], m.sources.filter(s => s.source !== m.network)));
 }

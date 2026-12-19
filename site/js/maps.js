@@ -69,7 +69,7 @@ function setBase(map, key) {
 const baseStart = () => BASES[read("base", "plain")] ? read("base", "plain") : "plain";
 export const baseControl = () => `<select id="base" aria-label="Base map">${Object.entries(BASES).map(([k, b]) => `<option value="${k}" ${k === baseStart() ? "selected" : ""}>${b.title}</option>`).join("")}</select>`;
 function chooseBase(map, key) { setBase(map, key); try { localStorage.setItem("hypso.base", JSON.stringify(key)); } catch { /* */ } for (const s of document.querySelectorAll("select#base")) s.value = key; }
-export function wireBase(map) { setBase(map, baseStart()); $("#base").onchange = e => chooseBase(map, e.target.value); baseButton(map); }
+export function wireBase(map) { setBase(map, baseStart()); const s = $("#base"); if (s) s.onchange = e => chooseBase(map, e.target.value); baseButton(map); }   // without the View menu (the Validation page): the button on the map only
 // the base maps also from a button on the map itself (under the zoom buttons), as on most map sites; the same choice as View, Map
 function baseButton(map) {
   if (map.baseBox || $(".topbar .tlayers")) return;   /* Explore: in the Layers menu instead (its top bar) */

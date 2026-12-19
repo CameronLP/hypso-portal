@@ -109,7 +109,7 @@ State in `~/HYPSO/portal/watchdog.json`, output in `watchdog.log`. The crontab l
 | `reports/server_captures.json` captures on the HYPSO servers, for requests | `python -m portal.server_captures`, seconds, needs hypso-workflow |
 | `reports/provenance.json` software of each product, AC release tags | `python -m portal.provenance [--releases FILE]`, seconds per capture |
 | `reports/positions.json` captures away from their target (Administration, Status) | `python -m portal.build.positions`, seconds; after each capture by itself |
-| `reports/validation.json`, `reports/validation/<capture>.json`, `reports/validation/report/` matchups with in-situ measurements and their analysis (Validation page) | `python -m portal.build.validation`, seconds per capture; after each capture by itself |
+| `reports/validation.json`, `reports/validation/<capture>.json` (and `.matchups.csv`, `.spectra.csv`), `reports/validation/report/`, `reports/validation/tables/` matchups with in-situ measurements and their analysis (Validation page) | `python -m portal.build.validation`, seconds per capture; after each capture by itself |
 | `portal/accounts.sqlite` accounts | `python -m portal.accounts` |
 
 **AC release tags**: each L2 file shows which release of its method made it (capture page, Files; filter "AC release" in
@@ -133,7 +133,16 @@ each capture's "In-situ matchups" (its matchups, or why it has none).
 The Validation page's Analysis view (`#/validation?view=analysis&ref=aeronet_oc|hypernets`) is hypso-analysis' report
 (`make_report`, as for the papers: MdSA, bias and offset by band, over bands, pooled scatter, errors, Bland-Altman,
 residuals, sites, with their tables), made against each network into `reports/validation/report/<network>/` whenever
-the statistics are (`--no-report` leaves it out; about 20 s a network).
+the statistics are (`--no-report` leaves it out; about 30 s a network). Against AERONET-OC it adds the optical water
+types (pyOWT through hypso-analysis' `owt="auto"`: by type, agreement with in-situ, types by site); against WATERHYPERNET
+the comparison on HYPSO's own bands (hypso-analysis' `hypernets.make_all`, into `report/hypernets/hyperspectral/`: MdSA
+and bias per HYPSO band, the summary figures, one figure per matchup shown on the capture's In-situ matchups).
+
+Downloads: the whole matchup table, `reports/validation/tables/` (matchups and spectra, CSV and Parquet: copies of the
+table's own files), on the Validation page; each capture's own rows, `reports/validation/<capture>.matchups.csv` and
+`.spectra.csv`, on its In-situ matchups. Those also show the in-situ record: time, geometry, the f/Q chlorophyll and wind,
+for AERONET-OC the aerosol optical depth (with an Ångström exponent computed from it, 443/865 nm) and a link to the day's
+AERONET-OC data, for WATERHYPERNET the instrument, records passing and the sky check; and the water type of each spectrum.
 
 AERONET-OC's answers are kept by hypso-calval (`<shared>/aeronet`), its "no data" ones too, so a capture matched before
 AERONET-OC published its day stays without a matchup. Its In-situ matchups part then offers **Look again** to admins and

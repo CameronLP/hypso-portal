@@ -14,6 +14,8 @@ export function tags(c, long, { georef = true } = {}) {   /* georef: false where
   else if (c._geoOther) t.push(`<span class="badge georef" title="No version with the georeferencing chosen in Georeferencing shown: this capture's own is shown">${c.georeferencing === "direct" ? "Direct" : "Indirect"} only</span>`);
   const noAnc = (state.prov?.captures?.[c.name]?.values?.ancillary || []).filter(x => /: none/.test(x)).map(x => x.split(":")[0]);
   if (noAnc.length) t.push(`<span class="badge noanc" title="${esc(`${noAnc.join(", ")} corrected without ancillary data (ozone, water vapour, pressure and wind): fixed values were used, so its Rrs is less reliable. See Processing provenance, AC ancillary data`)}">No ancillary: ${esc(noAnc.join(", "))}</span>`);
+  const climAnc = (state.prov?.captures?.[c.name]?.values?.ancillary || []).filter(x => /: climatology/.test(x)).map(x => x.split(":")[0]);
+  if (climAnc.length) t.push(`<span class="badge climanc" title="${esc(`${climAnc.join(", ")} corrected with climatological ancillary data (month-of-year means of MERRA-2, 2015-2024) because the day's GMAO files could not be had: closer than fixed values, but not the day's ozone and water vapour. See Processing provenance, AC ancillary data`)}">Climatology ancillary: ${esc(climAnc.join(", "))}</span>`);
   const rb = rateBadge(c); if (rb) t.push(rb); const hb = hideBadge(c); if (hb) t.push(hb); t.push(`<span class="badge faved" data-favbadge="${esc(c.name)}" title="One of your favourites" ${rates.favs.has(c.name) ? "" : "hidden"}>♥</span>`);
   return t.length ? `<span class="badges">${t.join("")}</span>` : "";
 }

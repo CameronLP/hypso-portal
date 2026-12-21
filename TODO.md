@@ -1171,12 +1171,13 @@ with downloads by script switched off, the links of single files still work with
   In the basket, with Take out); single files: take one file or one product kind out for one capture (now the file
   kinds are chosen for the whole basket only); Undo for a few seconds after a removal; removed items kept out of the
   saved order or set when it is saved again. Ask the user which of these they meant before building.
-  Done 2026-12-21 (branch basket-remove): a tick column on the Basket page (tick all shown in its head) with Ticked: Take
-  out and Keep only these on the left; every removal (×, ticked, Empty the basket, which no longer asks) says what went with
-  Undo for 12 s (`undoable` in core.js, the inform box); a processed capture's Files cell opens a row with its files of the
-  kinds chosen, each with a check box: unticked files are left out for that capture only (`basket.skip`, kept in the
-  browser; `basketFiles`), the cell then reads "1 of 2 files". Time without seconds (in its tooltip) so the table fits at
-  1366 px. Not done: × in Explore's lists (the capture panel's "✓ In basket" already takes one out).
+  Done 2026-12-21 (branch basket-remove), with a simpler basket (the user: "basket and requests is too complicated"): one
+  column, the captures (a tick column: Take out ticked, Keep only ticked; ×; Empty the basket; each says what went, with
+  Undo for 12 s, `undoable` in core.js), then Download and Process. Which files: a preset (the standard L1C + OC-SMART L2A,
+  L1C only, + every L2A, + L2B, everything) or Level 1 and a method × L2A / L2B / Extras grid with counts and sizes; other
+  versions (direct georeferencing, unmasked, V3.1v2spec) only when ticked (`basket.cells`, `basket.variants`; the kind names
+  for the server follow). Save and Saved orders are menus in the bar; My requests is its own page, `#/requests`. Per-file
+  choice per capture was tried and dropped: the grid covers it more simply.
 - [ ] 178. **Rerun AC methods that ran without the day's ancillary data, once the data exists** (the user, 2026-12-19,
   after "No ancillary" badges). Most of the gaps are temporary: a dropped connection to OBPG, or MERRA-2 not yet out
   (it comes some weeks after the date; GEOS-IT near real time covers the days before). To do:

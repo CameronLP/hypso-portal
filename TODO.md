@@ -1178,7 +1178,7 @@ with downloads by script switched off, the links of single files still work with
   versions (direct georeferencing, unmasked, V3.1v2spec) only when ticked (`basket.cells`, `basket.variants`; the kind names
   for the server follow). Save and Saved orders are menus in the bar; My requests is its own page, `#/requests`. Per-file
   choice per capture was tried and dropped: the grid covers it more simply.
-- [ ] 178. **Rerun AC methods that ran without the day's ancillary data, once the data exists** (the user, 2026-12-19,
+- [x] 178. **Rerun AC methods that ran without the day's ancillary data, once the data exists** (the user, 2026-12-19,
   after "No ancillary" badges). Most of the gaps are temporary: a dropped connection to OBPG, or MERRA-2 not yet out
   (it comes some weeks after the date; GEOS-IT near real time covers the days before). To do:
   - **Find them**: from provenance (`ancillary` field): an AC product whose `ac_ancillary` starts with `none:` or
@@ -1193,3 +1193,14 @@ with downloads by script switched off, the links of single files still work with
   - Not for POLYMER (it stops without ancillary data, so has none of these) nor for products made in mode onboard on
     purpose (`mode_asked` onboard).
   Depends on toybox-ac 2026.12d (climatology) and hypso-package's label for it.
+  Done 2026-12-21 (branch ancillary-rerun): portal.build.ancillary_rerun, the nightly job "Rerun AC without the day's
+  ancillary data" (Administration, Rescan; OFF until an admin sets captures a night above 0: the user held the ACOLITE
+  rerun on 2026-12-19). From provenance.json: ACOLITE "none" (it reads MERRA-2 only), Toybox "none" or "climatology"
+  (MERRA-2, else GEOS-IT), not toybox asked onboard (read from its files). Due after 28 days (MERRA-2) or a day
+  (GEOS-IT), then the first bytes of both GMAO files of the capture's hour must download (~/.netrc). Then a library
+  reprocess of those captures with that method only (one method a night, the one with the most due; none while another
+  reprocess runs; its scope says "ancillary rerun"). Tried again after 7 days, at most 4 times; ancillary_rerun.json in
+  the reports. `python -m portal.ancillary_rerun --list` shows what is due and writes nothing (2026-12-21: 177 found,
+  ACOLITE 176 and Toybox 1; MERRA-2 downloads for the first ACOLITE ones). Not done as written: the old product is not
+  kept beside the new one (a reprocess writes over it); the download check first makes a rerun without data unlikely,
+  and both ACOLITE and Toybox always give a product.

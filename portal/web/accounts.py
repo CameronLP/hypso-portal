@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT N
 KINDS = ("processing", "target")
 OPTIONS = {"account_requests": (1, 1), "scripts": (1, 1), "log_users": (1, 1), "log_user_days": (180, 3650), "log_admin_days": (0, 3650), "log_job_days": (0, 3650),
            "fetch_rate_1": (30, 600), "fetch_every_1": (0, 720), "fetch_rate_2": (30, 600), "fetch_every_2": (0, 720), "account_days": (365, 3650), "library_every": (24, 720),
-           "checksum_gb": (80, 2000), "checksum_hour": (2, 23), "request_workers": (1, 4),
+           "checksum_gb": (80, 2000), "checksum_hour": (2, 23), "request_workers": (1, 4), "ancillary_reruns": (0, 20), "ancillary_hour": (1, 23),
            "api_keys": (1, 1), "api_key_days": (365, 3650)}   # the library's checksums: GB verified a night (0: none), the hour it starts   # places from the servers: requests a minute, hours between runs (0: by hand)    # default, largest; days: 0 keeps
 # API keys (docs/API_KEYS.md): hyp_<id>_<secret>; only the secret's SHA-256 is kept. At most so many live keys per account; the
 # days a key is still valid after a rotation; failed tries per address in 15 minutes before a pause; last_used written at most

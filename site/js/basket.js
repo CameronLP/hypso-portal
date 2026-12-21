@@ -1,5 +1,5 @@
 // HYPSO Data Portal, basket.js: the Basket and My requests page.
-import { $, SITE, api, basket, copyText, demo, esc, fail, filesOf, keep, kind, loadSets, mayProcess, mayRequest, orderId, orderNote, orderSort, page, place, placeOrder, read, size, stamp, state, toggleBasket, url, useKey } from "./core.js";
+import { $, SITE, api, basket, basketFiles, copyText, demo, esc, fail, filesOf, keep, kind, loadSets, mayProcess, mayRequest, orderId, orderNote, orderSort, page, place, placeOrder, read, size, stamp, state, toggleBasket, undoable, url, useKey } from "./core.js";
 import { datasetMenu, wireSetMenu } from "./capture.js";
 import { whoAmI } from "./session.js";
 import { REQUEST_METHODS, alsoMethods, editButton, georefDefault, loadSetup, mayNow, requestText, setupChoice, setupData, setupInfo } from "./processing.js";
@@ -11,6 +11,14 @@ let allowNow = null;                             // the person's allocation (Acc
    downloading and processing the basket, or the request clicked */
 const BASKET_TABS = [["basket", "Basket"], ["requests", "My requests"]];
 let basketFind = "", myReqPick = null;          /* words to find in the basket; the request on the right */
+const basketTicked = new Set(), filesOpen = new Set();   /* ticked captures; captures whose file list is open */
+/* takes captures (or, with files, single files of one capture) out of the basket, with Undo */
+function takeOut(names, text) {
+  const items = [...basket.items], skip = JSON.parse(JSON.stringify(basket.skip)), kinds = [...basket.kinds];
+  names.forEach(n => { basket.items.delete(n); basketTicked.delete(n); }); keep(); showBasket();
+  undoable(text, () => { basket.items = new Set(items); basket.skip = skip; basket.kinds = new Set(kinds); keep(); showBasket(); });
+}
+const nCaps = n => `${n} capture${n === 1 ? "" : "s"}`;
 export function basketPage() {
   document.title = `Basket and requests - ${SITE}`;
   const withBasket = state.may === "order", withReqs = !!state.user && (withBasket || mayRequest() || mayProcess());
@@ -114,6 +122,17 @@ function basketEstimate(units, bytes) {          // what the basket uses of the 
   return { process: (left == null ? `${units} units (captures × ${REQUEST_METHODS.length} methods); processing is not limited for you.` : `${units} units (captures × ${REQUEST_METHODS.length} methods) of the ${Math.max(0, left).toLocaleString("en")} left of ${q.process_units.toLocaleString("en")} in ${a.process_days} days${units > left ? ": <b>more than is left</b>, so it becomes a request" : ""}.`) + wait,
     download: gb == null ? "Downloads are not limited for you." : `${size(bytes)} of the ${Math.max(0, gb).toFixed(2)} GB left of ${q.download_gb} GB in ${a.download_days} days${bytes / 1e9 > gb ? ": <b>more than is left</b>" : ""}.` };
 }
+/* the Files cell of a processed capture: its count and size, a click opens its files of the kinds chosen in a row below, each
+   with a check box (unticked: left out of the download for this capture only) */
+function filesCell(c, n, bytes) {
+  const all = filesOf(c).filter(p => basket.kinds.has(kind(p))), left = all.filter(p => (basket.skip[c.name] || []).includes(p.file)).length;
+  if (!all.length) return `0 files`;
+  return `<button type="button" class="linkish small" data-filesof="${esc(c.name)}" aria-expanded="${filesOpen.has(c.name)}" title="Its files of the kinds chosen: untick one to leave it out for this capture">${filesOpen.has(c.name) ? "▾" : "▸"} ${left ? `${n} of ${all.length}` : n} file${all.length === 1 ? "" : "s"}, ${size(bytes)}</button>`;
+}
+function filesRow(c, cols, hidden) {
+  if (!filesOpen.has(c.name)) return ""; const skip = basket.skip[c.name] || [];
+  return `<tr class="bfilesrow" ${hidden ? "hidden" : ""}><td></td><td colspan="${cols - 1}"><div class="bfiles" data-files="${esc(c.name)}">${filesOf(c).filter(p => basket.kinds.has(kind(p))).map(p => `<label class="check" title="${esc(p.file)}"><span>${esc(kind(p))} <span class="mute">${size(p.size)}</span></span><input type="checkbox" data-file="${esc(p.file)}" ${skip.includes(p.file) ? "" : "checked"}></label>`).join("")}</div></td></tr>`;
+}
 const procChoice = { choice: "", priority: "normal", upto: "L2", georef: "", tried: false };       // the basket's Setup and Priority, kept while it is redrawn
 function showBasket() {
   if (state.may !== "order") return;
@@ -121,23 +140,26 @@ function showBasket() {
   const box = $("#basket"); if (!box) return; const caps = [...basket.items].map(n => state.byName.get(n)).filter(Boolean);
   const done = caps.filter(c => c.processed), todo = caps.filter(c => !c.processed), direct = mayProcess();
   const kinds = [...new Set(done.flatMap(c => filesOf(c).map(kind)))].sort();
-  const chosen = done.flatMap(c => filesOf(c).filter(p => basket.kinds.has(kind(p))).map(p => [c, p]));
+  const chosen = done.flatMap(c => basketFiles(c).map(p => [c, p]));
   const total = chosen.reduce((n, [, p]) => n + p.size, 0), base = new URL(".", location.href.split("#")[0]).href;
   const id = orderId(chosen.map(([c, p]) => p.sha256 || c.name + p.file)), est = basketEstimate(todo.length * REQUEST_METHODS.length, total);
   const lines = ["#!/bin/sh", `# HYPSO Data Portal, order ${id}`, `# ${chosen.length} files, ${size(total)}. An interrupted download goes on when this is run again.`, "set -e",
     ...chosen.map(([c, p]) => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${base}${url(c, p.file)}'`),
     "cat > SHA256SUMS <<'EOF'", ...chosen.filter(([, p]) => p.sha256).map(([c, p]) => `${p.sha256}  ${c.name}/${p.file.split("/").pop()}`), "EOF", "sha256sum -c SHA256SUMS"].join("\n") + "\n";
   const head = [["name", "Capture"], ["time", "Time (UTC)"], ["place", "Place"], ["then", "Then"], ["size", "Files"]];
-  const rows = caps.map(c => { const mine = c.processed ? filesOf(c).filter(p => basket.kinds.has(kind(p))) : []; return { c, name: c.name, place: place(c), time: stamp(c).replace(" UTC", ""), satellite: c.satellite || "", then: c.processed ? "download" : "process", files: mine.length, size: mine.reduce((n, p) => n + p.size, 0) }; });
+  const rows = caps.map(c => { const mine = c.processed ? basketFiles(c) : []; return { c, name: c.name, place: place(c), time: stamp(c).replace(" UTC", ""), satellite: c.satellite || "", then: c.processed ? "download" : "process", files: mine.length, size: mine.reduce((n, p) => n + p.size, 0) }; });
   rows.sort((a, b) => { const x = a[orderSort.key], y = b[orderSort.key]; return (typeof x === "number" ? x - y : x.localeCompare(y)) * (orderSort.down ? -1 : 1); });
   const at = $(".ordersheet", box), was = at ? [at.scrollTop, at.scrollLeft] : null, reason = $("#breason", box)?.value || "";
+  for (const n of [...basketTicked]) if (!basket.items.has(n)) basketTicked.delete(n);
+  const ticked = caps.filter(c => basketTicked.has(c.name)).map(c => c.name);
   const words = basketFind.toLowerCase().split(/\s+/).filter(Boolean), hit = r => words.every(w => `${r.name} ${r.place} ${r.satellite} ${r.then}`.toLowerCase().includes(w));
   box.innerHTML = `<aside class="procfilters bside">${caps.length ? `<h2 class="procfh">Find</h2><div class="qfind"><label>Words<input type="search" id="bword" value="${esc(basketFind)}" placeholder="name, place, satellite"></label></div>` : ""}
+    ${caps.length ? `<h2 class="procfh">Ticked <span class="mute small">${ticked.length || ""}</span></h2><div class="row mticked"><button type="button" id="tickout" ${ticked.length ? "" : "disabled"} title="Take the ticked captures out of the basket">Take out</button><button type="button" id="tickkeep" ${ticked.length && ticked.length < caps.length ? "" : "disabled"} title="Take every capture but the ticked ones out of the basket">Keep only these</button></div>` : ""}
     ${state.user && caps.length ? `<h2 class="procfh">Keep these captures</h2><div class="bkeep"><form class="save" id="save"><input name="name" aria-label="Name" placeholder="Name" maxlength="80" required><div class="qbtns"><button value="order">Save as order</button><button value="set">Save as new dataset</button></div><p class="problem" role="alert"></p></form>${datasetMenu(caps, "Add to existing dataset")}</div>` : ""}
     ${state.user ? `<h2 class="procfh">Saved orders <span class="mute small" id="ocount"></span></h2><div id="savedorders"></div>` : ""}</aside>
     <section class="proccenter"><p class="mute small qabout">${caps.length ? `Processed captures can be downloaded: as an order, by a script or as a list of links (on the right). The others can be processed: ${direct ? "directly within your allowance, and beyond it by a request that a person approves" : "by a request that a person approves"}.` : "Choose captures in Explore (Add to basket)."}</p>
-    ${caps.length ? `<div class="proctable sheet ordersheet"><table><thead><tr>${head.map(([k, t]) => `<th aria-sort="${k === orderSort.key ? (orderSort.down ? "descending" : "ascending") : "none"}"><button type="button" data-osort="${k}">${t}<i>${k === orderSort.key ? (orderSort.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}<th></th></tr></thead>
-      <tbody>${rows.map(r => `<tr data-find="${esc(`${r.name} ${r.place} ${r.satellite} ${r.then}`.toLowerCase())}" ${hit(r) ? "" : "hidden"}><td><a href="#/captures/${encodeURIComponent(r.c.name)}" title="${esc(r.c.name)}${r.satellite ? `, ${esc(r.satellite)}` : ""}">${esc(r.c.name.replace(/_\d{4}-\d\d-\d\dT[\d-]+Z$/, ""))}</a></td><td class="nowrap">${esc(r.time)}</td><td class="bplace" title="${esc(r.place)}">${esc(r.place)}</td><td><span class="badge ${r.then === "process" ? "st-new" : "st-done"}">${r.then}</span></td><td class="n nowrap">${r.c.processed ? `${r.files} file${r.files === 1 ? "" : "s"}, ${size(r.size)}` : ""}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Take out of the basket">×</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="card bempty"><p>Nothing in the basket yet.</p><p class="mute small">Add captures in Explore${state.user ? ", or open a saved order on the left" : ""}.</p></div>`}</section>
+    ${caps.length ? `<div class="proctable sheet ordersheet"><table><thead><tr><th class="tick"><input type="checkbox" data-tickall aria-label="Tick all shown" ${rows.filter(hit).length && rows.filter(hit).every(r => basketTicked.has(r.name)) ? "checked" : ""}></th>${head.map(([k, t]) => `<th aria-sort="${k === orderSort.key ? (orderSort.down ? "descending" : "ascending") : "none"}"><button type="button" data-osort="${k}">${t}<i>${k === orderSort.key ? (orderSort.down ? "▼" : "▲") : ""}</i></button></th>`).join("")}<th></th></tr></thead>
+      <tbody>${rows.map(r => `<tr data-find="${esc(`${r.name} ${r.place} ${r.satellite} ${r.then}`.toLowerCase())}" ${hit(r) ? "" : "hidden"}><td class="tick"><input type="checkbox" data-tick="${esc(r.name)}" aria-label="Tick ${esc(r.name)}" ${basketTicked.has(r.name) ? "checked" : ""}></td><td><a href="#/captures/${encodeURIComponent(r.c.name)}" title="${esc(r.c.name)}${r.satellite ? `, ${esc(r.satellite)}` : ""}">${esc(r.c.name.replace(/_\d{4}-\d\d-\d\dT[\d-]+Z$/, ""))}</a></td><td class="nowrap" title="${esc(r.time)} UTC">${esc(r.time.slice(0, 16))}</td><td class="bplace" title="${esc(r.place)}">${esc(r.place)}</td><td><span class="badge ${r.then === "process" ? "st-new" : "st-done"}">${r.then}</span></td><td class="n nowrap">${r.c.processed ? filesCell(r.c, r.files, r.size) : ""}</td><td><button type="button" class="x" data-drop="${esc(r.c.name)}" aria-label="Remove ${esc(r.c.name)}" title="Take out of the basket">×</button></td></tr>${r.c.processed ? filesRow(r.c, head.length + 2, !hit(r)) : ""}`).join("")}</tbody></table></div>` : `<div class="card bempty"><p>Nothing in the basket yet.</p><p class="mute small">Add captures in Explore${state.user ? ", or open a saved order on the left" : ""}.</p></div>`}</section>
     <aside class="procside bacts"><section class="card bsum"><div class="boxhead"><h2>In the basket</h2></div><p class="small">${caps.length ? `<b>${caps.length} capture${caps.length === 1 ? "" : "s"}</b>: ${done.length} to download${done.length ? ` (${size(total)} in the files chosen)` : ""}, ${todo.length} to process.` : "Nothing yet. Downloading and processing what is in the basket is done here."}</p>${caps.length ? `<div class="qbtns"><button type="button" id="empty">Empty the basket</button></div>` : ""}</section>
     ${done.length ? `<section class="card basketpart"><div class="boxhead"><h2>Download ${done.length} capture${done.length === 1 ? "" : "s"}</h2></div>
       <p class="fieldname">Which files</p><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.2rem;margin:0">${kinds.map(k => `<label><input type="checkbox" data-kind="${esc(k)}" ${basket.kinds.has(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}</div>
@@ -149,10 +171,16 @@ function showBasket() {
       <div class="fieldgrid"><label class="wide">What it is for, and anything special${direct ? " (needed for a request)" : ""}<textarea id="breason" rows="3" maxlength="2000">${esc(reason)}</textarea></label></div><label class="check" title="After the processing, the portal's analysis pages of the captures it processed, made one request at a time when the machine has room; the Inbox tells you"><input type="checkbox" id="bpages" checked> Also make the analysis pages of these captures afterwards</label><p class="problem" id="processbad" role="alert"></p>
       <div class="row formbtns">${direct ? `<button class="primary" data-run="queue">Process: queue</button>${mayNow() ? `<button data-run="now">Process now in the background</button>` : ""}<button data-run="request">Send as a request</button>` : `<button class="primary" data-run="request">Send request</button>`}</div></section>` : ""}</aside>`;
   const bc = $("#bn-basket"); if (bc) bc.textContent = caps.length;
-  const bw = $("#bword", box); if (bw) bw.oninput = () => { basketFind = bw.value; const w = basketFind.toLowerCase().split(/\s+/).filter(Boolean); box.querySelectorAll(".ordersheet tbody tr").forEach(t => { t.hidden = !w.every(x => t.dataset.find.includes(x)); }); };
+  const bw = $("#bword", box); if (bw) bw.oninput = () => { basketFind = bw.value; const w = basketFind.toLowerCase().split(/\s+/).filter(Boolean); box.querySelectorAll(".ordersheet tbody tr[data-find]").forEach(t => { t.hidden = !w.every(x => t.dataset.find.includes(x)); if (t.nextElementSibling?.classList.contains("bfilesrow")) t.nextElementSibling.hidden = t.hidden; }); };
   if ($("#save", box)) $("#save", box).onsubmit = async e => { e.preventDefault(); const name = e.target.name.value, note = $("#save .problem", box); try { if (e.submitter?.value === "set") { await api("sets/add", { name, captures: [...basket.items] }); await loadSets(); okText(note, "Saved under Datasets."); } else { await api("orders", { name, items: [...basket.items], kinds: [...basket.kinds] }); okText(note, "Saved."); savedOrders(); } } catch (err) { note.classList.remove("ok"); note.textContent = err.message; } };
   wireSetMenu(box, () => [...basket.items]);
-  if ($("#empty", box)) $("#empty", box).onclick = () => { if (confirm("Take everything out of the basket?")) { basket.items.clear(); keep(); showBasket(); } };
+  if ($("#empty", box)) $("#empty", box).onclick = () => takeOut([...basket.items], `Basket emptied: ${nCaps(basket.items.size)} taken out.`);
+  if ($("#tickout", box)) { $("#tickout", box).onclick = () => takeOut(ticked, `${nCaps(ticked.length)} taken out of the basket.`); $("#tickkeep", box).onclick = () => { const out = caps.map(c => c.name).filter(n => !basketTicked.has(n)); takeOut(out, `${nCaps(out.length)} taken out: only the ${ticked.length} ticked are left.`); }; }
+  const sheet = $(".ordersheet", box); if (sheet) sheet.onchange = e => { const t = e.target;
+    if (t.matches("[data-tick]")) { t.checked ? basketTicked.add(t.dataset.tick) : basketTicked.delete(t.dataset.tick); showBasket(); }
+    else if (t.matches("[data-tickall]")) { rows.filter(hit).forEach(r => t.checked ? basketTicked.add(r.name) : basketTicked.delete(r.name)); showBasket(); }
+    else if (t.matches("[data-file]")) { const n = t.closest("[data-files]").dataset.files, l = new Set(basket.skip[n] || []); t.checked ? l.delete(t.dataset.file) : l.add(t.dataset.file); basket.skip[n] = [...l]; keep(); showBasket(); } };
+  box.querySelectorAll("[data-filesof]").forEach(b => b.onclick = () => { const n = b.dataset.filesof; filesOpen.has(n) ? filesOpen.delete(n) : filesOpen.add(n); showBasket(); });
   if ($("#copycmd", box)) $("#copycmd", box).onclick = async e => {
     const b = e.currentTarget; try { const text = useKey(await placeOrder(), lines); await copyText(text); b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); } catch (err) { $("#orderbad", box).textContent = err.message; }
   };
@@ -176,7 +204,7 @@ function showBasket() {
   if (todo.length && state.user && !setupInfo && !procChoice.tried) { procChoice.tried = true; loadSetup().then(() => { if (location.hash.startsWith("#/basket")) showBasket(); }).catch(() => {}); }
   box.querySelectorAll("[data-osort]").forEach(b => b.onclick = () => { const k = b.dataset.osort; if (orderSort.key === k) orderSort.down = !orderSort.down; else Object.assign(orderSort, { key: k, down: ["time", "files", "size"].includes(k) }); showBasket(); $(`[data-osort="${k}"]`, box).focus({ preventScroll: true }); });
   if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; }
-  box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => { toggleBasket([b.dataset.drop], false); showBasket(); });
+  box.querySelectorAll("[data-drop]").forEach(b => b.onclick = () => takeOut([b.dataset.drop], `${b.dataset.drop} taken out of the basket.`));
   savedOrders();
 }
 export function saveText(name, text) { if (demo) text = demo.text(name, text); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); }

@@ -123,7 +123,7 @@ export const tilePicture = c => productNow() !== "l1c" && hasPicture(c, productN
 export function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" && hasPicture(c, k) ? pictureUrl(c, k) : ""; if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : `<span class="nopic">${c.processed ? "No picture" : "Not processed"}</span>`; }
 
 // ---------------------------------------------------------------- order (kept in this browser)
-export const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds", ["L1C", "L2A RRS ocsmart"])) };
+export const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds", ["L1C", "L2A RRS ocsmart"])), skip: read("basketskip", {}) };   // skip: {capture: [files left out of its download]}
 // ---------------------------------------------------------------- ratings by users and favourites (TODO 63, 64)
 // A rating: 1 to 5 stars and a note, one per person and capture; everyone sees the average of all and the notes (without
 // names). Favourites: a heart, which keeps the capture in one's private dataset "Favourites" (made at the first heart; also
@@ -254,8 +254,9 @@ document.addEventListener("toggle", e => { const d = e.target; if (d.matches?.("
 document.addEventListener("click", e => { for (const d of document.querySelectorAll("details.hidemenu[open], details.linkmenu[open]")) if (!d.contains(e.target)) d.open = false; }, true);
 
 export function read(key, other) { try { return JSON.parse(localStorage.getItem("hypso." + key)) ?? other; } catch { return other; } }
-export function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); } catch { /* private window */ } const n = $("#basket-count"); n.textContent = basket.items.size; n.hidden = !basket.items.size; }
+export function keep() { for (const n of Object.keys(basket.skip)) if (!basket.items.has(n) || !basket.skip[n].length) delete basket.skip[n]; try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); localStorage.setItem("hypso.basketskip", JSON.stringify(basket.skip)); } catch { /* private window */ } const n = $("#basket-count"); n.textContent = basket.items.size; n.hidden = !basket.items.size; }
 export const kind = p => [p.level, p.grp, p.method, p.label].filter(Boolean).join(" ");
+export const basketFiles = c => filesOf(c).filter(p => basket.kinds.has(kind(p)) && !(basket.skip[c.name] || []).includes(p.file));   // what the basket downloads of a capture
 export function toggleBasket(names, on) {            // false: it would be more than one order may have
   const most = state.limits?.max || 0, after = on && most ? new Set([...basket.items, ...names]).size : 0;
   if (on && most && after > most) { fail(`The basket may have at most ${most} captures: ${basket.items.size} are in it, ${after - basket.items.size} more were chosen.`); return false; }
@@ -339,9 +340,15 @@ export async function api(action, data) {
 export const may = k => !!state.user?.permissions?.includes(k);
 export const mayRequest = () => may("request");
 export const mayProcess = () => may("process");      // processes directly, within the allocation, through the queue (TODO 43)
+let undoTimer = 0;
 export function fail(e, good = false) {
-  const box = $("#error"), text = String((e && e.message) || e || "unknown error"); box.classList.toggle("info", good); box.setAttribute("role", good ? "status" : "alert");
+  clearTimeout(undoTimer); const box = $("#error"), text = String((e && e.message) || e || "unknown error"); box.classList.toggle("info", good); box.setAttribute("role", good ? "status" : "alert");
   box.innerHTML = `<span>${esc(text)}</span><button type="button" aria-label="Dismiss">×</button>`; box.hidden = false; $("button", box).onclick = () => { box.hidden = true; };
+}
+// news with an Undo button (the same box as inform), gone by itself after 12 s
+export function undoable(text, undo) {
+  fail(text, true); const box = $("#error"), b = document.createElement("button"); b.type = "button"; b.className = "undo"; b.textContent = "Undo";
+  b.onclick = () => { box.hidden = true; clearTimeout(undoTimer); undo(); }; box.insertBefore(b, box.lastElementChild); undoTimer = setTimeout(() => { box.hidden = true; }, 12000);
 }
 // a drop-down menu (details > div, absolutely placed) opened near an edge: moved sideways so it stays inside the panel that
 // clips it (the side bar, its scroll box) or the window, and never wider than that

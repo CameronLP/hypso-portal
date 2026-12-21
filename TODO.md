@@ -1164,13 +1164,19 @@ with downloads by script switched off, the links of single files still work with
   - The same view everywhere a run log is shown: the queue's panel, Requests, a basket's own requests, and for admins
     the dataset runs (run.status) and Administration's logs (portal.web.logs), as one component in site/js (as
     dataSheet is for tables), per DESIGN.md.
-- [ ] 177. **Remove individual items from the basket** (the user, 2026-12-19: "ability to remove individual items from
+- [x] 177. **Remove individual items from the basket** (the user, 2026-12-19: "ability to remove individual items from
   basket"). Now: the Basket page's table has a × per capture (`data-drop`, basket.js) and nothing else; the whole
   basket goes only by emptying it. To do: check boxes on the rows (as the queue's tables) with Remove chosen and Keep
   only chosen; the × also where the basket's captures are listed elsewhere (Explore's basket view, a capture's page:
   In the basket, with Take out); single files: take one file or one product kind out for one capture (now the file
   kinds are chosen for the whole basket only); Undo for a few seconds after a removal; removed items kept out of the
   saved order or set when it is saved again. Ask the user which of these they meant before building.
+  Done 2026-12-21 (branch basket-remove): a tick column on the Basket page (tick all shown in its head) with Ticked: Take
+  out and Keep only these on the left; every removal (×, ticked, Empty the basket, which no longer asks) says what went with
+  Undo for 12 s (`undoable` in core.js, the inform box); a processed capture's Files cell opens a row with its files of the
+  kinds chosen, each with a check box: unticked files are left out for that capture only (`basket.skip`, kept in the
+  browser; `basketFiles`), the cell then reads "1 of 2 files". Time without seconds (in its tooltip) so the table fits at
+  1366 px. Not done: × in Explore's lists (the capture panel's "✓ In basket" already takes one out).
 - [ ] 178. **Rerun AC methods that ran without the day's ancillary data, once the data exists** (the user, 2026-12-19,
   after "No ancillary" badges). Most of the gaps are temporary: a dropped connection to OBPG, or MERRA-2 not yet out
   (it comes some weeks after the date; GEOS-IT near real time covers the days before). To do:

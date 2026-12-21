@@ -106,7 +106,7 @@ export async function favouritesPage() {               // the captures one keeps
   await loadRates();
   location.replace(favSet() ? setHref(favSet()) : "#/captures?fav=1");     /* in Explore: signed in, the dataset Favourites; else the hearts kept in this browser */
 }
-// the person's pages (the user menu, in this order): Basket and requests (#/basket); Pins and regions; Answer requests (who
+// the person's pages (the user menu, in this order): Basket (#/basket), My requests (#/requests); Pins and regions; Answer requests (who
 // approves); My account: Usage, Profile, Account settings; Administration (admins)
 export const ACCOUNT_TABS = [["usage", "Usage"], ["profile", "Profile"], ["settings", "Account settings"]];
 export const manages = u => ["processing", "target"].filter(k => u.role === "admin" || u.approves.includes(k));
@@ -114,8 +114,8 @@ export async function account(tab = "profile") {
   if (!state.user) return signIn();
   const u = state.user;
   if (tab === "orders") return location.replace("#/basket");
-  if (tab === "requests") return location.replace(manages(u).length && u.decide ? (manages(u).includes("processing") ? "#/queue" : "#/account/answer") : "#/basket?requests");   // the old page of both
-  if (tab === "answer" && !manages(u).length) return location.replace("#/basket?requests");
+  if (tab === "requests") return location.replace(manages(u).length && u.decide ? (manages(u).includes("processing") ? "#/queue" : "#/account/answer") : "#/requests");   // the old page of both
+  if (tab === "answer" && !manages(u).length) return location.replace("#/requests");
   const tabs = ACCOUNT_TABS, own = tab === "places" || tab === "answer"; if (!own && !tabs.some(t => t[0] === tab)) tab = "profile";
   const at = location.hash, [me, decide] = await Promise.all([api("profile"), tab === "answer" ? api("decide") : []]);
   if (location.hash !== at) return;
@@ -127,7 +127,7 @@ export async function account(tab = "profile") {
     /* target requests only: the processing requests are answered on the Processing queue page (its tab Requests) */
     if (!manages(u).includes("target")) return location.replace("#/queue");
     const waiting = decide.filter(r => r.kind === "target" && r.status === "new").length; document.title = `Target requests - ${SITE}`;
-    page.innerHTML = `<div class="procpage qpage apage" data-tab="target"><div class="procbar"><h1>Target requests</h1>${waiting ? `<span class="badge bell">${waiting} new</span>` : ""}<span class="grow"></span>${manages(u).includes("processing") ? `<a class="button" href="#/queue">Processing requests</a>` : ""}<a class="button" href="#/basket?requests">My requests</a></div><div class="procgrid" id="answers"></div></div>`;
+    page.innerHTML = `<div class="procpage qpage apage" data-tab="target"><div class="procbar"><h1>Target requests</h1>${waiting ? `<span class="badge bell">${waiting} new</span>` : ""}<span class="grow"></span>${manages(u).includes("processing") ? `<a class="button" href="#/queue">Processing requests</a>` : ""}<a class="button" href="#/requests">My requests</a></div><div class="procgrid" id="answers"></div></div>`;
     manageTable($("#answers"), decide, "target");
     return;
   }

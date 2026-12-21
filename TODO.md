@@ -1164,13 +1164,20 @@ with downloads by script switched off, the links of single files still work with
   - The same view everywhere a run log is shown: the queue's panel, Requests, a basket's own requests, and for admins
     the dataset runs (run.status) and Administration's logs (portal.web.logs), as one component in site/js (as
     dataSheet is for tables), per DESIGN.md.
-- [ ] 177. **Remove individual items from the basket** (the user, 2026-12-19: "ability to remove individual items from
+- [x] 177. **Remove individual items from the basket** (the user, 2026-12-19: "ability to remove individual items from
   basket"). Now: the Basket page's table has a × per capture (`data-drop`, basket.js) and nothing else; the whole
   basket goes only by emptying it. To do: check boxes on the rows (as the queue's tables) with Remove chosen and Keep
   only chosen; the × also where the basket's captures are listed elsewhere (Explore's basket view, a capture's page:
   In the basket, with Take out); single files: take one file or one product kind out for one capture (now the file
   kinds are chosen for the whole basket only); Undo for a few seconds after a removal; removed items kept out of the
   saved order or set when it is saved again. Ask the user which of these they meant before building.
+  Done 2026-12-21 (branch basket-remove), with a simpler basket (the user: "basket and requests is too complicated"): one
+  column, the captures (a tick column: Take out ticked, Keep only ticked; ×; Empty the basket; each says what went, with
+  Undo for 12 s, `undoable` in core.js), then Download and Process. Which files: a preset (the standard L1C + OC-SMART L2A,
+  L1C only, + every L2A, + L2B, everything) or Level 1 and a method × L2A / L2B / Extras grid with counts and sizes; other
+  versions (direct georeferencing, unmasked, V3.1v2spec) only when ticked (`basket.cells`, `basket.variants`; the kind names
+  for the server follow). Save and Saved orders are menus in the bar; My requests is its own page, `#/requests`. Per-file
+  choice per capture was tried and dropped: the grid covers it more simply.
 - [ ] 178. **Rerun AC methods that ran without the day's ancillary data, once the data exists** (the user, 2026-12-19,
   after "No ancillary" badges). Most of the gaps are temporary: a dropped connection to OBPG, or MERRA-2 not yet out
   (it comes some weeks after the date; GEOS-IT near real time covers the days before). To do:

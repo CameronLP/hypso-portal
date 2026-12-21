@@ -3,7 +3,7 @@
 // core, basket, maps, pictures, explore, capture, session, tables, processing, slides, requests, account, pages, settings.
 import { REPOSITORY } from "./js/settings.js";
 import { $, SITE, api, demo, esc, fail, keep, load, loadSets, mayProcess, mayRequest, page, read, state, viewOnly } from "./js/core.js";
-import { basketPage } from "./js/basket.js";
+import { basketPage, requestsPage } from "./js/basket.js";
 import { EXTRAS, css, darkBase, mine, showColours } from "./js/maps.js";
 import { explorer } from "./js/explore.js";
 import { capturePage, datasetsPage, setPage, setByPath } from "./js/capture.js";
@@ -26,7 +26,7 @@ export function route() {
   $("#cite-link").href = about;                // from a capture: that capture's citation; from a dataset: the dataset's
   const report = $("#report-link"); if (report) report.href = `${REPOSITORY}/issues/new?` + new URLSearchParams({ title: "Problem: ", body: `Page: ${location.hash || "#/"}\nCopy: ${viewOnly ? "view only" : state.demo ? "demo" : "portal"}\n\nWhat went wrong:\n\n\nWhat you expected:\n\n` });   // the page only, never the server's address
   if (state.required && !state.user && !["join", "ask", "privacy", "contact", "forgot", "reset", "verify", "signin"].includes(p[0])) return signIn();
-  if (viewOnly && (["basket", "request", "inbox", "ask", "join", "admin", "order", "decide", "setup", "queue", "forgot", "reset", "verify", "signin", "files"].includes(p[0]) || (p[0] === "account" && p[1] !== "places"))) return location.replace("#/");
+  if (viewOnly && (["basket", "requests", "request", "inbox", "ask", "join", "admin", "order", "decide", "setup", "queue", "forgot", "reset", "verify", "signin", "files"].includes(p[0]) || (p[0] === "account" && p[1] !== "places"))) return location.replace("#/");
   if (p[0] === "information") return location.replace("#/about");   // the old page, now part of About
   if (state.demo && p[0] === "join") page.innerHTML = `<div class="home"><h1>Not in the demo</h1><p>In the portal, the invited person would choose a password here. The demo has no passwords. <a href="#/">Home</a></p></div>`;
   else if (PAGES[p[0]]) { infoPage(p[0], PAGES[p[0]]()); wireCopy(page); }
@@ -42,7 +42,8 @@ export function route() {
   else if (p[0] === "account" && p[1] === "places" && !state.user) { page.innerHTML = `<div class="home account wideinfo"><div id="acc"></div></div>`; minePage($("#acc")); }
   else if (p[0] === "account") account(p[1]);
   else if (p[0] === "ask") askPage();
-  else if (p[0] === "basket") basketPage();
+  else if (p[0] === "basket") { if (location.hash.endsWith("?requests")) location.replace("#/requests"); else basketPage(); }
+  else if (p[0] === "requests") requestsPage();
   else if (p[0] === "setup") setupPage();
   else if (p[0] === "setups") setupsPage();
   else if (p[0] === "queue") queuePage();
@@ -90,7 +91,7 @@ window.addEventListener("keyup", e => { const k = e.key === "=" ? "+" : e.key ==
 window.addEventListener("blur", () => pressed.clear());
 document.addEventListener("focusin", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) pressed.clear(); });
 // everything of display kept in this browser back to the usual (not the order being made, nor one's own pins)
-document.addEventListener("click", e => { if (!e.target.closest("[data-resetall]")) return; const keep = new Set(["hypso.basket", "hypso.kinds", "hypso.marks", "hypso.mine"]); for (const k of Object.keys(localStorage)) if (k.startsWith("hypso.") && !keep.has(k)) localStorage.removeItem(k); const s = $("#resetsaid"); if (s) s.textContent = "Done: the usual choices from now on."; });
+document.addEventListener("click", e => { if (!e.target.closest("[data-resetall]")) return; const keep = new Set(["hypso.basket", "hypso.kinds", "hypso.bcells", "hypso.bvariants", "hypso.marks", "hypso.mine"]); for (const k of Object.keys(localStorage)) if (k.startsWith("hypso.") && !keep.has(k)) localStorage.removeItem(k); const s = $("#resetsaid"); if (s) s.textContent = "Done: the usual choices from now on."; });
 /* the left side bars of Capture processing, the queue and Basket and requests in sections that fold, as in Explore: each heading
    and what follows it up to the next; which are folded is kept in this browser, per page and heading */
 function foldSide(aside) {
@@ -195,7 +196,7 @@ export function userMenu() {
   a.innerHTML = `${esc(u.name)} <span class="caret" aria-hidden="true">▾</span>`;
   const n = u.inbox || 0, item = (h, t, x = "") => `<a role="menuitem" href="${h}">${t}${x}</a>`;
   m.innerHTML = `<div class="who-head"><b>${esc(u.name)}</b><span class="mute small">${esc(kindOf(u))}</span></div>`
-    + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + `<hr>` + item("#/basket", "Basket and requests") + item("#/account/places", "Pins and regions") + item("#/favourites", "Favourites") + (mayRequest() || mayProcess() || u.role === "admin" ? item("#/setup", "Processing setup") + item("#/setups", "Processing setups") : "") + (["queue", "request", "process", "process_now", "start_processing", "approve_processing", "admin"].some(k => u.permissions?.includes(k)) || manages(u).includes("processing") ? item("#/queue", "Processing queue", manages(u).includes("processing") && u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") : "")
+    + item("#/inbox", "Inbox", n ? ` <span class="badge bell">${n}</span>` : "") + `<hr>` + item("#/basket", "Basket") + item("#/requests", "My requests") + item("#/account/places", "Pins and regions") + item("#/favourites", "Favourites") + (mayRequest() || mayProcess() || u.role === "admin" ? item("#/setup", "Processing setup") + item("#/setups", "Processing setups") : "") + (["queue", "request", "process", "process_now", "start_processing", "approve_processing", "admin"].some(k => u.permissions?.includes(k)) || manages(u).includes("processing") ? item("#/queue", "Processing queue", manages(u).includes("processing") && u.decide ? ` <span class="badge bell">${u.decide}</span>` : "") : "")
     + (manages(u).includes("target") ? item("#/account/answer", "Target requests") : "")
     + `<hr>` + ACCOUNT_TABS.map(([k, t]) => item("#/account/" + k, t)).join("")
     + (u.role === "admin" ? `<hr>${item("#/admin", "Administration")}` : "") + `<hr><button type="button" role="menuitem" id="signout">Sign out</button>`;

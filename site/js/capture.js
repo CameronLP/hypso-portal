@@ -186,7 +186,7 @@ async function captureRequests(name) {
   if (!state.user) return;
   const srv = $(".capsrv"); if (srv) serverCaptures().catch(() => null).then(() => { const u = serverUrl(srv.dataset.name, srv.dataset.sat); if (srv.isConnected && u) { srv.href = u; srv.hidden = false; } }); let d; try { d = await api(`requests/of/${encodeURIComponent(name)}`); } catch { return; }
   const p = $("#capreqs"); if (!p || p.dataset.cap !== name || !d.requests.length) return;   /* another capture's page by now */
-  p.innerHTML = `Processing requests with this capture: ${d.requests.map(r => `<a href="${r.own ? "#/basket?requests" : "#/queue"}" data-openreq="${r.id}" title="${esc(r.methods.map(m => METHODS[m] || m).join(", "))}">request ${r.id}</a> <span class="mute">(${esc(r.status)}${r.own ? ", yours" : r.user ? `, ${esc(r.user)}` : ""})</span>`).join(", ")}`;
+  p.innerHTML = `Processing requests with this capture: ${d.requests.map(r => `<a href="${r.own ? "#/requests" : "#/queue"}" data-openreq="${r.id}" title="${esc(r.methods.map(m => METHODS[m] || m).join(", "))}">request ${r.id}</a> <span class="mute">(${esc(r.status)}${r.own ? ", yours" : r.user ? `, ${esc(r.user)}` : ""})</span>`).join(", ")}`;
   p.hidden = false; p.onclick = e => { const a = e.target.closest("[data-openreq]"); if (a) state.reqOpen = +a.dataset.openreq; };
 }
 let lastPage = {};                           // the page.json in use: going from part to part reads it once

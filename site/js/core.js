@@ -123,7 +123,7 @@ export const tilePicture = c => productNow() !== "l1c" && hasPicture(c, productN
 export function thumb(c, k) { const p = k === undefined ? tilePicture(c) : k !== "l1c" && hasPicture(c, k) ? pictureUrl(c, k) : ""; if (p) return `<img loading="lazy" alt="" src="${p}">`; return c.hasImages ? `<img loading="lazy" alt="" src="${url(c, "images/thumb.webp")}">` : `<span class="nopic">${c.processed ? "No picture" : "Not processed"}</span>`; }
 
 // ---------------------------------------------------------------- order (kept in this browser)
-export const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds", ["L1C", "L2A RRS ocsmart"])), skip: read("basketskip", {}) };   // skip: {capture: [files left out of its download]}
+export const basket = { items: new Set(read("basket", [])), kinds: new Set(read("kinds", ["L1C", "L2A RRS ocsmart"])), cells: new Set(read("bcells", ["l1|L1C", "ocsmart|l2a"])), variants: new Set(read("bvariants", [])) };   // cells, variants: the basket's choice of files (basket.js); kinds follow from them
 // ---------------------------------------------------------------- ratings by users and favourites (TODO 63, 64)
 // A rating: 1 to 5 stars and a note, one per person and capture; everyone sees the average of all and the notes (without
 // names). Favourites: a heart, which keeps the capture in one's private dataset "Favourites" (made at the first heart; also
@@ -254,9 +254,9 @@ document.addEventListener("toggle", e => { const d = e.target; if (d.matches?.("
 document.addEventListener("click", e => { for (const d of document.querySelectorAll("details.hidemenu[open], details.linkmenu[open]")) if (!d.contains(e.target)) d.open = false; }, true);
 
 export function read(key, other) { try { return JSON.parse(localStorage.getItem("hypso." + key)) ?? other; } catch { return other; } }
-export function keep() { for (const n of Object.keys(basket.skip)) if (!basket.items.has(n) || !basket.skip[n].length) delete basket.skip[n]; try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); localStorage.setItem("hypso.basketskip", JSON.stringify(basket.skip)); } catch { /* private window */ } const n = $("#basket-count"); n.textContent = basket.items.size; n.hidden = !basket.items.size; }
+export function keep() { try { localStorage.setItem("hypso.basket", JSON.stringify([...basket.items])); localStorage.setItem("hypso.kinds", JSON.stringify([...basket.kinds])); localStorage.setItem("hypso.bcells", JSON.stringify([...basket.cells])); localStorage.setItem("hypso.bvariants", JSON.stringify([...basket.variants])); } catch { /* private window */ } const n = $("#basket-count"); n.textContent = basket.items.size; n.hidden = !basket.items.size; }
 export const kind = p => [p.level, p.grp, p.method, p.label].filter(Boolean).join(" ");
-export const basketFiles = c => filesOf(c).filter(p => basket.kinds.has(kind(p)) && !(basket.skip[c.name] || []).includes(p.file));   // what the basket downloads of a capture
+export const basketFiles = c => filesOf(c).filter(p => basket.kinds.has(kind(p)));   // what the basket downloads of a capture
 export function toggleBasket(names, on) {            // false: it would be more than one order may have
   const most = state.limits?.max || 0, after = on && most ? new Set([...basket.items, ...names]).size : 0;
   if (on && most && after > most) { fail(`The basket may have at most ${most} captures: ${basket.items.size} are in it, ${after - basket.items.size} more were chosen.`); return false; }

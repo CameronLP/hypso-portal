@@ -259,8 +259,10 @@ switch downloads by script (curl) on or off; a script of a signed-in person carr
 works with `--require-login` and `--visitors view`.
 
 Words used on the site: the **basket** (`#/basket`) is the one front door for captures chosen in Explore: those processed are
-downloaded, the others processed. An **order** is files of processed captures to download (a script or a list of links;
-saved orders under the basket); nobody approves it. A **request** is something a person approves: processing of captures,
+downloaded, the others processed. It is one column: the captures (tick to take out or keep, Undo after every removal), then
+Download (which files: a preset, or Level 1 and a method × L2A, L2B, Extras grid, with other versions such as direct
+georeferencing added on request) and Process. An **order** is files of processed captures to download (a script or a list of
+links; Save and Saved orders in the basket's bar); nobody approves it. **My requests** (`#/requests`) lists what one sent. A **request** is something a person approves: processing of captures,
 or a target to capture. **Process captures** starts processing directly, without a request (permission process).
 
 Requests are managed under Requests in the account of who approves that kind (admins: all). Approving a processing request: approve only (start it later from the request), queue it (hypso-prod's `queue.sh`, after the

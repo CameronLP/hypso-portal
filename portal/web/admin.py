@@ -95,7 +95,7 @@ class Jobs:
                   str(self.reports / "swaths/library"), "--report", str(self.reports / "layout.json")]
         return {"index": [*index, "index", yaml], "reindex": [*index, "reindex", yaml], "servers": portal("server_captures"),
                 "sites": [self.python, "-m", "portal.sites", str(self.tree / "hypso-calval/configs/sites.yaml"), *catalog, "--reports", str(self.reports)],
-                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog), "positions": portal("build.positions", *catalog), "validation": ["nice", "-n", "10", self.python, "-m", "portal.build.validation", "--reports", str(self.reports)],
+                "places": portal("places", *catalog), "facts": portal("facts", *catalog), "swaths": portal("swaths", *catalog), "renders": portal("renders", *catalog), "provenance": portal("provenance", *catalog), "positions": portal("positions", *catalog), "validation": ["nice", "-n", "10", self.python, "-m", "portal.validation", "--reports", str(self.reports)],
                 "pages": portal("reports", *catalog, "--limit", "10"), "layout": layout, "layout_repair": [*layout, "--repair"],
                 "library": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_usage", "--root", str(self.root), "--reports", str(self.reports)],
                 "checksums": ["nice", "-n", "19", "ionice", "-c3", self.python, "-m", "portal.library_checksums", "--root", str(self.root), "--reports", str(self.reports)],
@@ -424,7 +424,7 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
         out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
         out["locked"] = slow(("locked", root), 20, lambda: sorted(p.parent.name for p in capture_files(root / "library", "captures", ".lock")))
         try:
-            out["positions"] = json.loads((reports / "positions.json").read_text())      # portal.build.positions, after each capture (TODO 143)
+            out["positions"] = json.loads((reports / "positions.json").read_text())      # portal.positions, after each capture (TODO 143)
         except (OSError, ValueError):
             out["positions"] = None
         try:

@@ -31,7 +31,7 @@ def no_celestrak(monkeypatch):
 
 
 def fake(jobs, monkeypatch):
-    monkeypatch.setattr(jobs, "commands", lambda: {n: FAIL if n == "facts" else OK for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance", "pages")})
+    monkeypatch.setattr(jobs, "commands", lambda: {n: FAIL if n == "facts" else OK for n in ("index", "servers", "sites", "places", "facts", "swaths", "renders", "provenance", "positions", "validation", "pages", "layout", "library")})   # every step of "all" and the daily ones
 
 
 def wait(jobs, *names):

@@ -66,7 +66,8 @@ def test_downloads_can_go_on(server):
 
 @pytest.mark.parametrize("path", ["/files/d/venice_1/state.json", "/files/x/venice_1/a.L1C.nc", "/files/d/other/a.L1C.nc", "/files/d/venice_1/gone.nc",
                                   "/files/d/venice_1/../venice_1/a.L1C.nc", "/files/d/venice_1/%2e%2e/%2e%2e/secret", "/catalog/private.json",
-                                  "/catalog/catalog.sqlite", "/../portal/serve.py", "/%2e%2e/portal/serve.py", "/..%2fportal/serve.py", "/files/d/venice_1"])
+                                  "/catalog/catalog.sqlite", "/../portal/serve.py", "/%2e%2e/portal/serve.py", "/..%2fportal/serve.py", "/files/d/venice_1",
+                                  "/index.html%00", "/js/%00core.js", "/files/d/venice_1/a.L1C.nc%00"])
 def test_nothing_else(server, path):
     assert get(server, path)[0] == 404
 

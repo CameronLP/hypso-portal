@@ -91,10 +91,12 @@ def normal(answer, base: Path, port: int):
     text = re.sub(r'"(memory_gb|disk_tb|load)": [0-9.]+', r'"\1": <machine>', text)
     text = re.sub(r'"key": "[\w-]+"', '"key": "<key>"', text)
     text = re.sub(r'"api_only": (true|false), |"api_keys": (true|false), |, "api_keys": \[[^\]]*\]', "", text)     # added with API keys (TODO 173), not in the old server
+    runlog = re.match(r'\{"id": \d+, "status": "\w+", "log": ', text)        # its length differs: the fields below
+    text = re.sub(r', "start": \d+, "size": \d+, "progress": \{.*?\}, "steps": \{.*?\}, "failures": \{.*?\}', "", text)   # the run log's view (TODO 176), not in the old server
     kept = {k: headers.get(k) for k in HEADERS}
     kept["set-cookie"] = re.sub(r"session=[^;]+", "session=<token>", headers.get("set-cookie", ""))
     kept["etag"] = bool(headers.get("etag"))
-    if headers.get("content-encoding") != "gzip" and status != 304 and "<epoch>" not in text and "<time>" not in text and "<machine>" not in text:
+    if headers.get("content-encoding") != "gzip" and status != 304 and "<epoch>" not in text and "<time>" not in text and "<machine>" not in text and not runlog:
         kept["content-length"] = headers.get("content-length")
     if status >= 400 and (headers.get("content-type") or "").startswith(("text/html", "text/plain")):
         return status

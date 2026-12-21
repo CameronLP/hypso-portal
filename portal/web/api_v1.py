@@ -74,7 +74,7 @@ def _listed(dataset: str, hidden: set) -> bool:
 
 
 def _provenance(h) -> dict:
-    """{capture: {field: [values]}}: how each was processed (portal.build.provenance): AC versions and releases, processed on."""
+    """{capture: {field: [values]}}: how each was processed (provenance.json of the reports): AC versions and releases, processed on."""
     try:
         caps = load_json(Path(h.reports) / "provenance.json")["captures"]
     except (OSError, ValueError, KeyError):

@@ -1173,8 +1173,8 @@ with downloads by script switched off, the links of single files still work with
   saved order or set when it is saved again. Ask the user which of these they meant before building.
   Done 2026-12-21 (branch basket-remove), with a simpler basket (the user: "basket and requests is too complicated"): one
   column, the captures (a tick column: Take out ticked, Keep only ticked; ×; Empty the basket; each says what went, with
-  Undo for 12 s, `undoable` in core.js), then Download and Process. Which files: a preset (the standard L1C + OC-SMART L2A,
-  L1C only, + every L2A, + L2B, everything) or Level 1 and a method × L2A / L2B / Extras grid with counts and sizes; other
+  Undo for 12 s, `undoable` in core.js), then Download and Process. Which files: a Level 1 table and a method × L2A / L2B / Extras table with sizes (the preset menu
+  was dropped, the user 2026-12-21: not needed); other
   versions (direct georeferencing, unmasked, V3.1v2spec) only when ticked (`basket.cells`, `basket.variants`; the kind names
   for the server follow). Save and Saved orders are menus in the bar; My requests is its own page, `#/requests`. Per-file
   choice per capture was tried and dropped: the grid covers it more simply.

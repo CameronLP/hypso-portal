@@ -966,6 +966,8 @@ def api_own(h: Handler) -> Response:
 def files(h: Handler) -> Response:
     """Every other address: the site, the catalog's JSON, the listed files, the reports and swaths, the previews of captures
     on the servers. Where a file is comes from the catalog, never from the address."""
+    if any("\0" in p for p in h.parts):                                   # %00 in an address (scanners): no such file, not an error
+        return h.send_error(404)
     parts = by_capture(h.catalog, h.parts)
     path = None
     if h.api_key() and h.user() is None and h.key_problem:                 # a script with a wrong key: told so, not served as a visitor

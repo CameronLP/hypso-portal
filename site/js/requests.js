@@ -10,6 +10,7 @@ import { blank, colResize } from "./tables.js";
 import { GEOREF_CHOICES, GEOREF_TIP, PRIORITIES, editButton, georefDefault, georefLabel, georefText, loadSetup, mayNow, requestText, setupInfo } from "./processing.js";
 import { account, manages } from "./account.js";
 import { ext } from "./pages.js";
+import { runLogFold } from "./runlog.js";
 import { inform, okText } from "../app.js";
 const cap = t => String(t).charAt(0).toUpperCase() + String(t).slice(1);   // words from the server start with a capital (DESIGN.md, Words)
 
@@ -45,17 +46,7 @@ export function wireStart(t, r, after) {
   const c = $("[data-cancel]", t); if (c) c.onclick = () => go("requests/cancel", { id: r.id });
   const p = $("[data-priority]", t); if (p) p.onchange = () => go("requests/priority", { id: r.id, priority: p.value });
 }
-/* the log of a request's processing (run.log), read when opened; its person and who runs the queue or starts processing */
-const runLogFold = (id, status) => ["queued", "running", "done", "partial", "failed"].includes(status) ? `<details class="sub runlog" data-runlog="${id}"><summary>Log of the processing</summary><div class="row small"><button type="button" class="small" data-logagain>Read again</button><button type="button" class="small" data-logcopy title="The whole log, to paste in a message or a report">Copy</button><span class="mute" data-logwhen></span></div><pre class="logtext">Reading...</pre></details>` : "";
-async function readRunLog(d) {
-  const pre = $(".logtext", d), when = $("[data-logwhen]", d);
-  try { const x = await api(`requests/${d.dataset.runlog}/log`); pre.textContent = x.log || "Nothing written yet: it starts when the queue reaches it."; pre.scrollTop = pre.scrollHeight; when.textContent = `read ${new Date().toTimeString().slice(0, 8)}${x.status === "running" ? "; it is running, read again for more" : ""}`; }
-  catch (e) { pre.textContent = e.message; }
-}
-document.addEventListener("toggle", e => { const d = e.target; if (d instanceof HTMLDetailsElement && d.dataset.runlog && d.open) readRunLog(d); }, true);   /* toggle does not bubble: caught on the way down */
 document.addEventListener("change", e => { const k = e.target.dataset?.keep; if (k) try { localStorage.setItem("hypso." + k, JSON.stringify(e.target.checked)); } catch { /* */ } });   /* a checkbox remembered (data-keep: its name) */
-document.addEventListener("click", e => { const b = e.target.closest?.("[data-logagain]"); if (b) readRunLog(b.closest("[data-runlog]"));
-  const c = e.target.closest?.("[data-logcopy]"); if (c) copyText($(".logtext", c.closest("[data-runlog]")).textContent).then(() => { c.textContent = "Copied"; setTimeout(() => { c.textContent = "Copy"; }, 1500); }).catch(err => fail(err.message)); });
 /* a request opened in a list: on the left what was asked and what became of it, on the right (below on phones) its progress,
    its captures and the log of its processing */
 export const requestDetail = r => { const d = r.data, answer = r.status !== "new" || r.note ? `${r.status}${r.decided_by ? `; answered by ${r.decided_by}` : ""}${r.note ? `: ${r.note}` : ""}` : "";

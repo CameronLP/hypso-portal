@@ -102,6 +102,19 @@ def test_run_log_for_its_person_and_who_runs_the_queue(site):
     assert get(port, f"/api/requests/{request}/log", cookies["boss"])[0] == 200
     assert get(port, f"/api/requests/{request}/log", cookies["pat"])[0] == 404 and get(port, f"/api/requests/{request}/log")[0] == 401
     assert get(port, "/api/requests/999/log", cookies["boss"])[0] == 404
+    first = json.loads(body)
+    assert first["start"] == 0 and first["size"] == len((folder / "run.log").read_bytes())
+    with open(folder / "run.log", "a") as f:                            # following a run: only the new whole lines
+        f.write("12:03 l2a.dps done\n12:04 half a li")
+    status, body = get(port, f"/api/requests/{request}/log?from={first['size']}", cookies["ann"])
+    more = json.loads(body)
+    assert status == 200 and more["log"] == "12:03 l2a.dps done\n" and more["start"] == first["size"]
+    assert more["size"] == first["size"] + len("12:03 l2a.dps done\n")
+    assert json.loads(get(port, f"/api/requests/{request}/log?from=999999", cookies["ann"])[1])["start"] == 0   # written again: from 0
+    assert get(port, f"/api/requests/{request}/log?from=x", cookies["ann"])[0] == 400
+    status, body = get(port, f"/api/requests/{request}/log?full=1", cookies["ann"])
+    assert status == 200 and b"12:04 half a li" in body and b"hunter2" not in body
+    assert "steps" in first and "failures" in first and "progress" in first
 
 
 def test_old_jobs_by_age_and_totals(site, tmp_path):

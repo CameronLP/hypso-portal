@@ -1148,7 +1148,7 @@ with downloads by script switched off, the links of single files still work with
   (its bundle name as ac_version), failure names, /api/v1 method filter. hypso-workflow runs it (PR #1 there, HYPSO-2
   only, in no profile). Offered on the website once production runs a hypso-package with the toybox method (origin/main,
   not in v26.12.4) and that hypso-workflow: the setup options list it then. In the validation: with 174.
-- [ ] 176. **A better view of the processing log in the queue and on requests (baskets)** (the user, 2026-12-19: "is it
+- [x] 176. **A better view of the processing log in the queue and on requests (baskets)** (the user, 2026-12-19: "is it
   possible to have better view of processing log in queue/baskets?"). Now: "Log of the processing" is a fold with the last
   64 KB of `run.log` as plain text (Read again, Copy; `runs.log_tail`). Possible, all from what is there already:
   - **Lines parsed** (`HH:MM:SS logger: message`): time, source and message in columns; errors, warnings and
@@ -1164,6 +1164,13 @@ with downloads by script switched off, the links of single files still work with
   - The same view everywhere a run log is shown: the queue's panel, Requests, a basket's own requests, and for admins
     the dataset runs (run.status) and Administration's logs (portal.web.logs), as one component in site/js (as
     dataSheet is for tables), per DESIGN.md.
+  Done 2026-12-21 (branch run-log-view): site/js/runlog.js, one component wherever a request's log is shown (the queue's
+  panel, Requests, My requests). Lines in columns (time, source, message), errors and warnings tinted, other lines
+  folded under theirs (tracebacks marked); one fold per capture with its state.json steps (status, time taken) and its
+  failure reasons; Find, All lines / Warnings and errors / Errors only, one capture; Follow while it runs (every 5 s,
+  only the new bytes: `?from=N`); Copy (the lines shown) and Whole log (`?full=1`, the whole run.log as a file, the
+  same filtering of secrets). The default view is the last 512 KB. Not done: one step as a filter; dataset runs and
+  Administration's logs still their own plain view.
 - [x] 177. **Remove individual items from the basket** (the user, 2026-12-19: "ability to remove individual items from
   basket"). Now: the Basket page's table has a × per capture (`data-drop`, basket.js) and nothing else; the whole
   basket goes only by emptying it. To do: check boxes on the rows (as the queue's tables) with Remove chosen and Keep

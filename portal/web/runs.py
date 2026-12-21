@@ -79,19 +79,49 @@ class Runs:
     def log_tail(self, request: int, most: int = 65536) -> str:
         """The end of a request's run log (run.log), for its person and who runs the queue: lines that look like
         credentials left out, this machine's home folder shown as ~."""
+        return self.log_text(request, most=most)["log"]
+
+    def log_text(self, request: int, start: int | None = None, most: int | None = 65536) -> dict:
+        """Part of a request's run log, as log_tail cleans it: {"log", "start" (its first byte in the file), "size" (where
+        the next read starts)}. start None: the last ``most`` bytes from a whole line (most None: all); start n: from byte
+        n to the last whole line (only what was written since a read that ended at n; a log shorter than n, written
+        again, from 0)."""
         from portal.web.admin import SECRETISH
         path = self.folder(request) / "run.log"
         try:
             with open(path, "rb") as f:
                 f.seek(0, 2)
                 size = f.tell()
-                f.seek(max(0, size - most))
-                text = f.read().decode(errors="replace")
+                if start is not None:
+                    begin = start if 0 <= start <= size else 0
+                    f.seek(begin)
+                    raw = f.read(8 << 20)
+                    cut = raw.rfind(b"\n") + 1                  # whole lines only: the rest comes with the next read
+                    raw, end = raw[:cut], begin + cut
+                else:
+                    begin = max(0, size - most) if most else 0
+                    f.seek(begin)
+                    raw, end = f.read(), size
         except OSError:
-            return ""
-        lines = text.split("\n")[1:] if size > most else text.split("\n")       # from the first whole line
+            return {"log": "", "start": 0, "size": 0}
+        lines = raw.decode(errors="replace").split("\n")
+        if start is None and begin > 0:                         # from the first whole line
+            lines = lines[1:]
         home = str(Path.home())
-        return "\n".join(line.replace(home, "~") for line in lines if not SECRETISH.search(line))
+        return {"log": "\n".join(line.replace(home, "~") for line in lines if not SECRETISH.search(line)), "start": begin, "size": end}
+
+    def steps(self, request: int) -> dict[str, list[dict]]:
+        """{capture: its steps of this run, in order: {"step", "status", "seconds"?}} from each capture's state.json."""
+        since, out = self.since(request), {}
+        for name in self.progress(request):
+            try:
+                steps = json.loads((self.capture_folder(name) / "state.json").read_text())
+            except (OSError, ValueError):
+                continue
+            mine = sorted(((v.get("time_utc") or "", k, v) for k, v in steps.items() if isinstance(v, dict) and (v.get("time_utc") or "") >= since))
+            out[name] = [{"step": k, "status": v.get("status", ""), **({"seconds": v["seconds"]} if isinstance(v.get("seconds"), (int, float)) else {})}
+                         for _, k, v in mine]
+        return out
 
     def progress(self, request: int) -> dict:
         """{capture: "done" | "partial" | "failed" | "started" | "waiting"}."""

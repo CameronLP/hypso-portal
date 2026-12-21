@@ -853,7 +853,8 @@ def _server_now(h: Handler, caps: dict[str, dict]) -> None:
 
 
 def api_request_log(h: Handler) -> Response:
-    """A request's run log: its own person's, or staff's."""
+    """A request's run log: its own person's, or staff's. ?from=N: only what was written after byte N (following a run);
+    ?full=1: the whole log as a file. With each capture's steps of this run and the reasons of failed ones."""
     user, parts = h.user(), h.parts
     try:
         request = h.accounts.request(int(parts[2])) if user else None
@@ -861,7 +862,17 @@ def api_request_log(h: Handler) -> Response:
         request = None
     if not user or request is None or not (request["user"] == user["name"] or {"queue", "start_processing"} & set(user["permissions"])):
         return h.send_json({"error": "no such request of yours" if user else "sign in first"}, 404 if user else 401)
-    return h.send_json({"id": request["id"], "status": request["status"], "log": h.runs.log_tail(request["id"])})
+    q, rid = parse_qs(h.query or ""), request["id"]
+    if q.get("full"):                                       # the whole log, as a file
+        return h.send_download(f"request-{rid}-run.log", h.runs.log_text(rid, most=None)["log"])
+    try:
+        start = int(q["from"][0]) if "from" in q else None   # only what was written since a read that ended there
+    except ValueError:
+        return h.send_json({"error": "from: a byte offset"}, 400)
+    part = h.runs.log_text(rid, start=start, most=512 << 10)
+    staff = bool({"queue", "start_processing"} & set(user["permissions"]))
+    return h.send_json({"id": rid, "status": request["status"], **part, "progress": h.runs.progress(rid),
+                        "steps": h.runs.steps(rid), "failures": h.runs.failures(rid, raw=staff)})
 
 
 def is_staff(user: dict) -> bool:

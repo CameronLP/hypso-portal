@@ -155,6 +155,8 @@ def test_one_ac_method_failed_is_partial(made):
     assert "2 of 2 captures processed, 1 of them without every AC method" in accounts.inbox(who("ann"))[0]["text"]
     progress = runs.with_progress(accounts.requests(who("ann")))[0]
     assert progress["progress"]["oslo_2025-03-05T10-38-05Z"] == "partial" and "oslo_2025-03-05T10-38-05Z" in progress["failures"]
+    steps = runs.steps(r)["oslo_2025-03-05T10-38-05Z"]                  # the run log view shows them per capture
+    assert {x["step"]: x["status"] for x in steps}["l2a.toybox"] == "failed" and {x["step"] for x in steps} >= {"fetch", "l1c", "finished"}
 
 
 def test_counted_at_start_given_back_when_not_processed(made):

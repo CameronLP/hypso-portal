@@ -260,7 +260,7 @@ works with `--require-login` and `--visitors view`.
 
 Words used on the site: the **basket** (`#/basket`) is the one front door for captures chosen in Explore: those processed are
 downloaded, the others processed. It is one column: the captures (tick to take out or keep, Undo after every removal), then
-Download (which files: a preset, or Level 1 and a method × L2A, L2B, Extras grid, with other versions such as direct
+Download (which files: Level 1 and a method × L2A, L2B, Extras grid, with other versions such as direct
 georeferencing added on request) and Process. An **order** is files of processed captures to download (a script or a list of
 links; Save and Saved orders in the basket's bar); nobody approves it. **My requests** (`#/requests`) lists what one sent. A **request** is something a person approves: processing of captures,
 or a target to capture. **Process captures** starts processing directly, without a request (permission process).

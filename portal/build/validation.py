@@ -141,6 +141,14 @@ def _releases(tables) -> dict:
     return {method: str(g["release"].value_counts().index[0]) for method, g in h.groupby("ac_method")} if len(h) else {}
 
 
+def _ordered(found, config) -> list[str]:
+    """The methods in the pairs: HYPSO's in the profile's order, then the other satellites' (PACE OCI, S3A and S3B OLCI,
+    when the configuration enables them) in hypso-analysis' order."""
+    from hypso_calval_analysis import data
+    order = [m.method for m in config.processing.methods] + list(data.ORDER)
+    return [m for m in dict.fromkeys(order) if m in found] + sorted(set(found) - set(order))
+
+
 def looked(config) -> dict:
     """{capture: {"time": when last looked, "notes": {site: why there is no matchup}}} of the captures at a site without
     one (the In-situ matchups part of a capture says why and offers to look again)."""
@@ -192,7 +200,7 @@ def statistics(config, sites) -> dict:
         per_site = {site: _records(stats.metrics_by_band(g, n_boot=N_BOOT)) for site, g in kept.groupby("site")} if len(kept) else {}
         listed = pairs[pairs["ref"].notna()]
         out["references"][reference] = {
-            "label": label, "methods": sorted(set(pairs["method"])), "bands": sorted(int(b) for b in set(pairs["band"])),
+            "label": label, "methods": _ordered(set(pairs["method"]), config), "bands": sorted(int(b) for b in set(pairs["band"])),
             "matchups": int(refs["matchup_id"].nunique()),
             "metrics": _records(metrics), "by_site": _records(by_site), "site_metrics": per_site,
             # one row per matchup, method and band: [matchup, capture, site, time, method, band, ref, sat, filtered]

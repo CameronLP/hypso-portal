@@ -100,6 +100,23 @@ def test_statistics_and_capture_files(tmp_path):
     assert not list((reports / "validation" / "tables").glob(".*"))
 
 
+def test_other_satellites(tmp_path):
+    """PACE OCI's own product at the same matchups (the configuration enables it): a method of its own, after HYPSO's."""
+    config = config_of(tmp_path)
+    write_matchups(config.data_dir, gains={"toybox": 0.8, "ocsmart": 1.2})
+    for path in config.outputs_root.rglob("matchups.csv"):         # every capture also has a PACE OCI window
+        m, s = pd.read_csv(path), pd.read_csv(path.with_name("spectra.csv"))
+        h = m[(m["source"] == "hypso") & (m["ac_method"] == "ocsmart")].assign(source="pace_oci", ac_method="", release="")
+        hs = s[(s["source"] == "hypso") & (s["ac_method"] == "ocsmart") & (s["grid"] == "aeronet")].assign(source="pace_oci", ac_method="", release="")
+        pd.concat([m, h]).to_csv(path, index=False)
+        pd.concat([s, hs.assign(mean=hs["mean"] / 1.2 * 1.1)]).to_csv(path.with_name("spectra.csv"), index=False)
+    a = validation.statistics(config, SITES)["references"]["aeronet_oc"]
+    assert a["methods"] == ["ocsmart", "toybox", "pace_oci"]                  # the profile's order, then the satellites
+    mdsa = {(r["method"], r["band"]): r.get("mdsa") for r in a["metrics"]}
+    assert mdsa[("pace_oci", 560)] == pytest.approx(10)
+    assert len(a["pairs"]) == 6 * 3 * len(BANDS)
+
+
 def test_no_matchups_yet(tmp_path):
     config = config_of(tmp_path)
     config.outputs_root.mkdir(parents=True)

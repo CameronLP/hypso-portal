@@ -100,6 +100,74 @@ def test_statistics_and_capture_files(tmp_path):
     assert not list((reports / "validation" / "tables").glob(".*"))
 
 
+def test_other_satellites(tmp_path):
+    """PACE OCI's own product at the same matchups (the configuration enables it): a method of its own, after HYPSO's."""
+    config = config_of(tmp_path)
+    write_matchups(config.data_dir, gains={"toybox": 0.8, "ocsmart": 1.2})
+    for path in config.outputs_root.rglob("matchups.csv"):         # every capture also has a PACE OCI window
+        m, s = pd.read_csv(path), pd.read_csv(path.with_name("spectra.csv"))
+        h = m[(m["source"] == "hypso") & (m["ac_method"] == "ocsmart")].assign(source="pace_oci", ac_method="", release="")
+        hs = s[(s["source"] == "hypso") & (s["ac_method"] == "ocsmart") & (s["grid"] == "aeronet")].assign(source="pace_oci", ac_method="", release="")
+        pd.concat([m, h]).to_csv(path, index=False)
+        pd.concat([s, hs.assign(mean=hs["mean"] / 1.2 * 1.1)]).to_csv(path.with_name("spectra.csv"), index=False)
+    a = validation.statistics(config, SITES)["references"]["aeronet_oc"]
+    assert a["methods"] == ["ocsmart", "toybox", "pace_oci"]                  # the profile's order, then the satellites
+    mdsa = {(r["method"], r["band"]): r.get("mdsa") for r in a["metrics"]}
+    assert mdsa[("pace_oci", 560)] == pytest.approx(10)
+    assert len(a["pairs"]) == 6 * 3 * len(BANDS)
+
+
+def test_satellites_fetched_for_matchups_only(tmp_path, monkeypatch):
+    """The nightly job's search of the other satellites: only matched captures lacking one, again after some days, at
+    most SATELLITE_TRIES times, files already in the shared folder not fetched again."""
+    from hypso_calval import olci, pace
+    config = config_of(tmp_path)
+    config.pace, config.olci = PaceConfig(enabled=True), OlciConfig(enabled=True)
+    config.pace_dir, config.olci_dir = tmp_path / "shared" / "pace", tmp_path / "shared" / "olci"
+    note = "aeronet_oc matchup, 1 HYPSO windows{}, f/Q chl 1.5 (aeronet_oc)"
+    now = 1_800_000_000.0
+    done = {"aeronetvenice_2026-01-01T10-00-00Z": {"status": "done", "notes": {"AAOT": note.format(", no PACE OCI granule on disk, OLCI S3A")}},
+            "aeronetvenice_2026-01-02T10-00-00Z": {"status": "done", "notes": {"AAOT": note.format(", PACE OCI, OLCI S3A+S3B")}},           # has both
+            "aeronetgloria_2026-01-03T10-00-00Z": {"status": "skipped", "notes": {"Gloria": "no AERONET-OC data"}},                         # no matchup
+            "aeronetvenice_2026-01-04T10-00-00Z": {"status": "done", "notes": {"AAOT": note.format(", no OLCI window")}, "satellites": {"time": 0, "tries": 5}},
+            "aeronetvenice_2026-01-05T10-00-00Z": {"status": "done", "notes": {"AAOT": note.format(", no OLCI product on disk")}, "satellites": {"time": now - 86400, "tries": 1}}}
+    config.data_dir.mkdir(parents=True)
+    (config.data_dir / "done.json").write_text(json.dumps(done))
+    assert validation.wanting(config, done, now) == ["aeronetvenice_2026-01-01T10-00-00Z"]
+    asked = []
+    monkeypatch.setattr(pace, "search", lambda lat, lon, when, minutes, **k: asked.append(("pace", lat, lon, str(when)[:16], minutes)) or [{"umm": {"GranuleUR": "PACE_OCI.20260101T100000.L2.OC_AOP.V3_1.nc"}}])
+    monkeypatch.setattr(pace, "download", lambda results, folder: [Path(folder).mkdir(parents=True, exist_ok=True), *(Path(folder) / pace.result_name(r) for r in results if (Path(folder) / pace.result_name(r)).write_text("x"))])
+    product = SimpleNamespace(name="S3B_OL_2_WFR____20260101T100000.SEN3", kind="WFR")
+    monkeypatch.setattr(olci, "search", lambda lat, lon, when, minutes, **k: asked.append(("olci", lat, lon)) or [product])
+    monkeypatch.setattr(olci, "missing_files", lambda folder, kind="WFR": set() if Path(folder).is_dir() else {"Oa01_reflectance.nc"})
+    def olci_download(products, folder):
+        for p in products:
+            (Path(folder) / p.name).mkdir(parents=True)
+            (Path(folder) / p.name / ".complete").write_text("")
+    monkeypatch.setattr(olci, "download", olci_download)
+    assert validation.fetch(config, SITES, now=now) == ["aeronetvenice_2026-01-01T10-00-00Z"]
+    assert asked == [("pace", 45.31, 12.51, "2026-01-01 10:00", config.pace.window_minutes), ("olci", 45.31, 12.51)]
+    entry = json.loads((config.data_dir / "done.json").read_text())["aeronetvenice_2026-01-01T10-00-00Z"]
+    assert entry["satellites"] == {"time": now, "tries": 1, "new": 2}
+    assert validation.fetch(config, SITES, now=now + 3600) == []                    # searched an hour ago: not yet
+    assert validation.fetch(config, SITES, now=now + 3 * 86400) == []               # again after days: the files are there, nothing new
+    assert json.loads((config.data_dir / "done.json").read_text())["aeronetvenice_2026-01-01T10-00-00Z"]["satellites"]["tries"] == 2
+    config.pace, config.olci = PaceConfig(enabled=False), OlciConfig(enabled=False)
+    assert validation.fetch(config, SITES, now=now + 9 * 86400) == []               # the configuration enables none: nothing
+
+
+def test_the_worker_fetches_satellites_at_night(tmp_path):
+    import time
+    from portal.web.admin import SATELLITES_A_NIGHT, Jobs
+    j = Jobs(tmp_path, tmp_path, tmp_path, tmp_path / "logs")
+    hour = lambda h: time.mktime((2026, 12, 9, h, 30, 0, 0, 0, -1))  # noqa: E731   (local time)
+    assert "satellites_night" in j.due(hour(3)) and "satellites_night" not in j.due(hour(12)) and "satellites_night" not in j.due(hour(1))
+    assert j.commands()["satellites_night"][2] == "portal.validation" and j.commands()["satellites_night"][-2:] == ["--satellites", str(SATELLITES_A_NIGHT)]
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "x_satellites_night.log").write_text("")
+    assert "satellites_night" not in j.due(time.time())
+
+
 def test_no_matchups_yet(tmp_path):
     config = config_of(tmp_path)
     config.outputs_root.mkdir(parents=True)

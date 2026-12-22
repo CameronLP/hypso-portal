@@ -12,20 +12,29 @@ let asked = null;
 export const loadValidation = () => asked || (asked = fetch("reports/validation.json").then(r => r.ok ? r.json() : null).catch(() => null));
 const NAMES = { ...METHODS, pace_oci: "PACE OCI", s3a_olci: "Sentinel-3A OLCI", s3b_olci: "Sentinel-3B OLCI", aeronet_oc: "AERONET-OC", hypernets: "WATERHYPERNET" };
 const nameOf = m => NAMES[m] || m;
-const SHAPES = ["circle", "square", "triangle", "diamond"], DASHES = ["", "6 3", "2 3", "9 3 2 3"];
+const SHAPES = ["circle", "square", "triangle", "diamond", "down", "plus", "hexagon"], DASHES = ["", "6 3", "2 3", "9 3 2 3", "4 2 1 2", "1 2", "8 2"];
+/* the other satellites' own products (PACE OCI, Sentinel-3 OLCI), compared at HYPSO's matchups: greys, HYPSO's
+   methods shades of the accent; a method keeps its style when shown alone (by its place among all of its kind) */
+const isSensor = m => /^(pace_oci|s3[ab]_olci)/.test(m);
+const styleOf = (m, all) => { const kind = all.filter(x => isSensor(x) === isSensor(m)), j = Math.max(0, kind.indexOf(m)); return isSensor(m) ? 4 + j % 3 : j % 4; };
+const whose = ms => ms.length === 1 && isSensor(ms[0]) ? nameOf(ms[0]) : ms.some(isSensor) ? "Satellite" : "HYPSO";      // the axis' name: HYPSO, the satellite, or satellites
+const GROUPS = { hypso: "HYPSO's methods", satellites: "The other satellites" };
 const fmt = (v, d = 3) => v == null || !isFinite(v) ? "" : Math.abs(v) >= 1000 || (Math.abs(v) < 0.001 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(d));
 const capLink = c => `#/captures/${encodeURIComponent(c)}/validation`;
 const OWT_ABOUT = "Optical water types by pyOWT (Bi et al. 2023), from each Rrs spectrum's shape and brightness: 1, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6 and 7, from clear to turbid water. AVW: the apparent visible wavelength (Vandermeulen et al. 2020), the Rrs-weighted harmonic mean of the wavelengths, low for blue water and high for green to brown water. Classified by hypso-analysis' owt module";
 const ABOUT = v => `Matchups by hypso-calval (its calval window: ${v.settings.box_size} × ${v.settings.box_size} pixels around the site, flagged pixels left out, AERONET-OC within ${v.settings.max_time_diff_min} min and WATERHYPERNET within ${v.settings.hypernets_max_time_diff_min} min of the capture, sun zenith up to ${v.settings.aeronet_sza_max}°). Pairs and statistics by hypso-analysis with its default filters: a method's window is left out when fewer than ${v.settings.filters.min_percent_valid} % of its pixels are valid or its CV (405 to 570 nm) is above ${v.settings.filters.cv_max}, a single value when it is more than ${v.settings.filters.std_max} robust standard deviations from the method's others. MdSA: median symmetric accuracy. Bias: median ratio of HYPSO to in-situ. Slope and R²: type II regression.`;
 
-function marker(i, x, y, r = 3.6) {             // the method's marker: shape by its place in the list
-  const s = SHAPES[i % SHAPES.length];
+function marker(i, x, y, r = 3.6) {             // the method's marker: shape by its style (styleOf)
+  const s = SHAPES[i % SHAPES.length]; x = +x; y = +y;
   if (s === "circle") return `<circle cx="${x}" cy="${y}" r="${r}"/>`;
   if (s === "square") return `<rect x="${x - r * 0.85}" y="${y - r * 0.85}" width="${r * 1.7}" height="${r * 1.7}"/>`;
   if (s === "triangle") return `<path d="M${x} ${y - r * 1.1}L${x + r} ${y + r * 0.8}L${x - r} ${y + r * 0.8}z"/>`;
+  if (s === "down") return `<path d="M${x} ${y + r * 1.1}L${x + r} ${y - r * 0.8}L${x - r} ${y - r * 0.8}z"/>`;
+  if (s === "plus") { const w = r * 0.42, q = r * 1.05; return `<path d="M${x - w} ${y - q}H${x + w}V${y - w}H${x + q}V${y + w}H${x + w}V${y + q}H${x - w}V${y + w}H${x - q}V${y - w}H${x - w}z"/>`; }
+  if (s === "hexagon") return `<path d="${[0, 1, 2, 3, 4, 5].map(k => `${k ? "L" : "M"}${(x + r * 1.05 * Math.cos(Math.PI / 3 * k)).toFixed(1)} ${(y + r * 1.05 * Math.sin(Math.PI / 3 * k)).toFixed(1)}`).join("")}z"/>`;
   return `<path d="M${x} ${y - r * 1.2}L${x + r} ${y}L${x} ${y + r * 1.2}L${x - r} ${y}z"/>`;
 }
-const legend = (methods, reference) => `<div class="vlegend">${reference ? `<span><svg viewBox="0 0 22 12" width="22" height="12" class="vchart"><g class="ref"><path d="M1 6H21"/>${marker(0, 11, 6, 3)}</g></svg>${esc(nameOf(reference))}</span>` : ""}${methods.map((m, i) => `<span><svg viewBox="0 0 22 12" width="22" height="12" class="vchart"><g class="s${i % 4}"><path d="M1 6H21" stroke-dasharray="${DASHES[i % 4]}"/>${marker(i, 11, 6, 3)}</g></svg>${esc(nameOf(m))}</span>`).join("")}</div>`;
+const legend = (methods, reference, all = methods) => `<div class="vlegend">${reference ? `<span><svg viewBox="0 0 22 12" width="22" height="12" class="vchart"><g class="ref"><path d="M1 6H21"/>${marker(0, 11, 6, 3)}</g></svg>${esc(nameOf(reference))}</span>` : ""}${methods.map(m => { const i = styleOf(m, all); return `<span><svg viewBox="0 0 22 12" width="22" height="12" class="vchart"><g class="s${i}"><path d="M1 6H21" stroke-dasharray="${DASHES[i]}"/>${marker(i, 11, 6, 3)}</g></svg>${esc(nameOf(m))}</span>`; }).join("")}</div>`;
 
 /* axes: linear or logarithmic; ticks at 1, 2 and 5 of each decade (log) or at round steps (linear) */
 function scale(lo, hi, a, b, log) {
@@ -49,18 +58,18 @@ function frame(W, H, P, xs, ys, xt, yt, xlab, ylab, xfmt = tick, yfmt = tick) {
 }
 const RRS = "R<tspan dy=\"3\" font-size=\"9\">rs</tspan><tspan dy=\"-3\"> (sr⁻¹)</tspan>";
 
-/* in-situ against HYPSO at one band, every method; a point opens its capture's matchups */
-function scatter(pairs, methods, reference) {
-  const W = 460, H = 420, P = { l: 58, r: 14, t: 12, b: 42 };
+/* in-situ against HYPSO (and the other satellites) at one band, every method; a point opens its capture's matchups */
+function scatter(pairs, methods, reference, small = false) {
+  const W = small ? 300 : 460, H = small ? 290 : 420, P = small ? { l: 60, r: 10, t: 10, b: 40 } : { l: 58, r: 14, t: 12, b: 42 };
   const ok = pairs.filter(p => p[6] > 0 && p[7] > 0);
   if (!ok.length) return `<p class="mute">No pairs with values at this band.</p>`;
   const v = ok.flatMap(p => [p[6], p[7]]), lo = Math.min(...v) / 1.3, hi = Math.max(...v) * 1.3;
-  const xs = scale(lo, hi, P.l, W - P.r, true), ys = scale(lo, hi, H - P.b, P.t, true), t = ticks(lo, hi, true);
-  const dots = ok.map(p => { const i = methods.indexOf(p[4]); return `<a href="${capLink(p[1])}"><g class="s${i % 4}${p[8] ? " out" : ""}">${marker(i, xs(p[6]).toFixed(1), ys(p[7]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${nameOf(p[4])}: in-situ ${fmt(p[6])}, HYPSO ${fmt(p[7])}${p[8] ? ` (left out: ${p[8]})` : ""}`)}</title></g></a>`; }).join("");
-  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nameOf(reference))} against HYPSO">${frame(W, H, P, xs, ys, t, t, `${esc(nameOf(reference))} ${RRS}`, `HYPSO ${RRS}`)}<path d="M${xs(lo)} ${ys(lo)}L${xs(hi)} ${ys(hi)}" class="one"/>${dots}</svg>`;
+  const xs = scale(lo, hi, P.l, W - P.r, true), ys = scale(lo, hi, H - P.b, P.t, true), all = ticks(lo, hi, true), t = small && all.length > 4 ? all.filter(v => /^1/.test(v.toExponential())) : all;   // small: the decades only
+  const dots = ok.map(p => { const i = styleOf(p[4], methods); return `<a href="${capLink(p[1])}"><g class="s${i}${p[8] ? " out" : ""}">${marker(i, xs(p[6]).toFixed(1), ys(p[7]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${nameOf(p[4])}: in-situ ${fmt(p[6])}, ${isSensor(p[4]) ? nameOf(p[4]) : "HYPSO"} ${fmt(p[7])}${p[8] ? ` (left out: ${p[8]})` : ""}`)}</title></g></a>`; }).join(""), who = whose([...new Set(ok.map(p => p[4]))]);
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nameOf(reference))} against ${who}">${frame(W, H, P, xs, ys, t, t, `${esc(nameOf(reference))} ${RRS}`, `${who} ${RRS}`)}<path d="M${xs(lo)} ${ys(lo)}L${xs(hi)} ${ys(hi)}" class="one"/>${dots}</svg>`;
 }
 
-/* HYPSO / in-situ over time at one band */
+/* HYPSO (or satellite) / in-situ over time at one band */
 function overTime(pairs, methods) {
   const W = 700, H = 260, P = { l: 52, r: 14, t: 12, b: 42 };
   const ok = pairs.filter(p => p[6] > 0 && p[7] > 0 && !p[8]);
@@ -69,8 +78,8 @@ function overTime(pairs, methods) {
   const lo = Math.min(0.5, ...r) / 1.1, hi = Math.max(2, ...r) * 1.1, xs = scale(t0, t1, P.l, W - P.r, false), ys = scale(lo, hi, H - P.b, P.t, true);
   const months = []; for (let d = new Date(t0); d <= t1; d.setUTCMonth(d.getUTCMonth() + 1)) { d.setUTCDate(1); if (+d >= t0) months.push(+d); }
   const every = Math.ceil(months.length / 8), mt = months.filter((_, i) => i % every === 0);
-  const dots = ok.map((p, k) => { const i = methods.indexOf(p[4]); return `<a href="${capLink(p[1])}"><g class="s${i % 4}">${marker(i, xs(t[k]).toFixed(1), ys(r[k]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${nameOf(p[4])}: HYPSO / in-situ ${fmt(r[k])}`)}</title></g></a>`; }).join("");
-  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="HYPSO divided by in-situ over time">${frame(W, H, P, xs, ys, mt, ticks(lo, hi, true), "Date", "HYPSO / in-situ", v => new Date(v).toISOString().slice(0, 7))}<path d="M${P.l} ${ys(1)}H${W - P.r}" class="one"/>${dots}</svg>`;
+  const dots = ok.map((p, k) => { const i = styleOf(p[4], methods); return `<a href="${capLink(p[1])}"><g class="s${i}">${marker(i, xs(t[k]).toFixed(1), ys(r[k]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${nameOf(p[4])}: ${isSensor(p[4]) ? nameOf(p[4]) : "HYPSO"} / in-situ ${fmt(r[k])}`)}</title></g></a>`; }).join(""), who = whose([...new Set(ok.map(p => p[4]))]);
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${who} divided by in-situ over time">${frame(W, H, P, xs, ys, mt, ticks(lo, hi, true), "Date", `${who} / in-situ`, v => new Date(v).toISOString().slice(0, 7))}<path d="M${P.l} ${ys(1)}H${W - P.r}" class="one"/>${dots}</svg>`;
 }
 
 /* the spectra of one matchup: in-situ and each method, on their own bands (lines) and at the in-situ bands (markers) */
@@ -83,9 +92,9 @@ function spectrum(sources, reference) {
   const xs = scale(w0, w1, P.l, W - P.r, false), ys = scale(lo, hi, H - P.b, P.t, false);
   const methods = sources.filter(s => s.source !== reference).map(s => s.method);
   const line = pts => pts.filter(p => p[1] != null && p[0] >= w0 && p[0] <= w1).map((p, k) => `${k ? "L" : "M"}${xs(p[0]).toFixed(1)} ${ys(p[1]).toFixed(1)}`).join("");
-  const draw = (s, cls, i) => `<g class="${cls}">${s.native ? `<path d="${line(s.native)}" fill="none" stroke-dasharray="${cls === "ref" ? "" : DASHES[i % 4]}"/>` : s.aeronet ? `<path d="${line(s.aeronet)}" fill="none"/>` : ""}${(s.aeronet || []).filter(p => p[1] != null && p[0] >= w0 && p[0] <= w1).map(p => `${marker(i, xs(p[0]).toFixed(1), ys(p[1]).toFixed(1), 3.2)}`).join("")}<title>${esc(nameOf(s.method))}</title></g>`;
+  const draw = (s, cls, i) => `<g class="${cls}">${s.native ? `<path d="${line(s.native)}" fill="none" stroke-dasharray="${cls === "ref" ? "" : DASHES[i]}"/>` : s.aeronet ? `<path d="${line(s.aeronet)}" fill="none"/>` : ""}${(s.aeronet || []).filter(p => p[1] != null && p[0] >= w0 && p[0] <= w1).map(p => `${marker(i, xs(p[0]).toFixed(1), ys(p[1]).toFixed(1), 3.2)}`).join("")}<title>${esc(nameOf(s.method))}</title></g>`;
   const ref = sources.find(s => s.source === reference);
-  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spectra of the matchup">${frame(W, H, P, xs, ys, ticks(w0, w1, false), ticks(lo, hi, false), "Wavelength (nm)", RRS)}${sources.filter(s => s.source !== reference).map(s => draw(s, `s${methods.indexOf(s.method) % 4}`, methods.indexOf(s.method))).join("")}${ref ? draw(ref, "ref", 0) : ""}</svg>`;
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spectra of the matchup">${frame(W, H, P, xs, ys, ticks(w0, w1, false), ticks(lo, hi, false), "Wavelength (nm)", RRS)}${sources.filter(s => s.source !== reference).map(s => { const i = styleOf(s.method, methods); return draw(s, `s${i}`, i); }).join("")}${ref ? draw(ref, "ref", 0) : ""}</svg>`;
 }
 
 /* a table as the portal's spreadsheet (dataSheet: sorted by a column, Find, CSV, columns resized): cols [title, value,
@@ -109,31 +118,35 @@ const figureList = (list, base) => `<div class="afigs">${[...list].sort((a, b) =
 const fileLinks = (names, base) => `<p class="small">${names.map(n => `<a href="${base}/tables/${encodeURIComponent(n)}" download>${esc(n)}</a>`).join(" · ")}</p>`;
 
 /* MdSA or bias against wavelength, one line per method (HYPSO against WATERHYPERNET on each HYPSO band) */
-function overWavelength(rows, methods, key, label, one = null) {
-  const W = 560, H = 280, P = { l: 56, r: 14, t: 12, b: 42 };
-  const ok = rows.filter(r => r[key] != null && isFinite(r[key]));
+function overWavelength(rows, methods, key, label, one = null, o = {}) {   // o.wide: overTime's shape; o.small: three in a row; o.log: log axis; o.ci: 95 % whiskers (key_low, key_high); o.dodge: nm between methods
+  const W = o.wide ? 700 : o.small ? 420 : 560, H = o.wide ? 260 : o.small ? 250 : 280, P = { l: 56, r: 14, t: 12, b: 42 };
+  const ok = rows.filter(r => r[key] != null && isFinite(r[key]) && (!o.log || r[key] > 0));
   if (!ok.length) return `<p class="mute">No values.</p>`;
-  const w = ok.map(r => r.wavelength_nm), v = ok.map(r => r[key]), w0 = Math.min(...w) - 5, w1 = Math.max(...w) + 5;
-  const lo = Math.min(one ?? Infinity, ...v), hi = Math.max(one ?? -Infinity, ...v), pad = (hi - lo) * 0.06 || 1;
-  const xs = scale(w0, w1, P.l, W - P.r, false), ys = scale(lo - pad, hi + pad, H - P.b, P.t, false);
-  const lines = methods.map((m, i) => { const pts = ok.filter(r => r.method === m).sort((a, b) => a.wavelength_nm - b.wavelength_nm);
-    return pts.length ? `<g class="s${i % 4}"><path d="${pts.map((r, k) => `${k ? "L" : "M"}${xs(r.wavelength_nm).toFixed(1)} ${ys(r[key]).toFixed(1)}`).join("")}" fill="none" stroke-dasharray="${DASHES[i % 4]}"/>${pts.map(r => `<g>${marker(i, xs(r.wavelength_nm).toFixed(1), ys(r[key]).toFixed(1), 2.4)}<title>${esc(`${nameOf(m)}, ${fmt(r.wavelength_nm, 4)} nm: ${label} ${fmt(r[key])} (${r.n} pairs)`)}</title></g>`).join("")}</g>` : ""; }).join("");
-  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)} against wavelength">${frame(W, H, P, xs, ys, ticks(w0, w1, false), ticks(lo - pad, hi + pad, false), "Wavelength (nm)", esc(label))}${one != null ? `<path d="M${P.l} ${ys(one)}H${W - P.r}" class="one"/>` : ""}${lines}</svg>`;
+  const low = r => o.ci && isFinite(r[key + "_low"]) && (!o.log || r[key + "_low"] > 0) ? r[key + "_low"] : r[key], high = r => o.ci && isFinite(r[key + "_high"]) ? r[key + "_high"] : r[key];
+  const w = ok.map(r => r.wavelength_nm), v = ok.flatMap(r => [r[key], low(r), high(r)]), w0 = Math.min(...w) - 8, w1 = Math.max(...w) + 8;
+  let lo = Math.min(one ?? Infinity, ...v), hi = Math.max(one ?? -Infinity, ...v);
+  if (o.log) { lo /= 1.12; hi *= 1.12; } else { const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad; }
+  const xs = scale(w0, w1, P.l, W - P.r, false), ys = scale(lo, hi, H - P.b, P.t, !!o.log), lt = o.log ? ticks(lo, hi, true) : [], yt = lt.length >= 3 ? lt : ticks(lo, hi, false);
+  const drawn = methods.filter(m => ok.some(r => r.method === m)), dx = m => o.dodge ? (drawn.indexOf(m) - (drawn.length - 1) / 2) * o.dodge : 0;
+  const lines = drawn.map(m => { const i = styleOf(m, methods), pts = ok.filter(r => r.method === m).sort((a, b) => a.wavelength_nm - b.wavelength_nm), x = r => xs(r.wavelength_nm + dx(m)).toFixed(1);
+    return `<g class="s${i}"><path d="${pts.map((r, k) => `${k ? "L" : "M"}${x(r)} ${ys(r[key]).toFixed(1)}`).join("")}" fill="none" stroke-dasharray="${DASHES[i]}"/>${pts.map(r => `<g>${o.ci && (low(r) !== r[key] || high(r) !== r[key]) ? `<path d="M${x(r)} ${ys(low(r)).toFixed(1)}V${ys(high(r)).toFixed(1)}" fill="none" stroke-width="1"/>` : ""}${marker(i, x(r), ys(r[key]).toFixed(1), 2.4)}<title>${esc(`${nameOf(m)}, ${fmt(r.wavelength_nm, 4)} nm: ${label} ${fmt(r[key])}${o.ci && r[key + "_low"] != null ? ` (95 %: ${fmt(r[key + "_low"])} to ${fmt(r[key + "_high"])})` : ""}, ${r.n} pairs`)}</title></g>`).join("")}</g>`; }).join("");
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)} against wavelength">${frame(W, H, P, xs, ys, ticks(w0, w1, false), yt, "Wavelength (nm)", esc(label))}${one != null ? `<path d="M${P.l} ${ys(one)}H${W - P.r}" class="one"/>` : ""}${lines}</svg>`;
 }
 /* HYPSO against WATERHYPERNET on HYPSO's own bands (hypso-analysis' hypernets module): the full spectra, not only the
    bands AERONET-OC has */
-function hyperspectralPart(el, h, base, ref) {
-  const methods = [...new Set(h.metrics.map(x => x.method))], hb = `${base}/hyperspectral`;
+function hyperspectralPart(el, h, base, ref, show) {
+  const methods = [...new Set(h.metrics.map(x => x.method))], hb = `${base}/hyperspectral`, ms = h.metrics.filter(x => !show || show.includes(x.method));
   el.innerHTML = `<h2>On HYPSO's bands</h2><p class="mute small" title="WATERHYPERNET measures 400 to 900 nm in steps of a few nm: it is convolved to each HYPSO band (its spectral response), so HYPSO is compared at every band from about 400 to 800 nm, not only at the AERONET-OC bands. Pairs: the HYPSO window's median against the WATERHYPERNET record, f/Q normalised as in the report. A band is listed with ${3} or more pairs. Hover a point for its numbers">HYPSO against WATERHYPERNET at every HYPSO band, from its hyperspectral record. Hover for how.</p>
-    ${legend(methods)}<div class="vcharts two"><figure>${overWavelength(h.metrics, methods, "mdsa", "MdSA (%)")}<figcaption class="mute small">Median symmetric accuracy at each HYPSO band.</figcaption></figure><figure>${overWavelength(h.metrics, methods, "bias", "Bias", 1)}<figcaption class="mute small">Bias: median ratio of HYPSO to WATERHYPERNET (1: none).</figcaption></figure></div>
+    ${legend(methods.filter(m => ms.some(x => x.method === m)), null, methods)}<div class="vcharts two"><figure>${overWavelength(ms, methods, "mdsa", "MdSA (%)")}<figcaption class="mute small">Median symmetric accuracy at each HYPSO band.</figcaption></figure><figure>${overWavelength(ms, methods, "bias", "Bias", 1)}<figcaption class="mute small">Bias: median ratio of HYPSO to WATERHYPERNET (1: none).</figcaption></figure></div>
     <div id="athyper"></div>${figureList(h.figures, hb)}<h3>Files</h3>${fileLinks(h.files || [], hb)}`;
-  sheet($("#athyper", el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ["Bias", x => x.bias], ["Ratio, first quartile", x => x.ratio_q1], ["Ratio, third quartile", x => x.ratio_q3]], h.metrics.map(x => ({ ...x, name: nameOf(x.method) })), `validation_${ref}_hyperspectral`);
+  sheet($("#athyper", el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ["Bias", x => x.bias], ["Ratio, first quartile", x => x.ratio_q1], ["Ratio, third quartile", x => x.ratio_q3]], ms.map(x => ({ ...x, name: nameOf(x.method) })), `validation_${ref}_hyperspectral`);
 }
-async function analysisView(el, v, ref) {
+async function analysisView(el, v, ref, shown = null) {
   el.innerHTML = `<p class="mute">Loading…</p>`;
   const base = `reports/validation/report/${ref}`, d = await fetch(`${base}/index.json`).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!d) { el.innerHTML = `<p class="mute">The analysis against ${esc(nameOf(ref))} has not been made yet.</p>`; return; }
-  const named = x => ({ ...x, name: nameOf(x.method) }), T = d.tables || {}, rows = k => (T[k] || []).filter(x => x.n !== 0).map(named);   // a method without the band: not listed
+  const all = d.methods || [], show = shown || all, others = all.filter(m => !show.includes(m));   // one method: its rows, its figures and those of all methods
+  const named = x => ({ ...x, name: nameOf(x.method) }), T = d.tables || {}, rows = k => (T[k] || []).filter(x => x.n !== 0 && (!x.method || show.includes(x.method))).map(named);   // a method without the band: not listed
   el.innerHTML = `<p class="mute small" title="${esc(`Filters: ${Object.entries(d.filters || {}).map(([k, x]) => `${k} ${x}`).join(", ")}. Releases: ${Object.entries(d.release || {}).map(([m, x]) => `${nameOf(m)} ${x}`).join(", ")}. Bootstrap: ${d.bootstrap} draws for the 95 % intervals. hypso-analysis ${d.code || ""}.`)}">hypso-analysis' report, as made for the papers: ${d.matchups} ${esc(d.label)} matchups at ${d.sites} sites, ${(d.methods || []).map(nameOf).map(esc).join(", ")}. Made ${esc((d.made || "").slice(0, 16).replace("T", " "))} UTC. Hover for the filters and releases.</p>
     <h2>By band</h2><div id="atband"></div>
     <h2>Over bands</h2><p class="mute small">Mean and median over the bands of MdSA, bias and offset, over two ranges of bands.</p><div id="atsum"></div>
@@ -145,9 +158,9 @@ async function analysisView(el, v, ref) {
     ${T.owt_agreement ? `<h2>Same water type as in-situ</h2><p class="mute small" title="Each HYPSO spectrum and its in-situ spectrum classified on their own: how often they get the same type, the same main type (the number, 3a and 3b both 3), and Cohen's kappa (agreement beyond chance: 0 none, 1 complete)">How often HYPSO's spectrum gets the in-situ spectrum's water type. Hover for the columns.</p><div id="atowtsame"></div>` : ""}
     ${T.owt_sites ? `<h2>Water types by site</h2><div id="atowtsite"></div>` : ""}
     <div id="athyperpart"></div>
-    <h2>Figures</h2>${figureList(d.figures, base)}
+    <h2>Figures</h2>${others.length ? `<p class="mute small">${show.length === 1 ? `${esc(nameOf(show[0]))}'s own figures` : "Their own figures"}, and those that compare the methods (they show every method).</p>` : ""}${figureList(d.figures.filter(f => !others.some(m => f.name.endsWith("_" + m))), base)}
     <h2>Files</h2>${fileLinks(d.files || [], base)}`;
-  if (d.hyperspectral?.metrics?.length) hyperspectralPart($("#athyperpart", el), d.hyperspectral, base, ref);
+  if (d.hyperspectral?.metrics?.length) hyperspectralPart($("#athyperpart", el), d.hyperspectral, base, ref, show);
   sheet($("#atband", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ...lowHigh("Bias", "bias"), ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)], ...lowHigh("Offset", "offset", 1e3), ["Slope", x => x.slope], ["Intercept (10⁻³ sr⁻¹)", x => E3(x.intercept)], ["R²", x => x.r2], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]], rows("metrics_by_band"), `validation_${ref}_by_band`);
   sheet($("#atsum", el), [["Method", x => x.name], ["Bands (nm)", x => x.range], ["Bands", x => x.bands], ["MdSA mean (%)", x => x.mdsa_mean, v => fmt(v)], ["MdSA median (%)", x => x.mdsa_median, v => fmt(v)], ["Bias mean", x => x.bias_mean, v => fmt(v)], ["Bias median", x => x.bias_median, v => fmt(v)], ["Offset mean (10⁻³ sr⁻¹)", x => E3(x.offset_mean)], ["Offset median (10⁻³ sr⁻¹)", x => E3(x.offset_median)]], rows("summary"), `validation_${ref}_over_bands`);
   sheet($("#aterr", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["Percent difference (%)", x => x.percent_difference], ...lowHigh("Percent difference", "percent_difference"), ["Random error (%)", x => x.random_error], ...lowHigh("Random error", "random_error"), ["MAPD (%)", x => x.mapd], ...lowHigh("MAPD", "mapd")], rows("error_metrics"), `validation_${ref}_errors`);
@@ -167,16 +180,38 @@ async function analysisView(el, v, ref) {
 function chosenView(v, f) {
   const refs = Object.keys(v.references), ref = refs.includes(f.ref) ? f.ref : refs[0], r = v.references[ref];
   const band = r && r.bands.includes(+f.band) ? +f.band : r && (r.bands.includes(560) ? 560 : r.bands[0]);
-  return { refs, ref, r, band };
+  const method = f.method in GROUPS || Object.values(v.references).some(x => x.methods.includes(f.method)) ? f.method : "";   // one method, a group (GROUPS), or "" for all
+  const ms = r ? r.methods : [], ma = ms.includes(f.ma) ? f.ma : ms[0], mb = ms.includes(f.mb) && f.mb !== ma ? f.mb : ms.find(m => m !== ma);   // the Methods view: ma against mb
+  return { refs, ref, r, band, method, ma, mb };
 }
 function choices(v, c, base, network = true, view = "") {
-  const go = (k, val) => { const q = new URLSearchParams({ ref: c.ref, band: c.band, ...(view ? { view } : {}), [k]: val }); if (!q.get("view")) q.delete("view"); location.hash = `${base}?${q}`; };
-  setTimeout(() => { const a = $("#vref"), b = $("#vband"); if (a) a.onchange = () => go("ref", a.value); if (b) b.onchange = () => go("band", b.value); document.querySelectorAll("[data-vview]").forEach(x => x.onclick = () => go("view", x.dataset.vview)); });
-  return `<div class="vchoices">${network ? `<span class="pair views" role="group" aria-label="What is shown"><button type="button" data-vview="" class="${view ? "" : "on"}" title="The charts and statistics of one band, the sites">Overview</button><button type="button" data-vview="analysis" class="${view ? "on" : ""}" title="hypso-analysis' report, as made for the papers: MdSA, bias and offset by band, pooled, errors, counts, sites, and its figures">Analysis</button></span>` : ""}${network ? `<label class="vrow">In-situ network<select id="vref" title="Which in-situ measurements HYPSO is compared with">${c.refs.map(k => `<option value="${k}" ${k === c.ref ? "selected" : ""}>${esc(v.references[k].label)} (${v.references[k].matchups} matchups)</option>`).join("")}</select></label>` : ""}
-    ${view ? "" : `<label class="vrow">Band<select id="vband" title="The in-situ band the charts show">${c.r.bands.map(b => `<option value="${b}" ${b === c.band ? "selected" : ""}>${b} nm</option>`).join("")}</select></label>`}</div>`;
+  const go = (k, val) => { const q = new URLSearchParams({ ref: c.ref, band: c.band, ...(view ? { view } : {}), ...(c.method && view !== "methods" ? { method: c.method } : {}), ...(view === "methods" ? { ma: c.ma, mb: c.mb } : {}), [k]: val }); for (const x of ["view", "method", "ma", "mb"]) if (!q.get(x)) q.delete(x); location.hash = `${base}?${q}`; };
+  setTimeout(() => { const a = $("#vref"), b = $("#vband"), m = $("#vmethod"); if (a) a.onchange = () => go("ref", a.value); if (b) b.onchange = () => go("band", b.value); if (m) m.onchange = () => go("method", m.value); for (const [id, k] of [["#vma", "ma"], ["#vmb", "mb"]]) { const x = $(id); if (x) x.onchange = () => go(k, x.value); } document.querySelectorAll("[data-vview]").forEach(x => x.onclick = () => go("view", x.dataset.vview)); });
+  return `<div class="vchoices">${network ? `<span class="pair views" role="group" aria-label="What is shown"><button type="button" data-vview="" class="${view ? "" : "on"}" title="The charts and statistics of one band, the sites">Overview</button>${c.r.methods.length > 1 ? `<button type="button" data-vview="methods" class="${view === "methods" ? "on" : ""}" title="Two methods against each other${c.r.methods.some(isSensor) ? ", or a method against another satellite's own product" : ""}: at the same matchups, how far apart they are and which is closer to the in-situ measurement">Methods</button>` : ""}<button type="button" data-vview="analysis" class="${view === "analysis" ? "on" : ""}" title="hypso-analysis' report, as made for the papers: MdSA, bias and offset by band, pooled, errors, counts, sites, and its figures">Analysis</button></span>` : ""}${network ? `<label class="vrow">In-situ network<select id="vref" title="Which in-situ measurements HYPSO is compared with">${c.refs.map(k => `<option value="${k}" ${k === c.ref ? "selected" : ""}>${esc(v.references[k].label)} (${v.references[k].matchups} matchups)</option>`).join("")}</select></label>` : ""}
+    ${view === "methods" ? `<label class="vrow">Method<select id="vma" title="On the horizontal axis">${methodOptions(c.r.methods, c.ma)}</select></label><label class="vrow">Against<select id="vmb" title="On the vertical axis">${methodOptions(c.r.methods.filter(m => m !== c.ma), c.mb)}</select></label>`
+      : `<label class="vrow">Method<select id="vmethod" title="Every method together, one alone (its charts, its statistics and its figures only)${c.r.methods.some(isSensor) ? ", HYPSO's methods only, or the other satellites only (their own products at HYPSO's matchups)" : ""}"><option value="">Every method</option>${c.r.methods.some(isSensor) ? Object.entries(GROUPS).map(([k, l]) => `<option value="${k}" ${k === c.method ? "selected" : ""}>${esc(l)}</option>`).join("") : ""}${methodOptions(c.r.methods, c.method)}</select></label>`}
+    ${view === "analysis" ? "" : `<label class="vrow">Band<select id="vband" title="The in-situ band the charts show">${c.r.bands.map(b => `<option value="${b}" ${b === c.band ? "selected" : ""}>${b} nm</option>`).join("")}</select></label>`}</div>`;
+}
+/* the methods as options, HYPSO's and the other satellites' apart when there are both */
+function methodOptions(ms, on) {
+  const one = m => `<option value="${m}" ${m === on ? "selected" : ""}>${esc(nameOf(m))}</option>`, h = ms.filter(m => !isSensor(m)), o = ms.filter(isSensor);
+  return h.length && o.length ? `<optgroup label="HYPSO">${h.map(one).join("")}</optgroup><optgroup label="Other satellites">${o.map(one).join("")}</optgroup>` : ms.map(one).join("");
 }
 const metricRows = r => r.metrics.map(x => ({ ...x, name: nameOf(x.method) }));
-const METRIC_COLS = [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ["Bias", x => x.bias, v => fmt(v)], ["Slope", x => x.slope, v => fmt(v)], ["R²", x => x.r2, v => fmt(v)], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]];
+const METRIC_COLS = [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa, v => fmt(v)], ["Bias", x => x.bias, v => fmt(v)], ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)], ["Slope", x => x.slope, v => fmt(v)], ["R²", x => x.r2, v => fmt(v)], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]];
+
+/* the statistics of each band as charts, one line per method with its 95 % bootstrap intervals: MdSA, bias and offset
+   as in the papers' figure (hypso-analysis' metrics_by_wavelength), then slope, R² and RMSE as in the table */
+const METRIC_CHARTS = [["mdsa", "MdSA (%)", null, true, 1, "Median symmetric accuracy: the typical relative error (0: none)"], ["bias", "Bias", 1, true, 1, "Median ratio to the in-situ value (1: none)"],
+  ["offset", "Offset (10⁻³ sr⁻¹)", 0, false, 1e3, "Median difference from the in-situ value (0: none)"], ["slope", "Slope", 1, false, 1, "Of the type II regression (1: the same scale)"],
+  ["r2", "R²", null, false, 1, "Of the type II regression (1: every pair on its line)"], ["rmse", "RMSE (10⁻³ sr⁻¹)", null, false, 1e3, "Root mean square difference from the in-situ value"]];
+function metricCharts(rows, shown, all, boot) {
+  const ms = rows.filter(x => shown.includes(x.method));
+  if (!ms.length) return "";
+  return `${legend(all.filter(m => ms.some(x => x.method === m)), null, all)}<p class="mute small">Each band's statistics with their 95 % intervals (whiskers; ${boot ? `${boot} bootstrap draws` : "bootstrap"}), the methods drawn a little apart. Hover a point for its numbers.</p><div class="vcharts two">${METRIC_CHARTS.map(([k, label, one, log, f, about]) => {
+    const scaled = ms.map(x => ({ ...x, wavelength_nm: x.band, [k]: x[k] == null ? null : f * x[k], [k + "_low"]: x[k + "_low"] == null ? null : f * x[k + "_low"], [k + "_high"]: x[k + "_high"] == null ? null : f * x[k + "_high"] }));
+    return `<figure>${overWavelength(scaled, all, k, label, one, { log, ci: true, dodge: 3, small: true })}<figcaption class="mute small">${esc(about)}.</figcaption></figure>`; }).join("")}</div>`;
+}
 
 /* the sites with matchups on a map: a circle each, its area by its matchups; a click opens the site's page */
 async function sitesMap(el, v) {
@@ -196,6 +231,45 @@ async function sitesMap(el, v) {
   map.on("click", "vsites", e => { tip.remove(); location.hash = `#/validation/${encodeURIComponent(e.features[0].properties.name)}`; });
 }
 
+/* the AC methods (and the other satellites' own products) against each other (TODO 179): at each matchup both methods'
+   window medians on the same band, so they are compared on the same pairs; the in-situ value of the pair says which was closer. Pairs left out by the filters
+   (either method's or the in-situ record's) are drawn hollow and not counted */
+const median = a => { const b = [...a].sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : null; };
+function methodPairs(r, a, b) {               // {band: [{matchup, capture, site, time, ref, x, y, out}]}
+  const at = new Map();
+  for (const p of r.pairs) if (p[4] === a || p[4] === b) { const k = p[0] + " " + p[5], m = at.get(k) || { matchup: p[0], capture: p[1], site: p[2], time: p[3], band: p[5], ref: p[6], out: "" }; m[p[4] === a ? "x" : "y"] = p[7]; if (p[8]) m.out = m.out ? `${m.out}; ${p[8]}` : p[8]; at.set(k, m); }
+  const out = {}; for (const m of at.values()) if (m.x > 0 && m.y > 0) (out[m.band] ||= []).push(m);
+  return out;
+}
+function agreement(list) {                    // MdSA and bias of y against x; each against the in-situ value; how often y is closer
+  const k = list.filter(m => !m.out), lr = k.map(m => Math.log(m.y / m.x)), withRef = k.filter(m => m.ref > 0);
+  const mdsa = l => l.length ? 100 * (Math.exp(median(l.map(Math.abs))) - 1) : null;
+  const lx = k.map(m => Math.log10(m.x)), ly = k.map(m => Math.log10(m.y)), mx = lx.reduce((s, v) => s + v, 0) / (k.length || 1), my = ly.reduce((s, v) => s + v, 0) / (k.length || 1);
+  const cov = lx.reduce((s, v, i) => s + (v - mx) * (ly[i] - my), 0), vx = lx.reduce((s, v) => s + (v - mx) ** 2, 0), vy = ly.reduce((s, v) => s + (v - my) ** 2, 0);
+  return { n: k.length, mdsa: mdsa(lr), bias: k.length ? Math.exp(median(lr)) : null, r2: k.length > 2 && vx && vy ? cov * cov / (vx * vy) : null, nref: withRef.length,
+    closer: withRef.length ? 100 * withRef.filter(m => Math.abs(Math.log(m.y / m.ref)) < Math.abs(Math.log(m.x / m.ref))).length / withRef.length : null,
+    mdsa_x: mdsa(withRef.map(m => Math.log(m.x / m.ref))), mdsa_y: mdsa(withRef.map(m => Math.log(m.y / m.ref))) };
+}
+function methodScatter(list, a, b) {
+  const W = 460, H = 420, P = { l: 58, r: 14, t: 12, b: 42 };
+  if (!list.length) return `<p class="mute">No matchup has both at this band.</p>`;
+  const v = list.flatMap(m => [m.x, m.y]), lo = Math.min(...v) / 1.3, hi = Math.max(...v) * 1.3;
+  const xs = scale(lo, hi, P.l, W - P.r, true), ys = scale(lo, hi, H - P.b, P.t, true), t = ticks(lo, hi, true);
+  const dots = list.map(m => `<a href="${capLink(m.capture)}"><g class="s0${m.out ? " out" : ""}">${marker(0, xs(m.x).toFixed(1), ys(m.y).toFixed(1))}<title>${esc(`${m.time.slice(0, 10)} ${m.site}: ${nameOf(a)} ${fmt(m.x)}, ${nameOf(b)} ${fmt(m.y)}${m.ref > 0 ? `, in-situ ${fmt(m.ref)}` : ""}${m.out ? ` (left out: ${m.out})` : ""}`)}</title></g></a>`).join("");
+  return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nameOf(a))} against ${esc(nameOf(b))}">${frame(W, H, P, xs, ys, t, t, `${esc(nameOf(a))} ${RRS}`, `${esc(nameOf(b))} ${RRS}`)}<path d="M${xs(lo)} ${ys(lo)}L${xs(hi)} ${ys(hi)}" class="one"/>${dots}</svg>`;
+}
+function methodsView(el, c, ref) {
+  const { r, band, ma: a, mb: b } = c, by = methodPairs(r, a, b), here = by[band] || [];
+  const rows = r.bands.map(w => ({ wavelength_nm: w, band: w, method: "pair", ...agreement(by[w] || []) })), now = rows.find(x => x.band === band) || {};
+  el.innerHTML = `<p class="mute">${esc(nameOf(a))} and ${esc(nameOf(b))} at the same ${esc(nameOf(ref))} matchups (${isSensor(a) || isSensor(b) ? "each its own window around the site" : "the same windows"}): how far apart they are, and which is closer to the in-situ measurement. Hollow: left out by the filters (not counted).</p>
+    <div class="stats vstats">${[[now.n, "Pairs", `Matchups where both have a value at ${band} nm, kept by the filters`], [now.mdsa != null ? `${fmt(now.mdsa)} %` : null, "Apart (MdSA)", `Median symmetric accuracy of ${nameOf(b)} against ${nameOf(a)} at ${band} nm`], [now.bias != null ? fmt(now.bias) : null, `${nameOf(b)} / ${nameOf(a)}`, "Median ratio (1: the same)"], [now.closer != null ? `${fmt(now.closer, 2)} %` : null, `${nameOf(b)} closer`, `How often ${nameOf(b)} is closer to the in-situ value than ${nameOf(a)} (${now.nref} pairs with an in-situ value)`]].map(([x, l, t]) => stat(x, esc(l), t)).join("")}</div>
+    <div class="vcharts"><figure>${methodScatter(here, a, b)}<figcaption class="mute small">${band} nm. Click a point for its capture.</figcaption></figure>
+      <figure>${overWavelength(rows, ["pair"], "mdsa", "Apart, MdSA (%)", null, { wide: true })}<figcaption class="mute small">How far apart they are at each band (MdSA of ${esc(nameOf(b))} against ${esc(nameOf(a))}).</figcaption></figure></div>
+    <h2>By band</h2><p class="mute small">On the same pairs: how far apart, the ratio, how often ${esc(nameOf(b))} is closer to the in-situ value, and each one's MdSA against the in-situ value on these pairs only.</p><div id="vmband"></div>
+    <h2>Matchups at ${band} nm</h2><div id="vmlist"></div>`;
+  sheet($("#vmband", el), [["Band (nm)", x => x.band], ["Pairs", x => x.n], ["Apart, MdSA (%)", x => x.mdsa, v => fmt(v)], [`${nameOf(b)} / ${nameOf(a)}`, x => x.bias, v => fmt(v)], ["R² (log)", x => x.r2, v => fmt(v)], [`${nameOf(b)} closer (%)`, x => x.closer, v => fmt(v)], [`${nameOf(a)} MdSA vs in-situ (%)`, x => x.mdsa_x, v => fmt(v)], [`${nameOf(b)} MdSA vs in-situ (%)`, x => x.mdsa_y, v => fmt(v)]], rows, `validation_${ref}_${a}_${b}_by_band`);
+  sheet($("#vmlist", el), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], ["Site", x => x.site], [`In-situ`, x => x.ref, v => fmt(v)], [nameOf(a), x => x.x, v => fmt(v)], [nameOf(b), x => x.y, v => fmt(v)], [`${nameOf(b)} / ${nameOf(a)}`, x => x.y / x.x, v => fmt(v)], ["Left out", x => x.out]], [...here].sort((p, q) => p.time < q.time ? 1 : -1), `validation_${ref}_${a}_${b}_${band}`);
+}
 export async function validationPage(site, f = {}) {
   const v = await loadValidation();
   if (!v || !Object.keys(v.references || {}).length) { page.innerHTML = `<div class="home"><h1>Validation</h1><p class="mute">No matchups yet.</p></div>`; return; }
@@ -203,30 +277,38 @@ export async function validationPage(site, f = {}) {
   const c = chosenView(v, f), info = site ? v.sites[site] : null, base = site ? `#/validation/${encodeURIComponent(site)}` : "#/validation";
   if (site && !v.references[info.network]) { page.innerHTML = `<div class="home"><p><a href="#/validation">‹ Validation</a></p><h1>${esc(site)}</h1><p class="mute">No matchups at this site yet.</p></div>`; return; }
   const ref = site ? info.network : c.ref, r = v.references[ref], band = r.bands.includes(c.band) ? c.band : r.bands[0], cc = { ...c, ref, r, band };
-  const pairs = r.pairs.filter(p => p[5] === band && (!site || p[2] === site)), methods = r.methods;
+  const methods = r.methods, group = cc.method === "hypso" ? methods.filter(m => !isSensor(m)) : cc.method === "satellites" ? methods.filter(isSensor) : null;   // methods: all, for each one's colour and marker
+  const shown = group?.length ? group : cc.method && methods.includes(cc.method) ? [cc.method] : methods, mine = p => shown.includes(p[4]);
+  const shownText = shown.length === methods.length ? "" : shown.length === 1 ? nameOf(shown[0]) : GROUPS[cc.method].replace(/^The o/, "the o"), others = methods.filter(isSensor);
+  const pairs = r.pairs.filter(p => p[5] === band && (!site || p[2] === site) && mine(p));
   document.title = `${site ? site + " - " : ""}Validation`;
+  if (!site && f.view === "methods" && methods.length > 1) {
+    page.innerHTML = `<div class="home wideinfo validation"><h1>Validation</h1>${choices(v, cc, base, true, "methods")}<div id="vmethods"></div></div>`;
+    return methodsView($("#vmethods"), cc, ref);
+  }
   if (!site && f.view === "analysis") {
     page.innerHTML = `<div class="home wideinfo validation"><h1>Validation</h1>${choices(v, cc, base, true, "analysis")}<div id="vanalysis"></div></div>`;
-    return analysisView($("#vanalysis"), v, ref);
+    return analysisView($("#vanalysis"), v, ref, shown);
   }
   page.innerHTML = `<div class="home wideinfo validation">${site ? `<p><a href="#/validation">‹ Validation</a></p>` : ""}<h1>${site ? `${esc(site)} <span class="mute small">${esc(nameOf(info.network))}</span>` : "Validation"}</h1>
-    <p class="mute" title="${esc(ABOUT(v))}">HYPSO's remote-sensing reflectance against in-situ measurements, made again when captures at a site are processed. Compared: ${methods.map(nameOf).map(esc).join(", ")}. Hover for how the matchups and statistics are made.</p>
+    <p class="mute" title="${esc(ABOUT(v))}${others.length ? esc(" The other satellites: their own Rrs products (NASA's PACE OCI level 2, EUMETSAT's OLCI level 2 with its recommended flags) in a window at the same site, within their own time limits of the HYPSO capture; HYPSO's filters do not apply to them, their own window limits do. So they are compared at HYPSO's matchups only.") : ""}">HYPSO's remote-sensing reflectance against in-situ measurements${others.length ? ", and the other satellites' own products at the same matchups" : ""}, made again when captures at a site are processed. Compared: ${methods.map(nameOf).map(esc).join(", ")}${shownText ? `; shown: ${esc(shownText)}` : ""}. Hover for how the matchups and statistics are made.</p>
     ${choices(v, cc, base, !site, "")}
-    ${legend(methods, ref)}
+    ${legend(shown, ref, methods)}
     <div class="vcharts"><figure>${scatter(pairs, methods, ref)}<figcaption class="mute small">${band} nm, ${pairs.filter(p => p[7] != null && !p[8]).length} pairs; hollow: left out by the filters. Click a point for its capture.</figcaption></figure>
-      <figure>${overTime(pairs, methods)}<figcaption class="mute small">HYPSO divided by ${esc(nameOf(ref))} at ${band} nm (1: agree); pairs kept by the filters.</figcaption></figure></div>
-    <h2>By band</h2><div id="vmetrics"></div>
+      <figure>${overTime(pairs, methods)}<figcaption class="mute small">${whose(shown)} divided by ${esc(nameOf(ref))} at ${band} nm (1: agree); pairs kept by the filters.</figcaption></figure></div>
+    ${shown.length === 1 ? `<h2>Every band</h2><p class="mute small">${esc(nameOf(shown[0]))} against ${esc(nameOf(ref))} at each band; hollow: left out by the filters. Click a point for its capture.</p><div class="vbands">${r.bands.map(b => { const at = r.pairs.filter(p => p[5] === b && (!site || p[2] === site) && mine(p)); return `<figure>${scatter(at, methods, ref, true)}<figcaption class="mute small">${b} nm, ${at.filter(p => p[7] != null && !p[8]).length} pairs</figcaption></figure>`; }).join("")}</div>` : ""}
+    <h2>By band</h2>${metricCharts(site ? r.site_metrics?.[site] || [] : r.metrics, shown, methods, v.settings?.bootstrap)}<div id="vmetrics"></div>
     ${site ? `<h2>Matchups</h2><div id="vmatchups"></div>` : `<h2>Sites</h2><div class="vmap"><div class="map"></div></div><p class="mute small">Circles: sites with matchups, larger with more; click one for its page.</p><div id="vsites"></div>`}
     <h2>Downloads</h2><p class="small" title="matchups: one row per capture, site and source (HYPSO's methods, the in-situ record, the other satellites) with the window's quality and the in-situ record's details. spectra: every spectrum of those rows (Rrs and, for AERONET-OC, the aerosol optical depth) on each grid. Parquet: the same tables, smaller">${["matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet"].map(n => `<a href="reports/validation/tables/${n}" download>${n}</a>`).join(" · ")} <span class="mute">The whole matchup table of every network, as hypso-calval makes it. Hover for the columns.</span></p>
     <p class="mute small">Made ${esc((v.built || "").slice(0, 16).replace("T", " "))} UTC. Releases: ${Object.entries(v.releases || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}.</p></div>`;
   if (site) {
-    sheet($("#vmetrics"), METRIC_COLS, (r.site_metrics?.[site] || []).map(x => ({ ...x, name: nameOf(x.method) })), `validation_${site}_by_band`);
+    sheet($("#vmetrics"), METRIC_COLS, (r.site_metrics?.[site] || []).filter(x => shown.includes(x.method)).map(x => ({ ...x, name: nameOf(x.method) })), `validation_${site}_by_band`);
     const byMatchup = new Map(); for (const p of r.pairs.filter(p => p[2] === site && p[5] === band)) { const m = byMatchup.get(p[0]) || { capture: p[1], time: p[3] }; m[p[4]] = p[7] != null && !p[8] && p[6] > 0 ? p[7] / p[6] : null; m.ref = p[6]; byMatchup.set(p[0], m); }
-    sheet($("#vmatchups"), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], [`In-situ at ${band} nm`, x => x.ref, v => fmt(v)], ...methods.map(m => [`${nameOf(m)} / in-situ`, x => x[m], v => fmt(v)])], [...byMatchup.values()].sort((a, b) => a.time < b.time ? 1 : -1));
+    sheet($("#vmatchups"), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], [`In-situ at ${band} nm`, x => x.ref, v => fmt(v)], ...shown.map(m => [`${nameOf(m)} / in-situ`, x => x[m], v => fmt(v)])], [...byMatchup.values()].sort((a, b) => a.time < b.time ? 1 : -1));
   } else {
-    sheet($("#vmetrics"), METRIC_COLS, metricRows(r), `validation_${ref}_by_band`);
+    sheet($("#vmetrics"), METRIC_COLS, metricRows(r).filter(x => shown.includes(x.method)), `validation_${ref}_by_band`);
     const rows = Object.entries(v.sites).filter(([, s]) => s.matchups).map(([name, s]) => { const row = { name, network: nameOf(s.network), matchups: s.matchups }; for (const x of (v.references[s.network]?.by_site || []).filter(x => x.site === name)) { row[x.method + "_mdsa"] = x.mdsa; row[x.method + "_bias"] = x.bias; } return row; });
-    sheet($("#vsites"), [["Site", x => x.name, null, x => `#/validation/${encodeURIComponent(x.name)}`], ["Network", x => x.network], ["Matchups", x => x.matchups], ...methods.flatMap(m => [[`${nameOf(m)} MdSA (%)`, x => x[m + "_mdsa"], v => fmt(v)], [`${nameOf(m)} bias`, x => x[m + "_bias"], v => fmt(v)]])], rows);
+    sheet($("#vsites"), [["Site", x => x.name, null, x => `#/validation/${encodeURIComponent(x.name)}`], ["Network", x => x.network], ["Matchups", x => x.matchups], ...shown.flatMap(m => [[`${nameOf(m)} MdSA (%)`, x => x[m + "_mdsa"], v => fmt(v)], [`${nameOf(m)} bias`, x => x[m + "_bias"], v => fmt(v)]])], rows);
     sitesMap($(".vmap .map"), v);
   }
 }

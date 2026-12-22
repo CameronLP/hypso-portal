@@ -1211,3 +1211,28 @@ with downloads by script switched off, the links of single files still work with
   ACOLITE 176 and Toybox 1; MERRA-2 downloads for the first ACOLITE ones). Not done as written: the old product is not
   kept beside the new one (a reprocess writes over it); the download check first makes a rerun without data unlikely,
   and both ACOLITE and Toybox always give a product.
+- [x] 179. **Capture mode; validation per method, between methods and against the other satellites** (the user,
+  2026-12-22: "can the portal parse and scan the image dimensions and binning factor on the hypso servers?", "in the
+  validation page, is it possible to have per-AC method views?", "a validation page which is inter-method product
+  comparison", "also based on sensor"). The servers' metadata was already read (portal.build.server_places: lines,
+  samples, bands, binningfactor as bin) and shown as hidden columns. Done 2026-12-22 (branch
+  capture-mode-validation-methods):
+  - Capture processing: a Capture mode filter (samples × bands, binning; the counts in the options' tooltips) and the
+    image size in the preview's note line (exposure and frame rate in its tooltip).
+  - Validation: the Method choice shows every method, one alone (its charts, an Every band grid of small scatters,
+    its tables, its analysis figures), HYPSO's methods only or the other satellites only. A Methods view puts two
+    methods (or a method and another satellite) on the same matchups: how far apart (MdSA), their ratio, which is closer
+    to the in-situ value, by band and per matchup.
+  - The other satellites' own products (PACE OCI level 2, S3A/S3B OLCI level 2) at HYPSO's matchups, from hypso-calval's
+    pace/olci windows when hypso-prod's `datasets/portal_matchups/calval.yaml` enables them (their files: the shared
+    folder the cal/val datasets use). Styles: HYPSO's methods the accent, the satellites greys, each with its own marker
+    and dash.
+  - Their files for the portal's matchups (the user, 2026-12-22: "yes, just for the matchups"): the worker's nightly job
+    "Other satellites at the matchups" (`portal.validation --satellites 40`, from 03:00) searches PACE OCI (CMR) and
+    OLCI (Copernicus Data Space) around each matched site and the capture's time for captures with an in-situ matchup
+    that lack one, downloads into the shared folder, and matches those captures again. Searched again after 2 days, at
+    most 5 times (done.json `satellites`); `--wanting` lists the captures due. Not every overpass at the sites.
+  - Charts of the statistics by band on the Validation page and the site pages (the user: "can we add mdsa, etc plots"):
+    MdSA, bias and offset as in the papers' figure (hypso-analysis' metrics_by_wavelength), then slope, R² and RMSE,
+    one line per method shown with its 95 % bootstrap intervals; Offset added to the By band table.
+  - The page is open to everyone (visitors too; nothing counted against a quota).

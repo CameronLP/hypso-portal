@@ -24,7 +24,8 @@ TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "
           "pages": "Make analysis pages (at most 10)", "layout": "Check the library's folders (captures, reports and swaths under YYYY/YYYY_MM)",
           "layout_repair": "Repair the library's folders, then rebuild the catalog (only when nothing runs)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server",
           "library": "Measure the library (space, products against their records)", "checksums": "Verify checksums (reads every product of the library)",
-          "checksums_night": "Verify checksums, a part (each night by itself)", "ancillary_night": "Rerun AC without the day's ancillary data (each night by itself)"}
+          "checksums_night": "Verify checksums, a part (each night by itself)", "ancillary_night": "Rerun AC without the day's ancillary data (each night by itself)",
+          "satellites_night": "Other satellites at the matchups (each night by itself)"}
 DESCRIPTIONS = {   # what each rescan does, under its title on Management, Rescan
     "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures, how captures were processed, those away from their target, and the matchups with in-situ measurements.",
     "index": "Reads the library for captures processed or changed since the last scan and adds them to the catalog. Fast; refresh.sh does it while the queue runs.",
@@ -46,9 +47,11 @@ DESCRIPTIONS = {   # what each rescan does, under its title on Management, Resca
     "checksums": "Reads every product of the library and compares its sha256 with the one recorded when it was made: finds files whose contents changed while their size and time did not (silent corruption). About 1 TB: hours, at the lowest priority, reading the shared disk. Only by hand for now.",
     "checksums_night": "As Verify checksums, but at most the GB set below, the products verified longest ago (or never) first, so the whole library is read again every few weeks. The worker starts it each night from the hour set below, not while the queue is processing; a product that differs, is missing or cannot be read is told to the admins.",
     "ancillary_night": "ACOLITE and Toybox products made without the day's weather and ozone data (ACOLITE's defaults, Toybox's fixed values or climatology), made again once the data is out: GEOS-IT a day after the capture, MERRA-2 about four weeks after. A capture is rerun only when the GMAO file of its hour downloads now, as a library reprocess of that method alone (one method a night, at most the captures set below, after every other job; not while another reprocess runs). Products made in mode onboard on purpose are left alone. Off at 0. What it found: ancillary_rerun.json in the reports.",
+    "satellites_night": "For captures with an in-situ matchup only: PACE OCI and Sentinel-3 OLCI level 2 files around the site and time of the matchup, searched (NASA's CMR, Copernicus Data Space) and downloaded into the shared folder the cal/val datasets use too, then those captures matched again, so Validation compares HYPSO with the other satellites at the same matchups. Only for the satellites datasets/portal_matchups/calval.yaml of hypso-prod enables. At most 40 captures a night from 03:00, the newest first; a capture is searched again after 2 days, at most 5 times (they publish within days). Started by hand: the same.",
     "library": "The room the library takes (by kind, year and satellite) and each recorded product against its record (missing, another size, changed): names and sizes only, no file is read. Seconds; once a day by itself.",
 }
 FETCHES = {"places_1": ("HYPSO-1", "fetch_rate_1", "fetch_every_1"), "places_2": ("HYPSO-2", "fetch_rate_2", "fetch_every_2")}   # not in "all": they ask the capture servers
+SATELLITES_A_NIGHT, SATELLITES_HOUR = 40, 3                     # the other satellites' files for the matchups (portal.validation --satellites)
 NIGHT_END = 7                                                     # the nightly checksums start only before 07:00 (local time)
 LAYOUT_EVERY_H = 24                        # the worker checks the library's folders once a day by itself
 LAYOUT = ("layout", "layout_repair")      # exit 1: not in order (a finding, not a failure); the counts go to <reports>/layout.json
@@ -103,6 +106,7 @@ class Jobs:
                                     "--most-gb", str(max(1, int(self.setting("checksum_gb"))))],
                 "ancillary_night": [self.python, "-m", "portal.ancillary_rerun", "--root", str(self.root), "--reports", str(self.reports), "--tree", str(self.tree),
                                     "--most", str(max(1, int(self.setting("ancillary_reruns"))))],
+                "satellites_night": portal("validation", "--satellites", str(SATELLITES_A_NIGHT)),
                 **{k: portal("server_places", "--satellite", sat, "--per-minute", str(max(1, int(self.setting(rate))))) for k, (sat, rate, _) in FETCHES.items()}}
 
     def states(self) -> dict:
@@ -207,7 +211,7 @@ class Jobs:
         try:
             if name == "pages":
                 return max((p.stat().st_mtime for p in capture_files(self.reports, "*", "report.json")), default=None)
-            if name in ("reindex", "all", "checksums_night", "ancillary_night", "layout_repair", *FETCHES) or file is None:
+            if name in ("reindex", "all", "checksums_night", "ancillary_night", "satellites_night", "layout_repair", *FETCHES) or file is None:
                 logs = sorted(self.logs.glob(f"*_{name}.log"))
                 return logs[-1].stat().st_mtime if logs else None
             return (file if isinstance(file, Path) else self.reports / f"{file}.json").stat().st_mtime
@@ -224,6 +228,8 @@ class Jobs:
             out.append("checksums_night")
         if self.night_ancillary(now):
             out.append("ancillary_night")
+        if self.night_satellites(now):
+            out.append("satellites_night")
         idle = lambda k: self.jobs.get(k, {}).get("state") != "running"  # noqa: E731
         if idle("layout") and idle("layout_repair") and (self.last("layout") or 0) < now - LAYOUT_EVERY_H * 3600:
             out.append("layout")                                          # the daily check of the library's folders (only reading)
@@ -250,6 +256,13 @@ class Jobs:
         if not (start <= hour < NIGHT_END if start < NIGHT_END else hour >= start or hour < NIGHT_END):
             return False
         return not self.busy("ancillary_night", self.jobs) and (self.last("ancillary_night") or 0) <= now - 20 * 3600
+
+    def night_satellites(self, now: float) -> bool:
+        """The other satellites' files for the matchups are due: from SATELLITES_HOUR until 07:00 (local time), not run in the
+        last 20 hours, not running. Downloads only: the queue may run."""
+        if not SATELLITES_HOUR <= time.localtime(now).tm_hour < NIGHT_END:
+            return False
+        return not self.busy("satellites_night", self.jobs) and (self.last("satellites_night") or 0) <= now - 20 * 3600
 
     def view(self) -> list[dict]:
         """(the server) Every job with its last run and its state."""

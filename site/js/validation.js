@@ -352,6 +352,10 @@ function recordPart(m, ref) {
 }
 /* a capture's part "In-situ matchups": each site it matched, with the spectra and the windows' quality */
 const HYPER_MATCHUPS = "reports/validation/report/hypernets/hyperspectral/figures/matchups";
+/* the file a window was read from: HYPSO's L2A by name; a PACE OCI granule linked to NASA's OB.DAAC (downloading asks for an
+   Earthdata sign-in), an OLCI product to its entry in the Copernicus Data Space catalogue */
+const windowFile = s => !s.file ? "" : /^PACE_OCI\./.test(s.file) ? { text: s.file, href: `https://oceandata.sci.gsfc.nasa.gov/getfile/${encodeURIComponent(s.file)}`, title: "The granule at NASA's OB.DAAC (downloading asks for an Earthdata sign-in)" }
+  : /^S3[AB]_OL_/.test(s.file) ? { text: s.file, href: `https://catalogue.dataspace.copernicus.eu/odata/v1/Products?$filter=${encodeURIComponent(`Name eq '${s.file}'`)}`, title: "The product's entry in the Copernicus Data Space catalogue (its id, size and dates; downloading needs a Copernicus Data Space account)" } : s.file;
 const NOTE = { "no AERONET-OC data": "AERONET-OC had no data for its days (may come later: AERONET-OC publishes days after)", "no AERONET-OC record within the limits": "no AERONET-OC measurement close enough in time" };
 function againButton(c) {
   if (!may("insitu")) return "";
@@ -368,9 +372,9 @@ export async function captureValidation(el, c) {
   }
   el.innerHTML = againButton(c) + d.matchups.map((m, k) => { const ref = m.sources.find(s => s.source === m.network), methods = m.sources.filter(s => s !== ref).map(s => s.method);
     return `<section class="vmatch"><h3><a href="#/validation/${encodeURIComponent(m.site)}">${esc(m.site)}</a> <span class="mute small">${esc(nameOf(m.network))}${ref && ref.time_diff_min != null ? `, ${fmt(Math.abs(ref.time_diff_min), 2)} min ${ref.time_diff_min < 0 ? "before" : "after"} the capture` : ""}</span></h3>
-      ${legend(methods, m.network)}<figure>${spectrum(m.sources, m.network)}<figcaption class="mute small">Lines: each on its own bands; markers: at the in-situ bands, as compared.</figcaption></figure><div id="vq${k}"></div>
+      ${legend(methods, m.network)}<figure>${spectrum(m.sources, m.network)}<figcaption class="mute small">Lines: each on its own bands; markers: at the in-situ bands, as compared.</figcaption></figure><div id="vq${k}"></div>${m.sources.some(s => isSensor(s.method)) ? `<p class="mute small">File: what each window was read from. The other satellites' link to the PACE OCI granule at NASA's OB.DAAC or to the OLCI product's entry in the Copernicus Data Space catalogue.</p>` : ""}
       ${m.network === "hypernets" ? `<figure class="vhyper" hidden><img alt="HYPSO against WATERHYPERNET on HYPSO's bands" src="${HYPER_MATCHUPS}/${encodeURIComponent(`${c.name}__${m.site}`)}.png"><figcaption class="mute small">On HYPSO's bands: WATERHYPERNET convolved to each HYPSO band, and HYPSO over it (hypso-analysis' hypernets module). <a href="${HYPER_MATCHUPS}/${encodeURIComponent(`${c.name}__${m.site}`)}.pdf">PDF</a></figcaption></figure>` : ""}
       <h4>${esc(nameOf(m.network))} record</h4>${recordPart(m, ref)}</section>`; }).join("") + `<p class="small" title="This capture's rows of the matchup table and their spectra, as on the Validation page's downloads">Downloads: <a href="reports/validation/${encodeURIComponent(c.name)}.matchups.csv" download>matchups.csv</a> · <a href="reports/validation/${encodeURIComponent(c.name)}.spectra.csv" download>spectra.csv</a></p><p><a href="#/validation">All matchups: Validation</a></p>`;
   el.querySelectorAll(".vhyper img").forEach(i => { i.onload = () => { i.closest("figure").hidden = false; }; });
-  d.matchups.forEach((m, k) => sheet($(`#vq${k}`, el), [["Method", x => nameOf(x.method)], ["Release", x => x.release], ["Valid pixels (%)", x => x.percent_valid, v => fmt(v)], ["CV, 405 to 570 nm", x => x.cv_median, v => fmt(v)], ["Passes quality", x => x.passes_quality == null ? "" : x.passes_quality ? "Yes" : "No"], ["Water type", x => x.owt], ["AVW (nm)", x => x.avw]], m.sources.filter(s => s.source !== m.network)));
+  d.matchups.forEach((m, k) => sheet($(`#vq${k}`, el), [["Method", x => nameOf(x.method)], ["Release", x => x.release], ["Valid pixels (%)", x => x.percent_valid, v => fmt(v)], ["CV, 405 to 570 nm", x => x.cv_median, v => fmt(v)], ["Passes quality", x => x.passes_quality == null ? "" : x.passes_quality ? "Yes" : "No"], ["Water type", x => x.owt], ["AVW (nm)", x => x.avw], ["File", windowFile]], m.sources.filter(s => s.source !== m.network)));
 }

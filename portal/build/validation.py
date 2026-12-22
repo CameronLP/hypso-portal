@@ -426,7 +426,7 @@ def capture_files(config, reports: Path, names=None, sites=()) -> int:
             if column in frame:
                 frame[column] = frame[column].astype(object).where(frame[column].notna(), "")
     keep = {"quality": ("percent_valid", "cv_median", "passes_quality", "time_diff_min", "center_distance_m", "pixel_valid",
-                        "mean_solar_zenith", "mean_sensor_zenith", "aot_865", "time_utc", "satellite")}
+                        "mean_solar_zenith", "mean_sensor_zenith", "aot_865", "time_utc", "satellite", "file")}   # file: the L2A, PACE OCI granule or OLCI product read
     written = 0
     present = set(matchups["capture"])
     types = water_types(reports)

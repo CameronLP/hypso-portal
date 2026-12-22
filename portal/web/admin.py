@@ -25,7 +25,7 @@ TITLES = {"index": "Rescan the library (new and changed captures)", "reindex": "
           "layout_repair": "Repair the library's folders, then rebuild the catalog (only when nothing runs)", "places_1": "Places of the captures on the HYPSO-1 server", "places_2": "Places of the captures on the HYPSO-2 server",
           "library": "Measure the library (space, products against their records)", "checksums": "Verify checksums (reads every product of the library)",
           "checksums_night": "Verify checksums, a part (each night by itself)", "ancillary_night": "Rerun AC without the day's ancillary data (each night by itself)",
-          "satellites_night": "Other satellites at the matchups (each night by itself)"}
+          "satellites_night": "PACE OCI and OLCI files for the matchups (each night by itself)"}
 DESCRIPTIONS = {   # what each rescan does, under its title on Management, Rescan
     "all": "The everyday ones one after another: the library, the servers' list, sites, place names, quick facts, RGBs, pictures, how captures were processed, those away from their target, and the matchups with in-situ measurements.",
     "index": "Reads the library for captures processed or changed since the last scan and adds them to the catalog. Fast; refresh.sh does it while the queue runs.",

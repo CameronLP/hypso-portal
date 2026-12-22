@@ -189,7 +189,7 @@ def fetch(config, sites, most: int = 0, now: float | None = None) -> list[str]:
                     errors.append(f"{site['name']} OLCI: {str(error)[:200]}")
         tries = (entry.get("satellites") or {}).get("tries", 0) + 1
         entry["satellites"] = {"time": now, "tries": tries, "new": new, **({"errors": errors} if errors else {})}
-        logger.info("%s: %d new files of the other satellites (search %d of %d)%s", name, new, tries, SATELLITE_TRIES, f"; {'; '.join(errors)}" if errors else "")
+        logger.info("%s: %d new PACE OCI and OLCI files (search %d of %d)%s", name, new, tries, SATELLITE_TRIES, f"; {'; '.join(errors)}" if errors else "")
         if new:
             got.append(name)
         _write(done_file, done)
@@ -521,15 +521,15 @@ def main(argv=None) -> int:
     parser.add_argument("--no-report", action="store_true", help="without hypso-analysis' report (figures and tables)")
     parser.add_argument("--fresh", action="store_true", help="match again and ask AERONET-OC again instead of its kept answers (with --capture)")
     parser.add_argument("--satellites", type=int, default=0, metavar="N",
-                        help="also search and download the other satellites' files (PACE OCI, OLCI, as the configuration enables them) "
+                        help="also search and download PACE OCI and OLCI files (as the configuration enables them) "
                              "of at most N matched captures that lack them, then match those again (the worker's nightly job)")
-    parser.add_argument("--wanting", action="store_true", help="only list the matched captures whose other satellites would be searched now")
+    parser.add_argument("--wanting", action="store_true", help="only list the matched captures whose PACE OCI and OLCI files would be searched now")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     if args.wanting:
         config, _ = load(args.config)
         names = wanting(config, _read(config.data_dir / "done.json", {}))
-        print("\n".join(names) + f"\n{len(names)} matched captures lack another satellite and are due a search")
+        print("\n".join(names) + f"\n{len(names)} matched captures lack PACE OCI or OLCI and are due a search")
         return 0
     out = update(args.reports, args.capture, args.most, args.force, args.config, args.fresh, not args.no_report, args.satellites)
     print(f"validation: {out['matched']} captures matched")

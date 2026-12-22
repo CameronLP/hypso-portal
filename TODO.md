@@ -1248,3 +1248,10 @@ with downloads by script switched off, the links of single files still work with
     bands, Files, then when made. Sites map and table only the chosen network's; rows ordered by band, then the methods'
     order; no band without pairs. Charts: narrower on a phone (text stays readable), wider across a 1600 px screen; log
     ticks 1-2-5, 1-3 or decades, whichever fits; a confidence whisker far beyond the values is cut (its tooltip keeps it).
+  - Methods as check boxes (the user, 2026-12-22: "for method maybe we need to use checkboxes to allow different combos";
+    the group names "HYPSO's methods" and "The other satellites" were bad). Two fields of check boxes at the end of the
+    controls, "HYPSO" (OC-SMART, Toybox) and "Operational L2" (PACE OCI, Sentinel-3A OLCI, Sentinel-3B OLCI), any
+    combination (`?method=ocsmart,pace_oci`; all ticked: no parameter; the last one ticked cannot be unticked; old links
+    `hypso`, `satellites` and a single method still work). The words "the other satellites" are gone from the page, the
+    worker's job title and the builder's log. The bar's selects and boxes are 2rem high (`--rowh` was only defined in the
+    side bar, so `height:var(--rowh)` did nothing there).

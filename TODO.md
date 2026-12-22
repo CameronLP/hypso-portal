@@ -1236,3 +1236,6 @@ with downloads by script switched off, the links of single files still work with
     MdSA, bias and offset as in the papers' figure (hypso-analysis' metrics_by_wavelength), then slope, R² and RMSE,
     one line per method shown with its 95 % bootstrap intervals; Offset added to the By band table.
   - The page is open to everyone (visitors too; nothing counted against a quota).
+  - The file each window was read from in a capture's In-situ matchups (the user, 2026-12-22: "if matchup with PACE or
+    Sentinel, I want granule name to be viewable too", "maybe even link to it"): a File column; a PACE OCI granule links to
+    NASA's OB.DAAC (getfile, an Earthdata sign-in to download), an OLCI product to its Copernicus Data Space catalogue entry.

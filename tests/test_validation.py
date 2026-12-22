@@ -38,7 +38,7 @@ def write_matchups(root: Path, n: int = 6, gains=None) -> None:
                       for w, v in ((443.0, 0.2), (865.0, 0.1))]
             for method, gain in gains.items():
                 row = {**base, "source": "hypso", "window": "calval", "ac_method": method, "release": "v31v2spec" if method == "ocsmart" else "v31"}
-                m.append({**row, "time_diff_min": 0.0, "cv_median": 0.05, "percent_valid": 100.0, "passes_quality": True, "rrs_geometry": "nadir",
+                m.append({**row, "time_diff_min": 0.0, "cv_median": 0.05, "percent_valid": 100.0, "passes_quality": True, "rrs_geometry": "nadir", "file": f"HYPSO2_HSI.L2A.RRS.{method}.nc",
                       "mean_solar_zenith": 40.0, "mean_sensor_zenith": 10.0, "mean_relative_azimuth": 90.0})
                 s += [{**row, "grid": "aeronet", "product": "rrs", "wavelength_nm": float(b), "mean": gain * v} for b, v in ref.items()]
                 s += [{**row, "grid": "native", "product": "rrs", "wavelength_nm": w, "mean": 0.003} for w in (400.0, 500.0, 600.0)]
@@ -88,6 +88,7 @@ def test_statistics_and_capture_files(tmp_path):
     sources = {s["method"]: s for s in first["matchups"][0]["sources"]}
     assert set(sources) == {"aeronet_oc", "ocsmart", "toybox"} and len(sources["ocsmart"]["aeronet"]) == len(BANDS) and len(sources["ocsmart"]["native"]) == 3
     assert sources["toybox"]["percent_valid"] == 100 and sources["aeronet_oc"]["time_diff_min"] == 5
+    assert sources["toybox"]["file"] == "HYPSO2_HSI.L2A.RRS.toybox.nc" and "file" not in sources["aeronet_oc"]     # what the window was read from
 
     (reports / "validation" / "gone_2020-01-01T00-00-00Z.json").write_text("{}")            # no longer in the table: removed
     (reports / "validation" / "gone_2020-01-01T00-00-00Z.spectra.csv").write_text("")

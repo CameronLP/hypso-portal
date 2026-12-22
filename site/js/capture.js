@@ -247,8 +247,8 @@ function picViewer(pics, start = 0, title = "", host = null, barHost = null) {  
   show(start);
   return { set(list, title2) { pics = list; bar.querySelectorAll("[data-pv]").forEach((b, i) => { b.hidden = !pics[i]; b.textContent = pics[i]?.title || ""; }); if (title2 != null) $(".pvtitle", bar).innerHTML = title2; show(Math.min(at, pics.length - 1), true); }, fit: () => img.naturalWidth && fit() };
 }
-// a section that folds, and stays as it was left (per key, in this browser)
-export const foldBox = (key, title, inner, note = "") => `<details class="fold" data-fold="${esc(key)}" ${read("fold." + key, true) ? "open" : ""}><summary><h2>${title}</h2>${note ? `<span class="mute">${note}</span>` : ""}</summary>${inner}</details>`;
+// a section that folds, and stays as it was left (per key, in this browser); open the first time unless shut
+export const foldBox = (key, title, inner, note = "", shut = false) => `<details class="fold" data-fold="${esc(key)}" ${read("fold." + key, !shut) ? "open" : ""}><summary><h2>${title}</h2>${note ? `<span class="mute">${note}</span>` : ""}</summary>${inner}</details>`;
 export const wireFolds = el => el.querySelectorAll("[data-fold]").forEach(d => d.ontoggle = e => { if (e.target === d) try { localStorage.setItem("hypso.fold." + d.dataset.fold, JSON.stringify(d.open)); } catch { /* */ } });
 // places for sheets in a page that is written as text: mark() where one goes, fill() when the text is in the page
 function sheetPlaces() { const list = []; return { list, mark: (...a) => `<div data-sheet="${list.push(a) - 1}"></div>`, fill: el => el.querySelectorAll("[data-sheet]").forEach(d => dataSheet(d, ...list[+d.dataset.sheet])) }; }

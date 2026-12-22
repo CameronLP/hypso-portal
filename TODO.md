@@ -1239,3 +1239,12 @@ with downloads by script switched off, the links of single files still work with
   - The file each window was read from in a capture's In-situ matchups (the user, 2026-12-22: "if matchup with PACE or
     Sentinel, I want granule name to be viewable too", "maybe even link to it"): a File column; a PACE OCI granule links to
     NASA's OB.DAAC (getfile, an Earthdata sign-in to download), an OLCI product to its Copernicus Data Space catalogue entry.
+  - Layout review (the user, 2026-12-22: "review UI/layout in Validation section. It should be logical, consistent, well
+    designed, intuitive, and work on mobile and desktop"). Every view the same: title, one intro line (how: its tooltip),
+    the controls, then foldable sections as on the home page (`details.fold`, remembered; foldBox takes `shut`). Overview
+    and site pages: At <band> (scatter, over time), Every band, By band, Sites or Matchups at <band>, Downloads, then when
+    made. Methods view: At <band> (cards, scatter, the ratio over time), By band (MdSA apart, ratio, how often closer, as
+    charts like the overview's), Matchups at <band>. Analysis: By band open, the other tables folded, Figures, On HYPSO's
+    bands, Files, then when made. Sites map and table only the chosen network's; rows ordered by band, then the methods'
+    order; no band without pairs. Charts: narrower on a phone (text stays readable), wider across a 1600 px screen; log
+    ticks 1-2-5, 1-3 or decades, whichever fits; a confidence whisker far beyond the values is cut (its tooltip keeps it).

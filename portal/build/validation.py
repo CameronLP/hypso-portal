@@ -5,7 +5,9 @@ The matchups are hypso-calval's (``match_capture``: the same windows, sites, tim
 cal/val datasets), made with the portal's own calval configuration (``<hypso-prod>/datasets/portal_matchups/calval.yaml``,
 or ``HYPSO_PORTAL_MATCHUPS``) into its own folder: a table of its own, apart from the analysis datasets'. Which methods
 are compared is that configuration's profile (OC-SMART and toybox; others when added there); PACE OCI and OLCI only when
-it enables them. The pairing, filters and statistics are hypso-analysis's (``data.pairs`` with its default filters,
+it enables them, their own products at the same matchups (their files: the shared folder; ``--satellites N``, the worker's
+nightly job, searches and downloads them for matched captures that lack them, then matches those again).
+The pairing, filters and statistics are hypso-analysis's (``data.pairs`` with its default filters,
 ``statistics.metrics_by_band`` and ``by_site``), against AERONET-OC and against WATERHYPERNET.
 
 Every library capture whose target has a site is matched once, and again when its L2A files change (``done.json`` in the
@@ -36,6 +38,8 @@ logger = logging.getLogger("portal.validation")
 FILE, FOLDER = "validation.json", "validation"
 REFERENCES = {"aeronet_oc": "AERONET-OC", "hypernets": "WATERHYPERNET"}
 N_BOOT = 1000                                    # bootstrap draws of the 95 % intervals (hypso-analysis' default is 10000)
+SATELLITE_AGAIN_DAYS = 2                         # a matched capture without all of the other satellites: searched again after so many days
+SATELLITE_TRIES = 5                              # at most so many times (PACE OCI and OLCI publish within days of the overpass)
 
 
 def config_path() -> Path:
@@ -105,7 +109,9 @@ def match(config, sites, names=None, most: int = 0, force: bool = False, fresh: 
         except Exception as error:                         # noqa: BLE001: one capture's failure must not stop the others
             logger.exception("%s: matchups failed", name)
             status, note, notes = "failed", str(error)[:300], {}
-        done[name] = {"files": sig, "status": status, "note": note, "notes": notes, "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        old = done.get(name, {})
+        done[name] = {"files": sig, "status": status, "note": note, "notes": notes, "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                      **({"satellites": old["satellites"]} if old.get("satellites") and old.get("files") == sig else {})}   # its searches count on
         made.append(name)
         logger.info("%d/%d %s: %s (%.0f s)", i, len(todo), name, status, time.time() - start)
         if i % 10 == 0:
@@ -117,6 +123,77 @@ def match(config, sites, names=None, most: int = 0, force: bool = False, fresh: 
     if made:
         _write(done_file, done)
     return made
+
+
+def _matched_sites(entry: dict) -> list[str]:
+    """The sites a capture has an in-situ matchup at (from its notes: "<network> matchup, ...")."""
+    return [k for k, v in (entry.get("notes") or {}).items() if ":" not in k and " matchup," in v] if entry.get("status") == "done" else []
+
+
+def lacking(config, entry: dict) -> bool:
+    """A matched capture without every other satellite the configuration enables: no PACE OCI window, or OLCI from one
+    platform or none, at one of its sites (the window may be missing for want of a file, or for clouds: a search tells)."""
+    notes = [entry["notes"][k] for k in _matched_sites(entry)]
+    return (config.pace.enabled and any(", PACE OCI" not in n for n in notes)) or (config.olci.enabled and any("OLCI S3A+S3B" not in n for n in notes))
+
+
+def wanting(config, done: dict, now: float | None = None) -> list[str]:
+    """The matched captures whose other satellites are to be searched now: lacking one, never searched or last searched
+    SATELLITE_AGAIN_DAYS ago, fewer than SATELLITE_TRIES times; the newest first."""
+    now = time.time() if now is None else now
+    due = lambda e: (e.get("satellites") or {}).get("tries", 0) < SATELLITE_TRIES and (e.get("satellites") or {}).get("time", 0) <= now - SATELLITE_AGAIN_DAYS * 86400  # noqa: E731
+    return sorted((n for n, e in done.items() if lacking(config, e) and due(e)), key=lambda n: n.rsplit("_", 1)[-1], reverse=True)
+
+
+def fetch(config, sites, most: int = 0, now: float | None = None) -> list[str]:
+    """The other satellites' files of the matched captures that lack them (``wanting``, at most ``most``): PACE OCI L2
+    AOP granules (NASA's CMR, earthaccess) and the files of OLCI L2 WFR products that a window reads (Copernicus Data
+    Space), around each matched site and the capture's time (the window of the configuration, as ``hypso-calval
+    pace/olci``), into the shared folders the cal/val datasets use too (nothing twice). Only for matchups: never for a
+    capture without one. Returns the captures that got new files (to be matched again); every capture searched counts
+    a try, in done.json."""
+    from hypso_workflow.captures import NAME
+    import pandas as pd
+    if not (config.pace.enabled or config.olci.enabled):
+        return []
+    now = time.time() if now is None else now
+    done_file = config.data_dir / "done.json"
+    done = _read(done_file, {})
+    todo = wanting(config, done, now)[:most or None]
+    places = {s["name"]: s for s in sites}
+    got = []
+    for name in todo:
+        entry, new, errors = done[name], 0, []
+        when = pd.to_datetime(NAME.match(name)["time"], format="%Y-%m-%dT%H-%M-%SZ", utc=True)
+        for site in (places[k] for k in _matched_sites(entry) if k in places):
+            lat, lon = float(site["latitude"]), float(site["longitude"])
+            if config.pace.enabled:
+                try:
+                    from hypso_calval import pace
+                    results = pace.search(lat, lon, when, config.pace.window_minutes)
+                    missing = [r for r in results if not (config.pace_dir / pace.result_name(r)).is_file()]
+                    if missing:
+                        pace.download(missing, config.pace_dir)
+                        new += sum((config.pace_dir / pace.result_name(r)).is_file() for r in missing)
+                except Exception as error:                 # noqa: BLE001: one capture's failure must not stop the others
+                    errors.append(f"{site['name']} PACE OCI: {str(error)[:200]}")
+            if config.olci.enabled:
+                try:
+                    from hypso_calval import olci
+                    products = olci.search(lat, lon, when, config.olci.window_minutes)
+                    missing = [p for p in products if olci.missing_files(config.olci_dir / p.name, p.kind) or not (config.olci_dir / p.name / ".complete").is_file()]
+                    if missing:
+                        olci.download(missing, config.olci_dir)
+                        new += len(missing)
+                except Exception as error:                 # noqa: BLE001
+                    errors.append(f"{site['name']} OLCI: {str(error)[:200]}")
+        tries = (entry.get("satellites") or {}).get("tries", 0) + 1
+        entry["satellites"] = {"time": now, "tries": tries, "new": new, **({"errors": errors} if errors else {})}
+        logger.info("%s: %d new files of the other satellites (search %d of %d)%s", name, new, tries, SATELLITE_TRIES, f"; {'; '.join(errors)}" if errors else "")
+        if new:
+            got.append(name)
+        _write(done_file, done)
+    return got
 
 
 def _number(x, digits: int = 6):
@@ -169,7 +246,7 @@ def statistics(config, sites) -> dict:
     out = {"built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "references": {}, "sites": {}, "captures": [], "unmatched": looked(config),
            "settings": {"box_size": config.matchups.box_size, "max_time_diff_min": config.matchups.max_time_diff_min,
                         "hypernets_max_time_diff_min": config.hypernets.max_time_diff_min, "min_percent_valid": config.matchups.min_percent_valid,
-                        "aeronet_sza_max": config.matchups.aeronet_sza_max, "window": "calval", "filters": asdict(data.Filters()),
+                        "aeronet_sza_max": config.matchups.aeronet_sza_max, "window": "calval", "filters": asdict(data.Filters()), "bootstrap": N_BOOT,
                         "methods": [m.method for m in config.processing.methods], "pace": config.pace.enabled, "olci": config.olci.enabled}}
     for site in sites:
         out["sites"][site["name"]] = {"network": site["network"], "latitude": _number(site["latitude"]), "longitude": _number(site["longitude"]),
@@ -408,12 +485,15 @@ def capture_files(config, reports: Path, names=None, sites=()) -> int:
 
 
 def update(reports: Path, names=None, most: int = 0, force: bool = False, path: Path | None = None, fresh: bool = False,
-           report: bool = True) -> dict:
+           report: bool = True, satellites: int = 0) -> dict:
     config, sites = load(path)
     config.data_dir.mkdir(parents=True, exist_ok=True)
     with open(config.data_dir / ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)                  # the worker's and refresh.sh's runs one after another
         made = match(config, sites, names, most, force, fresh)
+        if satellites:                                     # the nightly job: the other satellites' files, then those captures again
+            got = fetch(config, sites, satellites)
+            made += match(config, sites, got, force=True) if got else []
         overview, done = Path(reports) / FILE, config.data_dir / "done.json"
         stale = not overview.is_file() or (done.is_file() and done.stat().st_mtime > overview.stat().st_mtime) \
             or (report and not (Path(reports) / FOLDER / "report").is_dir())       # no report made yet
@@ -440,9 +520,18 @@ def main(argv=None) -> int:
     parser.add_argument("--force", action="store_true", help="match again even when their files did not change")
     parser.add_argument("--no-report", action="store_true", help="without hypso-analysis' report (figures and tables)")
     parser.add_argument("--fresh", action="store_true", help="match again and ask AERONET-OC again instead of its kept answers (with --capture)")
+    parser.add_argument("--satellites", type=int, default=0, metavar="N",
+                        help="also search and download the other satellites' files (PACE OCI, OLCI, as the configuration enables them) "
+                             "of at most N matched captures that lack them, then match those again (the worker's nightly job)")
+    parser.add_argument("--wanting", action="store_true", help="only list the matched captures whose other satellites would be searched now")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    out = update(args.reports, args.capture, args.most, args.force, args.config, args.fresh, not args.no_report)
+    if args.wanting:
+        config, _ = load(args.config)
+        names = wanting(config, _read(config.data_dir / "done.json", {}))
+        print("\n".join(names) + f"\n{len(names)} matched captures lack another satellite and are due a search")
+        return 0
+    out = update(args.reports, args.capture, args.most, args.force, args.config, args.fresh, not args.no_report, args.satellites)
     print(f"validation: {out['matched']} captures matched")
     return 0
 

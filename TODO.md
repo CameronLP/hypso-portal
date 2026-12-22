@@ -1225,5 +1225,14 @@ with downloads by script switched off, the links of single files still work with
     to the in-situ value, by band and per matchup.
   - The other satellites' own products (PACE OCI level 2, S3A/S3B OLCI level 2) at HYPSO's matchups, from hypso-calval's
     pace/olci windows when hypso-prod's `datasets/portal_matchups/calval.yaml` enables them (their files: the shared
-    folder, from the cal/val datasets' runs; nothing is downloaded for the portal). Styles: HYPSO's methods the accent,
-    the satellites greys, each with its own marker and dash.
+    folder the cal/val datasets use). Styles: HYPSO's methods the accent, the satellites greys, each with its own marker
+    and dash.
+  - Their files for the portal's matchups (the user, 2026-12-22: "yes, just for the matchups"): the worker's nightly job
+    "Other satellites at the matchups" (`portal.validation --satellites 40`, from 03:00) searches PACE OCI (CMR) and
+    OLCI (Copernicus Data Space) around each matched site and the capture's time for captures with an in-situ matchup
+    that lack one, downloads into the shared folder, and matches those captures again. Searched again after 2 days, at
+    most 5 times (done.json `satellites`); `--wanting` lists the captures due. Not every overpass at the sites.
+  - Charts of the statistics by band on the Validation page and the site pages (the user: "can we add mdsa, etc plots"):
+    MdSA, bias and offset as in the papers' figure (hypso-analysis' metrics_by_wavelength), then slope, R² and RMSE,
+    one line per method shown with its 95 % bootstrap intervals; Offset added to the By band table.
+  - The page is open to everyone (visitors too; nothing counted against a quota).

@@ -15,6 +15,8 @@ after it.
   for a swatch inside a group named after what it colours.
 - A name says what it is without its neighbours: "Captures without this product", not "Without it". No prefixes that
   repeat a group's name ("3D: orbit..." goes in a "3D, when tilted" group).
+- Name things by what they are, in the field's own terms: missions, sensors and product levels ("PACE OCI",
+  "Operational L2"), never relative or possessive phrases ("the other satellites", "HYPSO's methods").
 - British spelling (colour, grey). No em-dashes in any text. Longer explanations go in `title` tooltips, not in labels.
 
 ## Rows (side bars, settings, forms)

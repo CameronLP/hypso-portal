@@ -101,8 +101,8 @@ def test_statistics_and_capture_files(tmp_path):
     assert not list((reports / "validation" / "tables").glob(".*"))
 
 
-def test_other_satellites(tmp_path):
-    """PACE OCI's own product at the same matchups (the configuration enables it): a method of its own, after HYPSO's."""
+def test_other_satellites_are_never_scored(tmp_path):
+    """PACE OCI's own product at the same matchups: never scored against the in-situ reference (only HYPSO is validated)."""
     config = config_of(tmp_path)
     write_matchups(config.data_dir, gains={"toybox": 0.8, "ocsmart": 1.2})
     for path in config.outputs_root.rglob("matchups.csv"):         # every capture also has a PACE OCI window
@@ -112,10 +112,9 @@ def test_other_satellites(tmp_path):
         pd.concat([m, h]).to_csv(path, index=False)
         pd.concat([s, hs.assign(mean=hs["mean"] / 1.2 * 1.1)]).to_csv(path.with_name("spectra.csv"), index=False)
     a = validation.statistics(config, SITES)["references"]["aeronet_oc"]
-    assert a["methods"] == ["ocsmart", "toybox", "pace_oci"]                  # the profile's order, then the satellites
-    mdsa = {(r["method"], r["band"]): r.get("mdsa") for r in a["metrics"]}
-    assert mdsa[("pace_oci", 560)] == pytest.approx(10)
-    assert len(a["pairs"]) == 6 * 3 * len(BANDS)
+    assert a["methods"] == ["ocsmart", "toybox"]                              # the profile's order; no PACE OCI
+    assert not {r["method"] for r in a["metrics"]} & {"pace_oci"} and not {r[4] for r in a["pairs"]} & {"pace_oci"}
+    assert len(a["pairs"]) == 6 * 2 * len(BANDS)
 
 
 def test_satellites_fetched_for_matchups_only(tmp_path, monkeypatch):

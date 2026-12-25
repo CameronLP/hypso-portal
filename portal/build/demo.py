@@ -2,6 +2,8 @@
 
 ``--view-only``: a copy only for looking at the library (no accounts, simulated or not; no basket, orders, requests, processing or
 downloads), for example for a university web space. ``--newest N``: only the N newest captures, for a smaller copy.
+``--datasets NAMES``: only the captures of these datasets, and only these datasets listed (for example the validation sites:
+``--datasets aoc_matchups,hypernets_matchups``).
 ``--name NAME``: the folder's name in the address, when it is built under another (e.g. OUT.new, renamed when done).
 ``--moved-from OLD``: also a folder OLD-redirect beside it, to be uploaded as OLD: its page sends visitors (and bookmarks, with the
 place in the page) on to NAME.
@@ -249,13 +251,16 @@ def wants_values(patterns: str):
     return lambda field: any(fnmatch.fnmatchcase(field, g) for g in globs)
 
 
-def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "", update: bool = False, map_only: bool = False, values: str = "") -> dict:
+def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: bool = False, newest: int = 0, unprocessed: bool = False, hidden: dict | None = None, featured: list | None = None, popular: list | None = None, site_name: str = "", update: bool = False, map_only: bool = False, values: str = "", datasets: list[str] | None = None) -> dict:
     """The copy into OUT. ``update``: OUT is a copy made before; only files new or changed since are copied, the swath
     pictures as recorded are left out with ``map_only``, the analysis pages copied again are taken off reports/lossy.json
     (so that slim makes them lossy again), and the captures no longer in it are removed."""
     site_files(out, view_only)
     data = json.loads((catalog / "captures.json").read_text())
     captures = [c for c in data["captures"] if c["processed"] or unprocessed]       # unprocessed: as in the portal, with their outline and facts only
+    if datasets:                                                       # only the captures of these datasets, listed in these only
+        captures = [{**c, "datasets": [m for m in c["datasets"] if m["dataset"] in datasets]} for c in captures]
+        captures = [c for c in captures if c["datasets"]]
     if newest:
         captures = sorted(captures, key=lambda c: c["time"], reverse=True)[:newest]
     names = {c["name"] for c in captures}
@@ -383,6 +388,8 @@ def main() -> None:
     parser.add_argument("--zip", action="store_true", help="also OUT.zip")
     parser.add_argument("--view-only", action="store_true", help="only for looking: no accounts (not even simulated), basket, orders, requests or downloads")
     parser.add_argument("--newest", type=int, default=0, metavar="N", help="only the N newest processed captures (default: all)")
+    parser.add_argument("--datasets", default="", metavar="NAMES", help="only the captures of these datasets (names as in the catalog, comma-separated), "
+                        "and only these datasets listed; for example aoc_matchups,hypernets_matchups (default: all)")
     parser.add_argument("--accounts", type=Path, default=config.accounts(), help="the portal's accounts: only the captures hidden for everyone (and why) are taken from it")
     parser.add_argument("--name", default="", help="the folder's name in the address (default: OUT's name); for building under another name")
     parser.add_argument("--moved-from", action="append", default=[], metavar="OLD", help="also OLD-redirect/index.html beside OUT, to upload as OLD: it sends visitors on to NAME (may be given more than once)")
@@ -394,7 +401,7 @@ def main() -> None:
     parser.add_argument("--site", action="store_true", help="only renew the website's files in OUT, a copy made before (its data stay); view-only as it was made")
     parser.add_argument("--slim", action="store_true", help="apply --lossy and --map-only to OUT, a copy made before, instead of making one")
     parser.add_argument("--update", action="store_true", help="bring OUT, a copy made before, up to the portal's data: only what is new or changed is copied, what is gone removed; "
-                        "give the options it was made with (--view-only, --analysis, --lossy, --map-only, --name)")
+                        "give the options it was made with (--view-only, --analysis, --lossy, --map-only, --name, --datasets)")
     args = parser.parse_args()
     out = args.out.expanduser().resolve()
     if not 0 <= args.lossy <= 100:
@@ -424,11 +431,15 @@ def main() -> None:
     elif out.exists():
         sys.exit(f"{out} exists: remove it or give another name")
     name, title = args.name or out.name, "HYPSO Viewer" if args.view_only else "HYPSO Data Portal demo"
+    chosen = [d for d in args.datasets.split(",") if d.strip()]
+    known = {d["name"] for d in json.loads((args.catalog.expanduser() / "datasets.json").read_text())["datasets"]}
+    if set(chosen) - known:
+        sys.exit(f"--datasets: not in the catalog: {', '.join(sorted(set(chosen) - known))} (it has {', '.join(sorted(known))})")
     for old in args.moved_from:                                       # checked before the long part
         folder = out.parent / f"{old}-redirect"
         if old == name or (folder.exists() and [p.name for p in folder.iterdir()] != ["index.html"]):
             sys.exit(f"--moved-from {old}: {folder} holds other files, or it is the new name itself")
-    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name, update=args.update, map_only=args.map_only, values=args.values)
+    counts = build(out, args.catalog.expanduser(), args.reports.expanduser(), args.analysis, args.view_only, args.newest, args.unprocessed, site_hides(args.accounts), featured_list(args.accounts), popular_list(args.accounts), site_name=args.name, update=args.update, map_only=args.map_only, values=args.values, datasets=chosen or None)
     if args.lossy or args.map_only:
         print(slim(out, args.lossy, args.map_only), flush=True)
     for old in args.moved_from:

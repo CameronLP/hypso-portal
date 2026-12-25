@@ -41,6 +41,28 @@ def test_the_demo_has_no_products_and_no_paths(tmp_path):
     assert "<title>HYPSO Data Portal</title>" in (out / "index.html").read_text()   # the demo keeps the portal's name
 
 
+def test_only_the_captures_of_the_datasets_chosen(tmp_path):
+    """--datasets: the captures of these datasets only, each listed in these only (the others are not named in the copy)."""
+    folder = tmp_path / "library/captures/2026/2026_01/venice_1"
+    (folder / "images").mkdir(parents=True)
+    (folder / "images/map.webp").write_bytes(b"x")
+    member = lambda *names: [{"dataset": d, "folder": str(folder)} for d in names]
+    captures = [{"name": n, "time": "2026-01-01T00:00:00Z", "processed": True, "datasets": member(*sets), "products": []}
+                for n, sets in (("venice_1", ("aoc", "requested")), ("gloria_2", ("hyper",)), ("trondheim_3", ("requested",)))]
+    catalog, reports = tmp_path / "catalog", tmp_path / "reports"
+    catalog.mkdir()
+    reports.mkdir()
+    for name, value in (("captures", {"built": "now", "captures": captures}), ("datasets", {"built": "now", "datasets": [{"name": d, "captures": 1} for d in ("aoc", "hyper", "requested")]}),
+                        ("footprints", {"type": "FeatureCollection", "features": [{"type": "Feature", "id": c["name"], "geometry": None} for c in captures]})):
+        (catalog / f"{name}.json").write_text(json.dumps(value))
+    out = tmp_path / "view"
+    assert build(out, catalog, reports, 5, view_only=True, datasets=["aoc", "hyper"])["captures"] == 2
+    got = json.loads((out / "catalog/captures.json").read_text())["captures"]
+    assert {c["name"]: [m["dataset"] for m in c["datasets"]] for c in got} == {"venice_1": ["aoc"], "gloria_2": ["hyper"]}
+    assert [(d["name"], d["captures"]) for d in json.loads((out / "catalog/datasets.json").read_text())["datasets"]] == [("aoc", 1), ("hyper", 1)]
+    assert "trondheim_3" not in (out / "catalog/footprints.json").read_text() and "requested" not in (out / "catalog/captures.json").read_text()
+
+
 def test_the_real_portal_does_not_load_it():
     from portal.build.demo import SITE
     assert "demo.js" not in (SITE / "index.html").read_text() and not (SITE / "demo.js").exists()

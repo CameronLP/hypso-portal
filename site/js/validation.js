@@ -135,7 +135,7 @@ const fileLinks = (names, base) => `<p class="small">${names.map(n => `<a href="
 
 /* MdSA or bias against wavelength, one line per method (HYPSO against WATERHYPERNET on each HYPSO band); a whisker that
    reaches further than half the values' spread beyond them is cut there (its tooltip keeps the whole interval) */
-function overWavelength(rows, methods, key, label, one = null, o = {}) {   // o.wide: overTime's shape; o.small: three in a row; o.log: log axis; o.ci: 95 % whiskers (key_low, key_high); o.dodge: nm between methods; o.name: the line's name in tooltips
+function overWavelength(rows, methods, key, label, one = null, o = {}) {   // o.wide: overTime's shape; o.small: three in a row; o.log: log axis; o.ci: whiskers (key_low, key_high), named o.whiskers (default "95 %"); o.dodge: nm between methods; o.name: the line's name in tooltips
   const n = phone(), W = n ? 400 : o.wide ? wideW() : o.small ? 420 : 560, H = n ? 280 : o.wide ? 260 : o.small ? 250 : 280, P = { l: 56, r: 14, t: 12, b: 42 };
   const ok = rows.filter(r => r[key] != null && isFinite(r[key]) && (!o.log || r[key] > 0));
   if (!ok.length) return `<p class="mute">No values.</p>`;
@@ -148,7 +148,7 @@ function overWavelength(rows, methods, key, label, one = null, o = {}) {   // o.
   const xs = scale(w0, w1, P.l, W - P.r, false), ys = scale(lo, hi, H - P.b, P.t, !!o.log), lt = o.log ? ticks(lo, hi, true) : [], yt = lt.length >= 3 ? lt : ticks(lo, hi, false);
   const drawn = methods.filter(m => ok.some(r => r.method === m)), dx = m => o.dodge ? (drawn.indexOf(m) - (drawn.length - 1) / 2) * o.dodge : 0;
   const lines = drawn.map(m => { const i = styleOf(m, methods), pts = ok.filter(r => r.method === m).sort((a, b) => a.wavelength_nm - b.wavelength_nm), x = r => xs(r.wavelength_nm + dx(m)).toFixed(1);
-    return `<g class="s${i}"><path d="${pts.map((r, k) => `${k ? "L" : "M"}${x(r)} ${ys(r[key]).toFixed(1)}`).join("")}" fill="none" stroke-dasharray="${DASHES[i]}"/>${pts.map(r => `<g>${o.ci && (low(r) !== r[key] || high(r) !== r[key]) ? `<path d="M${x(r)} ${ys(low(r)).toFixed(1)}V${ys(high(r)).toFixed(1)}" fill="none" stroke-width="1"/>` : ""}${marker(i, x(r), ys(r[key]).toFixed(1), 2.4)}<title>${esc(`${o.name || nameOf(m)}, ${fmt(r.wavelength_nm, 4)} nm: ${label} ${fmt(r[key])}${o.ci && r[key + "_low"] != null ? ` (95 %: ${fmt(r[key + "_low"])} to ${fmt(r[key + "_high"])})` : ""}, ${r.n} pairs`)}</title></g>`).join("")}</g>`; }).join("");
+    return `<g class="s${i}"><path d="${pts.map((r, k) => `${k ? "L" : "M"}${x(r)} ${ys(r[key]).toFixed(1)}`).join("")}" fill="none" stroke-dasharray="${DASHES[i]}"/>${pts.map(r => `<g>${o.ci && (low(r) !== r[key] || high(r) !== r[key]) ? `<path d="M${x(r)} ${ys(low(r)).toFixed(1)}V${ys(high(r)).toFixed(1)}" fill="none" stroke-width="1"/>` : ""}${marker(i, x(r), ys(r[key]).toFixed(1), 2.4)}<title>${esc(`${o.name || nameOf(m)}, ${fmt(r.wavelength_nm, 4)} nm: ${label} ${fmt(r[key])}${o.ci && r[key + "_low"] != null ? ` (${o.whiskers || "95 %"}: ${fmt(r[key + "_low"])} to ${fmt(r[key + "_high"])})` : ""}, ${r.n} pairs`)}</title></g>`).join("")}</g>`; }).join("");
   return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)} against wavelength">${frame(W, H, P, xs, ys, ticks(w0, w1, false), yt, "Wavelength (nm)", esc(label))}${one != null ? `<path d="M${P.l} ${ys(one)}H${W - P.r}" class="one"/>` : ""}${lines}</svg>`;
 }
 /* HYPSO against WATERHYPERNET on HYPSO's own bands (hypso-analysis' hypernets module): the full spectra, not only the
@@ -161,12 +161,30 @@ function hyperspectralPart(el, h, base, ref, show, order) {
   wireFolds(el);
   sheet($("#athyper", el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ["Bias", x => x.bias], ["Ratio, first quartile", x => x.ratio_q1], ["Ratio, third quartile", x => x.ratio_q3]], ms.map(x => ({ ...x, name: nameOf(x.method) })), `validation_${ref}_hyperspectral`);
 }
+/* HYPSO against the operational satellites at each one's own bands (hypso-analysis' report): HYPSO's spectrum convolved
+   to the satellite's band responses, the satellite as delivered. A comparison, never a validation of the satellite */
+const SATELLITES_HOW = "Not a validation of PACE OCI or OLCI: only HYPSO is scored against the in-situ data. At each of HYPSO's matchups where the satellite's window passes its limits too, HYPSO's spectrum (each method's window median) is convolved to the satellite's band responses (NASA's OCI response files; EUMETSAT's mean OLCI responses, one per satellite) and compared with the satellite's level-2 Rrs as delivered, at every band of the satellite. Ratio: HYPSO over the satellite, per band the median over the matchups with the quartiles. Spectral angle: per matchup over 400 to 700 nm. OLCI: EUMETSAT's recommended flags. Hover a point for its numbers";
+function satellitesPart(el, sats, figures, base, ref, show, order) {
+  const keep = rows => (rows || []).filter(x => !show || show.includes(x.method)), named = x => ({ ...x, name: nameOf(x.method) });
+  el.innerHTML = part("a-sat", "Against PACE OCI and Sentinel-3 OLCI", `<p class="mute small" title="${esc(SATELLITES_HOW)}">HYPSO compared with each satellite at the satellite's own bands: HYPSO convolved to its band responses, the satellite as delivered. Not a validation of the satellites. Hover for how.</p>
+    ${sats.map((s, k) => { const methods = [...new Set(s.ratios.map(x => x.method))], rows = ordered(keep(s.ratios), order, "wavelength_nm").map(x => ({ ...x, ratio_low: x.q25, ratio_high: x.q75 }));
+      return `<h3>${esc(s.name)}</h3>${legend(methods.filter(m => rows.some(x => x.method === m)), null, methods)}<div class="vcharts two"><figure>${overWavelength(rows, methods, "ratio", `HYPSO / ${s.name}`, 1, { log: true, ci: true, whiskers: "quartiles" })}<figcaption class="mute small">Median ratio of HYPSO to ${esc(s.name)} Rrs at each of its bands, with the quartiles (1: the same).</figcaption></figure></div>
+        <div id="atsatsum${k}"></div><div id="atsatband${k}"></div>${figureList(figures.filter(f => f.name === s.figure), base)}`; }).join("")}`);
+  wireFolds(el);
+  sats.forEach((s, k) => {
+    sheet($(`#atsatsum${k}`, el), [["Method", x => x.name], ["Matchups", x => x.matchups], ["Spectral angle median (°)", x => x.angle_median], ["Spectral angle, first quartile", x => x.angle_q25], ["Spectral angle, third quartile", x => x.angle_q75],
+      ["Ratio 400-500 nm", x => x.ratio_400_500], ["Ratio 500-600 nm", x => x.ratio_500_600], ["Ratio 600-700 nm", x => x.ratio_600_700]], ordered(keep(s.summary), order, null).map(named), `validation_${ref}_${s.sensor}_summary`);
+    sheet($(`#atsatband${k}`, el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["Ratio", x => x.ratio], ["Ratio, first quartile", x => x.q25], ["Ratio, third quartile", x => x.q75]],
+      ordered(keep(s.ratios), order, "wavelength_nm").map(named), `validation_${ref}_${s.sensor}_bands`);
+  });
+}
 /* the analysis: its main table and figures open, the other tables folded (one line each until opened) */
 async function analysisView(el, v, ref, shown = null) {
   el.innerHTML = `<p class="mute">Loading…</p>`;
   const base = `reports/validation/report/${ref}`, d = await fetch(`${base}/index.json`).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!d) { el.innerHTML = `<p class="mute">The analysis against ${esc(nameOf(ref))} has not been made yet.</p>`; return; }
   const all = d.methods || [], show = shown || all, others = all.filter(m => !show.includes(m)), order = v.references[ref]?.methods || all;   // one method: its rows, its figures and those of all methods
+  const satFigures = new Set((d.satellites || []).map(s => s.figure).filter(Boolean));
   const named = x => ({ ...x, name: nameOf(x.method) }), T = d.tables || {}, rows = (k, key = "band") => ordered((T[k] || []).filter(x => x.n !== 0 && (!x.method || show.includes(x.method))).map(named), order, key);   // a method without the band: not listed
   el.innerHTML = `<p class="mute small" title="${esc(`Filters: ${Object.entries(d.filters || {}).map(([k, x]) => `${k} ${x}`).join(", ")}. Bootstrap: ${d.bootstrap} draws for the 95 % intervals.`)}">hypso-analysis' report, as made for the papers: ${d.matchups} ${esc(d.label)} matchups at ${d.sites} sites, ${order.filter(m => all.includes(m)).map(nameOf).map(esc).join(", ")}. Hover for the filters.</p>
     ${part("a-band", "By band", `<div id="atband"></div>`)}
@@ -178,12 +196,13 @@ async function analysisView(el, v, ref, shown = null) {
     ${T.by_owt ? part("a-owt", "By water type", `<p class="mute small" title="${esc(OWT_ABOUT)}">The matchups grouped by the optical water type of the in-situ spectrum. Hover for how the types are found.</p><div id="atowt"></div>`, true) : ""}
     ${T.owt_agreement ? part("a-owtsame", "Same water type as in-situ", `<p class="mute small" title="Each HYPSO spectrum and its in-situ spectrum classified on their own: how often they get the same type, the same main type (the number, 3a and 3b both 3), and Cohen's kappa (agreement beyond chance: 0 none, 1 complete)">How often HYPSO's spectrum gets the in-situ spectrum's water type. Hover for the columns.</p><div id="atowtsame"></div>`, true) : ""}
     ${T.owt_sites ? part("a-owtsite", "Water types by site", `<div id="atowtsite"></div>`, true) : ""}
-    ${part("a-figures", "Figures", `${others.length ? `<p class="mute small">${show.length === 1 ? `${esc(nameOf(show[0]))}'s figures` : `The figures of ${show.map(nameOf).map(esc).join(", ")}`}, and those comparing every method.</p>` : ""}${figureList(d.figures.filter(f => !others.some(m => f.name.endsWith("_" + m))), base)}`)}
-    <div id="athyperpart"></div>
+    ${part("a-figures", "Figures", `${others.length ? `<p class="mute small">${show.length === 1 ? `${esc(nameOf(show[0]))}'s figures` : `The figures of ${show.map(nameOf).map(esc).join(", ")}`}, and those comparing every method.</p>` : ""}${figureList(d.figures.filter(f => !others.some(m => f.name.endsWith("_" + m)) && !satFigures.has(f.name)), base)}`)}
+    <div id="athyperpart"></div><div id="atsatpart"></div>
     ${part("a-files", "Files", fileLinks(d.files || [], base))}
     <p class="mute small">Made ${esc((d.made || "").slice(0, 16).replace("T", " "))} UTC by hypso-analysis ${esc(d.code || "")}. Releases: ${Object.entries(d.release || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}.</p>`;
   wireFolds(el);
   if (d.hyperspectral?.metrics?.length) hyperspectralPart($("#athyperpart", el), d.hyperspectral, base, ref, show, order);
+  if (d.satellites?.length) satellitesPart($("#atsatpart", el), d.satellites, d.figures || [], base, ref, show, order);
   sheet($("#atband", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ...lowHigh("Bias", "bias"), ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)], ...lowHigh("Offset", "offset", 1e3), ["Slope", x => x.slope], ["Intercept (10⁻³ sr⁻¹)", x => E3(x.intercept)], ["R²", x => x.r2], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]], rows("metrics_by_band"), `validation_${ref}_by_band`);
   sheet($("#atsum", el), [["Method", x => x.name], ["Bands (nm)", x => x.range], ["Bands", x => x.bands], ["MdSA mean (%)", x => x.mdsa_mean, v => fmt(v)], ["MdSA median (%)", x => x.mdsa_median, v => fmt(v)], ["Bias mean", x => x.bias_mean, v => fmt(v)], ["Bias median", x => x.bias_median, v => fmt(v)], ["Offset mean (10⁻³ sr⁻¹)", x => E3(x.offset_mean)], ["Offset median (10⁻³ sr⁻¹)", x => E3(x.offset_median)]], rows("summary", "range"), `validation_${ref}_over_bands`);
   sheet($("#aterr", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["Percent difference (%)", x => x.percent_difference], ...lowHigh("Percent difference", "percent_difference"), ["Random error (%)", x => x.random_error], ...lowHigh("Random error", "random_error"), ["MAPD (%)", x => x.mapd], ...lowHigh("MAPD", "mapd")], rows("error_metrics"), `validation_${ref}_errors`);

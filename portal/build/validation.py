@@ -325,6 +325,12 @@ def png_inches(path: Path) -> float:
 
 ANALYSIS_TABLES = ("metrics_by_band", "summary", "error_metrics", "counts", "by_site", "retrieval", "by_solar_zenith", "by_aod",
                    "by_owt", "owt_sites", "owt_agreement")
+#: HYPSO against the operational satellites at each satellite's own bands (hypso-analysis' report, PR #22): HYPSO's
+#: spectrum convolved to the satellite's band responses, the satellite's level-2 Rrs as delivered; never a validation of
+#: the satellite. (sensor, its name, the report's table prefix, its figure)
+SATELLITE_PARTS = (("pace_oci", "PACE OCI", "hyperspectral", "hyperspectral_pace"),
+                   ("s3a_olci", "Sentinel-3A OLCI", "bands_s3a_olci", "bands_s3a_olci"),
+                   ("s3b_olci", "Sentinel-3B OLCI", "bands_s3b_olci", "bands_s3b_olci"))
 HYPER_FIGURES = ("ratio_vs_wavelength", "spectra", "scatter_bands", "hypernets_vs_aeronet", "foq_factor")
 
 
@@ -349,6 +355,25 @@ def hyperspectral(config, part: Path) -> dict | None:
             "metrics": _records(pd.read_csv(csv), 4) if csv.is_file() and csv.stat().st_size > 1 else [],
             "matchups": sorted(f.stem for f in (out / "figures" / "matchups").glob("*.png")),
             "files": sorted(f.name for f in (out / "tables").glob("*.csv"))}
+
+
+def satellites(folder: Path) -> list[dict]:
+    """HYPSO against PACE OCI and Sentinel-3A/B OLCI at each satellite's bands, from the tables of a hypso-analysis report
+    in ``folder``: per method the spectral angle and the ratio per range (summary), the ratio per band with quartiles
+    (ratios), and the same at the top of the atmosphere where the report has it (toa); only the satellites with pairs."""
+    import pandas as pd
+    out = []
+    for sensor, name, prefix, figure in SATELLITE_PARTS:
+        read = {}
+        for key, stem in (("summary", f"{prefix}_summary"), ("ratios", f"{prefix}_ratios"), ("toa", f"toa_{prefix}_ratios")):
+            csv = folder / "tables" / f"{stem}.csv"
+            frame = pd.read_csv(csv) if csv.is_file() and csv.stat().st_size > 1 else pd.DataFrame()
+            read[key] = _records(frame, 4) if len(frame) else []
+        if not read["ratios"]:
+            continue
+        out.append({"sensor": sensor, "name": name, **read,
+                    "figure": figure if (folder / "figures" / f"{figure}.png").is_file() else None})
+    return out
 
 
 def analysis(config, reports: Path, overview: dict) -> list[str]:
@@ -388,7 +413,7 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
         index = {"reference": reference, "label": REFERENCES[reference], "made": about.get("made"), "matchups": about.get("matchups"),
                  "sites": about.get("sites"), "methods": about.get("methods"), "release": about.get("release"), "code": about.get("code"),
                  "filters": about.get("filters"), "bootstrap": N_BOOT,
-                 "figures": _figures(part / "figures"), "hyperspectral": hyper,
+                 "figures": _figures(part / "figures"), "hyperspectral": hyper, "satellites": satellites(part),
                  "tables": tables, "files": sorted(p.name for p in (part / "tables").glob("*") if p.suffix in (".csv", ".tex"))}
         _write(part / "index.json", index)
         old = root / f".{reference}.old"

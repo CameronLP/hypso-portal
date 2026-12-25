@@ -2,10 +2,11 @@
 // WATERHYPERNET). The numbers are made by portal.build.validation (hypso-calval's matchups, hypso-analysis' filters and
 // statistics) into reports/validation.json and reports/validation/<capture>.json; this module only shows them: the
 // Validation page, a page per site, and the In-situ matchups part of a capture.
-import { $, METHODS, api, esc, may, page } from "./core.js";
+import { $, METHODS, SITE, api, esc, may, page, state, table } from "./core.js";
 import { dataSheet, foldBox, wireFolds } from "./capture.js";
 import { css, makeMap, ready, wireBase } from "./maps.js";
 import { notFound } from "../app.js";
+import { citations, copyable, ext, infoPage, portalLink, wireCopy } from "./pages.js";
 
 let asked = null;
 /* the overview (statistics and every pair), once per page load; null when the portal has none */
@@ -34,7 +35,7 @@ function ordered(rows, order, key = "band") {
   const rank = (a, b) => typeof a === "number" && typeof b === "number" ? a - b : first.get(a) - first.get(b);
   return [...rows].sort((a, b) => rank(a[key], b[key]) || order.indexOf(a.method) - order.indexOf(b.method));
 }
-const OWT_ABOUT = "Optical water types by pyOWT (Bi et al. 2023), from each Rrs spectrum's shape and brightness: 1, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6 and 7, from clear to turbid water. AVW: the apparent visible wavelength (Vandermeulen et al. 2020), the Rrs-weighted harmonic mean of the wavelengths, low for blue water and high for green to brown water. Classified by hypso-analysis' owt module";
+const OWT_ABOUT = "Optical water types by pyOWT (Bi and Hieronymi 2024), from each Rrs spectrum's shape and brightness: 1, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6 and 7, from clear to turbid water. AVW: the apparent visible wavelength (Vandermeulen et al. 2020), the Rrs-weighted harmonic mean of the wavelengths, low for blue water and high for green to brown water. Classified by hypso-analysis' owt module";
 const ABOUT = v => `Matchups by hypso-calval (its calval window: ${v.settings.box_size} × ${v.settings.box_size} pixels around the site, flagged pixels left out, AERONET-OC within ${v.settings.max_time_diff_min} min and WATERHYPERNET within ${v.settings.hypernets_max_time_diff_min} min of the capture, sun zenith up to ${v.settings.aeronet_sza_max}°). Pairs and statistics by hypso-analysis with its default filters: a method's window is left out when fewer than ${v.settings.filters.min_percent_valid} % of its pixels are valid or its CV (405 to 570 nm) is above ${v.settings.filters.cv_max}, a single value when it is more than ${v.settings.filters.std_max} robust standard deviations from the method's others. MdSA: median symmetric accuracy. Bias: median ratio of HYPSO to in-situ. Slope and R²: type II regression.`;
 
 function marker(i, x, y, r = 3.6) {             // the method's marker: shape by its style (styleOf)
@@ -308,7 +309,73 @@ function methodsView(el, c, ref, v) {
 const SATELLITES_ABOUT = " PACE OCI and Sentinel-3 OLCI: the missions' own level-2 Rrs (NASA's PACE OCI L2 AOP, EUMETSAT's OLCI L2 WFR with its recommended flags) in a window at the same site, within their own time limits of the HYPSO capture. HYPSO's filters do not apply to them; their own window limits do. They are compared at HYPSO's matchups only.";
 const intro = (v, r) => { const sat = r.methods.some(isSensor); return `<p class="mute" title="${esc(ABOUT(v) + (sat ? SATELLITES_ABOUT : ""))}">HYPSO's remote-sensing reflectance against in-situ measurements${sat ? ", and the operational PACE OCI and Sentinel-3 OLCI products at the same matchups" : ""}. Hover for how the matchups and statistics are made.</p>`; };
 /* the page's last line: when the numbers were made, from which releases */
-const made = v => `<p class="mute small">Made ${esc((v.built || "").slice(0, 16).replace("T", " "))} UTC. Releases: ${Object.entries(v.releases || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}.</p>`;
+const made = v => `<p class="mute small">Made ${esc((v.built || "").slice(0, 16).replace("T", " "))} UTC. Releases: ${Object.entries(v.releases || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}. <a href="#/validation/cite">Cite these results</a></p>`;
+// ---------------------------------------------------------------- Cite (#/validation/cite): these results, and what the in-situ networks and the
+// operational products ask of whoever publishes their data: the AERONET and HYPERNETS data policies (their key papers; thanks to the sites'
+// principal investigators, PIs, which portal.build.validation reads from the AERONET-OC files and hypso-calval's WATERHYPERNET sites file), NASA's
+// DOI of the PACE product, Copernicus' notice. Every DOI checked against Crossref (papers) or DataCite (PACE) on 2026-12-25.
+const REFS = {
+  zibordi2009: { a: ["Zibordi, G.", "Mélin, F.", "Berthon, J.-F.", "Holben, B.", "Slutsker, I.", "Giles, D.", "D’Alimonte, D.", "Vandemark, D.", "Feng, H.", "Schuster, G.", "Fabbri, B. E.", "Kaitala, S.", "Seppälä, J."], y: 2009, t: "AERONET-OC: A Network for the Validation of Ocean Color Primary Products", j: "Journal of Atmospheric and Oceanic Technology", v: "26", n: "8", p: "1634-1651", doi: "10.1175/2009JTECHO654.1" },
+  zibordi2021: { a: ["Zibordi, G.", "Holben, B. N.", "Talone, M.", "D’Alimonte, D.", "Slutsker, I.", "Giles, D. M.", "Sorokin, M. G."], y: 2021, t: "Advances in the Ocean Color Component of the Aerosol Robotic Network (AERONET-OC)", j: "Journal of Atmospheric and Oceanic Technology", v: "38", n: "4", p: "725-746", doi: "10.1175/JTECH-D-20-0085.1" },
+  ruddick2024hypernets: { a: ["Ruddick, K. G.", "Bialek, A.", "Brando, V. E.", "De Vis, P.", "Dogliotti, A. I.", "Doxaran, D.", "Goryl, P.", "Goyens, C.", "Kuusk, J.", "Spengler, D.", "Turpie, K. R.", "Vanhellemont, Q."], y: 2024, t: "HYPERNETS: a network of automated hyperspectral radiometers to validate water and land surface reflectance (380–1680 nm) from all satellite missions", j: "Frontiers in Remote Sensing", v: "5", n: "", p: "1372085", doi: "10.3389/frsen.2024.1372085" },
+  ruddick2024waterhypernet: { a: ["Ruddick, K. G.", "Brando, V. E.", "Corizzi, A.", "Dogliotti, A. I.", "Doxaran, D.", "Goyens, C.", "Kuusk, J.", "Vanhellemont, Q.", "Vansteenwegen, D.", "Bialek, A.", "De Vis, P.", "Lavigne, H.", "Beck, M.", "Flight, K.", "Gammaru, A.", "González Vilas, L.", "Laizans, K.", "Ortenzio, F.", "Perna, P.", "Piegari, E.", "Rubinstein, L.", "Sinclair, M.", "Van der Zande, D."], y: 2024, t: "WATERHYPERNET: a prototype network of automated in situ measurements of hyperspectral water reflectance for satellite validation and water quality monitoring", j: "Frontiers in Remote Sensing", v: "5", n: "", p: "1347520", doi: "10.3389/frsen.2024.1347520" },
+  devis2024: { a: ["De Vis, P.", "Goyens, C.", "Hunt, S.", "Vanhellemont, Q.", "Ruddick, K.", "Bialek, A."], y: 2024, t: "Generating hyperspectral reference measurements for surface reflectance from the LANDHYPERNET and WATERHYPERNET networks", j: "Frontiers in Remote Sensing", v: "5", n: "", p: "1347230", doi: "10.3389/frsen.2024.1347230" },
+  kuusk2024: { a: ["Kuusk, J.", "Corizzi, A.", "Doxaran, D.", "Duong, K.", "Flight, K.", "Kivastik, J.", "Laizans, K.", "Leymarie, E.", "Muru, S.", "Penkerc’h, C.", "Ruddick, K."], y: 2024, t: "HYPSTAR: a hyperspectral pointable system for terrestrial and aquatic radiometry", j: "Frontiers in Remote Sensing", v: "5", n: "", p: "1347507", doi: "10.3389/frsen.2024.1347507" },
+  vansteenwegen2019: { a: ["Vansteenwegen, D.", "Ruddick, K.", "Cattrijsse, A.", "Vanhellemont, Q.", "Beck, M."], y: 2019, t: "The Pan-and-Tilt Hyperspectral Radiometer System (PANTHYR) for Autonomous Satellite Validation Measurements—Prototype Design and Testing", j: "Remote Sensing", v: "11", n: "11", p: "1360", doi: "10.3390/rs11111360" },
+  dogliotti2024: { a: ["Dogliotti, A. I.", "Piegari, E.", "Rubinstein, L.", "Perna, P.", "Ruddick, K. G."], y: 2024, t: "Using the automated HYPERNETS hyperspectral system for multi-mission satellite ocean colour validation in the Río de la Plata, accounting for different spatial resolutions", j: "Frontiers in Remote Sensing", v: "5", n: "", p: "1354662", doi: "10.3389/frsen.2024.1354662" },
+  doxaran2024: { a: ["Doxaran, D.", "ElKilani, B.", "Corizzi, A.", "Goyens, C."], y: 2024, t: "Validation of satellite-derived water-leaving reflectance in contrasted French coastal waters based on HYPERNETS field measurements", j: "Frontiers in Remote Sensing", v: "4", n: "", p: "1290110", doi: "10.3389/frsen.2023.1290110" },
+  morel2002: { a: ["Morel, A.", "Antoine, D.", "Gentili, B."], y: 2002, t: "Bidirectional reflectance of oceanic waters: accounting for Raman emission and varying particle scattering phase function", j: "Applied Optics", v: "41", n: "30", p: "6289", doi: "10.1364/AO.41.006289" },
+  morley2018: { a: ["Morley, S. K.", "Brito, T. V.", "Welling, D. T."], y: 2018, t: "Measures of Model Performance Based On the Log Accuracy Ratio", j: "Space Weather", v: "16", n: "1", p: "69-88", doi: "10.1002/2017SW001669" },
+  bi2024: { a: ["Bi, S.", "Hieronymi, M."], y: 2024, t: "Holistic optical water type classification for ocean, coastal, and inland waters", j: "Limnology and Oceanography", v: "69", n: "7", p: "1547-1561", doi: "10.1002/lno.12606" },
+  bi2023: { a: ["Bi, S.", "Hieronymi, M.", "Röttgers, R."], y: 2023, t: "Bio-geo-optical modelling of natural waters", j: "Frontiers in Marine Science", v: "10", n: "", p: "1196352", doi: "10.3389/fmars.2023.1196352" },
+  vandermeulen2020: { a: ["Vandermeulen, R. A.", "Mannino, A.", "Craig, S. E.", "Werdell, P. J."], y: 2020, t: "150 shades of green: Using the full spectrum of remote sensing reflectance to elucidate color shifts in the ocean", j: "Remote Sensing of Environment", v: "247", n: "", p: "111900", doi: "10.1016/j.rse.2020.111900" },
+  fan2021: { a: ["Fan, Y.", "Li, W.", "Chen, N.", "Ahn, J.-H.", "Park, Y.-J.", "Kratzer, S.", "Schroeder, T.", "Ishizaka, J.", "Chang, R.", "Stamnes, K."], y: 2021, t: "OC-SMART: A machine learning based data analysis platform for satellite ocean color sensors", j: "Remote Sensing of Environment", v: "253", n: "", p: "112236", doi: "10.1016/j.rse.2020.112236" },
+};
+const PACE_OCI_REF = { a: ["NASA Ocean Biology Processing Group"], y: 2026, t: "PACE OCI Level-2 Regional Apparent Optical Properties Data, version 3.2", publisher: "NASA Ocean Biology Distributed Active Archive Center", doi: "10.5067/PACE/OCI/L2/OC_AOP/3.2" };
+/* what each network's data policy asks to be cited: its key papers, and papers on single sites (HYPERNETS data policy of 2025-04-24) */
+const NETWORK_REFS = { aeronet_oc: ["zibordi2009", "zibordi2021"], hypernets: ["ruddick2024hypernets", "ruddick2024waterhypernet", "devis2024", "kuusk2024", "vansteenwegen2019"] };
+const SITE_REFS = { LPAR: ["dogliotti2024"], MAFR: ["doxaran2024"], BEFR: ["doxaran2024"] };
+const NETWORKS = {
+  aeronet_oc: { data: "Version 3, level 1.5 normalised water-leaving radiance (Lwn_f/Q) from NASA's AERONET, divided by the extraterrestrial solar irradiance into Rrs", policy: ["https://aeronet.gsfc.nasa.gov/new_web/data_usage.html", "AERONET data policy"] },
+  hypernets: { data: "Release 2 (2026-09-11) water-leaving radiance reflectance of the HYPSTAR and PANTHYR systems, divided by π and normalised with Morel's f/Q as AERONET-OC's; distributed under the CC BY-ND licence", policy: ["https://waterhypernet.org/documents/20/HYPERNETS_DataPolicy_2025-04-24.pdf", "HYPERNETS data policy"] } };
+const METHOD_REFS = [["Bidirectional normalisation (f/Q) of the in-situ Rrs, and of HYPSO's Rrs where it is in the observed geometry", ["morel2002"]], ["Median symmetric accuracy (MdSA)", ["morley2018"]],
+  ["Optical water types: the classification, by pyOWT, and the bio-optical model behind it", ["bi2024", "bi2023"]], ["Apparent visible wavelength (AVW)", ["vandermeulen2020"]], ["OC-SMART", ["fan2021"]]];
+const who = a => a.length > 3 ? `${a.slice(0, 3).join(", ")} et al.` : a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0];
+const doiLink = d => ext(`https://doi.org/${d}`, `https://doi.org/${esc(d)}`);
+const reference = (r, more = "") => `<li>${esc(who(r.a))} (${r.y}). ${esc(r.t)}. ${r.j ? `<i>${esc(r.j)}</i>, ${esc(r.v)}${r.n ? `(${esc(r.n)})` : ""}, ${esc(r.p)}` : esc(r.publisher)}. ${doiLink(r.doi)}${more}</li>`;
+const short = r => { const s = r.a.map(x => x.split(",")[0]); return s.length > 2 ? `${s[0]} et al.` : s.join(" and "); };   // Fan et al. (2021)
+const bibtex = (key, r) => { const tex = v => String(v).replace(/[&%$#_{}]/g, "\\$&"); return r.j
+  ? `@article{${key},\n  author = {${r.a.map(tex).join(" and ")}},\n  title = {${tex(r.t)}},\n  journal = {${tex(r.j)}},\n  year = {${r.y}},\n  volume = {${r.v}},${r.n ? `\n  number = {${r.n}},` : ""}\n  pages = {${String(r.p).replace("-", "--")}},\n  doi = {${r.doi}}\n}`
+  : `@misc{${key},\n  author = {{${tex(r.a[0])}}},\n  title = {${tex(r.t)}},\n  publisher = {${tex(r.publisher)}},\n  year = {${r.y}},\n  doi = {${r.doi}}\n}`; };
+const andList = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0] || "";
+export async function validationCite() {
+  const v = await loadValidation();
+  if (!v || !Object.keys(v.references || {}).length) { infoPage("cite", `<p class="mute">No matchups yet.</p>`); return; }
+  const today = new Date().toISOString().slice(0, 10), nets = Object.keys(v.references).filter(k => NETWORKS[k]), used = new Set(), cited = keys => (keys.forEach(k => used.add(k)), keys.map(k => reference(REFS[k])).join(""));
+  const sats = [...new Set(state.captures.filter(c => v.captures.includes(c.name)).map(c => c.satellite).filter(Boolean))].sort(), sat = sats.join(" and ") || "HYPSO";
+  const counts = nets.map(k => `${v.references[k].matchups} ${v.references[k].label}`).join(" and "), hypso = [...new Set(nets.flatMap(k => v.references[k].methods))].filter(m => !isSensor(m)).map(nameOf);
+  const section = k => {
+    const sites = Object.entries(v.sites).filter(([, s]) => s.network === k && s.matchups).sort((a, b) => b[1].matchups - a[1].matchups), pis = [...new Set(sites.flatMap(([, s]) => s.pi || []))];
+    const own = [...new Set(sites.flatMap(([n]) => SITE_REFS[n] || []))], label = v.references[k].label;
+    return `<h2>${esc(label)}</h2><p>${esc(NETWORKS[k].data)}. The ${ext(NETWORKS[k].policy[0], NETWORKS[k].policy[1])} asks you to cite its key papers, to thank the principal investigators (PIs) of the sites used, and to offer them co-authorship when their data are a principal component of the work.</p>
+      <h3>Key papers</h3><ul>${cited(NETWORK_REFS[k])}</ul>${own.length ? `<h3>Papers on these sites</h3><ul>${cited(own)}</ul>` : ""}
+      <h3>Sites and their PIs</h3>${table(sites.map(([n, s]) => [n, (s.pi || []).join(", ") || "Not given", s.matchups]), ["Site", "PIs", "Matchups"])}
+      ${copyable("Acknowledgement", `We thank ${pis.length ? `${andList(pis)}, and their staff,` : "the PIs and their staff"} for establishing and maintaining the ${sites.length} ${label} sites used in this investigation.`)}`;
+  };
+  const op = v.operational || {}, olci = [...new Set(["s3a_olci", "s3b_olci"].flatMap(k => op[k] || []))].sort(), years = olci.length > 1 ? `${olci[0]}-${olci[olci.length - 1]}` : olci[0];
+  const body = `<p>How to cite the validation results, and what the data in them ask of you: the in-situ networks' key papers and thanks to their sites' principal investigators, and the operational products' notices. The citation's note gives the matchups and the day you looked.</p>
+    <h2>These results</h2>${citations({ key: "hypso_validation", title: `${sat} remote-sensing reflectance against ${nets.map(k => v.references[k].label).join(" and ")}`, year: (v.built || today).slice(0, 4), sat, when: "",
+      note: `${counts} matchups; HYPSO methods ${hypso.join(", ")}. Made ${(v.built || "").slice(0, 10)}. Accessed ${today}.`, link: portalLink("#/validation") })}
+    ${nets.map(section).join("")}
+    ${op.pace_oci?.length || olci.length ? `<h2>PACE OCI and Sentinel-3 OLCI</h2><p>Shown beside HYPSO at the same sites, in each capture's In-situ matchups; not scored against the in-situ measurements.</p><ul>
+      ${op.pace_oci?.length ? reference(PACE_OCI_REF, `. Under ${ext("https://science.nasa.gov/earth-science/earth-science-data/data-information-policy/", "NASA's data policy")}.`) : ""}
+      ${olci.length ? `<li>Sentinel-3A and Sentinel-3B OLCI Level-2 Water Full Resolution (OL_2_WFR, collection 004), EUMETSAT. The ${ext("https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice", "Copernicus legal notice")} asks for the notice below wherever the data are shown or passed on.</li>` : ""}</ul>
+      ${olci.length ? copyable("Notice", `Contains modified Copernicus Sentinel data [${years}]`) : ""}` : ""}
+    <h2>Methods</h2><ul>${METHOD_REFS.map(([what, keys]) => (keys.forEach(k => used.add(k)), `<li>${esc(what)}: ${keys.map(k => `${esc(short(REFS[k]))} (${REFS[k].y}), ${doiLink(REFS[k].doi)}`).join("; ")}</li>`)).join("")}</ul>
+    <h2>BibTeX</h2>${copyable("Every reference on this page", [...used].map(k => bibtex(k, REFS[k])).concat(op.pace_oci?.length ? [bibtex("pace_oci_l2_aop_3_2", PACE_OCI_REF)] : []).join("\n\n"))}
+    <p><a href="#/validation">‹ Validation</a> · <a href="#/cite">Citing HYPSO data in general</a></p>`;
+  infoPage("cite", body); document.title = `Cite Validation - ${SITE}`; wireCopy(page);
+}
 export async function validationPage(site, f = {}) {
   const v = await loadValidation();
   if (!v || !Object.keys(v.references || {}).length) { page.innerHTML = `<div class="home"><h1>Validation</h1><p class="mute">No matchups yet.</p></div>`; return; }

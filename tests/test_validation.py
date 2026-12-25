@@ -48,7 +48,7 @@ def write_matchups(root: Path, n: int = 6, gains=None) -> None:
 
 def config_of(tmp_path):
     data = tmp_path / "data"
-    return SimpleNamespace(data_dir=data, outputs_root=data / "matchups", tables_dir=data / "tables", matchups=MatchupConfig(box_size=3),
+    return SimpleNamespace(data_dir=data, outputs_root=data / "matchups", tables_dir=data / "tables", aeronet_cache_dir=data / "aeronet_cache", matchups=MatchupConfig(box_size=3),
                            hypernets=HypernetsConfig(), pace=PaceConfig(enabled=False), olci=OlciConfig(),
                            processing=SimpleNamespace(methods=[SimpleNamespace(method="ocsmart"), SimpleNamespace(method="toybox")]))
 
@@ -107,14 +107,35 @@ def test_other_satellites_are_never_scored(tmp_path):
     write_matchups(config.data_dir, gains={"toybox": 0.8, "ocsmart": 1.2})
     for path in config.outputs_root.rglob("matchups.csv"):         # every capture also has a PACE OCI window
         m, s = pd.read_csv(path), pd.read_csv(path.with_name("spectra.csv"))
-        h = m[(m["source"] == "hypso") & (m["ac_method"] == "ocsmart")].assign(source="pace_oci", ac_method="", release="")
+        h = m[(m["source"] == "hypso") & (m["ac_method"] == "ocsmart")].assign(source="pace_oci", ac_method="", release="", time_utc="2026-01-01T10:05:00+00:00")
         hs = s[(s["source"] == "hypso") & (s["ac_method"] == "ocsmart") & (s["grid"] == "aeronet")].assign(source="pace_oci", ac_method="", release="")
         pd.concat([m, h]).to_csv(path, index=False)
         pd.concat([s, hs.assign(mean=hs["mean"] / 1.2 * 1.1)]).to_csv(path.with_name("spectra.csv"), index=False)
-    a = validation.statistics(config, SITES)["references"]["aeronet_oc"]
+    out = validation.statistics(config, SITES)
+    a = out["references"]["aeronet_oc"]
     assert a["methods"] == ["ocsmart", "toybox"]                              # the profile's order; no PACE OCI
+    assert out["operational"] == {"pace_oci": ["2026"]}                       # its years, for its notice on the Cite page
     assert not {r["method"] for r in a["metrics"]} & {"pace_oci"} and not {r[4] for r in a["pairs"]} & {"pace_oci"}
     assert len(a["pairs"]) == 6 * 2 * len(BANDS)
+
+
+def test_site_pis_for_the_cite_page(tmp_path):
+    """Each site's principal investigators, for the Cite page: AERONET-OC's from its newest file that names them (never
+    the e-mail, never another site's), WATERHYPERNET's from the sites file."""
+    config = config_of(tmp_path)
+    write_matchups(config.data_dir)
+    cache = config.aeronet_cache_dir
+    cache.mkdir(parents=True)
+    head = "AERONET Data Download (Version 3 SEAPRISM Processing)\nAERONET Version 3;\nVersion 3: Lwn Level 1.5,\nThe following data are cloud cleared.\n"
+    (cache / "AAOT_2026-01-01_lev15.csv").write_text(head + "Contact: PI=Old_Name; PI Email=old@example.org\nAERONET_Site,Date(dd-mm-yyyy)\n")
+    (cache / "AAOT_2026-02-01_lev15.csv").write_text(head + "Contact: PI=Hui_Feng_and_Heidi_M._Sosik; PI Email=pi@example.org\nAERONET_Site,Date(dd-mm-yyyy)\n")
+    (cache / "AAOT_2026-03-01_lev15.csv").write_text("AERONET Data Download\nNo data\n")          # the newest names none: the one before
+    (cache / "AAOT_2_2026-04-01_lev15.csv").write_text(head + "Contact: PI=Someone_Else; PI Email=x@example.org\n")   # another site
+    sites = [SITES[0], {**SITES[1], "pi": "V. Brando (CNR)"}, SITES[2]]
+    out = validation.statistics(config, sites)
+    assert out["sites"]["AAOT"]["pi"] == ["Hui Feng", "Heidi M. Sosik"]
+    assert out["sites"]["VEIT"]["pi"] == ["V. Brando (CNR)"] and out["sites"]["Gloria"]["pi"] == []
+    assert "example.org" not in json.dumps(out) and out["operational"] == {}
 
 
 def test_satellites_fetched_for_matchups_only(tmp_path, monkeypatch):

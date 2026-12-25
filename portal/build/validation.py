@@ -219,8 +219,8 @@ def _releases(tables) -> dict:
 
 
 def _ordered(found, config) -> list[str]:
-    """The methods in the pairs: HYPSO's in the profile's order, then the other satellites' (PACE OCI, S3A and S3B OLCI,
-    when the configuration enables them) in hypso-analysis' order."""
+    """The methods in the pairs, HYPSO's in the profile's order (the other satellites are never scored against the
+    in-situ references; ``statistics`` leaves them out)."""
     from hypso_calval_analysis import data
     order = [m.method for m in config.processing.methods] + list(data.ORDER)
     return [m for m in dict.fromkeys(order) if m in found] + sorted(set(found) - set(order))
@@ -269,6 +269,7 @@ def statistics(config, sites) -> dict:
             if site in out["sites"]:
                 out["sites"][site]["matchups"] += int(n)
         pairs = data.pairs(tables, release=releases, reference=reference)
+        pairs = pairs[~pairs["method"].isin(data.SATELLITES)]   # only HYPSO is validated: PACE OCI and OLCI have their own (2026-12-25)
         if pairs.empty:
             continue
         kept = pairs[pairs["filtered"] == ""].dropna(subset=["ref", "sat"])

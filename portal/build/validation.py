@@ -237,6 +237,29 @@ def looked(config) -> dict:
     return out
 
 
+def aeronet_pis(cache_dir, name: str) -> list[str]:
+    """The principal investigators of an AERONET-OC site, as its newest downloaded file names them ("Contact:
+    PI=Hui_Feng_and_Heidi_M._Sosik; PI Email=..."), for the Cite page; never the e-mail. [] when no file names them."""
+    for path in sorted(Path(cache_dir).glob(f"{name}_[0-9][0-9][0-9][0-9]-*_lev*.csv"), reverse=True):
+        try:
+            with open(path, errors="replace") as f:
+                head = [next(f, "") for _ in range(8)]
+        except OSError:
+            continue
+        for line in head:
+            if line.startswith("Contact: PI="):
+                names = line[len("Contact: PI="):].split(";")[0].strip()
+                return [n.replace("_", " ").strip() for n in names.split("_and_") if n.strip()]
+    return []
+
+
+def site_pis(config, site: dict) -> list[str]:
+    """A site's PIs: its sites file's ``pi`` (WATERHYPERNET), else the AERONET-OC files'."""
+    if site.get("pi"):
+        return [site["pi"]] if isinstance(site["pi"], str) else list(site["pi"])
+    return aeronet_pis(config.aeronet_cache_dir, site.get("aoc_name") or site["name"]) if site["network"] == "aeronet_oc" else []
+
+
 def statistics(config, sites) -> dict:
     """The tables from every capture's matchups, and the website's overview (statistics and pairs)."""
     import pandas as pd
@@ -250,7 +273,7 @@ def statistics(config, sites) -> dict:
                         "methods": [m.method for m in config.processing.methods], "pace": config.pace.enabled, "olci": config.olci.enabled}}
     for site in sites:
         out["sites"][site["name"]] = {"network": site["network"], "latitude": _number(site["latitude"]), "longitude": _number(site["longitude"]),
-                                      "aoc_name": site.get("aoc_name") or site["name"], "matchups": 0}
+                                      "aoc_name": site.get("aoc_name") or site["name"], "matchups": 0, "pi": site_pis(config, site)}
     if matchups_csv.stat().st_size <= 1:
         return out
     spectra = pd.read_csv(spectra_csv, low_memory=False)
@@ -261,6 +284,9 @@ def statistics(config, sites) -> dict:
     releases = _releases(tables)
     out["releases"] = releases
     out["captures"] = sorted(set(tables.matchups.loc[tables.matchups["source"].isin(list(REFERENCES)), "capture"]))
+    # the years of the operational products' windows at these matchups, for their notices on the Cite page (Copernicus: "[Year]")
+    shown = tables.matchups[tables.matchups["source"].isin(data.SATELLITES) & tables.matchups["capture"].isin(out["captures"])]
+    out["operational"] = {source: sorted({str(t)[:4] for t in g["time_utc"].dropna()}) for source, g in shown.groupby("source")} if "time_utc" in shown else {}
     for reference, label in REFERENCES.items():
         refs = tables.matchups[tables.matchups["source"] == reference]
         if refs.empty:

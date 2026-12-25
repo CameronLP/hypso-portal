@@ -70,15 +70,17 @@ const SECURITY = () => state.demo || viewOnly ? "" : `<h2 id="security">Security
     <li><b>Download scripts</b> carry a key that is shown once, kept only as a hash and works for 7 days.</li>
     <li><b>The site.</b> Changes are taken only from this site's own pages (checked origin, JSON only); a content security policy allows no scripts but the portal's own, and the pages cannot be put inside another site. The accounts database can be read only by the account the portal runs under, and is never served.</li>
     <li><b>Not yet:</b> a second factor (a code from an app). What is kept about you, and for how long: <a href="#/privacy">Privacy</a>.</li></ul>`;
-function citations({ key, title, year, sat, when, note, link = HOME }) {
+/* a text to copy: its title, a Copy button (wireCopy), the text */
+export const copyable = (title, text) => `<div class="row"><h3>${title}</h3><button type="button" data-copy>Copy</button></div><pre>${esc(text)}</pre>`;
+export function citations({ key, title, year, sat, when, note, link = HOME }) {
   const tex = v => String(v).replace(/[&%$#_{}]/g, "\\$&");
   const list = [["BibTeX", `@misc{${key},\n  title = {${tex(title)}},\n  author = {{${INSTITUTION}}},\n  year = {${year}},\n  publisher = {${LAB}},\n  howpublished = {Dataset},\n  url = {${link}},\n  note = {${tex(note)}}\n}`],
     ["APA", `${INSTITUTION}. (${year}). ${title} [Data set]. ${LAB}. ${link}`], ["Chicago", `${INSTITUTION}. "${title}." ${LAB}, ${when || year}. ${link}.`], ["IEEE", `${INSTITUTION}, "${title}," ${LAB}, ${when || year}. [Online]. Available: ${link}`], ["Plain text", `${title}. ${sat} hyperspectral imager, ${LAB}, ${INSTITUTION}. ${when ? when + ". " : ""}${link}`]];
-  return list.map(([t, text]) => `<div class="row"><h3>${t}</h3><button type="button" data-copy>Copy</button></div><pre>${esc(text)}</pre>`).join("") + `<h3>Acknowledgement</h3><pre>${esc(`This research used data from ${sat}, provided by the ${LAB} at the ${INSTITUTION} (NTNU).`)}</pre>`;
+  return list.map(([t, text]) => copyable(t, text)).join("") + `<h3>Acknowledgement</h3><pre>${esc(`This research used data from ${sat}, provided by the ${LAB} at the ${INSTITUTION} (NTNU).`)}</pre>`;
 }
 export function wireCopy(el) { el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.parentElement.nextElementSibling.textContent); b.textContent = "Copied"; } catch { const r = document.createRange(); r.selectNodeContents(b.parentElement.nextElementSibling); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = "Selected"; } setTimeout(() => { b.textContent = "Copy"; }, 1500); }); }
 // the address of a page of this portal, for citations (the HYPSO home page when the portal runs on this machine only)
-const portalLink = hash => ["localhost", "127.0.0.1", "::1", ""].includes(location.hostname) || state.demo ? HOME : `${location.origin}${location.pathname}${hash}`;
+export const portalLink = hash => ["localhost", "127.0.0.1", "::1", ""].includes(location.hostname) || state.demo ? HOME : `${location.origin}${location.pathname}${hash}`;
 export function datasetCite(d) {                       // a catalog dataset: made from its title, captures, dates and profile
   const caps = state.captures.filter(c => c.datasets.some(x => x.dataset === d.name)), sats = [...new Set(caps.map(c => c.satellite).filter(Boolean))].sort();
   const sat = sats.length ? sats.join(" and ") : "HYPSO", span = d.first ? (day(d.first) === day(d.last) ? day(d.first) : `${day(d.first)} to ${day(d.last)}`) : "";

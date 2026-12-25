@@ -1255,3 +1255,14 @@ with downloads by script switched off, the links of single files still work with
     `hypso`, `satellites` and a single method still work). The words "the other satellites" are gone from the page, the
     worker's job title and the builder's log. The bar's selects and boxes are 2rem high (`--rowh` was only defined in the
     side bar, so `height:var(--rowh)` did nothing there).
+- [x] 180. **Cite the validation** (the user, 2026-12-25: "can you add citation for the validation stuff", for the
+  validation-sites HYPSO Viewer on their web page). `#/validation/cite` (the footer's Cite on any Validation page, and
+  "Cite these results" under each): the results' citation (as a dataset's), then what the data in them ask of whoever
+  publishes them: per in-situ network the key papers its data policy names (AERONET data policy; HYPERNETS data policy
+  2025-04-24, and its papers on single sites), the sites with matchups and their PIs, and the acknowledgement the
+  policies suggest; PACE OCI L2 AOP 3.2 (DOI from the files, NASA's data policy) and the Copernicus notice for OLCI
+  ("Contains modified Copernicus Sentinel data [years]", the years of the windows); the methods' papers (f/Q, MdSA,
+  pyOWT, AVW, OC-SMART); BibTeX of everything. Every DOI checked against Crossref or DataCite. The PIs come from
+  `portal.build.validation`: AERONET-OC's from the newest downloaded file that names them (never the e-mail),
+  WATERHYPERNET's from hypso-calval's sites file (`pi`; full names for CBUS, O1BE, TBBE in hypso-calval PR #26). The
+  water-type note now credits Bi and Hieronymi 2024 (the classification), not Bi et al. 2023 (the model behind it).

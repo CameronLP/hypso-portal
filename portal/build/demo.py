@@ -354,8 +354,10 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                     if (reports / "validation" / f"{name}{suffix}").is_file():
                         shutil.copyfile(reports / "validation" / f"{name}{suffix}", out / "reports/validation" / f"{name}{suffix}")
         shutil.rmtree(out / "validation", ignore_errors=True)         # where copies made before 2026-12-25 put the analysis by mistake
+        shutil.rmtree(out / "reports/validation/report", ignore_errors=True)   # copied whole each time: what the portal no longer has goes
         for path in sorted((reports / "validation" / "report").rglob("*")):     # with the hyperspectral part (WATERHYPERNET)
-            if path.is_file() and not any(part.startswith(".") for part in path.relative_to(reports).parts):     # the analysis, of all matchups
+            if path.is_file() and path.name != "report.json" and not any(part.startswith(".") for part in path.relative_to(reports).parts):   # the analysis, of all
+                # matchups; not report.json, hypso-analysis' record of the run (its folders), which the site does not read
                 (out / "reports" / path.relative_to(reports)).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, out / "reports" / path.relative_to(reports))
     servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has

@@ -178,6 +178,17 @@ scripts/viewer_container.sh       # the same update first, then a Caddy image (s
 `--analysis 999 --map-only --values all --name hypso-viewer`), `DEST` (an rsync target to upload to afterwards) and
 `CONTAINER=1` (also package it). Run it after changes to the site or the library that the viewer should have.
 
+A second viewer with only some datasets' captures (`--datasets`: their captures, and only these datasets listed) has a
+configuration of its own, `VIEWER_CONF`. The validation sites, for example:
+
+```sh
+cat > ~/HYPSO/portal/viewer_validation.conf <<'X'
+COPY=$HOME/demo_build/hypso-validation
+OPTIONS="--analysis 999 --map-only --values all --datasets aoc_matchups,hypernets_matchups --name hypso-validation"
+X
+VIEWER_CONF=~/HYPSO/portal/viewer_validation.conf scripts/viewer_sync.sh
+```
+
 Its folders are those of the library, so they can be compared and copied one to one:
 
 | In the viewer | In prod |

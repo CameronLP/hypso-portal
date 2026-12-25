@@ -353,10 +353,11 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                 for suffix in (".matchups.csv", ".spectra.csv"):          # its rows, to download
                     if (reports / "validation" / f"{name}{suffix}").is_file():
                         shutil.copyfile(reports / "validation" / f"{name}{suffix}", out / "reports/validation" / f"{name}{suffix}")
+        shutil.rmtree(out / "validation", ignore_errors=True)         # where copies made before 2026-12-25 put the analysis by mistake
         for path in sorted((reports / "validation" / "report").rglob("*")):     # with the hyperspectral part (WATERHYPERNET)
             if path.is_file() and not any(part.startswith(".") for part in path.relative_to(reports).parts):     # the analysis, of all matchups
-                (out / path.relative_to(reports)).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, out / path.relative_to(reports))
+                (out / "reports" / path.relative_to(reports)).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, out / "reports" / path.relative_to(reports))
     servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has
     for c in captures:
         servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])

@@ -55,8 +55,16 @@ def test_only_the_captures_of_the_datasets_chosen(tmp_path):
     for name, value in (("captures", {"built": "now", "captures": captures}), ("datasets", {"built": "now", "datasets": [{"name": d, "captures": 1} for d in ("aoc", "hyper", "requested")]}),
                         ("footprints", {"type": "FeatureCollection", "features": [{"type": "Feature", "id": c["name"], "geometry": None} for c in captures]})):
         (catalog / f"{name}.json").write_text(json.dumps(value))
+    (reports / "validation/report/aeronet_oc").mkdir(parents=True)        # the Validation page: its analysis, and the points of the captures here
+    (reports / "validation/report/aeronet_oc/index.json").write_text('{"methods": ["ocsmart"]}')
+    (reports / "validation.json").write_text(json.dumps({"captures": ["venice_1", "trondheim_3"], "references": {"aeronet_oc": {"pairs": [[0, "venice_1"], [1, "trondheim_3"]]}}}))
     out = tmp_path / "view"
-    assert build(out, catalog, reports, 5, view_only=True, datasets=["aoc", "hyper"])["captures"] == 2
+    (out / "validation/report").mkdir(parents=True)                         # where older copies put the analysis by mistake
+    (out / "catalog").mkdir()
+    (out / "catalog/captures.json").write_text("{}")
+    assert build(out, catalog, reports, 5, view_only=True, datasets=["aoc", "hyper"], update=True)["captures"] == 2
+    assert json.loads((out / "reports/validation/report/aeronet_oc/index.json").read_text()) == {"methods": ["ocsmart"]} and not (out / "validation").exists()
+    assert json.loads((out / "reports/validation.json").read_text()) == {"captures": ["venice_1"], "unmatched": {}, "references": {"aeronet_oc": {"pairs": [[0, "venice_1"]]}}}
     got = json.loads((out / "catalog/captures.json").read_text())["captures"]
     assert {c["name"]: [m["dataset"] for m in c["datasets"]] for c in got} == {"venice_1": ["aoc"], "gloria_2": ["hyper"]}
     assert [(d["name"], d["captures"]) for d in json.loads((out / "catalog/datasets.json").read_text())["datasets"]] == [("aoc", 1), ("hyper", 1)]

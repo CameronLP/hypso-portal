@@ -27,6 +27,7 @@ import json
 import logging
 import math
 import os
+import shutil
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -331,7 +332,8 @@ ANALYSIS_TABLES = ("metrics_by_band", "summary", "error_metrics", "counts", "by_
 SATELLITE_PARTS = (("pace_oci", "PACE OCI", "hyperspectral", "hyperspectral_pace"),
                    ("s3a_olci", "Sentinel-3A OLCI", "bands_s3a_olci", "bands_s3a_olci"),
                    ("s3b_olci", "Sentinel-3B OLCI", "bands_s3b_olci", "bands_s3b_olci"))
-HYPER_FIGURES = ("ratio_vs_wavelength", "spectra", "scatter_bands", "hypernets_vs_aeronet", "foq_factor")
+#: Only HYPSO is compared with WATERHYPERNET: never WATERHYPERNET against AERONET-OC (2026-12-26, by decision of the author)
+HYPER_FIGURES = ("ratio_vs_wavelength", "spectra", "scatter_bands", "foq_factor")
 
 
 def _figures(folder: Path) -> list[dict]:
@@ -348,6 +350,7 @@ def hyperspectral(config, part: Path) -> dict | None:
         return None
     import pandas as pd
     out = part / "hyperspectral"
+    shutil.rmtree(out, ignore_errors=True)           # made afresh: no figure or table of an earlier version stays behind
     if not hypernets.make_all(config.tables_dir, out, "calval", name="portal"):
         return None
     csv = out / "tables" / "metrics_hyperspectral.csv"

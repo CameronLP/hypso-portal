@@ -127,7 +127,7 @@ const E3 = v => v == null ? null : 1e3 * v;        // sr-1 to 10-3 sr-1, as in t
 /* the Analysis view: hypso-analysis' report against the network chosen (its figures and main tables, as in the papers),
    made by portal.build.validation into reports/validation/report/<network>/ */
 const FIGURE_ORDER = ["metrics_by_wavelength", "pooled_scatter", "errors_by_wavelength", "scatter_", "bland_altman_", "residuals", "spectra", "spectra_by_site", "matchup_spectra_", "shapes", "spectral_angle", "roughness", "variation", "retrieval_rate", "by_solar_zenith", "by_aod", "by_owt", "owt_sites", "owt_agreement", "site_map",
-  "ratio_vs_wavelength", "scatter_bands", "hypernets_vs_aeronet", "foq_factor"];
+  "ratio_vs_wavelength", "scatter_bands", "foq_factor"];
 const figureRank = n => { const i = FIGURE_ORDER.findIndex(k => k.endsWith("_") ? n.startsWith(k) : n === k); return i < 0 ? FIGURE_ORDER.length : i; };
 const shortCaption = c => (c || "").split(" Dataset ")[0];
 const figureList = (list, base) => `<div class="afigs">${[...list].sort((a, b) => figureRank(a.name) - figureRank(b.name) || (a.name < b.name ? -1 : 1)).map(f => `<figure class="${f.inches >= 6 ? "wide" : ""}"><a href="${base}/figures/${f.name}.png" target="_blank" rel="noopener"><img src="${base}/figures/${f.name}.png" alt="${esc(shortCaption(f.caption))}" loading="lazy" style="${f.inches ? `max-width:${Math.round(f.inches * 110)}px` : ""}"></a><figcaption class="mute small" title="${esc(f.caption)}">${esc(shortCaption(f.caption))} <a href="${base}/figures/${f.name}.pdf" title="The figure as PDF">PDF</a></figcaption></figure>`).join("")}</div>`;

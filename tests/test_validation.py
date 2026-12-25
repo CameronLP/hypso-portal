@@ -308,3 +308,26 @@ def test_satellites_at_their_own_bands(tmp_path):
     (sat,) = validation.satellites(tmp_path)
     assert sat["sensor"] == "pace_oci" and sat["name"] == "PACE OCI" and sat["figure"] == "hyperspectral_pace"
     assert sat["summary"][0]["angle_median"] == 6.5 and [r["wavelength_nm"] for r in sat["ratios"]] == [442.5, 555.0] and sat["toa"] == []
+
+
+def test_waterhypernet_part_is_made_afresh_and_only_compares_hypso(tmp_path, monkeypatch):
+    """The WATERHYPERNET part holds HYPSO against WATERHYPERNET only (2026-12-26): nothing an earlier build left in the folder
+    (such as the old WATERHYPERNET against AERONET-OC figure) stays, and that figure is never listed."""
+    from hypso_calval_analysis import hypernets
+    part = tmp_path / "part"
+    stale = part / "hyperspectral" / "figures" / "old.png"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"old")
+
+    def make_all(tables, out, window, name=None):
+        assert not stale.exists()                                         # emptied before it is made
+        (out / "figures" / "matchups").mkdir(parents=True)
+        (out / "tables").mkdir()
+        for name in ("ratio_vs_wavelength", "hypernets_vs_aeronet"):
+            (out / "figures" / f"{name}.png").write_bytes(b"png")
+        (out / "tables" / "metrics_hyperspectral.csv").write_text("")
+        return [out]
+    monkeypatch.setattr(hypernets, "make_all", make_all)
+    monkeypatch.setattr(validation, "png_inches", lambda f: 7.0)
+    out = validation.hyperspectral(SimpleNamespace(tables_dir=tmp_path / "tables"), part)
+    assert [f["name"] for f in out["figures"]] == ["ratio_vs_wavelength"]

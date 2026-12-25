@@ -291,3 +291,20 @@ def test_look_again_action(tmp_path):
     assert AfterCapture(root, None, tmp_path / "reports", tmp_path / "catalog", lambda: True, lambda: False).again == [name]   # kept for a restart
     after._work([])
     assert ran == [["python", "-m", "portal.build.validation", "--capture", name, "--fresh"]] and after.again == []
+
+
+def test_satellites_at_their_own_bands(tmp_path):
+    """index.json's satellites: HYPSO against PACE OCI and OLCI from the report's tables (summary, ratio per band, TOA),
+    only the satellites with pairs, the figure when it is there."""
+    t, f = tmp_path / "tables", tmp_path / "figures"
+    t.mkdir(), f.mkdir()
+    pd.DataFrame({"method": ["ocsmart"], "matchups": [3], "angle_median": [6.5], "angle_q25": [4.0], "angle_q75": [9.0],
+                  "ratio_400_500": [0.9], "ratio_500_600": [1.05], "ratio_600_700": [1.3]}).to_csv(t / "hyperspectral_summary.csv", index=False)
+    pd.DataFrame({"method": ["ocsmart"] * 2, "wavelength_nm": [442.5, 555.0], "detector": ["blue", "blue"], "band_number": [10, 50],
+                  "n": [3, 3], "ratio": [0.91, 1.04], "q25": [0.8, 0.95], "q75": [1.1, 1.2], "mdsa": [None, None]}).to_csv(t / "hyperspectral_ratios.csv", index=False)
+    (t / "toa_hyperspectral_ratios.csv").write_text("method,wavelength_nm,detector,band_number,n,ratio,q25,q75,mdsa,geometry\n")
+    (t / "bands_s3a_olci_ratios.csv").write_text("method,wavelength_nm,detector,band_number,n,ratio,q25,q75,mdsa\n")   # no pairs
+    (f / "hyperspectral_pace.png").write_bytes(b"png")
+    (sat,) = validation.satellites(tmp_path)
+    assert sat["sensor"] == "pace_oci" and sat["name"] == "PACE OCI" and sat["figure"] == "hyperspectral_pace"
+    assert sat["summary"][0]["angle_median"] == 6.5 and [r["wavelength_nm"] for r in sat["ratios"]] == [442.5, 555.0] and sat["toa"] == []

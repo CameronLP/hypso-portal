@@ -669,7 +669,8 @@ def api_admin(h: Handler) -> Response:
     if parts == ["api", "admin"]:
         a = h.accounts
         return h.send_json({"datasets_shown": a.datasets_shown(catalog_datasets(h.catalog)), "users": a.users(), "permissions": PERMISSIONS, "askable": ASKABLE, "limits": a.order_defaults(), "asking": a.asking(), "options": a.options(), "account_requests": a.account_requests(), "jobs": h.jobs.view(), "audit": a.audit(),
-                            "system": system(h.root, h.catalog, h.reports), "mail": h.mail_state(user), "runs_cleared": a.runs_cleared(), "banner": a.banner(), "default_setup": a.default_setup(), "api_keys": a.api_keys()})
+                            "system": system(h.root, h.catalog, h.reports), "mail": h.mail_state(user), "runs_cleared": a.runs_cleared(), "banner": a.banner(), "default_setup": a.default_setup(), "api_keys": a.api_keys(),
+                            "request_states": [{"kind": r["kind"], "status": r["status"]} for r in a.requests()]})   # the overview's counts (no capture states read)
     if parts == ["api", "admin", "usage"]:
         u = h.usage
         return h.send_json({"settings": u.settings(), "people": u.people(), "lines": u.lines(limit=5000), "kinds": KINDS, "limits": SETTINGS})

@@ -220,8 +220,10 @@ def test_admin_api_is_for_admins(server):
         assert call(server, "GET", "/api/admin", cookie=cookie)[0] == status
         assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "admin"}, cookie)[0] == status
         assert call(server, "POST", "/api/admin/run", {"job": "index"}, cookie)[0] == status
+    a.add_request(a.user(ann) | {"role": "view download order request datasets feature", "permissions": ["view", "download", "order", "request", "datasets"]}, "target", TARGET)
     status, body, _ = call(server, "GET", "/api/admin", cookie=boss)
     assert status == 200 and {"users", "jobs", "audit", "system"} <= set(json.loads(body)) and b"scrypt" not in body
+    assert json.loads(body)["request_states"] == [{"kind": "target", "status": "new"}]   # the overview's counts, without the requests' captures
     assert call(server, "POST", "/api/admin/invite", {"name": "x", "role": "view download order request datasets feature"}, boss, origin="http://evil.example")[0] == 403
     assert call(server, "POST", "/api/admin/run", {"job": "rm -rf"}, boss)[0] == 400
     assert call(server, "POST", "/api/admin/regenerate", {"captures": ["venice_2026-01-01T00-00-00Z"]}, ann)[0] == 403

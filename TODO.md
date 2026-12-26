@@ -1276,3 +1276,9 @@ with downloads by script switched off, the links of single files still work with
   analysis' Files) and on Cite: download them from waterhypernet.org/data. Also: where downloads are off (the HYPSO
   Viewer, an account without the permission) lines and parts of download links only are hidden whole (`.dlonly`), not
   left as "· · ·".
+- [x] 184. **Administration opens at once** (the user, 2026-12-26: it "does not load and there is a delay"). The page
+  drew nothing until /api/admin came back, and the overview also waited for /api/decide, which reads every request's
+  captures' state.json files (0.4 to 1 s) only to count requests by kind and status. Now the frame and tabs are drawn at
+  once ("Loading…"; not again after an action on the same tab), /api/admin gives `request_states` (kind and status of
+  each request, from the database) for the counts, and the processing steps and latest failures fill in when
+  /api/admin/logs/summary comes. Measured on the live data: frame 0.01 s, overview 0.3 to 0.8 s (was 0.8 to 1.3 s).

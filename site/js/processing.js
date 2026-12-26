@@ -1,5 +1,5 @@
 // HYPSO Data Portal, processing.js: Capture processing, processing setups, requesting a target.
-import { LAB } from "./settings.js";
+import { AUTHOR, LAB } from "./settings.js";
 import { $, LEVELS, LEVEL_NAMES, METHODS, api, atLeast, levelOf, basket, copyText, esc, fail, may, mayProcess, mayRequest, page, place, read, state, url, when, reloadCatalog } from "./core.js";
 import { OPEN_STATE, saveText, serverUrl } from "./basket.js";
 import { SITES_TOO, covers, distanceKm, empty, inRing, isPin, loadMine, makeMap, mapBox, mine, mineOf, placeBounds, placeCentre, ready, showSites, wireBase, wireGlobe, wireGoto, wireShow } from "./maps.js";
@@ -15,7 +15,7 @@ const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${
 export const mayNow = () => may("process_now");      // and at once, beside the queue (2026-12-07)
 export const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];
 /* the slow or experimental corrections, each with its permission ac_<method> (admins: all); added to the standard setup's */
-export const SLOW_METHODS = [["polymer", "POLYMER", "slow: several minutes a capture"], ["acolite", "ACOLITE", "slow: about ten minutes a capture"], ["toybox", "Toybox", "experimental neural-network correction"]];
+export const SLOW_METHODS = [["polymer", "POLYMER", "slow: several minutes a capture"], ["acolite", "ACOLITE", "slow: about ten minutes a capture"], ["toybox", "Toybox", `experimental neural-network correction, by ${AUTHOR.given} ${AUTHOR.family}`]];
 export const slowAllowed = () => SLOW_METHODS.filter(([m]) => (state.user?.role === "admin" || (state.user?.permissions || []).includes("ac_" + m)) && (setupInfo?.options?.methods || []).some(x => x.name === m));   /* only what the processing can run */
 export const alsoMethods = root => [...(root?.querySelectorAll("[name=alsoac]:checked") || [])].map(i => i.value);
 const alsoRow = (on = []) => { const ok = slowAllowed(); return ok.length ? `<fieldset class="wide alsoac"><legend class="small">Also with (the standard setup only; a profile or your own setup lists its own)</legend>${ok.map(([m, t, why]) => `<label class="check" title="${esc(why)}">${t}<input type="checkbox" name="alsoac" value="${m}" ${on.includes(m) ? "checked" : ""}></label>`).join("")}</fieldset>` : ""; };

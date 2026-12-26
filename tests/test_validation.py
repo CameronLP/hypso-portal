@@ -83,7 +83,11 @@ def test_statistics_and_capture_files(tmp_path):
     assert "aod" not in first["matchups"][1]["reference"] and "source_url" not in first["matchups"][1]["reference"]       # WATERHYPERNET
     rows = pd.read_csv(reports / "validation" / "aeronetvenice_2026-01-01T10-00-00Z.matchups.csv")       # the capture's rows, to download
     assert set(rows["capture"]) == {"aeronetvenice_2026-01-01T10-00-00Z"} and len(rows) == 6
-    assert set(pd.read_csv(reports / "validation" / "aeronetvenice_2026-01-01T10-00-00Z.spectra.csv")["product"]) == {"rrs", "aod"}
+    own = pd.read_csv(reports / "validation" / "aeronetvenice_2026-01-01T10-00-00Z.spectra.csv")
+    assert set(own["product"]) == {"rrs", "aod"} and "aeronet_oc" in set(own["source"])
+    assert "hypernets" not in set(own["source"]) and "VEIT" in set(own["site"])      # WATERHYPERNET's values: never in a file (CC BY-ND)
+    veit = {s["method"]: s for s in first["matchups"][1]["sources"]}
+    assert len(veit["hypernets"]["aeronet"]) == len(BANDS)                            # but in the JSON, for the charts
     assert [x["site"] for x in first["matchups"]] == ["AAOT", "VEIT"]
     sources = {s["method"]: s for s in first["matchups"][0]["sources"]}
     assert set(sources) == {"aeronet_oc", "ocsmart", "toybox"} and len(sources["ocsmart"]["aeronet"]) == len(BANDS) and len(sources["ocsmart"]["native"]) == 3
@@ -97,7 +101,10 @@ def test_statistics_and_capture_files(tmp_path):
     assert not (reports / "validation" / "gone_2020-01-01T00-00-00Z.spectra.csv").exists()
 
     assert validation.table_files(config, reports) == ["matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet"]
-    assert (reports / "validation" / "tables" / "spectra.csv").read_bytes() == (config.tables_dir / "spectra.csv").read_bytes()
+    whole, served = pd.read_csv(config.tables_dir / "spectra.csv"), pd.read_csv(reports / "validation" / "tables" / "spectra.csv")
+    assert "hypernets" in set(whole["source"]) and "hypernets" not in set(served["source"])
+    assert len(served) == (whole["source"] != "hypernets").sum() and "hypernets" not in set(pd.read_parquet(reports / "validation" / "tables" / "spectra.parquet")["source"])
+    assert (reports / "validation" / "tables" / "matchups.csv").read_bytes() == (config.tables_dir / "matchups.csv").read_bytes()
     assert not list((reports / "validation" / "tables").glob(".*"))
 
 
@@ -253,7 +260,10 @@ def test_analysis_report(tmp_path):
     assert {"metrics_by_wavelength", "pooled_scatter", "scatter_ocsmart"} <= names and index["matchups"] == 6
     assert {"metrics_by_band", "summary", "counts", "by_site"} <= set(index["tables"]) and "metrics_by_band.csv" in index["files"]
     assert index["hyperspectral"] is None                                              # only against WATERHYPERNET
-    assert "hyperspectral" in json.loads((reports / "validation" / "report" / "hypernets" / "index.json").read_text())
+    hyper = json.loads((reports / "validation" / "report" / "hypernets" / "index.json").read_text())
+    assert "hyperspectral" in hyper and "pairs.csv" not in hyper["files"]                  # WATERHYPERNET's values pair by pair: no file
+    assert not any((reports / "validation" / "report" / "hypernets" / name).exists() for name in validation.PAIR_TABLES)
+    assert (reports / "validation" / "report" / "aeronet_oc" / "tables" / "pairs.csv").is_file()   # AERONET-OC's stay
     assert all((reports / "validation" / "report" / "aeronet_oc" / "figures" / f"{n}.png").is_file() for n in names)
     assert not list((reports / "validation" / "report").glob(".*"))                    # no part or old folder left
     validation.analysis(config, reports, {**out, "references": {"aeronet_oc": out["references"]["aeronet_oc"]}})

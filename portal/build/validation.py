@@ -38,6 +38,13 @@ logger = logging.getLogger("portal.validation")
 
 FILE, FOLDER = "validation.json", "validation"
 REFERENCES = {"aeronet_oc": "AERONET-OC", "hypernets": "WATERHYPERNET"}
+#: networks whose own values the website shows (charts, statistics, tables) but never gives as files: WATERHYPERNET shares its
+#: data under CC BY-ND, which allows no changed copies (ours are normalised and resampled), and only with registered users (the
+#: user, 2026-12-26). Left out of the whole table's and each capture's spectra files and out of the report's pair tables; the
+#: website says where to get them. Its matchup rows stay: times, geometry and checks, no reflectance.
+NO_FILES = ("hypernets",)
+#: the report's tables that hold the in-situ values pair by pair (under report/<network>/), left out for NO_FILES networks
+PAIR_TABLES = ("tables/pairs.csv", "hyperspectral/tables/pairs_bands.csv", "hyperspectral/tables/pairs_hyperspectral.csv")
 N_BOOT = 1000                                    # bootstrap draws of the 95 % intervals (hypso-analysis' default is 10000)
 SATELLITE_AGAIN_DAYS = 2                         # a matched capture without all of the other satellites: searched again after so many days
 SATELLITE_TRIES = 5                              # at most so many times (PACE OCI and OLCI publish within days of the overpass)
@@ -407,6 +414,11 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
                 hyper = hyperspectral(config, part)
             except Exception:                              # noqa: BLE001: the report is there without it
                 logger.exception("hyperspectral figures failed")
+        if reference in NO_FILES:                          # its values pair by pair: never a file to download
+            for name in PAIR_TABLES:
+                (part / name).unlink(missing_ok=True)
+            if hyper:
+                hyper["files"] = [f for f in hyper["files"] if (part / "hyperspectral" / "tables" / f).is_file()]
         tables = {}
         for key in ANALYSIS_TABLES:
             csv = part / "tables" / f"{key}.csv"
@@ -448,8 +460,10 @@ def water_types(reports: Path) -> dict:
 
 
 def table_files(config, reports: Path) -> list[str]:
-    """The whole matchup table to download: <reports>/validation/tables/ (CSV and Parquet), copied whole then renamed."""
+    """The whole matchup table to download: <reports>/validation/tables/ (CSV and Parquet), written to a part file then
+    renamed; the spectra without the NO_FILES networks' own."""
     import shutil
+    import pandas as pd
     folder = Path(reports) / FOLDER / "tables"
     folder.mkdir(parents=True, exist_ok=True)
     done = []
@@ -457,7 +471,13 @@ def table_files(config, reports: Path) -> list[str]:
         src = config.tables_dir / name
         if src.is_file():
             tmp = folder / f".{name}.part"
-            shutil.copyfile(src, tmp)
+            if name.startswith("spectra."):
+                parquet = src.suffix == ".parquet"
+                frame = pd.read_parquet(src) if parquet else pd.read_csv(src, low_memory=False)
+                frame = frame[~frame["source"].isin(NO_FILES)]
+                frame.to_parquet(tmp, index=False) if parquet else frame.to_csv(tmp, index=False)
+            else:
+                shutil.copyfile(src, tmp)
             os.replace(tmp, folder / name)
             done.append(name)
     return done
@@ -469,7 +489,8 @@ TABLE_FILES = ("matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parqu
 def capture_files(config, reports: Path, names=None, sites=()) -> int:
     """<reports>/validation/<capture>.json: each matchup of the capture with the in-situ and the satellites' spectra, the
     in-situ record's details (time, geometry, chlorophyll, wind, AOD; for WATERHYPERNET its instrument and checks), the
-    water types; and the capture's own rows of the table, <capture>.matchups.csv and <capture>.spectra.csv."""
+    water types; and the capture's own rows of the table, <capture>.matchups.csv and <capture>.spectra.csv (without the NO_FILES
+    networks' spectra, which only its JSON carries, for the charts)."""
     import pandas as pd
     folder = Path(reports) / FOLDER
     m_path, s_path = config.tables_dir / "matchups.csv", config.tables_dir / "spectra.csv"
@@ -494,7 +515,7 @@ def capture_files(config, reports: Path, names=None, sites=()) -> int:
         sp = spectra[spectra["capture"] == capture]
         rows.to_csv(folder / f".{capture}.matchups.csv.part", index=False)
         os.replace(folder / f".{capture}.matchups.csv.part", folder / f"{capture}.matchups.csv")
-        sp.to_csv(folder / f".{capture}.spectra.csv.part", index=False)
+        sp[~sp["source"].isin(NO_FILES)].to_csv(folder / f".{capture}.spectra.csv.part", index=False)
         os.replace(folder / f".{capture}.spectra.csv.part", folder / f"{capture}.spectra.csv")
         items = []
         for site, group in rows.groupby("site"):

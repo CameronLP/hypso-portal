@@ -1266,3 +1266,13 @@ with downloads by script switched off, the links of single files still work with
   `portal.build.validation`: AERONET-OC's from the newest downloaded file that names them (never the e-mail),
   WATERHYPERNET's from hypso-calval's sites file (`pi`; full names for CBUS, O1BE, TBBE in hypso-calval PR #26). The
   water-type note now credits Bi and Hieronymi 2024 (the classification), not Bi et al. 2023 (the model behind it).
+- [x] 181. **WATERHYPERNET's values shown, never given as files** (the user, 2026-12-26: "keep them in the statistics and
+  charts but do not offer download. add note to go download them elsewhere"). Its data are shared under CC BY-ND (no
+  changed copies; ours are normalised and resampled) and only with registered users. `portal.build.validation`
+  (`NO_FILES`): no WATERHYPERNET rows in the whole table's spectra (CSV, Parquet) or in each capture's spectra.csv (its
+  matchup rows stay: times, geometry, checks), and the report's pair tables against it (`PAIR_TABLES`) are removed; the
+  JSON for the charts keeps them. Website: no CSV button on the tables that list its values (a WATERHYPERNET site's
+  matchups, the Methods view's list), and a note where files are offered (Downloads, a capture's In-situ matchups, the
+  analysis' Files) and on Cite: download them from waterhypernet.org/data. Also: where downloads are off (the HYPSO
+  Viewer, an account without the permission) lines and parts of download links only are hidden whole (`.dlonly`), not
+  left as "· · ·".

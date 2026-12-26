@@ -117,10 +117,15 @@ function spectrum(sources, reference) {
    (unused), link]; numbers to 4 significant digits and kept numbers (they sort as numbers, CSV keeps them); a column
    with a link makes the rows open it */
 const num = v => typeof v === "number" && isFinite(v) ? +v.toPrecision(4) : v ?? "";
-function sheet(el, cols, rows, name = "validation") {
+function sheet(el, cols, rows, name = "validation", csv = true) {
   const link = cols.find(c => c[3]), data = rows.map(r => Object.assign(cols.map(c => num(c[1](r))), { src: r }));
-  dataSheet(el, cols.map(c => c[0]), data, { name, open: link ? (a, check) => check || (location.hash = link[3](a.src)) : null });
+  dataSheet(el, cols.map(c => c[0]), data, { name, open: link ? (a, check) => check || (location.hash = link[3](a.src)) : null, csv });
 }
+/* WATERHYPERNET's own values are shown (charts, statistics, tables) but never given as files: its data are shared under CC BY-ND,
+   which allows no changed copies (these are normalised and resampled), and only with registered users (the user, 2026-12-26).
+   portal.build.validation leaves them out of the files (NO_FILES); its tables of values here have no CSV button */
+const closed = network => network === "hypernets";
+const noFiles = () => `<p class="mute small">WATERHYPERNET's values are shown on these pages but are in no file to download: its data are shared under the CC BY-ND licence, which allows no changed copies (these are normalised and resampled), and only with registered users. Download them from ${ext("https://waterhypernet.org/data/", "WATERHYPERNET")}.</p>`;
 const lowHigh = (title, k, f = 1) => [[`${title} low`, x => x[k + "_low"] == null ? null : f * x[k + "_low"]], [`${title} high`, x => x[k + "_high"] == null ? null : f * x[k + "_high"]]];
 const E3 = v => v == null ? null : 1e3 * v;        // sr-1 to 10-3 sr-1, as in the papers
 
@@ -131,7 +136,7 @@ const FIGURE_ORDER = ["metrics_by_wavelength", "pooled_scatter", "errors_by_wave
 const figureRank = n => { const i = FIGURE_ORDER.findIndex(k => k.endsWith("_") ? n.startsWith(k) : n === k); return i < 0 ? FIGURE_ORDER.length : i; };
 const shortCaption = c => (c || "").split(" Dataset ")[0];
 const figureList = (list, base) => `<div class="afigs">${[...list].sort((a, b) => figureRank(a.name) - figureRank(b.name) || (a.name < b.name ? -1 : 1)).map(f => `<figure class="${f.inches >= 6 ? "wide" : ""}"><a href="${base}/figures/${f.name}.png" target="_blank" rel="noopener"><img src="${base}/figures/${f.name}.png" alt="${esc(shortCaption(f.caption))}" loading="lazy" style="${f.inches ? `max-width:${Math.round(f.inches * 110)}px` : ""}"></a><figcaption class="mute small" title="${esc(f.caption)}">${esc(shortCaption(f.caption))} <a href="${base}/figures/${f.name}.pdf" title="The figure as PDF">PDF</a></figcaption></figure>`).join("")}</div>`;
-const fileLinks = (names, base) => `<p class="small">${names.map(n => `<a href="${base}/tables/${encodeURIComponent(n)}" download>${esc(n)}</a>`).join(" · ")}</p>`;
+const fileLinks = (names, base) => `<p class="small dlonly">${names.map(n => `<a href="${base}/tables/${encodeURIComponent(n)}" download>${esc(n)}</a>`).join(" · ")}</p>`;
 
 /* MdSA or bias against wavelength, one line per method (HYPSO against WATERHYPERNET on each HYPSO band); a whisker that
    reaches further than half the values' spread beyond them is cut there (its tooltip keeps the whole interval) */
@@ -157,7 +162,7 @@ function hyperspectralPart(el, h, base, ref, show, order) {
   const methods = [...new Set(h.metrics.map(x => x.method))], hb = `${base}/hyperspectral`, ms = ordered(h.metrics.filter(x => !show || show.includes(x.method)), order, "wavelength_nm");
   el.innerHTML = part("a-hyper", "On HYPSO's bands", `<p class="mute small" title="WATERHYPERNET measures 400 to 900 nm in steps of a few nm: it is convolved to each HYPSO band (its spectral response), so HYPSO is compared at every band from about 400 to 800 nm, not only at the AERONET-OC bands. Pairs: the HYPSO window's median against the WATERHYPERNET record, f/Q normalised as in the report. A band is listed with ${3} or more pairs. Hover a point for its numbers">HYPSO against WATERHYPERNET at every HYPSO band, from its hyperspectral record. Hover for how.</p>
     ${legend(methods.filter(m => ms.some(x => x.method === m)), null, methods)}<div class="vcharts two"><figure>${overWavelength(ms, methods, "mdsa", "MdSA (%)")}<figcaption class="mute small">Median symmetric accuracy at each HYPSO band.</figcaption></figure><figure>${overWavelength(ms, methods, "bias", "Bias", 1)}<figcaption class="mute small">Bias: median ratio of HYPSO to WATERHYPERNET (1: none).</figcaption></figure></div>
-    <div id="athyper"></div>${figureList(h.figures, hb)}<h3>Files</h3>${fileLinks(h.files || [], hb)}`);
+    <div id="athyper"></div>${figureList(h.figures, hb)}<h3 class="dlonly">Files</h3>${fileLinks(h.files || [], hb)}${noFiles()}`);
   wireFolds(el);
   sheet($("#athyper", el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ["Bias", x => x.bias], ["Ratio, first quartile", x => x.ratio_q1], ["Ratio, third quartile", x => x.ratio_q3]], ms.map(x => ({ ...x, name: nameOf(x.method) })), `validation_${ref}_hyperspectral`);
 }
@@ -198,7 +203,7 @@ async function analysisView(el, v, ref, shown = null) {
     ${T.owt_sites ? part("a-owtsite", "Water types by site", `<div id="atowtsite"></div>`, true) : ""}
     ${part("a-figures", "Figures", `${others.length ? `<p class="mute small">${show.length === 1 ? `${esc(nameOf(show[0]))}'s figures` : `The figures of ${show.map(nameOf).map(esc).join(", ")}`}, and those comparing every method.</p>` : ""}${figureList(d.figures.filter(f => !others.some(m => f.name.endsWith("_" + m)) && !satFigures.has(f.name)), base)}`)}
     <div id="athyperpart"></div><div id="atsatpart"></div>
-    ${part("a-files", "Files", fileLinks(d.files || [], base))}
+    ${closed(ref) ? part("a-files", "Files", fileLinks(d.files || [], base) + noFiles()) : `<div class="dlonly">${part("a-files", "Files", fileLinks(d.files || [], base))}</div>`}
     <p class="mute small">Made ${esc((d.made || "").slice(0, 16).replace("T", " "))} UTC by hypso-analysis ${esc(d.code || "")}. Releases: ${Object.entries(d.release || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}.</p>`;
   wireFolds(el);
   if (d.hyperspectral?.metrics?.length) hyperspectralPart($("#athyperpart", el), d.hyperspectral, base, ref, show, order);
@@ -322,7 +327,7 @@ function methodsView(el, c, ref, v) {
     ${made(v)}`;
   wireFolds(el);
   sheet($("#vmband", el), [["Band (nm)", x => x.band], ["Pairs", x => x.n], ["Apart, MdSA (%)", x => x.mdsa, v => fmt(v)], [`${nameOf(b)} / ${nameOf(a)}`, x => x.bias, v => fmt(v)], ["R² (log)", x => x.r2, v => fmt(v)], [`${nameOf(b)} closer (%)`, x => x.closer, v => fmt(v)], [`${nameOf(a)} MdSA vs in-situ (%)`, x => x.mdsa_x, v => fmt(v)], [`${nameOf(b)} MdSA vs in-situ (%)`, x => x.mdsa_y, v => fmt(v)]], rows, `validation_${ref}_${a}_${b}_by_band`);
-  sheet($("#vmlist", el), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], ["Site", x => x.site], [`In-situ`, x => x.ref, v => fmt(v)], [nameOf(a), x => x.x, v => fmt(v)], [nameOf(b), x => x.y, v => fmt(v)], [`${nameOf(b)} / ${nameOf(a)}`, x => x.y / x.x, v => fmt(v)], ["Left out", x => x.out]], [...here].sort((p, q) => p.time < q.time ? 1 : -1), `validation_${ref}_${a}_${b}_${band}`);
+  sheet($("#vmlist", el), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], ["Site", x => x.site], [`In-situ`, x => x.ref, v => fmt(v)], [nameOf(a), x => x.x, v => fmt(v)], [nameOf(b), x => x.y, v => fmt(v)], [`${nameOf(b)} / ${nameOf(a)}`, x => x.y / x.x, v => fmt(v)], ["Left out", x => x.out]], [...here].sort((p, q) => p.time < q.time ? 1 : -1), `validation_${ref}_${a}_${b}_${band}`, !closed(ref));
 }
 /* the page's first line, the same in every view and on a site's page: what is compared (how: its tooltip) */
 const SATELLITES_ABOUT = " PACE OCI and Sentinel-3 OLCI: the missions' own level-2 Rrs (NASA's PACE OCI L2 AOP, EUMETSAT's OLCI L2 WFR with its recommended flags) in a window at the same site, within their own time limits of the HYPSO capture. HYPSO's filters do not apply to them; their own window limits do. They are compared at HYPSO's matchups only.";
@@ -356,7 +361,7 @@ const NETWORK_REFS = { aeronet_oc: ["zibordi2009", "zibordi2021"], hypernets: ["
 const SITE_REFS = { LPAR: ["dogliotti2024"], MAFR: ["doxaran2024"], BEFR: ["doxaran2024"] };
 const NETWORKS = {
   aeronet_oc: { data: "Version 3, level 1.5 normalised water-leaving radiance (Lwn_f/Q) from NASA's AERONET, divided by the extraterrestrial solar irradiance into Rrs", policy: ["https://aeronet.gsfc.nasa.gov/new_web/data_usage.html", "AERONET data policy"] },
-  hypernets: { data: "Release 2 (2026-09-11) water-leaving radiance reflectance of the HYPSTAR and PANTHYR systems, divided by π and normalised with Morel's f/Q as AERONET-OC's; distributed under the CC BY-ND licence", policy: ["https://waterhypernet.org/documents/20/HYPERNETS_DataPolicy_2025-04-24.pdf", "HYPERNETS data policy"] } };
+  hypernets: { data: "Release 2 (2026-09-11) water-leaving radiance reflectance of the HYPSTAR and PANTHYR systems, divided by π and normalised with Morel's f/Q as AERONET-OC's. It is shared under the CC BY-ND licence and only with registered users, so no file here holds its values: download them from WATERHYPERNET (waterhypernet.org/data)", policy: ["https://waterhypernet.org/documents/20/HYPERNETS_DataPolicy_2025-04-24.pdf", "HYPERNETS data policy"] } };
 const METHOD_REFS = [["Bidirectional normalisation (f/Q) of the in-situ Rrs, and of HYPSO's Rrs where it is in the observed geometry", ["morel2002"]], ["Median symmetric accuracy (MdSA)", ["morley2018"]],
   ["Optical water types: the classification, by pyOWT, and the bio-optical model behind it", ["bi2024", "bi2023"]], ["Apparent visible wavelength (AVW)", ["vandermeulen2020"]], ["OC-SMART", ["fan2021"]]];
 const who = a => a.length > 3 ? `${a.slice(0, 3).join(", ")} et al.` : a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0];
@@ -423,13 +428,13 @@ export async function validationPage(site, f = {}) {
     ${shown.length === 1 ? part("every", "Every band", `<p class="mute small">${esc(nameOf(shown[0]))} against ${esc(nameOf(ref))} at each band; hollow: left out by the filters. Click a point for its capture.</p><div class="vbands">${r.bands.map(b => { const at = r.pairs.filter(p => p[5] === b && (!site || p[2] === site) && mine(p)); return `<figure>${scatter(at, methods, ref, true)}<figcaption class="mute small">${b} nm, ${kept(at)} pairs</figcaption></figure>`; }).join("")}</div>`) : ""}
     ${part("band", "By band", `${metricCharts(metrics, shown, methods, v.settings?.bootstrap)}<div id="vmetrics"></div>`)}
     ${site ? part("matchups", `Matchups at ${band} nm`, `<div id="vmatchups"></div>`) : part("sites", "Sites", `<div class="vmap"><div class="map"></div></div><p class="mute small">Circles: the ${esc(r.label)} sites with matchups, larger with more; click one for its page.</p><div id="vsites"></div>`)}
-    ${part("downloads", "Downloads", `<p class="small" title="matchups: one row per capture, site and source (each HYPSO method, the in-situ record, PACE OCI and OLCI) with the window's quality and the in-situ record's details. spectra: every spectrum of those rows (Rrs and, for AERONET-OC, the aerosol optical depth) on each grid. Parquet: the same tables, smaller">${["matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet"].map(n => `<a href="reports/validation/tables/${n}" download>${n}</a>`).join(" · ")} <span class="mute">The whole matchup table of every network, as hypso-calval makes it. Hover for the columns.</span></p>`)}
+    ${part("downloads", "Downloads", `<p class="small dlonly" title="matchups: one row per capture, site and source (each HYPSO method, the in-situ record, PACE OCI and OLCI) with the window's quality and the in-situ record's details. spectra: every spectrum of those rows (Rrs and, for AERONET-OC, the aerosol optical depth) on each grid, except WATERHYPERNET's. Parquet: the same tables, smaller">${["matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet"].map(n => `<a href="reports/validation/tables/${n}" download>${n}</a>`).join(" · ")} <span class="mute">The whole matchup table of every network, as hypso-calval makes it. Hover for the columns.</span></p>${v.references.hypernets ? noFiles() : ""}`)}
     ${made(v)}</div>`;
   wireFolds(page);
   sheet($("#vmetrics"), METRIC_COLS, metrics, `validation_${site || ref}_by_band`);
   if (site) {
     const byMatchup = new Map(); for (const p of r.pairs.filter(p => p[2] === site && p[5] === band)) { const m = byMatchup.get(p[0]) || { capture: p[1], time: p[3] }; m[p[4]] = p[7] != null && !p[8] && p[6] > 0 ? p[7] / p[6] : null; m.ref = p[6]; byMatchup.set(p[0], m); }
-    sheet($("#vmatchups"), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], ["In-situ", x => x.ref, v => fmt(v)], ...shown.map(m => [`${nameOf(m)} / in-situ`, x => x[m], v => fmt(v)])], [...byMatchup.values()].sort((a, b) => a.time < b.time ? 1 : -1), `validation_${site}_${band}`);
+    sheet($("#vmatchups"), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], ["In-situ", x => x.ref, v => fmt(v)], ...shown.map(m => [`${nameOf(m)} / in-situ`, x => x[m], v => fmt(v)])], [...byMatchup.values()].sort((a, b) => a.time < b.time ? 1 : -1), `validation_${site}_${band}`, !closed(info.network));
   } else {
     const rows = Object.entries(v.sites).filter(([, s]) => s.matchups && s.network === ref).map(([name, s]) => { const row = { name, matchups: s.matchups }; for (const x of (r.by_site || []).filter(x => x.site === name)) { row[x.method + "_mdsa"] = x.mdsa; row[x.method + "_bias"] = x.bias; } return row; });
     sheet($("#vsites"), [["Site", x => x.name, null, x => `#/validation/${encodeURIComponent(x.name)}`], ["Matchups", x => x.matchups], ...shown.flatMap(m => [[`${nameOf(m)} MdSA (%)`, x => x[m + "_mdsa"], v => fmt(v)], [`${nameOf(m)} bias`, x => x[m + "_bias"], v => fmt(v)]])], rows.sort((a, b) => b.matchups - a.matchups), `validation_${ref}_sites`);
@@ -498,7 +503,7 @@ export async function captureValidation(el, c) {
     return `<section class="vmatch"><h3><a href="#/validation/${encodeURIComponent(m.site)}">${esc(m.site)}</a> <span class="mute small">${esc(nameOf(m.network))}${ref && ref.time_diff_min != null ? `, ${fmt(Math.abs(ref.time_diff_min), 2)} min ${ref.time_diff_min < 0 ? "before" : "after"} the capture` : ""}</span></h3>
       ${legend(methods, m.network)}<figure>${spectrum(m.sources, m.network)}<figcaption class="mute small">Lines: each on its own bands; markers: at the in-situ bands, as compared.</figcaption></figure><div id="vq${k}"></div>${m.sources.some(s => isSensor(s.method)) ? `<p class="mute small">File: what each window was read from. PACE OCI granules link to NASA's OB.DAAC, OLCI products to their Copernicus Data Space catalogue entry.</p>` : ""}
       ${m.network === "hypernets" ? `<figure class="vhyper" hidden><img alt="HYPSO against WATERHYPERNET on HYPSO's bands" src="${HYPER_MATCHUPS}/${encodeURIComponent(`${c.name}__${m.site}`)}.png"><figcaption class="mute small">On HYPSO's bands: WATERHYPERNET convolved to each HYPSO band, and HYPSO over it (hypso-analysis' hypernets module). <a href="${HYPER_MATCHUPS}/${encodeURIComponent(`${c.name}__${m.site}`)}.pdf">PDF</a></figcaption></figure>` : ""}
-      <h4>${esc(nameOf(m.network))} record</h4>${recordPart(m, ref)}</section>`; }).join("") + `<p class="small" title="This capture's rows of the matchup table and their spectra, as on the Validation page's downloads">Downloads: <a href="reports/validation/${encodeURIComponent(c.name)}.matchups.csv" download>matchups.csv</a> · <a href="reports/validation/${encodeURIComponent(c.name)}.spectra.csv" download>spectra.csv</a></p><p><a href="#/validation">All matchups: Validation</a></p>`;
+      <h4>${esc(nameOf(m.network))} record</h4>${recordPart(m, ref)}</section>`; }).join("") + `<p class="small dlonly" title="This capture's rows of the matchup table and their spectra, as on the Validation page's downloads">Downloads: <a href="reports/validation/${encodeURIComponent(c.name)}.matchups.csv" download>matchups.csv</a> · <a href="reports/validation/${encodeURIComponent(c.name)}.spectra.csv" download>spectra.csv</a></p>${d.matchups.some(m => closed(m.network)) ? noFiles() : ""}<p><a href="#/validation">All matchups: Validation</a></p>`;
   el.querySelectorAll(".vhyper img").forEach(i => { i.onload = () => { i.closest("figure").hidden = false; }; });
   d.matchups.forEach((m, k) => sheet($(`#vq${k}`, el), [["Method", x => nameOf(x.method)], ["Release", x => x.release], ["Valid pixels (%)", x => x.percent_valid, v => fmt(v)], ["CV, 405 to 570 nm", x => x.cv_median, v => fmt(v)], ["Passes quality", x => x.passes_quality == null ? "" : x.passes_quality ? "Yes" : "No"], ["Water type", x => x.owt], ["AVW (nm)", x => x.avw], ["File", windowFile]], m.sources.filter(s => s.source !== m.network)));
 }

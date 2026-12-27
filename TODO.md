@@ -1276,6 +1276,12 @@ with downloads by script switched off, the links of single files still work with
   analysis' Files) and on Cite: download them from waterhypernet.org/data. Also: where downloads are off (the HYPSO
   Viewer, an account without the permission) lines and parts of download links only are hidden whole (`.dlonly`), not
   left as "· · ·".
+- [x] 182. **The validation-sites copy has every capture its Validation pages count** (the user, 2026-12-26). A copy made
+  with `--datasets aoc_matchups,hypernets_matchups` left out three matched captures in neither dataset (ngomeni and
+  socheongcho 2025-06-22, rejected by the AERONET-OC screen for lacking georeferencing files; aeronetgloria 2025-01-09,
+  rejected on the server's solar zenith of 168 deg), so their points and pages were missing while the statistics counted
+  them. `portal.demo --validation-captures` (with `--datasets`) also copies the captures in validation.json's list that
+  are in none of the datasets chosen, as captures in the library only (`_library`, as in the portal), from their folder.
 - [x] 183. **The author named in the validation results' citation and in everything about toybox** (the user, 2026-12-26:
   "I want my name in the citation of the validation page", "also my name for anything related to toybox"). `AUTHOR` in
   js/settings.js; `citations()` takes `authors` (BibTeX, APA, Chicago, IEEE, plain text; publisher then the lab and the

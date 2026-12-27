@@ -74,6 +74,14 @@ def test_only_the_captures_of_the_datasets_chosen(tmp_path):
     assert {c["name"]: [m["dataset"] for m in c["datasets"]] for c in got} == {"venice_1": ["aoc"], "gloria_2": ["hyper"]}
     assert [(d["name"], d["captures"]) for d in json.loads((out / "catalog/datasets.json").read_text())["datasets"]] == [("aoc", 1), ("hyper", 1)]
     assert "trondheim_3" not in (out / "catalog/footprints.json").read_text() and "requested" not in (out / "catalog/captures.json").read_text()
+    both = tmp_path / "both"                                                # --validation-captures: also those the Validation pages count, library only
+    assert build(both, catalog, reports, 5, view_only=True, datasets=["aoc", "hyper"], validation_captures=True)["captures"] == 3
+    got = json.loads((both / "catalog/captures.json").read_text())["captures"]
+    assert {c["name"]: [(m["dataset"], m.get("matchups")) for m in c["datasets"]] for c in got} == {"venice_1": [("aoc", None)], "gloria_2": [("hyper", None)], "trondheim_3": [("_library", 0)]}
+    assert "files/undated/trondheim_3/images/map.webp" in {str(p.relative_to(both)) for p in both.rglob("*.webp")}   # its pictures, from its folder
+    assert json.loads((both / "reports/validation.json").read_text())["references"]["aeronet_oc"]["pairs"] == [[0, "venice_1"], [1, "trondheim_3"]]
+    assert [(d["name"], d["captures"]) for d in json.loads((both / "catalog/datasets.json").read_text())["datasets"]] == [("aoc", 1), ("hyper", 1)]
+    assert "trondheim_3" in (both / "catalog/footprints.json").read_text() and "requested" not in (both / "catalog/captures.json").read_text() and leaks(both) == []
 
 
 def test_the_real_portal_does_not_load_it():

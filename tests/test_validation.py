@@ -96,8 +96,10 @@ def test_statistics_and_capture_files(tmp_path):
 
     (reports / "validation" / "gone_2020-01-01T00-00-00Z.json").write_text("{}")            # no longer in the table: removed
     (reports / "validation" / "gone_2020-01-01T00-00-00Z.spectra.csv").write_text("")
+    (reports / "validation" / validation.SATELLITES_FILE).write_text('{"sensors": []}')     # the Satellites view's: stays
     validation.capture_files(config, reports)
     assert not (reports / "validation" / "gone_2020-01-01T00-00-00Z.json").exists()
+    assert (reports / "validation" / validation.SATELLITES_FILE).is_file()
     assert not (reports / "validation" / "gone_2020-01-01T00-00-00Z.spectra.csv").exists()
 
     assert validation.table_files(config, reports) == ["matchups.csv", "spectra.csv", "matchups.parquet", "spectra.parquet"]

@@ -611,9 +611,9 @@ def capture_files(config, reports: Path, names=None, sites=()) -> int:
             items.append(entry)
         _write(folder / f"{capture}.json", {"capture": capture, "matchups": items})
         written += 1
-    if not names and folder.is_dir():                     # captures no longer in the table
+    if not names and folder.is_dir():                     # captures no longer in the table (not the Satellites view's file)
         for path in [*folder.glob("*.json"), *folder.glob("*.csv")]:
-            if path.name.split(".")[0] not in present:
+            if path.name.split(".")[0] not in present and path.name != SATELLITES_FILE:
                 path.unlink()
     return written
 

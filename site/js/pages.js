@@ -1,11 +1,14 @@
 // HYPSO Data Portal, pages.js: About, Contact, Cite, Privacy; the home page; the satellite page.
-import { INSTITUTION, LAB, HOME, CONTACT, CONTACT_EMAIL, REPOSITORY } from "./settings.js";
+import { AUTHOR, INSTITUTION, LAB, HOME, CONTACT, CONTACT_EMAIL, REPOSITORY } from "./settings.js";
 import { $, METHODS, SITE, api, bounds, day, esc, fail, filesOf, hasPicture, mayProcess, mayRequest, page, pictureUrl, place, productNow, rateOf, read, stamp, state, table, tags, thumb, viewOnly, when } from "./core.js";
 import { SITES_TOO, centreButton, hhmm, makeMap, mapBox, ready, satFly, satRows, setOutlines, showOn, showSites, sunAt, tleNow, wireBase, wireGlobe, wireGoto, wireShow, wireWide, zoomButton } from "./maps.js";
 import { pictureNote, pictureOf, productOptions, rgbOverlay, showLegend } from "./pictures.js";
 import { CORRUPT, latlon } from "./explore.js";
 import { kindOf } from "./session.js";
 import { COLUMNS, blank, colResize } from "./tables.js";
+/* a person's name in each citation style ({family, given}) */
+const initials = given => given.split(/[\s-]+/).map(x => x[0] + ".").join(" ");
+const STYLE = { bib: a => `${a.family}, ${a.given}`, apa: a => `${a.family}, ${initials(a.given)}`, chicago: a => `${a.family}, ${a.given}`, ieee: a => `${initials(a.given)} ${a.family}`, plain: a => `${a.given} ${a.family}` };
 
 // ---------------------------------------------------------------- about (with the information), contact, cite: the same everywhere; only Cite
 // is also specific to a capture (or a dataset) when opened from one
@@ -14,6 +17,7 @@ const INFO = [["about", "About"], ["contact", "Contact"], ["cite", "Cite"], ["pr
 export const infoPage = (id, body) => { page.innerHTML = `<div class="home info"><nav class="tabs" aria-label="About this portal">${INFO.map(([k, t]) => `<a href="#/${k}" ${k === id ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><h1>${INFO.find(x => x[0] === id)[1]}</h1>${body}</div>`; document.title = `${INFO.find(x => x[0] === id)[1]} - ${SITE}`; };
 const INFORMATION = `<h2>Product levels</h2>${table([["L1A", "Raw sensor counts"], ["L1B", "Calibrated radiance"], ["L1C", "Top-of-atmosphere reflectance, georeferenced"], ["L2A", "After atmospheric correction: remote-sensing reflectance (RRS) or surface reflectance (RHOS), and the intermediate results (AUX)"], ["L2B", "Derived: chlorophyll-a and suspended matter (BGC), inherent optical properties (IOP)"]], ["Level", "Content"])}
     <h2>Atmospheric correction</h2>${table([["OC-SMART", "RRS, BGC, IOP, AUX", "Made from calibration release V3.1v2spec (file label v31v2spec), which its networks need"], ["MACHI", "RHOS", "Calibration release of the main L1C"], ["DPS", "RHOS", "Calibration release of the main L1C"]], ["Method", "Products", "Calibration"])}
+    <p>Toybox, the experimental correction for HYPSO-2 (neural networks trained on radiative transfer simulations), is by ${esc(STYLE.plain(AUTHOR))}. How to cite it: <a href="#/cite">Cite</a>.</p>
     <h2>Masks</h2><p>Land, cloud, saturated and corrupted pixels are flagged (<code>pixel_flags</code>); Level 2 is masked where land, saturated or corrupted. Corrupted lines are found from the correlation of neighbouring bands; from shortly before the first bad line to the end of the capture everything is masked. The pictures (RGB) are not masked.</p>
     <h2>File names</h2><p><code>HYPSO2_HSI.20260825T153759.mvco.L2A.RRS.ocsmart.nc</code>: satellite and instrument, time (UTC), target, level, product, method. A label such as <code>.v31v2spec</code> is another calibration release than the main one. Files are NetCDF-4.</p>
     <h2>Quality of a capture</h2><p>In the quick facts every pixel is counted once: corrupted, else cloud, else land, else saturated, else water (no flag set). The scene is rated by water among what is not land: excellent above 70%, good above 40%. Derived quantities are medians of the valid pixels and are not validated.</p>
@@ -56,7 +60,7 @@ export const PAGES = {
   contact: () => `<h2>This portal</h2><p>${CONTACT}, who made and runs this portal: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</p><p>For questions about the data, and for collaboration, please contact the ${LAB}; from a capture, give its granule name.</p>
     <h2>Data provider</h2><p>${LAB}<br>${INSTITUTION} (NTNU)<br>Trondheim, Norway</p><ul><li>${ext(HOME, "HYPSO website")}</li><li>${ext("https://www.ntnu.edu/smallsat", LAB)}</li><li>${ext("https://www.ntnu.edu/", "NTNU")}</li></ul>
     <h2>Problems with the software</h2><p>${ext("https://github.com/NTNU-SmallSat-Lab/hypso-package/issues", "hypso-package on GitHub")} (processing), ${ext(REPOSITORY + "/issues", "hypso-portal on GitHub")} (this website)</p>`,
-  cite: () => `<p>For one capture, open it and choose Cite there: it names the capture, its time and place. Generally:</p>${citations({ key: "hypso_data_portal", title: "HYPSO hyperspectral data", year: new Date().getUTCFullYear(), sat: "HYPSO-1 and HYPSO-2", when: "", note: "Accessed " + new Date().toISOString().slice(0, 10) })}`,
+  cite: () => `<p>For one capture, open it and choose Cite there: it names the capture, its time and place. Generally:</p>${citations({ key: "hypso_data_portal", title: "HYPSO hyperspectral data", year: new Date().getUTCFullYear(), sat: "HYPSO-1 and HYPSO-2", when: "", note: "Accessed " + new Date().toISOString().slice(0, 10) })}<h2>Toybox</h2><p>Where you use products made with toybox, the experimental atmospheric correction for HYPSO-2, also cite toybox, by ${esc(STYLE.plain(AUTHOR))}:</p>${toyboxCite()}`,
 };
 // About: how accounts and passwords are kept safe (portal/web/accounts.py, serve.py, common/security.py); keep in step with them
 const SECURITY = () => state.demo || viewOnly ? "" : `<h2 id="security">Security and your account</h2>
@@ -72,10 +76,16 @@ const SECURITY = () => state.demo || viewOnly ? "" : `<h2 id="security">Security
     <li><b>Not yet:</b> a second factor (a code from an app). What is kept about you, and for how long: <a href="#/privacy">Privacy</a>.</li></ul>`;
 /* a text to copy: its title, a Copy button (wireCopy), the text */
 export const copyable = (title, text) => `<div class="row"><h3>${title}</h3><button type="button" data-copy>Copy</button></div><pre>${esc(text)}</pre>`;
-export function citations({ key, title, year, sat, when, note, link = HOME }) {
-  const tex = v => String(v).replace(/[&%$#_{}]/g, "\\$&");
-  const list = [["BibTeX", `@misc{${key},\n  title = {${tex(title)}},\n  author = {{${INSTITUTION}}},\n  year = {${year}},\n  publisher = {${LAB}},\n  howpublished = {Dataset},\n  url = {${link}},\n  note = {${tex(note)}}\n}`],
-    ["APA", `${INSTITUTION}. (${year}). ${title} [Data set]. ${LAB}. ${link}`], ["Chicago", `${INSTITUTION}. "${title}." ${LAB}, ${when || year}. ${link}.`], ["IEEE", `${INSTITUTION}, "${title}," ${LAB}, ${when || year}. [Online]. Available: ${link}`], ["Plain text", `${title}. ${sat} hyperspectral imager, ${LAB}, ${INSTITUTION}. ${when ? when + ". " : ""}${link}`]];
+const TOYBOX_TITLE = "Toybox: atmospheric correction for HYPSO-2 by neural networks trained on radiative transfer simulations", TOYBOX_YEAR = 2026;
+/* toybox, by its author: to cite where its products or results are used */
+export const toyboxCite = () => copyable("Toybox, APA", `${STYLE.apa(AUTHOR)} (${TOYBOX_YEAR}). ${TOYBOX_TITLE} [Computer software, not published]. ${LAB}, ${INSTITUTION}.`) + copyable("Toybox, BibTeX", toyboxBibtex());
+export const toyboxBibtex = () => `@misc{penne_toybox,\n  author = {${STYLE.bib(AUTHOR)}},\n  title = {{${TOYBOX_TITLE}}},\n  year = {${TOYBOX_YEAR}},\n  publisher = {${LAB}, ${INSTITUTION}},\n  note = {Software, not published}\n}`;
+export const toyboxText = () => `${STYLE.apa(AUTHOR)} (${TOYBOX_YEAR}). ${TOYBOX_TITLE}. ${LAB}, ${INSTITUTION}. Software, not published.`;
+/* authors: [{family, given}]; none: the institution is the author */
+export function citations({ key, title, year, sat, when, note, link = HOME, authors = [] }) {
+  const tex = v => String(v).replace(/[&%$#_{}]/g, "\\$&"), by = authors.length > 0, pub = by ? `${LAB}, ${INSTITUTION}` : LAB, who = k => authors.map(STYLE[k]).join(k === "bib" ? " and " : ", "), apa = by ? who("apa") : INSTITUTION;
+  const list = [["BibTeX", `@misc{${key},\n  title = {${tex(title)}},\n  author = {${by ? tex(who("bib")) : `{${INSTITUTION}}`}},\n  year = {${year}},\n  publisher = {${pub}},\n  howpublished = {Dataset},\n  url = {${link}},\n  note = {${tex(note)}}\n}`],
+    ["APA", `${apa}${apa.endsWith(".") ? "" : "."} (${year}). ${title} [Data set]. ${pub}. ${link}`], ["Chicago", `${by ? who("chicago") : INSTITUTION}. "${title}." ${pub}, ${when || year}. ${link}.`], ["IEEE", `${by ? who("ieee") : INSTITUTION}, "${title}," ${pub}, ${when || year}. [Online]. Available: ${link}`], ["Plain text", `${by ? who("plain") + ". " : ""}${title}. ${sat} hyperspectral imager, ${LAB}, ${INSTITUTION}. ${when ? when + ". " : ""}${link}`]];
   return list.map(([t, text]) => copyable(t, text)).join("") + `<h3>Acknowledgement</h3><pre>${esc(`This research used data from ${sat}, provided by the ${LAB} at the ${INSTITUTION} (NTNU).`)}</pre>`;
 }
 export function wireCopy(el) { el.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.parentElement.nextElementSibling.textContent); b.textContent = "Copied"; } catch { const r = document.createRange(); r.selectNodeContents(b.parentElement.nextElementSibling); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = "Selected"; } setTimeout(() => { b.textContent = "Copy"; }, 1500); }); }
@@ -95,7 +105,7 @@ export function setCite(x, caps) {                     // a dataset made by some
 }
 export function captureCite(c, dataset) {
   const products = c.processed ? [...new Set(filesOf(c, dataset).filter(p => p.level).map(p => [p.level, p.grp, METHODS[p.method] || p.method].filter(Boolean).join(" ")))].sort().join(", ") : "", at = c.lat == null ? "" : ` Centre ${Math.abs(c.lat).toFixed(3)}°${c.lat < 0 ? "S" : "N"}, ${Math.abs(c.lon).toFixed(3)}°${c.lon < 0 ? "W" : "E"}.`;
-  return `<p>This capture:</p>${citations({ key: c.name.replace(/[^A-Za-z0-9]+/g, "_"), title: `${c.satellite || "HYPSO"} hyperspectral capture ${c.name}, ${place(c)}`, year: new Date(c.ms).getUTCFullYear(), sat: c.satellite || "HYPSO", when: stamp(c), note: `Acquired ${stamp(c)}.${at}${products ? " Products: " + products + "." : ""}` })}<p><a href="#/cite">Citing HYPSO data in general</a></p>`;
+  return `<p>This capture:</p>${citations({ key: c.name.replace(/[^A-Za-z0-9]+/g, "_"), title: `${c.satellite || "HYPSO"} hyperspectral capture ${c.name}, ${place(c)}`, year: new Date(c.ms).getUTCFullYear(), sat: c.satellite || "HYPSO", when: stamp(c), note: `Acquired ${stamp(c)}.${at}${products ? " Products: " + products + "." : ""}` })}${c.processed && filesOf(c, dataset).some(p => p.method === "toybox") ? `<p>Where you use its toybox products, also cite toybox, by ${esc(STYLE.plain(AUTHOR))}:</p>${toyboxCite()}` : ""}<p><a href="#/cite">Citing HYPSO data in general</a></p>`;
 }
 
 // ---------------------------------------------------------------- home and datasets

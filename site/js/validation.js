@@ -6,7 +6,8 @@ import { $, METHODS, SITE, api, esc, may, page, state, table } from "./core.js";
 import { dataSheet, foldBox, wireFolds } from "./capture.js";
 import { css, makeMap, ready, wireBase } from "./maps.js";
 import { notFound } from "../app.js";
-import { citations, copyable, ext, infoPage, portalLink, wireCopy } from "./pages.js";
+import { citations, copyable, ext, infoPage, portalLink, toyboxBibtex, toyboxText, wireCopy } from "./pages.js";
+import { AUTHOR } from "./settings.js";
 
 let asked = null;
 /* the overview (statistics and every pair), once per page load; null when the portal has none */
@@ -377,7 +378,7 @@ export async function validationCite() {
   if (!v || !Object.keys(v.references || {}).length) { infoPage("cite", `<p class="mute">No matchups yet.</p>`); return; }
   const today = new Date().toISOString().slice(0, 10), nets = Object.keys(v.references).filter(k => NETWORKS[k]), used = new Set(), cited = keys => (keys.forEach(k => used.add(k)), keys.map(k => reference(REFS[k])).join(""));
   const sats = [...new Set(state.captures.filter(c => v.captures.includes(c.name)).map(c => c.satellite).filter(Boolean))].sort(), sat = sats.join(" and ") || "HYPSO";
-  const counts = nets.map(k => `${v.references[k].matchups} ${v.references[k].label}`).join(" and "), hypso = [...new Set(nets.flatMap(k => v.references[k].methods))].filter(m => !isSensor(m)).map(nameOf);
+  const counts = nets.map(k => `${v.references[k].matchups} ${v.references[k].label}`).join(" and "), hypso = [...new Set(nets.flatMap(k => v.references[k].methods))].filter(m => !isSensor(m)).map(nameOf), toybox = nets.some(k => v.references[k].methods.includes("toybox"));
   const section = k => {
     const sites = Object.entries(v.sites).filter(([, s]) => s.network === k && s.matchups).sort((a, b) => b[1].matchups - a[1].matchups), pis = [...new Set(sites.flatMap(([, s]) => s.pi || []))];
     const own = [...new Set(sites.flatMap(([n]) => SITE_REFS[n] || []))], label = v.references[k].label;
@@ -389,14 +390,14 @@ export async function validationCite() {
   const op = v.operational || {}, olci = [...new Set(["s3a_olci", "s3b_olci"].flatMap(k => op[k] || []))].sort(), years = olci.length > 1 ? `${olci[0]}-${olci[olci.length - 1]}` : olci[0];
   const body = `<p>How to cite the validation results, and what the data in them ask of you: the in-situ networks' key papers and thanks to their sites' principal investigators, and the operational products' notices. The citation's note gives the matchups and the day you looked.</p>
     <h2>These results</h2>${citations({ key: "hypso_validation", title: `${sat} remote-sensing reflectance against ${nets.map(k => v.references[k].label).join(" and ")}`, year: (v.built || today).slice(0, 4), sat, when: "",
-      note: `${counts} matchups; HYPSO methods ${hypso.join(", ")}. Made ${(v.built || "").slice(0, 10)}. Accessed ${today}.`, link: portalLink("#/validation") })}
+      note: `${counts} matchups; HYPSO methods ${hypso.join(", ")}. Made ${(v.built || "").slice(0, 10)}. Accessed ${today}.`, link: portalLink("#/validation"), authors: [AUTHOR] })}
     ${nets.map(section).join("")}
     ${op.pace_oci?.length || olci.length ? `<h2>PACE OCI and Sentinel-3 OLCI</h2><p>Shown beside HYPSO at the same sites, in each capture's In-situ matchups; not scored against the in-situ measurements.</p><ul>
       ${op.pace_oci?.length ? reference(PACE_OCI_REF, `. Under ${ext("https://science.nasa.gov/earth-science/earth-science-data/data-information-policy/", "NASA's data policy")}.`) : ""}
       ${olci.length ? `<li>Sentinel-3A and Sentinel-3B OLCI Level-2 Water Full Resolution (OL_2_WFR, collection 004), EUMETSAT. The ${ext("https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice", "Copernicus legal notice")} asks for the notice below wherever the data are shown or passed on.</li>` : ""}</ul>
       ${olci.length ? copyable("Notice", `Contains modified Copernicus Sentinel data [${years}]`) : ""}` : ""}
-    <h2>Methods</h2><ul>${METHOD_REFS.map(([what, keys]) => (keys.forEach(k => used.add(k)), `<li>${esc(what)}: ${keys.map(k => `${esc(short(REFS[k]))} (${REFS[k].y}), ${doiLink(REFS[k].doi)}`).join("; ")}</li>`)).join("")}</ul>
-    <h2>BibTeX</h2>${copyable("Every reference on this page", [...used].map(k => bibtex(k, REFS[k])).concat(op.pace_oci?.length ? [bibtex("pace_oci_l2_aop_3_2", PACE_OCI_REF)] : []).join("\n\n"))}
+    <h2>Methods</h2><ul>${METHOD_REFS.map(([what, keys]) => (keys.forEach(k => used.add(k)), `<li>${esc(what)}: ${keys.map(k => `${esc(short(REFS[k]))} (${REFS[k].y}), ${doiLink(REFS[k].doi)}`).join("; ")}</li>`)).join("")}${toybox ? `<li>Toybox: ${esc(toyboxText())}</li>` : ""}</ul>
+    <h2>BibTeX</h2>${copyable("Every reference on this page", [...used].map(k => bibtex(k, REFS[k])).concat(op.pace_oci?.length ? [bibtex("pace_oci_l2_aop_3_2", PACE_OCI_REF)] : [], toybox ? [toyboxBibtex()] : []).join("\n\n"))}
     <p><a href="#/validation">‹ Validation</a> · <a href="#/cite">Citing HYPSO data in general</a></p>`;
   infoPage("cite", body); document.title = `Cite Validation - ${SITE}`; wireCopy(page);
 }

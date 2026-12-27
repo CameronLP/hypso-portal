@@ -1276,3 +1276,9 @@ with downloads by script switched off, the links of single files still work with
   analysis' Files) and on Cite: download them from waterhypernet.org/data. Also: where downloads are off (the HYPSO
   Viewer, an account without the permission) lines and parts of download links only are hidden whole (`.dlonly`), not
   left as "· · ·".
+- [x] 183. **The author named in the validation results' citation and in everything about toybox** (the user, 2026-12-26:
+  "I want my name in the citation of the validation page", "also my name for anything related to toybox"). `AUTHOR` in
+  js/settings.js; `citations()` takes `authors` (BibTeX, APA, Chicago, IEEE, plain text; publisher then the lab and the
+  university). Toybox's own citation (APA and BibTeX, software not published) on the Cite page, on a capture's Cite when it
+  has toybox products, in the validation Cite page's methods and BibTeX; About's atmospheric correction and the
+  processing choice name its author. Also: long links in the Cite pages' lists wrap on a phone (the PACE DOI overflowed).

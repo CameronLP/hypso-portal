@@ -266,8 +266,12 @@ def test_analysis_report(tmp_path):
     assert (reports / "validation" / "report" / "aeronet_oc" / "tables" / "pairs.csv").is_file()   # AERONET-OC's stay
     assert all((reports / "validation" / "report" / "aeronet_oc" / "figures" / f"{n}.png").is_file() for n in names)
     assert not list((reports / "validation" / "report").glob(".*"))                    # no part or old folder left
+    assert not validation.SATELLITE_FIGURES & names and "satellites" not in index          # the satellites: their own view, once
+    assert json.loads((reports / "validation" / "satellites.json").read_text()) == {"sensors": []}   # PACE OCI and OLCI off here
     validation.analysis(config, reports, {**out, "references": {"aeronet_oc": out["references"]["aeronet_oc"]}})
     assert not (reports / "validation" / "report" / "hypernets").exists()               # no pairs any more: its report goes
+    validation.analysis(config, reports, {**out, "references": {}})
+    assert not (reports / "validation" / "satellites.json").exists()                     # no report, no Satellites view
 
 
 def test_look_again_action(tmp_path):
@@ -304,8 +308,8 @@ def test_look_again_action(tmp_path):
 
 
 def test_satellites_at_their_own_bands(tmp_path):
-    """index.json's satellites: HYPSO against PACE OCI and OLCI from the report's tables (summary, ratio per band, TOA),
-    only the satellites with pairs, the figure when it is there."""
+    """The Satellites view's statistics: HYPSO against PACE OCI and OLCI from the report's tables (summary, ratio per band,
+    TOA), only the satellites with pairs, the figure when it is there."""
     t, f = tmp_path / "tables", tmp_path / "figures"
     t.mkdir(), f.mkdir()
     pd.DataFrame({"method": ["ocsmart"], "matchups": [3], "angle_median": [6.5], "angle_q25": [4.0], "angle_q75": [9.0],
@@ -318,6 +322,39 @@ def test_satellites_at_their_own_bands(tmp_path):
     (sat,) = validation.satellites(tmp_path)
     assert sat["sensor"] == "pace_oci" and sat["name"] == "PACE OCI" and sat["figure"] == "hyperspectral_pace"
     assert sat["summary"][0]["angle_median"] == 6.5 and [r["wavelength_nm"] for r in sat["ratios"]] == [442.5, 555.0] and sat["toa"] == []
+
+
+def test_satellite_view_from_the_report_pairs(tmp_path):
+    """satellites.json: per satellite its bands, its matchups in time order, the satellite's Rrs and each method's at every
+    band (the report's pair tables: sat is HYPSO, ref the satellite), from the first network's report that has them;
+    the report's statistics, figure and filters; never an in-situ value."""
+    root = tmp_path / "report"
+    aoc, hyper = root / "aeronet_oc", root / "hypernets"
+    for folder in (aoc / "tables", aoc / "figures", hyper / "tables"):
+        folder.mkdir(parents=True)
+    pd.DataFrame({"matchup_id": ["b__AAOT", "b__AAOT", "a__VEIT", "a__VEIT", "a__VEIT"], "capture": ["b", "b", "a", "a", "a"], "site": ["AAOT", "AAOT", "VEIT", "VEIT", "VEIT"],
+                  "method": ["ocsmart", "ocsmart", "toybox", "ocsmart", "ocsmart"], "detector": ["blue"] * 5, "band_number": [1, 2, 1, 1, 2],
+                  "wavelength_nm": [442.5, 560.0, 442.5, 442.5, 560.0], "sat": [0.004, 0.003, 0.0055, 0.005, 0.0045], "ref": [0.0041, 0.0029, 0.0052, 0.0052, 0.0044],
+                  "dt_min": [-20.0, -20.0, 35.5, 35.5, 35.5]}).to_csv(aoc / "tables" / "bands_s3a_olci_pairs.csv", index=False)
+    (aoc / "tables" / "hyperspectral_pairs.csv").write_text("matchup_id,capture,site,method,detector,band_number,wavelength_nm,sat,ref,dt_min\n")   # none from this report
+    pd.DataFrame({"matchup_id": ["a__VEIT"], "capture": ["a"], "site": ["VEIT"], "method": ["toybox"], "detector": ["blue"], "band_number": [53],
+                  "wavelength_nm": [439.828], "sat": [0.006], "ref": [0.005], "dt_min": [5.0]}).to_csv(hyper / "tables" / "hyperspectral_pairs.csv", index=False)
+    pd.DataFrame({"method": ["ocsmart"], "wavelength_nm": [442.5], "detector": ["blue"], "band_number": [1], "n": [2], "ratio": [0.97], "q25": [0.96], "q75": [0.98], "mdsa": [3.0]}).to_csv(aoc / "tables" / "bands_s3a_olci_ratios.csv", index=False)
+    pd.DataFrame({"method": ["toybox"], "wavelength_nm": [439.828], "detector": ["blue"], "band_number": [53], "n": [1], "ratio": [1.2], "q25": [1.2], "q75": [1.2], "mdsa": [20.0]}).to_csv(hyper / "tables" / "hyperspectral_ratios.csv", index=False)
+    (aoc / "figures" / "bands_s3a_olci.png").write_bytes(b"png")
+    (aoc / "figures" / "bands_s3a_olci.txt").write_text("HYPSO-2 against Sentinel-3A OLCI. Dataset portal")
+    (aoc / "index.json").write_text(json.dumps({"made": "2026-12-27T10:00:00Z", "code": "abc1234", "filters": {"satellite_cv_max": 0.15, "satellite_min_percent_valid": 50.0}}))
+    overview = {"references": {"aeronet_oc": {"methods": ["toybox", "ocsmart"], "pairs": [["b__AAOT", "b", "AAOT", "2026-02-01T10:00:00", "ocsmart", 443, 0.004, 0.004, ""]]},
+                               "hypernets": {"methods": ["toybox", "ocsmart"], "pairs": [["a__VEIT", "a", "VEIT", "2026-01-01T10:00:00", "ocsmart", 443, 0.005, 0.005, ""]]}}}
+    pace, olci = validation.satellite_view(root, overview)["sensors"]
+    assert olci["sensor"] == "s3a_olci" and olci["report"] == "aeronet_oc" and olci["bands"] == [442.5, 560.0] and olci["methods"] == ["toybox", "ocsmart"]
+    assert olci["matchups"] == [["a__VEIT", "a", "VEIT", "2026-01-01T10:00:00", 35.5], ["b__AAOT", "b", "AAOT", "2026-02-01T10:00:00", -20.0]]   # in time order
+    assert olci["satellite"] == [[0.0052, 0.0044], [0.0041, 0.0029]]                     # ref: the satellite
+    assert olci["hypso"] == {"toybox": [[0.0055, None], None], "ocsmart": [[0.005, 0.0045], [0.004, 0.003]]}   # sat: HYPSO; no matchup, no row
+    assert olci["ratios"][0]["ratio"] == 0.97 and olci["filters"]["satellite_cv_max"] == 0.15 and olci["made"] == "2026-12-27T10:00:00Z" and olci["code"] == "abc1234"
+    assert [f["name"] for f in olci["figures"]] == ["bands_s3a_olci"] and olci["figures"][0]["caption"].startswith("HYPSO-2 against")
+    assert pace["report"] == "hypernets" and pace["bands"] == [439.828] and pace["hypso"] == {"toybox": [[0.006]]} and pace["satellite"] == [[0.005]] and pace["figures"] == []
+    assert "AERONET-OC" not in json.dumps(olci) and not any(k in olci for k in ("ref", "in_situ"))
 
 
 def test_waterhypernet_part_is_made_afresh_and_only_compares_hypso(tmp_path, monkeypatch):

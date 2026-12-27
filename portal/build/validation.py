@@ -17,7 +17,9 @@ matched again with ``--capture NAME --fresh`` (asks AERONET-OC again), which a c
 admins and the permission insitu (the worker runs it). Then the tables (``tables/``: CSV, Parquet, SQLite) and the website's files:
 ``<reports>/validation.json`` (statistics and every pair) and ``<reports>/validation/<capture>.json`` (its spectra),
 and per network hypso-analysis' report (``make_report``: the papers' figures and tables, MdSA, bias, pooled scatter,
-errors, residuals, sites) in ``<reports>/validation/report/<network>/`` (figures/, tables/, index.json for the website).
+errors, residuals, sites) in ``<reports>/validation/report/<network>/`` (figures/, tables/, index.json for the website),
+and from it ``<reports>/validation/satellites.json``: HYPSO against PACE OCI and OLCI at their own bands (never scored
+against the in-situ data).
 """
 from __future__ import annotations
 
@@ -339,6 +341,8 @@ ANALYSIS_TABLES = ("metrics_by_band", "summary", "error_metrics", "counts", "by_
 SATELLITE_PARTS = (("pace_oci", "PACE OCI", "hyperspectral", "hyperspectral_pace"),
                    ("s3a_olci", "Sentinel-3A OLCI", "bands_s3a_olci", "bands_s3a_olci"),
                    ("s3b_olci", "Sentinel-3B OLCI", "bands_s3b_olci", "bands_s3b_olci"))
+#: their figures: in the Satellites view (satellites.json), not in each network's report
+SATELLITE_FIGURES = {figure for *_, figure in SATELLITE_PARTS}
 #: Only HYPSO is compared with WATERHYPERNET: never WATERHYPERNET against AERONET-OC (2026-12-26, by decision of the author)
 HYPER_FIGURES = ("ratio_vs_wavelength", "spectra", "scatter_bands", "foq_factor")
 
@@ -386,6 +390,55 @@ def satellites(folder: Path) -> list[dict]:
     return out
 
 
+SATELLITES_FILE = "satellites.json"
+
+
+def satellite_view(root: Path, overview: dict) -> dict:
+    """``<reports>/validation/satellites.json``, the Validation page's Satellites view: HYPSO against PACE OCI and
+    Sentinel-3A/B OLCI at each satellite's own bands, from hypso-analysis' report tables under ``root`` (report/). Its
+    pairs do not depend on the in-situ network (``hyperspectral.rrs_pairs`` takes none), so each satellite's come from the
+    first network's report that has them. Per satellite: its bands; its matchups, [id, capture, site, HYPSO's time, the
+    satellite's minutes from HYPSO]; the satellite's Rrs and each HYPSO method's at every band of each matchup (null: no
+    pair; a method without the matchup: null for the whole row); the report's summary, ratio per band and figure
+    (``satellites``). Never an in-situ value. In the report's pair tables ``sat`` is HYPSO (convolved to the satellite's
+    band responses) and ``ref`` the satellite."""
+    import pandas as pd
+    times = {p[1]: p[3] for r in overview.get("references", {}).values() for p in r.get("pairs", [])}
+    order = list(dict.fromkeys(m for r in overview.get("references", {}).values() for m in r.get("methods", [])))
+    out = []
+    for sensor, name, prefix, _ in SATELLITE_PARTS:
+        for reference in REFERENCES:
+            folder, csv = root / reference, root / reference / "tables" / f"{prefix}_pairs.csv"
+            if not (csv.is_file() and csv.stat().st_size > 1):
+                continue
+            pairs = pd.read_csv(csv)
+            if pairs.empty:
+                continue
+            bands = sorted(set(pairs["wavelength_nm"]))
+            first = pairs.drop_duplicates("matchup_id")
+            first = first.assign(time=first["capture"].map(times).fillna("")).sort_values(["time", "matchup_id"])
+            row, col = {m: i for i, m in enumerate(first["matchup_id"])}, {w: j for j, w in enumerate(bands)}
+            satellite, hypso = [[None] * len(bands) for _ in row], {}
+            for r in pairs.itertuples():
+                i, j = row[r.matchup_id], col[r.wavelength_nm]
+                if satellite[i][j] is None:
+                    satellite[i][j] = _number(r.ref, 5)
+                values = hypso.setdefault(r.method, [None] * len(row))
+                values[i] = values[i] or [None] * len(bands)
+                values[i][j] = _number(r.sat, 5)
+            methods = [m for m in order if m in hypso] + sorted(set(hypso) - set(order))
+            stats = next((s for s in satellites(folder) if s["sensor"] == sensor), {})
+            about = _read(folder / "index.json", {})
+            out.append({"sensor": sensor, "name": name, "report": reference, "made": about.get("made"), "code": about.get("code"), "filters": about.get("filters"),
+                        "bands": [_number(w) for w in bands], "methods": methods,
+                        "matchups": [[r.matchup_id, r.capture, r.site, r.time, _number(r.dt_min, 4)] for r in first.itertuples()],
+                        "satellite": satellite, "hypso": {m: hypso[m] for m in methods},
+                        "summary": stats.get("summary", []), "ratios": stats.get("ratios", []),
+                        "figures": [f for f in _figures(folder / "figures") if f["name"] == stats.get("figure")]})
+            break
+    return {"sensors": out}
+
+
 def analysis(config, reports: Path, overview: dict) -> list[str]:
     """hypso-analysis' report against each network with pairs, made into a new folder and then put in place of the old
     one (the website never sees half of one); index.json lists its figures (with their captions) and holds the main
@@ -428,7 +481,7 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
         index = {"reference": reference, "label": REFERENCES[reference], "made": about.get("made"), "matchups": about.get("matchups"),
                  "sites": about.get("sites"), "methods": about.get("methods"), "release": about.get("release"), "code": about.get("code"),
                  "filters": about.get("filters"), "bootstrap": N_BOOT,
-                 "figures": _figures(part / "figures"), "hyperspectral": hyper, "satellites": satellites(part),
+                 "figures": [f for f in _figures(part / "figures") if f["name"] not in SATELLITE_FIGURES], "hyperspectral": hyper,
                  "tables": tables, "files": sorted(p.name for p in (part / "tables").glob("*") if p.suffix in (".csv", ".tex"))}
         _write(part / "index.json", index)
         old = root / f".{reference}.old"
@@ -438,6 +491,11 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
         os.replace(part, target)
         shutil.rmtree(old, ignore_errors=True)
         done.append(reference)
+    view = root.parent / SATELLITES_FILE                  # the Satellites view: once, not per network
+    if any((root / r).is_dir() for r in REFERENCES):
+        _write(view, satellite_view(root, overview))
+    else:
+        view.unlink(missing_ok=True)
     return done
 
 

@@ -209,8 +209,8 @@ class Jobs:
         """When this was last done, also from the command line: the time of the file it writes."""
         file = {"index": self.catalog / "captures.json", "servers": "server_captures", "library": "library_usage", "checksums": "library_checksums", "all": None, "layout_repair": None, **{k: None for k in FETCHES}}.get(name, name)
         try:
-            if name == "pages":
-                return max((p.stat().st_mtime for p in capture_files(self.reports, "*", "report.json")), default=None)
+            if name == "pages":                        # the walk of every page on the network disk: kept (pages_made)
+                return pages_made(self.reports)[1]
             if name in ("reindex", "all", "checksums_night", "ancillary_night", "satellites_night", "layout_repair", *FETCHES) or file is None:
                 logs = sorted(self.logs.glob(f"*_{name}.log"))
                 return logs[-1].stat().st_mtime if logs else None
@@ -414,13 +414,45 @@ def slow(key, ttl: float, make):
     return value
 
 
+
+PAGES_EVERY = 60          # seconds: how old the count of analysis pages and the time of the newest may be before a walk again
+
+
+def pages_made(reports: Path) -> tuple[int, float | None]:
+    """The analysis pages: how many, and when the newest was written. One walk that stats every report.json on the network
+    disk (half a second to seconds when the disk is busy), so it is kept: Administration and its Rescan tab never wait for it
+    after the first time (slow: the last value at once, a thread walks again when it is older than PAGES_EVERY)."""
+    def walk():
+        times = [p.stat().st_mtime for p in capture_files(reports, "*", "report.json")]
+        return len(times), max(times, default=None)
+    return slow(("pages", Path(reports)), PAGES_EVERY, walk)
+
+
+_COUNTS: dict = {}
+
+
+def catalog_counts(catalog: Path) -> dict:
+    """The catalog's captures, processed captures and build time, read from captures.json (7 MB) again only when the file
+    changed (its time and size), not at each look at Administration."""
+    path = Path(catalog) / "captures.json"
+    st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size)
+    have = _COUNTS.get(path)
+    if have and have[0] == stamp:
+        return have[1]
+    data = json.loads(path.read_text())
+    counts = {"captures": len(data["captures"]), "processed": sum(bool(c["processed"]) for c in data["captures"]), "catalog": data.get("built", "")}
+    _COUNTS[path] = (stamp, counts)
+    return counts
+
+
 def system(root: Path, catalog: Path, reports: Path) -> dict:
     """A picture of the processing and of the website; only reading."""
     beat = outbox.heartbeat(root)
     out: dict = {"worker": {**(beat or {}), "alive": outbox.alive(root)}, "memory_gb": round(free_gb(), 1), "disk_tb": None, "queue": [], "datasets": {}, "pages": 0, "captures": 0, "processed": 0, "catalog": ""}
     try:
         out["disk_tb"] = round(shutil.disk_usage(root).free / 1e12, 1)
-        out["pages"] = slow(("pages", reports), 600, lambda: sum(1 for _ in capture_files(reports, "*", "report.json")))
+        out["pages"] = pages_made(reports)[0]
         out.update(queue_info(root))
         current = next((j["dataset"] for j in out["jobs"] if j["file"] == out.get("queue_current")), "") if out.get("queue_running") else ""
         if out.get("queue_running") and not current and out.get("queue_current"):
@@ -433,8 +465,7 @@ def system(root: Path, catalog: Path, reports: Path) -> dict:
             except OSError:
                 continue
             out["datasets"][status.parent.name] = out["runs"][-1]["tail"][-4:]
-        data = json.loads((catalog / "captures.json").read_text())
-        out.update(captures=len(data["captures"]), processed=sum(bool(c["processed"]) for c in data["captures"]), catalog=data.get("built", ""))
+        out.update(catalog_counts(catalog))
         out["locked"] = slow(("locked", root), 20, lambda: sorted(p.parent.name for p in capture_files(root / "library", "captures", ".lock")))
         try:
             out["positions"] = json.loads((reports / "positions.json").read_text())      # portal.positions, after each capture (TODO 143)

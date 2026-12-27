@@ -59,6 +59,8 @@ def test_only_the_captures_of_the_datasets_chosen(tmp_path):
     (reports / "validation/report/aeronet_oc/index.json").write_text('{"methods": ["ocsmart"]}')
     (reports / "validation/report/aeronet_oc/report.json").write_text('{"tables": "/home/someone/tables"}')   # the run's record: not copied
     (reports / "validation.json").write_text(json.dumps({"captures": ["venice_1", "trondheim_3"], "references": {"aeronet_oc": {"pairs": [[0, "venice_1"], [1, "trondheim_3"]]}}}))
+    (reports / "validation/satellites.json").write_text(json.dumps({"sensors": [{"sensor": "s3a_olci", "ratios": [{"n": 2}], "matchups": [["a", "venice_1"], ["b", "trondheim_3"]],
+                                                                               "satellite": [[0.004], [0.003]], "hypso": {"ocsmart": [[0.005], None]}}]}))
     out = tmp_path / "view"
     (out / "validation/report").mkdir(parents=True)                         # where older copies put the analysis by mistake
     (out / "reports/validation/report/aeronet_oc").mkdir(parents=True)
@@ -70,6 +72,8 @@ def test_only_the_captures_of_the_datasets_chosen(tmp_path):
     assert not (out / "reports/validation/report/aeronet_oc/report.json").exists() and leaks(out) == []
     assert not (out / "reports/validation/report/aeronet_oc/gone.png").exists()
     assert json.loads((out / "reports/validation.json").read_text()) == {"captures": ["venice_1"], "unmatched": {}, "references": {"aeronet_oc": {"pairs": [[0, "venice_1"]]}}}
+    assert json.loads((out / "reports/validation/satellites.json").read_text()) == {"sensors": [{"sensor": "s3a_olci", "ratios": [{"n": 2}], "matchups": [["a", "venice_1"]],
+                                                                                              "satellite": [[0.004]], "hypso": {"ocsmart": [[0.005]]}}]}   # statistics of all, points of these
     got = json.loads((out / "catalog/captures.json").read_text())["captures"]
     assert {c["name"]: [m["dataset"] for m in c["datasets"]] for c in got} == {"venice_1": ["aoc"], "gloria_2": ["hyper"]}
     assert [(d["name"], d["captures"]) for d in json.loads((out / "catalog/datasets.json").read_text())["datasets"]] == [("aoc", 1), ("hyper", 1)]
@@ -80,6 +84,7 @@ def test_only_the_captures_of_the_datasets_chosen(tmp_path):
     assert {c["name"]: [(m["dataset"], m.get("matchups")) for m in c["datasets"]] for c in got} == {"venice_1": [("aoc", None)], "gloria_2": [("hyper", None)], "trondheim_3": [("_library", 0)]}
     assert "files/undated/trondheim_3/images/map.webp" in {str(p.relative_to(both)) for p in both.rglob("*.webp")}   # its pictures, from its folder
     assert json.loads((both / "reports/validation.json").read_text())["references"]["aeronet_oc"]["pairs"] == [[0, "venice_1"], [1, "trondheim_3"]]
+    assert len(json.loads((both / "reports/validation/satellites.json").read_text())["sensors"][0]["matchups"]) == 2
     assert [(d["name"], d["captures"]) for d in json.loads((both / "catalog/datasets.json").read_text())["datasets"]] == [("aoc", 1), ("hyper", 1)]
     assert "trondheim_3" in (both / "catalog/footprints.json").read_text() and "requested" not in (both / "catalog/captures.json").read_text() and leaks(both) == []
 

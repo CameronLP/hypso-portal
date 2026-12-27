@@ -1294,3 +1294,16 @@ with downloads by script switched off, the links of single files still work with
   once ("Loading…"; not again after an action on the same tab), /api/admin gives `request_states` (kind and status of
   each request, from the database) for the counts, and the processing steps and latest failures fill in when
   /api/admin/logs/summary comes. Measured on the live data: frame 0.01 s, overview 0.3 to 0.8 s (was 0.8 to 1.3 s).
+- [x] 185. **Satellites view on the Validation page** (the user, 2026-12-26: "in the validation page we can no longer
+  compare against Sentinel or Pace", then yes to a view of its own). Since PACE OCI and OLCI left the method check boxes
+  (only HYPSO is scored against the in-situ data), they were only in a short part at the bottom of each network's
+  Analysis view, twice (the same pairs against both networks). Now a Satellites button beside Overview, Methods and
+  Analysis (when the matchups configuration enables PACE OCI or OLCI): a satellite (PACE OCI, Sentinel-3A or -3B OLCI),
+  one of its bands and the HYPSO methods; HYPSO against the satellite at that band (scatter, each point opens its capture;
+  the ratio over time), the median ratio with quartiles and the MdSA at every band, the spectral angle and the ratio over
+  three ranges, the matchups at the band, and the report's figure. HYPSO convolved to the satellite's band responses,
+  the satellite as delivered; never scored against the in-situ data. `portal.build.validation` writes
+  reports/validation/satellites.json once (hypso-analysis' pair tables: they do not depend on the network) and leaves the
+  satellites out of each network's index.json and figures; `portal.demo` copies it with the points of the copy's captures.
+  Also: tooltips said the comparisons use each window's median; hypso-analysis compares the window means (`data.pairs`
+  statistic "mean", `hyperspectral` and `hypernets` read "mean"). On a phone the four view buttons share the width.

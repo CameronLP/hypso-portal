@@ -75,18 +75,21 @@ function frame(W, H, P, xs, ys, xt, yt, xlab, ylab, xfmt = tick, yfmt = tick) {
 }
 const RRS = "R<tspan dy=\"3\" font-size=\"9\">rs</tspan><tspan dy=\"-3\"> (sr⁻¹)</tspan>";
 
-/* in-situ against HYPSO (and PACE OCI, OLCI) at one band, every method; a point opens its capture's matchups */
+/* in-situ (or, in the Satellites view, a satellite) against HYPSO at one band, every method; a point opens its capture's matchups */
+const IN_SITU = ["aeronet_oc", "hypernets"];
 function scatter(pairs, methods, reference, small = false) {
   const W = small ? 300 : phone() ? 380 : 460, H = small ? 290 : phone() ? 360 : 420, P = small ? { l: 60, r: 10, t: 10, b: 40 } : { l: 58, r: 14, t: 12, b: 42 };
   const ok = pairs.filter(p => p[6] > 0 && p[7] > 0);
   if (!ok.length) return `<p class="mute">No pairs with values at this band.</p>`;
   const v = ok.flatMap(p => [p[6], p[7]]), lo = Math.min(...v) / 1.3, hi = Math.max(...v) * 1.3;
   const xs = scale(lo, hi, P.l, W - P.r, true), ys = scale(lo, hi, H - P.b, P.t, true), t = ticks(lo, hi, true, small ? 4 : phone() ? 5 : 7);
-  const dots = ok.map(p => { const i = styleOf(p[4], methods); return `<a href="${capLink(p[1])}"><g class="s${i}${p[8] ? " out" : ""}">${marker(i, xs(p[6]).toFixed(1), ys(p[7]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${nameOf(p[4])}: in-situ ${fmt(p[6])}, ${isSensor(p[4]) ? nameOf(p[4]) : "HYPSO"} ${fmt(p[7])}${p[8] ? ` (left out: ${p[8]})` : ""}`)}</title></g></a>`; }).join(""), who = whose([...new Set(ok.map(p => p[4]))]);
+  const x = IN_SITU.includes(reference) ? "in-situ" : nameOf(reference);
+  const dots = ok.map(p => { const i = styleOf(p[4], methods); return `<a href="${capLink(p[1])}"><g class="s${i}${p[8] ? " out" : ""}">${marker(i, xs(p[6]).toFixed(1), ys(p[7]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${nameOf(p[4])}: ${x} ${fmt(p[6])}, ${isSensor(p[4]) ? nameOf(p[4]) : "HYPSO"} ${fmt(p[7])}${p[8] ? ` (left out: ${p[8]})` : ""}`)}</title></g></a>`; }).join(""), who = whose([...new Set(ok.map(p => p[4]))]);
   return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nameOf(reference))} against ${who}">${frame(W, H, P, xs, ys, t, t, `${esc(nameOf(reference))} ${RRS}`, `${who} ${RRS}`)}<path d="M${xs(lo)} ${ys(lo)}L${xs(hi)} ${ys(hi)}" class="one"/>${dots}</svg>`;
 }
 
-/* HYPSO (or satellite) / in-situ over time at one band; o.what: another ratio's name (the Methods view: one method / the other) */
+/* HYPSO / in-situ over time at one band; o.what: another ratio's name (the Methods view: one method / the other; the
+   Satellites view: HYPSO / the satellite), after the method's name when there are several */
 function overTime(pairs, methods, o = {}) {
   const n = phone(), W = wideW(), H = n ? 280 : 260, P = { l: 52, r: 14, t: 12, b: 42 };
   const ok = pairs.filter(p => p[6] > 0 && p[7] > 0 && !p[8]);
@@ -95,7 +98,7 @@ function overTime(pairs, methods, o = {}) {
   const lo = Math.min(0.5, ...r) / 1.1, hi = Math.max(2, ...r) * 1.1, xs = scale(t0, t1, P.l, W - P.r, false), ys = scale(lo, hi, H - P.b, P.t, true);
   const months = []; for (let d = new Date(t0); d <= t1; d.setUTCMonth(d.getUTCMonth() + 1)) { d.setUTCDate(1); if (+d >= t0) months.push(+d); }
   const every = Math.ceil(months.length / (n ? 4 : 8)), mt = months.filter((_, i) => i % every === 0);
-  const dots = ok.map((p, k) => { const i = styleOf(p[4], methods); return `<a href="${capLink(p[1])}"><g class="s${i}">${marker(i, xs(t[k]).toFixed(1), ys(r[k]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${o.what || `${nameOf(p[4])}: ${isSensor(p[4]) ? nameOf(p[4]) : "HYPSO"} / in-situ`} ${fmt(r[k])}`)}</title></g></a>`; }).join(""), what = o.what || `${whose([...new Set(ok.map(p => p[4]))])} / in-situ`;
+  const dots = ok.map((p, k) => { const i = styleOf(p[4], methods); return `<a href="${capLink(p[1])}"><g class="s${i}">${marker(i, xs(t[k]).toFixed(1), ys(r[k]).toFixed(1))}<title>${esc(`${p[3].slice(0, 10)} ${p[2]}, ${o.what ? `${methods.length > 1 ? `${nameOf(p[4])}: ` : ""}${o.what}` : `${nameOf(p[4])}: ${isSensor(p[4]) ? nameOf(p[4]) : "HYPSO"} / in-situ`} ${fmt(r[k])}`)}</title></g></a>`; }).join(""), what = o.what || `${whose([...new Set(ok.map(p => p[4]))])} / in-situ`;
   return `<svg class="vchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(what)} over time">${frame(W, H, P, xs, ys, mt, ticks(lo, hi, true), "Date", esc(what), v => new Date(v).toISOString().slice(0, 7))}<path d="M${P.l} ${ys(1)}H${W - P.r}" class="one"/>${dots}</svg>`;
 }
 
@@ -161,36 +164,20 @@ function overWavelength(rows, methods, key, label, one = null, o = {}) {   // o.
    bands AERONET-OC has */
 function hyperspectralPart(el, h, base, ref, show, order) {
   const methods = [...new Set(h.metrics.map(x => x.method))], hb = `${base}/hyperspectral`, ms = ordered(h.metrics.filter(x => !show || show.includes(x.method)), order, "wavelength_nm");
-  el.innerHTML = part("a-hyper", "On HYPSO's bands", `<p class="mute small" title="WATERHYPERNET measures 400 to 900 nm in steps of a few nm: it is convolved to each HYPSO band (its spectral response), so HYPSO is compared at every band from about 400 to 800 nm, not only at the AERONET-OC bands. Pairs: the HYPSO window's median against the WATERHYPERNET record, f/Q normalised as in the report. A band is listed with ${3} or more pairs. Hover a point for its numbers">HYPSO against WATERHYPERNET at every HYPSO band, from its hyperspectral record. Hover for how.</p>
+  el.innerHTML = part("a-hyper", "On HYPSO's bands", `<p class="mute small" title="WATERHYPERNET measures 400 to 900 nm in steps of a few nm: it is convolved to each HYPSO band (its spectral response), so HYPSO is compared at every band from about 400 to 800 nm, not only at the AERONET-OC bands. Pairs: the HYPSO window's mean against the WATERHYPERNET record, f/Q normalised as in the report. A band is listed with ${3} or more pairs. Hover a point for its numbers">HYPSO against WATERHYPERNET at every HYPSO band, from its hyperspectral record. Hover for how.</p>
     ${legend(methods.filter(m => ms.some(x => x.method === m)), null, methods)}<div class="vcharts two"><figure>${overWavelength(ms, methods, "mdsa", "MdSA (%)")}<figcaption class="mute small">Median symmetric accuracy at each HYPSO band.</figcaption></figure><figure>${overWavelength(ms, methods, "bias", "Bias", 1)}<figcaption class="mute small">Bias: median ratio of HYPSO to WATERHYPERNET (1: none).</figcaption></figure></div>
     <div id="athyper"></div>${figureList(h.figures, hb)}<h3 class="dlonly">Files</h3>${fileLinks(h.files || [], hb)}${noFiles()}`);
   wireFolds(el);
   sheet($("#athyper", el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ["Bias", x => x.bias], ["Ratio, first quartile", x => x.ratio_q1], ["Ratio, third quartile", x => x.ratio_q3]], ms.map(x => ({ ...x, name: nameOf(x.method) })), `validation_${ref}_hyperspectral`);
 }
-/* HYPSO against the operational satellites at each one's own bands (hypso-analysis' report): HYPSO's spectrum convolved
-   to the satellite's band responses, the satellite as delivered. A comparison, never a validation of the satellite */
-const SATELLITES_HOW = "Not a validation of PACE OCI or OLCI: only HYPSO is scored against the in-situ data. At each of HYPSO's matchups where the satellite's window passes its limits too, HYPSO's spectrum (each method's window median) is convolved to the satellite's band responses (NASA's OCI response files; EUMETSAT's mean OLCI responses, one per satellite) and compared with the satellite's level-2 Rrs as delivered, at every band of the satellite. Ratio: HYPSO over the satellite, per band the median over the matchups with the quartiles. Spectral angle: per matchup over 400 to 700 nm. OLCI: EUMETSAT's recommended flags. Hover a point for its numbers";
-function satellitesPart(el, sats, figures, base, ref, show, order) {
-  const keep = rows => (rows || []).filter(x => !show || show.includes(x.method)), named = x => ({ ...x, name: nameOf(x.method) });
-  el.innerHTML = part("a-sat", "Against PACE OCI and Sentinel-3 OLCI", `<p class="mute small" title="${esc(SATELLITES_HOW)}">HYPSO compared with each satellite at the satellite's own bands: HYPSO convolved to its band responses, the satellite as delivered. Not a validation of the satellites. Hover for how.</p>
-    ${sats.map((s, k) => { const methods = [...new Set(s.ratios.map(x => x.method))], rows = ordered(keep(s.ratios), order, "wavelength_nm").map(x => ({ ...x, ratio_low: x.q25, ratio_high: x.q75 }));
-      return `<h3>${esc(s.name)}</h3>${legend(methods.filter(m => rows.some(x => x.method === m)), null, methods)}<div class="vcharts two"><figure>${overWavelength(rows, methods, "ratio", `HYPSO / ${s.name}`, 1, { log: true, ci: true, whiskers: "quartiles" })}<figcaption class="mute small">Median ratio of HYPSO to ${esc(s.name)} Rrs at each of its bands, with the quartiles (1: the same).</figcaption></figure></div>
-        <div id="atsatsum${k}"></div><div id="atsatband${k}"></div>${figureList(figures.filter(f => f.name === s.figure), base)}`; }).join("")}`);
-  wireFolds(el);
-  sats.forEach((s, k) => {
-    sheet($(`#atsatsum${k}`, el), [["Method", x => x.name], ["Matchups", x => x.matchups], ["Spectral angle median (°)", x => x.angle_median], ["Spectral angle, first quartile", x => x.angle_q25], ["Spectral angle, third quartile", x => x.angle_q75],
-      ["Ratio 400-500 nm", x => x.ratio_400_500], ["Ratio 500-600 nm", x => x.ratio_500_600], ["Ratio 600-700 nm", x => x.ratio_600_700]], ordered(keep(s.summary), order, null).map(named), `validation_${ref}_${s.sensor}_summary`);
-    sheet($(`#atsatband${k}`, el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["Ratio", x => x.ratio], ["Ratio, first quartile", x => x.q25], ["Ratio, third quartile", x => x.q75]],
-      ordered(keep(s.ratios), order, "wavelength_nm").map(named), `validation_${ref}_${s.sensor}_bands`);
-  });
-}
+/* how the Satellites view compares (its note's tooltip) */
+const SATELLITES_HOW = f => `Not a validation of PACE OCI or OLCI: only HYPSO is scored against the in-situ data. At each HYPSO matchup where the satellite's window passes its own limits too (${f?.satellite_min_percent_valid ?? "?"} % of its pixels valid or more, CV up to ${f?.satellite_cv_max ?? "?"}), the HYPSO spectrum (each method's window mean) is convolved to the satellite's band responses (NASA's OCI response files; EUMETSAT's mean OLCI responses, one file per satellite) and compared with the satellite's level-2 Rrs as delivered, at every band of the satellite. PACE OCI: L2 AOP; OLCI: L2 WFR with EUMETSAT's recommended flags. Ratio: HYPSO over the satellite, per band the median over the matchups, with the quartiles. Spectral angle: per matchup over 400 to 700 nm. Pairs and statistics by hypso-analysis`;
 /* the analysis: its main table and figures open, the other tables folded (one line each until opened) */
 async function analysisView(el, v, ref, shown = null) {
   el.innerHTML = `<p class="mute">Loading…</p>`;
   const base = `reports/validation/report/${ref}`, d = await fetch(`${base}/index.json`).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!d) { el.innerHTML = `<p class="mute">The analysis against ${esc(nameOf(ref))} has not been made yet.</p>`; return; }
   const all = d.methods || [], show = shown || all, others = all.filter(m => !show.includes(m)), order = v.references[ref]?.methods || all;   // one method: its rows, its figures and those of all methods
-  const satFigures = new Set((d.satellites || []).map(s => s.figure).filter(Boolean));
   const named = x => ({ ...x, name: nameOf(x.method) }), T = d.tables || {}, rows = (k, key = "band") => ordered((T[k] || []).filter(x => x.n !== 0 && (!x.method || show.includes(x.method))).map(named), order, key);   // a method without the band: not listed
   el.innerHTML = `<p class="mute small" title="${esc(`Filters: ${Object.entries(d.filters || {}).map(([k, x]) => `${k} ${x}`).join(", ")}. Bootstrap: ${d.bootstrap} draws for the 95 % intervals.`)}">hypso-analysis' report, as made for the papers: ${d.matchups} ${esc(d.label)} matchups at ${d.sites} sites, ${order.filter(m => all.includes(m)).map(nameOf).map(esc).join(", ")}. Hover for the filters.</p>
     ${part("a-band", "By band", `<div id="atband"></div>`)}
@@ -202,13 +189,12 @@ async function analysisView(el, v, ref, shown = null) {
     ${T.by_owt ? part("a-owt", "By water type", `<p class="mute small" title="${esc(OWT_ABOUT)}">The matchups grouped by the optical water type of the in-situ spectrum. Hover for how the types are found.</p><div id="atowt"></div>`, true) : ""}
     ${T.owt_agreement ? part("a-owtsame", "Same water type as in-situ", `<p class="mute small" title="Each HYPSO spectrum and its in-situ spectrum classified on their own: how often they get the same type, the same main type (the number, 3a and 3b both 3), and Cohen's kappa (agreement beyond chance: 0 none, 1 complete)">How often HYPSO's spectrum gets the in-situ spectrum's water type. Hover for the columns.</p><div id="atowtsame"></div>`, true) : ""}
     ${T.owt_sites ? part("a-owtsite", "Water types by site", `<div id="atowtsite"></div>`, true) : ""}
-    ${part("a-figures", "Figures", `${others.length ? `<p class="mute small">${show.length === 1 ? `${esc(nameOf(show[0]))}'s figures` : `The figures of ${show.map(nameOf).map(esc).join(", ")}`}, and those comparing every method.</p>` : ""}${figureList(d.figures.filter(f => !others.some(m => f.name.endsWith("_" + m)) && !satFigures.has(f.name)), base)}`)}
-    <div id="athyperpart"></div><div id="atsatpart"></div>
+    ${part("a-figures", "Figures", `${others.length ? `<p class="mute small">${show.length === 1 ? `${esc(nameOf(show[0]))}'s figures` : `The figures of ${show.map(nameOf).map(esc).join(", ")}`}, and those comparing every method.</p>` : ""}${figureList(d.figures.filter(f => !others.some(m => f.name.endsWith("_" + m))), base)}`)}
+    <div id="athyperpart"></div>
     ${closed(ref) ? part("a-files", "Files", fileLinks(d.files || [], base) + noFiles()) : `<div class="dlonly">${part("a-files", "Files", fileLinks(d.files || [], base))}</div>`}
     <p class="mute small">Made ${esc((d.made || "").slice(0, 16).replace("T", " "))} UTC by hypso-analysis ${esc(d.code || "")}. Releases: ${Object.entries(d.release || {}).map(([m, x]) => `${esc(nameOf(m))} ${esc(x)}`).join(", ")}.</p>`;
   wireFolds(el);
   if (d.hyperspectral?.metrics?.length) hyperspectralPart($("#athyperpart", el), d.hyperspectral, base, ref, show, order);
-  if (d.satellites?.length) satellitesPart($("#atsatpart", el), d.satellites, d.figures || [], base, ref, show, order);
   sheet($("#atband", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["MdSA (%)", x => x.mdsa], ...lowHigh("MdSA", "mdsa"), ["Bias", x => x.bias], ...lowHigh("Bias", "bias"), ["Offset (10⁻³ sr⁻¹)", x => E3(x.offset)], ...lowHigh("Offset", "offset", 1e3), ["Slope", x => x.slope], ["Intercept (10⁻³ sr⁻¹)", x => E3(x.intercept)], ["R²", x => x.r2], ["RMSE (10⁻³ sr⁻¹)", x => E3(x.rmse)]], rows("metrics_by_band"), `validation_${ref}_by_band`);
   sheet($("#atsum", el), [["Method", x => x.name], ["Bands (nm)", x => x.range], ["Bands", x => x.bands], ["MdSA mean (%)", x => x.mdsa_mean, v => fmt(v)], ["MdSA median (%)", x => x.mdsa_median, v => fmt(v)], ["Bias mean", x => x.bias_mean, v => fmt(v)], ["Bias median", x => x.bias_median, v => fmt(v)], ["Offset mean (10⁻³ sr⁻¹)", x => E3(x.offset_mean)], ["Offset median (10⁻³ sr⁻¹)", x => E3(x.offset_median)]], rows("summary", "range"), `validation_${ref}_over_bands`);
   sheet($("#aterr", el), [["Band (nm)", x => x.band], ["Method", x => x.name], ["Pairs", x => x.n], ["Percent difference (%)", x => x.percent_difference], ...lowHigh("Percent difference", "percent_difference"), ["Random error (%)", x => x.random_error], ...lowHigh("Random error", "random_error"), ["MAPD (%)", x => x.mapd], ...lowHigh("MAPD", "mapd")], rows("error_metrics"), `validation_${ref}_errors`);
@@ -227,22 +213,25 @@ async function analysisView(el, v, ref, shown = null) {
 /* the reference and band chosen, kept in the address (?ref=hypernets&band=560) */
 function chosenView(v, f) {
   const refs = Object.keys(v.references), ref = refs.includes(f.ref) ? f.ref : refs[0], r = v.references[ref];
-  const band = r && r.bands.includes(+f.band) ? +f.band : r && (r.bands.includes(560) ? 560 : r.bands[0]);
+  const near = r && f.band ? nearestBand(r.bands, +f.band) : null;   // from the Satellites view (442.5 nm): the in-situ band within 5 nm
+  const band = near != null && Math.abs(near - f.band) <= 5 ? near : r && (r.bands.includes(560) ? 560 : r.bands[0]);
   const known = [...new Set(Object.values(v.references).flatMap(x => x.methods))];   // the methods ticked (?method=ocsmart,pace_oci; none: all); older links: hypso, satellites
   const picked = [...new Set(String(f.method || "").split(",").flatMap(m => m === "hypso" ? known.filter(x => !isSensor(x)) : m === "satellites" ? known.filter(isSensor) : known.includes(m) ? [m] : []))];
   const ms = r ? r.methods : [], ma = ms.includes(f.ma) ? f.ma : ms[0], mb = ms.includes(f.mb) && f.mb !== ma ? f.mb : ms.find(m => m !== ma);   // the Methods view: ma against mb
   return { refs, ref, r, band, picked, ma, mb };
 }
 function choices(v, c, base, network = true, view = "") {
-  const go = (k, val) => { const q = new URLSearchParams({ ref: c.ref, band: c.band, ...(view ? { view } : {}), ...(c.picked.length && view !== "methods" ? { method: c.picked.join(",") } : {}), ...(view === "methods" ? { ma: c.ma, mb: c.mb } : {}), [k]: val }); for (const x of ["view", "method", "ma", "mb"]) if (!q.get(x)) q.delete(x); location.hash = `${base}?${q}`; };
-  setTimeout(() => { const a = $("#vref"), b = $("#vband"), boxes = [...document.querySelectorAll("[data-vm]")]; if (a) a.onchange = () => go("ref", a.value); if (b) b.onchange = () => go("band", b.value);
+  const go = (k, val) => { const q = new URLSearchParams({ ref: c.ref, band: c.band, ...(view ? { view } : {}), ...(c.picked.length && view !== "methods" ? { method: c.picked.join(",") } : {}), ...(view === "methods" ? { ma: c.ma, mb: c.mb } : {}), ...(view === "satellites" && c.sat ? { sat: c.sat } : {}), [k]: val }); for (const x of ["view", "method", "ma", "mb", "sat"]) if (!q.get(x)) q.delete(x); location.hash = `${base}?${q}`; };
+  setTimeout(() => { const a = $("#vref"), b = $("#vband"), sat = $("#vsat"), boxes = [...document.querySelectorAll("[data-vm]")]; if (a) a.onchange = () => go("ref", a.value); if (b) b.onchange = () => go("band", b.value); if (sat) sat.onchange = () => go("sat", sat.value);
     const on = boxes.filter(x => x.checked); if (on.length === 1) on[0].disabled = true;   // one is always shown
     boxes.forEach(x => x.onchange = () => { const list = boxes.filter(y => y.checked).map(y => y.dataset.vm); go("method", list.length === boxes.length ? "" : list.join(",")); }); for (const [id, k] of [["#vma", "ma"], ["#vmb", "mb"]]) { const x = $(id); if (x) x.onchange = () => go(k, x.value); } document.querySelectorAll("[data-vview]").forEach(x => x.onclick = () => go("view", x.dataset.vview)); });
-  return `<div class="vchoices">${network ? `<span class="pair views" role="group" aria-label="What is shown"><button type="button" data-vview="" class="${view ? "" : "on"}" title="The charts and statistics of one band, the sites">Overview</button>${c.r.methods.length > 1 ? `<button type="button" data-vview="methods" class="${view === "methods" ? "on" : ""}" title="Two methods against each other${c.r.methods.some(isSensor) ? ", or a method against PACE OCI or Sentinel-3 OLCI" : ""}: at the same matchups, how far apart they are and which is closer to the in-situ measurement">Methods</button>` : ""}<button type="button" data-vview="analysis" class="${view === "analysis" ? "on" : ""}" title="hypso-analysis' report, as made for the papers: MdSA, bias and offset by band, pooled, errors, counts, sites, and its figures">Analysis</button></span>` : ""}${network ? `<label class="vrow">In-situ network<select id="vref" title="Which in-situ measurements HYPSO is compared with">${c.refs.map(k => `<option value="${k}" ${k === c.ref ? "selected" : ""}>${esc(v.references[k].label)} (${v.references[k].matchups} matchups)</option>`).join("")}</select></label>` : ""}
+  return `<div class="vchoices">${network ? `<span class="pair views" role="group" aria-label="What is shown"><button type="button" data-vview="" class="${view ? "" : "on"}" title="The charts and statistics of one band, the sites">Overview</button>${c.r.methods.length > 1 ? `<button type="button" data-vview="methods" class="${view === "methods" ? "on" : ""}" title="Two methods against each other${c.r.methods.some(isSensor) ? ", or a method against PACE OCI or Sentinel-3 OLCI" : ""}: at the same matchups, how far apart they are and which is closer to the in-situ measurement">Methods</button>` : ""}<button type="button" data-vview="analysis" class="${view === "analysis" ? "on" : ""}" title="hypso-analysis' report, as made for the papers: MdSA, bias and offset by band, pooled, errors, counts, sites, and its figures">Analysis</button>${v.settings?.pace || v.settings?.olci ? `<button type="button" data-vview="satellites" class="${view === "satellites" ? "on" : ""}" title="HYPSO against PACE OCI and Sentinel-3 OLCI at their own bands; not scored against the in-situ measurements">Satellites</button>` : ""}</span>` : ""}${network && view !== "satellites" ? `<label class="vrow">In-situ network<select id="vref" title="Which in-situ measurements HYPSO is compared with">${c.refs.map(k => `<option value="${k}" ${k === c.ref ? "selected" : ""}>${esc(v.references[k].label)} (${v.references[k].matchups} matchups)</option>`).join("")}</select></label>` : ""}
+    ${view === "satellites" && c.sats?.length ? `<label class="vrow">Satellite<select id="vsat" title="The satellite HYPSO is compared with">${c.sats.map(x => `<option value="${x.sensor}" ${x.sensor === c.sat ? "selected" : ""}>${esc(x.name)} (${x.matchups.length} matchups)</option>`).join("")}</select></label>` : ""}
     ${view === "methods" ? `<label class="vrow">Method<select id="vma" title="On the horizontal axis">${methodOptions(c.r.methods, c.ma)}</select></label><label class="vrow">Against<select id="vmb" title="On the vertical axis">${methodOptions(c.r.methods.filter(m => m !== c.ma), c.mb)}</select></label>`
       : ""}
-    ${view === "analysis" ? "" : `<label class="vrow">Band<select id="vband" title="The in-situ band the charts show">${c.r.bands.map(b => `<option value="${b}" ${b === c.band ? "selected" : ""}>${b} nm</option>`).join("")}</select></label>`}
-    ${view === "methods" ? "" : `<div class="vmethods">${methodBoxes(c.r.methods, c.shown)}</div>`}</div>`;
+    ${view === "analysis" || (view === "satellites" && !c.sats?.length) ? "" : view === "satellites" ? `<label class="vrow">Band<select id="vband" title="The satellite band the charts show">${c.sbands.map(b => `<option value="${b}" ${b === c.band ? "selected" : ""}>${nm(b)}</option>`).join("")}</select></label>`
+      : `<label class="vrow">Band<select id="vband" title="The in-situ band the charts show">${c.r.bands.map(b => `<option value="${b}" ${b === c.band ? "selected" : ""}>${b} nm</option>`).join("")}</select></label>`}
+    ${view === "methods" ? "" : `<div class="vmethods">${methodBoxes(c.boxes || c.r.methods, c.shown)}</div>`}</div>`;
 }
 /* the methods as options, in a group per kind (KINDS) when there are both */
 function methodOptions(ms, on) {
@@ -286,7 +275,7 @@ async function sitesMap(el, v, ref) {
 }
 
 /* the AC methods (and PACE OCI, OLCI) against each other (TODO 179): at each matchup both methods'
-   window medians on the same band, so they are compared on the same pairs; the in-situ value of the pair says which was closer. Pairs left out by the filters
+   window means on the same band, so they are compared on the same pairs; the in-situ value of the pair says which was closer. Pairs left out by the filters
    (either method's or the in-situ record's) are drawn hollow and not counted */
 const median = a => { const b = [...a].sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : null; };
 function methodPairs(r, a, b) {               // {band: [{matchup, capture, site, time, ref, x, y, out}]}
@@ -329,6 +318,51 @@ function methodsView(el, c, ref, v) {
   wireFolds(el);
   sheet($("#vmband", el), [["Band (nm)", x => x.band], ["Pairs", x => x.n], ["Apart, MdSA (%)", x => x.mdsa, v => fmt(v)], [`${nameOf(b)} / ${nameOf(a)}`, x => x.bias, v => fmt(v)], ["R² (log)", x => x.r2, v => fmt(v)], [`${nameOf(b)} closer (%)`, x => x.closer, v => fmt(v)], [`${nameOf(a)} MdSA vs in-situ (%)`, x => x.mdsa_x, v => fmt(v)], [`${nameOf(b)} MdSA vs in-situ (%)`, x => x.mdsa_y, v => fmt(v)]], rows, `validation_${ref}_${a}_${b}_by_band`);
   sheet($("#vmlist", el), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], ["Site", x => x.site], [`In-situ`, x => x.ref, v => fmt(v)], [nameOf(a), x => x.x, v => fmt(v)], [nameOf(b), x => x.y, v => fmt(v)], [`${nameOf(b)} / ${nameOf(a)}`, x => x.y / x.x, v => fmt(v)], ["Left out", x => x.out]], [...here].sort((p, q) => p.time < q.time ? 1 : -1), `validation_${ref}_${a}_${b}_${band}`, !closed(ref));
+}
+/* the Satellites view (?view=satellites&sat=s3a_olci): HYPSO against PACE OCI and Sentinel-3A/B OLCI at each satellite's
+   own bands, from reports/validation/satellites.json (portal.build.validation, from hypso-analysis' report): HYPSO
+   convolved to the satellite's band responses, the satellite's level-2 Rrs as delivered. A comparison, never a
+   validation of the satellites: only HYPSO is scored against the in-situ data */
+let satAsked = null;
+const loadSatellites = () => satAsked || (satAsked = fetch("reports/validation/satellites.json").then(r => r.ok ? r.json() : null).catch(() => null));
+const nm = w => `${+(+w).toFixed(2)} nm`;
+const nearestBand = (list, w) => list.reduce((a, b) => Math.abs(b - w) < Math.abs(a - w) ? b : a, list[0]);
+/* the satellite chosen and its band nearest to the one asked for (the Overview's 560 nm: the satellite's band there) */
+function chosenSatellite(d, f) {
+  const list = d?.sensors || [], s = list.find(x => x.sensor === f.sat) || list[0];
+  return s ? { s, band: nearestBand(s.bands, +f.band || 560) } : null;
+}
+/* one band's pairs as the Overview's: [matchup, capture, site, time, method, band, satellite, HYPSO, ""] */
+function satellitePairs(s, band, shown) {
+  const j = s.bands.indexOf(band), out = [];
+  s.matchups.forEach((m, i) => { const x = s.satellite[i][j]; for (const k of shown) { const y = s.hypso[k]?.[i]?.[j]; if (x != null && y != null) out.push([m[0], m[1], m[2], m[3], k, band, x, y, ""]); } });
+  return out;
+}
+function satellitesView(el, s, band, shown) {
+  const methods = s.methods, S = esc(s.name), pairs = satellitePairs(s, band, shown), j = s.bands.indexOf(band), named = x => ({ ...x, name: nameOf(x.method) });
+  const drawn = pairs.filter(p => p[6] > 0 && p[7] > 0).length;   // as the report counts them (hypso-analysis' ratios: both above zero)
+  const keep = rows => ordered((rows || []).filter(x => shown.includes(x.method)), methods, "wavelength_nm").map(named);
+  const ratios = keep(s.ratios).map(x => ({ ...x, ratio_low: x.q25, ratio_high: x.q75 })), here = ratios.filter(x => Math.abs(x.wavelength_nm - band) < 0.5);   // its rows: 4 digits (560.1), the band 6 (560.104)
+  const cards = here.flatMap(x => [stat(fmt(x.ratio), `${esc(x.name)} / ${S}`, `Median ratio over ${x.n} matchups at ${nm(band)}; quartiles ${fmt(x.q25)} to ${fmt(x.q75)}`),
+    stat(x.mdsa != null ? `${fmt(x.mdsa)} %` : null, `${esc(x.name)} apart (MdSA)`, `Median symmetric accuracy of ${x.name} against ${s.name} at ${nm(band)} (0: the same)`)]).join("");
+  const list = s.matchups.map((m, i) => ({ id: m[0], capture: m[1], site: m[2], time: m[3], dt: m[4], sat: s.satellite[i][j], ...Object.fromEntries(shown.map(k => [k, s.hypso[k]?.[i]?.[j] ?? null])) })).filter(x => x.sat != null && shown.some(k => x[k] != null));
+  el.innerHTML = `<p class="mute small" title="${esc(SATELLITES_HOW(s.filters))}">HYPSO compared with ${S} at the ${S} bands: HYPSO convolved to each band response, ${S} as delivered. Not a validation of ${S}. Hover for how.</p>
+    ${part("s-at", `At ${nm(band)}`, `<div class="stats vstats">${cards}</div>${legend(shown, null, methods)}
+      <div class="vcharts"><figure>${scatter(pairs, methods, s.sensor)}<figcaption class="mute small">${drawn} pairs${pairs.length > drawn ? `; ${pairs.length - drawn} more with a value at or below zero, not drawn and not counted` : ""}. Click a point for its capture.</figcaption></figure>
+      <figure>${overTime(pairs, methods, { what: `HYPSO / ${s.name}` })}<figcaption class="mute small">HYPSO divided by ${S} (1: the same).</figcaption></figure></div>`)}
+    ${part("s-band", "By band", `${legend(methods.filter(m => ratios.some(x => x.method === m)), null, methods)}<p class="mute small">At every ${S} band, over the matchups. Hover a point for its numbers.</p>
+      <div class="vcharts two"><figure>${overWavelength(ratios, methods, "ratio", `HYPSO / ${s.name}`, 1, { log: true, ci: true, whiskers: "quartiles" })}<figcaption class="mute small">Median ratio of HYPSO to ${S}, with the quartiles (1: the same).</figcaption></figure>
+      <figure>${overWavelength(ratios, methods, "mdsa", "Apart, MdSA (%)", null, { log: true })}<figcaption class="mute small">Median symmetric accuracy of HYPSO against ${S} (0: the same).</figcaption></figure></div><div id="vsband"></div>`)}
+    ${part("s-sum", "Over bands", `<p class="mute small">The spectral angle between the HYPSO and ${S} spectra of each matchup, 400 to 700 nm (0°: the same shape), and the median ratio over three ranges of bands.</p><div id="vssum"></div>`)}
+    ${part("s-list", `Matchups at ${nm(band)}`, `<p class="mute small">Minutes after HYPSO: when ${S} passed, negative before the capture.</p><div id="vslist"></div>`)}
+    ${s.figures?.length ? part("s-fig", "Figure", figureList(s.figures, `reports/validation/report/${s.report}`)) : ""}
+    <p class="mute small">Made ${esc((s.made || "").slice(0, 16).replace("T", " "))} UTC by hypso-analysis ${esc(s.code || "")}. <a href="#/validation/cite">Cite these results</a></p>`;
+  wireFolds(el);
+  sheet($("#vsband", el), [["Band (nm)", x => x.wavelength_nm], ["Method", x => x.name], ["Pairs", x => x.n], ["Ratio", x => x.ratio], ["Ratio, first quartile", x => x.q25], ["Ratio, third quartile", x => x.q75], ["MdSA (%)", x => x.mdsa]], ratios, `validation_${s.sensor}_by_band`);
+  sheet($("#vssum", el), [["Method", x => x.name], ["Matchups", x => x.matchups], ["Spectral angle median (°)", x => x.angle_median], ["Spectral angle, first quartile", x => x.angle_q25], ["Spectral angle, third quartile", x => x.angle_q75],
+    ["Ratio 400-500 nm", x => x.ratio_400_500], ["Ratio 500-600 nm", x => x.ratio_500_600], ["Ratio 600-700 nm", x => x.ratio_600_700]], ordered((s.summary || []).filter(x => shown.includes(x.method)), methods, null).map(named), `validation_${s.sensor}_summary`);
+  sheet($("#vslist", el), [["Capture", x => x.time.slice(0, 16).replace("T", " "), null, x => capLink(x.capture)], ["Site", x => x.site], ["Minutes after HYPSO", x => x.dt], [s.name, x => x.sat, v => fmt(v)],
+    ...shown.flatMap(k => [[nameOf(k), x => x[k], v => fmt(v)], [`${nameOf(k)} / ${s.name}`, x => x[k] != null && x.sat > 0 ? x[k] / x.sat : null, v => fmt(v)]])], [...list].sort((a, b) => a.time < b.time ? 1 : -1), `validation_${s.sensor}_${+(+band).toFixed(2)}`);
 }
 /* the page's first line, the same in every view and on a site's page: what is compared (how: its tooltip) */
 const SATELLITES_ABOUT = " PACE OCI and Sentinel-3 OLCI: the missions' own level-2 Rrs (NASA's PACE OCI L2 AOP, EUMETSAT's OLCI L2 WFR with its recommended flags) in a window at the same site, within their own time limits of the HYPSO capture. HYPSO's filters do not apply to them; their own window limits do. They are compared at HYPSO's matchups only.";
@@ -392,7 +426,7 @@ export async function validationCite() {
     <h2>These results</h2>${citations({ key: "hypso_validation", title: `${sat} remote-sensing reflectance against ${nets.map(k => v.references[k].label).join(" and ")}`, year: (v.built || today).slice(0, 4), sat, when: "",
       note: `${counts} matchups; HYPSO methods ${hypso.join(", ")}. Made ${(v.built || "").slice(0, 10)}. Accessed ${today}.`, link: portalLink("#/validation"), authors: [AUTHOR] })}
     ${nets.map(section).join("")}
-    ${op.pace_oci?.length || olci.length ? `<h2>PACE OCI and Sentinel-3 OLCI</h2><p>Shown beside HYPSO at the same sites, in each capture's In-situ matchups; not scored against the in-situ measurements.</p><ul>
+    ${op.pace_oci?.length || olci.length ? `<h2>PACE OCI and Sentinel-3 OLCI</h2><p>Shown beside HYPSO at the same sites, in each capture's In-situ matchups, and compared with HYPSO at their own bands in the Satellites view; not scored against the in-situ measurements.</p><ul>
       ${op.pace_oci?.length ? reference(PACE_OCI_REF, `. Under ${ext("https://science.nasa.gov/earth-science/earth-science-data/data-information-policy/", "NASA's data policy")}.`) : ""}
       ${olci.length ? `<li>Sentinel-3A and Sentinel-3B OLCI Level-2 Water Full Resolution (OL_2_WFR, collection 004), EUMETSAT. The ${ext("https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice", "Copernicus legal notice")} asks for the notice below wherever the data are shown or passed on.</li>` : ""}</ul>
       ${olci.length ? copyable("Notice", `Contains modified Copernicus Sentinel data [${years}]`) : ""}` : ""}
@@ -416,6 +450,17 @@ export async function validationPage(site, f = {}) {
   if (!site && f.view === "methods" && methods.length > 1) {
     page.innerHTML = `<div class="home wideinfo validation">${head}${choices(v, cc, base, true, "methods")}<div id="vmethods"></div></div>`;
     return methodsView($("#vmethods"), cc, ref, v);
+  }
+  if (!site && f.view === "satellites") {
+    const at = location.hash;
+    page.innerHTML = `<div class="home wideinfo validation">${head}<p class="mute">Loading…</p></div>`;
+    const d = await loadSatellites(), pick = chosenSatellite(d, f);
+    if (location.hash !== at) return;                // left while it loaded
+    if (!pick) { page.innerHTML = `<div class="home wideinfo validation">${head}${choices(v, cc, base, true, "satellites")}<p class="mute">HYPSO has not been compared with PACE OCI or Sentinel-3 OLCI yet.</p></div>`; return; }
+    const { s, band: sband } = pick, own = s.methods.filter(m => cc.picked.includes(m)), sshown = own.length ? own : s.methods;
+    Object.assign(cc, { sat: s.sensor, sats: d.sensors, sbands: s.bands, band: sband, boxes: s.methods, shown: sshown });
+    page.innerHTML = `<div class="home wideinfo validation">${head}${choices(v, cc, base, true, "satellites")}<div id="vsats"></div></div>`;
+    return satellitesView($("#vsats"), s, sband, sshown);
   }
   if (!site && f.view === "analysis") {
     page.innerHTML = `<div class="home wideinfo validation">${head}${choices(v, cc, base, true, "analysis")}<div id="vanalysis"></div></div>`;

@@ -360,6 +360,16 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
                 for suffix in (".matchups.csv", ".spectra.csv"):          # its rows, to download
                     if (reports / "validation" / f"{name}{suffix}").is_file():
                         shutil.copyfile(reports / "validation" / f"{name}{suffix}", out / "reports/validation" / f"{name}{suffix}")
+        sats = reports / "validation" / "satellites.json"            # the Satellites view: its statistics of all matchups, its points only
+        if sats.is_file():                                             # of the captures here
+            value = json.loads(sats.read_text())
+            for s in value.get("sensors", []):
+                here = [i for i, m in enumerate(s.get("matchups", [])) if m[1] in names]
+                s["matchups"], s["satellite"] = [s["matchups"][i] for i in here], [s["satellite"][i] for i in here]
+                s["hypso"] = {k: [v[i] for i in here] for k, v in s.get("hypso", {}).items()}
+            write(out / "reports/validation/satellites.json", value)
+        else:
+            (out / "reports/validation/satellites.json").unlink(missing_ok=True)
         shutil.rmtree(out / "validation", ignore_errors=True)         # where copies made before 2026-12-25 put the analysis by mistake
         shutil.rmtree(out / "reports/validation/report", ignore_errors=True)   # copied whole each time: what the portal no longer has goes
         for path in sorted((reports / "validation" / "report").rglob("*")):     # with the hyperspectral part (WATERHYPERNET)

@@ -91,6 +91,7 @@ def normal(answer, base: Path, port: int):
     text = re.sub(r'"(memory_gb|disk_tb|load)": [0-9.]+', r'"\1": <machine>', text)
     text = re.sub(r'"key": "[\w-]+"', '"key": "<key>"', text)
     text = re.sub(r'"api_only": (true|false), |"api_keys": (true|false), |, "api_keys": \[[^\]]*\]', "", text)     # added with API keys (TODO 173), not in the old server
+    text = re.sub(r', "request_states": \[[^\]]*\]', "", text)                       # the admin overview's counts (TODO 184), not in the old server
     runlog = re.match(r'\{"id": \d+, "status": "\w+", "log": ', text)        # its length differs: the fields below
     text = re.sub(r', "start": \d+, "size": \d+, "progress": \{.*?\}, "steps": \{.*?\}, "failures": \{.*?\}', "", text)   # the run log's view (TODO 176), not in the old server
     kept = {k: headers.get(k) for k in HEADERS}

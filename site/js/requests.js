@@ -180,11 +180,13 @@ export async function adminPage(tab = "overview", sub) {
   if (state.user?.role !== "admin") { page.innerHTML = `<div class="home account"><h1>Administration</h1><p>${state.user ? "This page is for admins." : 'Sign in as an admin first. <a href="#/account">Sign in</a>'}</p></div>`; return; }
   const at = location.hash, tabs = [["overview", "Overview"], ["users", "Accounts"], ["keys", "API keys"], ["datasets", "Datasets"], ["processing", "Processing"], ["jobs", "Rescan"], ["system", "Status"], ["mail", "E-mail"], ["usage", "Usage"], ["log", "Log"]]; if (tab === "audit") tab = "log"; if (!tabs.some(t => t[0] === tab)) tab = "overview";
   const early = tab === "overview" ? overviewData() : null;     /* asked beside api("admin"), not after it (TODO 149) */
-  const d = await api("admin"); if (location.hash !== at) return;
   const tabName = tabs.find(x => x[0] === tab)[1];
-  page.innerHTML = `<div class="home info wideinfo manage"><h1>Administration: ${tabName}</h1><nav class="tabs" aria-label="Administration">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><p class="problem" role="alert"></p><div id="adm"></div></div>`;
-  document.title = `${tabName} - Administration - ${SITE}`;
-  $(".manage .tabs [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" });   /* on a phone the strip scrolls: the tab shown in view */
+  const frame = body => { page.innerHTML = `<div class="home info wideinfo manage"><h1>Administration: ${tabName}</h1><nav class="tabs" aria-label="Administration">${tabs.map(([k, t]) => `<a href="#/admin/${k}" ${k === tab ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav><p class="problem" role="alert"></p><div id="adm">${body}</div></div>`;
+    document.title = `${tabName} - Administration - ${SITE}`;
+    $(".manage .tabs [aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" }); };   /* on a phone the strip scrolls: the tab shown in view */
+  if (!$(`.manage .tabs a[href="#/admin/${tab}"][aria-current]`)) frame(`<p class="mute">Loading…</p>`);   /* at once, before the data: the click is answered (again on this tab after an action: no flash) */
+  const d = await api("admin"); if (location.hash !== at) return;
+  frame("");
   const el = $("#adm"), bad = $(".problem"), act = async (action, data, after) => { bad.textContent = ""; try { const r = await api("admin/" + action, data); after ? after(r) : adminPage(tab); } catch (e) { bad.textContent = e.message; } };
   const link = token => `${location.href.split("#")[0]}#/join/${token}`;
   const showLink = (who, token, mailed = "") => { const box = $("#link"); box.innerHTML = `<p>${mailed ? `${state.mail ? "Mailed" : "Saved as a mail (no mail server set; see python -m portal.accounts mails)"} to <b>${esc(mailed)}</b>. The link, in case it does not arrive` : `Give this link to <b>${esc(who)}</b>`}. It works once, for 7 days. Anyone who has it can set the password.</p><div class="row nowrap"><pre>${esc(link(token))}</pre><button type="button" data-copy-link>Copy</button></div>`; $("[data-copy-link]").onclick = async e => { try { await navigator.clipboard.writeText(link(token)); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select it"; } }; box.hidden = false; };
@@ -569,10 +571,10 @@ async function reprocessBlock(box) {
   draw();
 }
 // The first page of management: numbers of captures, processing, accounts and requests at a glance
-const overviewData = () => Promise.all([api("decide").catch(() => []), api("admin/logs/summary").catch(() => ({ steps: {}, failures: [] }))]);
+/* the captures' steps (read from every state.json): the only slow part, so filled in when it comes; the rest is drawn at once */
+const overviewData = () => api("admin/logs/summary").catch(() => ({ steps: {}, failures: [] }));
 async function adminOverview(el, d, at, early = null) {
-  el.innerHTML = `<p class="mute">Counting...</p>`;
-  const [reqs, sum] = await (early || overviewData()); if (location.hash !== at) return;
+  const reqs = d.request_states || [];
   const caps = state.captures, s = d.system || {}, now = Date.now() / 1000, DAY = 86400, num = v => v == null || v === "" ? "?" : Number(v).toLocaleString("en"), pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "";
   const count = (list, key) => list.reduce((o, x) => { const k = key(x); o[k] = (o[k] || 0) + 1; return o; }, {});
   const raw = (rows, head, nw = []) => `<div class="scroll"><table class="ovt">${head ? `<thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(r => `<tr>${r.map((v, i) => `<td${nw.includes(i) ? ' class="nw"' : ""}>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -591,21 +593,25 @@ async function adminOverview(el, d, at, early = null) {
   const top = Math.max(1, ...Object.values(all));
   const bars = `<div class="monthbars" role="img" aria-label="Captures per month">${span.map(k => `<div class="mb" title="${k}: ${all[k] || 0} captures, ${done[k] || 0} processed"><i style="height:${100 * ((all[k] || 0) - (done[k] || 0)) / top}%"></i><i class="p" style="height:${100 * (done[k] || 0) / top}%"></i></div>`).join("")}</div><div class="monthaxis"><span>${span[0] || ""}</span><span>${span.at(-1) || ""}</span></div><p class="mute small"><span class="swatch p"></span> processed <span class="swatch"></span> not processed. Highest month: ${top}.</p>`;
   // processing: each step's results
-  const bySteps = sum.steps || {};
-  const stepRows = Object.entries(bySteps).sort((a, b) => b[1].last.localeCompare(a[1].last)).map(([k, o]) => [k, num(o.done), o.failed ? `<b class="bad-text">${num(o.failed)}</b>` : "0", num(o.skipped), num(o.other), esc(o.last.slice(0, 16))]);
-  const fails = (sum.failures || []).map(r => [esc(r.time.slice(0, 16)), `<a href="#/captures/${encodeURIComponent(r.capture)}">${esc(r.capture)}</a>`, esc(r.step), `<span class="small" title="${esc(r.note)}">${esc((r.why || r.note).slice(0, 160))}</span>`]);
+  const stepsHtml = sum => { const bySteps = sum.steps || {};
+    const stepRows = Object.entries(bySteps).sort((a, b) => b[1].last.localeCompare(a[1].last)).map(([k, o]) => [k, num(o.done), o.failed ? `<b class="bad-text">${num(o.failed)}</b>` : "0", num(o.skipped), num(o.other), esc(o.last.slice(0, 16))]);
+    const fails = (sum.failures || []).map(r => [esc(r.time.slice(0, 16)), `<a href="#/captures/${encodeURIComponent(r.capture)}">${esc(r.capture)}</a>`, esc(r.step), `<span class="small" title="${esc(r.note)}">${esc((r.why || r.note).slice(0, 160))}</span>`]);
+    return [(stepRows.length ? raw(stepRows, ["Step", "Done", "Failed", "Skipped", "Other", "Last (UTC)"], [5]) : '<p class="mute">Nothing recorded.</p>') + '<p class="small"><a href="#/admin/log/processing">Log of processing</a></p>',
+      fails.length ? raw(fails, ["Time (UTC)", "Capture", "Step", "Reason"], [0, 2]) : '<p class="mute">None.</p>']; };
   const roles = count(users, u => u.role), states = count(users, u => u.enabled ? (u.joined ? "active" : "invited") : "disabled");
   const kinds = [...new Set(reqs.map(r => r.kind))].sort(), rstat = ["new", "accepted", "queued", "running", "done", "partial", "failed", "rejected"];
   const perDataset = count(caps.flatMap(c => (c.datasets || []).map(x => x.dataset).filter(x => x !== "_library")), x => x);   /* _library: the captures of the library in no dataset, not a dataset */
   el.innerHTML = `${workerNote(d.system)}<div class="stats overview">${tiles.join("")}</div>
     <div class="blocks">${sec("months", "Captures per month of acquisition", bars, true)}
-    ${sec("steps", "Processing steps", (stepRows.length ? raw(stepRows, ["Step", "Done", "Failed", "Skipped", "Other", "Last (UTC)"], [5]) : '<p class="mute">Nothing recorded.</p>') + '<p class="small"><a href="#/admin/log/processing">Log of processing</a></p>', true)}
-    ${sec("fails", "Latest failures", fails.length ? raw(fails, ["Time (UTC)", "Capture", "Step", "Reason"], [0, 2]) : '<p class="mute">None.</p>', true)}
+    ${sec("steps", "Processing steps", '<div id="ovsteps"><p class="mute">Reading …</p></div>', true)}
+    ${sec("fails", "Latest failures", '<div id="ovfails"><p class="mute">Reading …</p></div>', true)}
     <div class="blocks row3">${sec("accounts", "Accounts", raw([...Object.entries(roles).sort().map(([k, n]) => [esc(cap(k)), num(n)]), ["<i>Active, invited, disabled</i>", [states.active || 0, states.invited || 0, states.disabled || 0].join(", ")], ["<i>New in 30 days</i>", num(users.filter(u => u.created > now - 30 * DAY).length)], ["<i>Used in 30 days</i>", num(users.filter(u => seen(u) > now - 30 * DAY).length)], ["<i>Asking for an account or role</i>", num((d.account_requests || []).length)]], ["Role", "Accounts"], [1]) + '<p class="small"><a href="#/admin/users">Accounts</a></p>')}
     ${sec("requests", "Requests", kinds.length ? raw(rstat.map(x => [cap(x), ...kinds.map(k => num(reqs.filter(r => r.kind === k && r.status === x).length))]), ["Status", ...kinds.map(k => esc(cap(k)))]) + '<p class="small"><a href="#/account/answer">Answer requests</a></p>' : '<p class="mute">None yet.</p>')}
     ${sec("datasets", "Datasets", raw(Object.entries(perDataset).sort((a, b) => b[1] - a[1]).map(([k, n]) => [`<a href="#/datasets/${encodeURIComponent(k)}">${esc(k)}</a>`, num(n)]), ["Dataset", "Captures"], [1]))}</div>
     ${sec("rescans", "Rescans", raw((d.jobs || []).filter(j => j.name !== "all").map(j => [esc(j.title), j.state === "running" ? "running" : esc(j.last ? ago(j.last) : "no date")]), ["Rescan", "Last"], [1]) + '<p class="small"><a href="#/admin/jobs">Start one</a></p>', true)}</div>`;
   el.querySelectorAll("[data-ov]").forEach(x => x.ontoggle = () => { folds[x.dataset.ov] = x.open; try { localStorage.setItem("hypso.ovOpen", JSON.stringify(folds)); } catch { /* */ } });
+  const sum = await (early || overviewData()); if (location.hash !== at || !document.body.contains(el)) return;
+  const [steps, fails] = stepsHtml(sum), a = $("#ovsteps", el), b = $("#ovfails", el); if (a) a.innerHTML = steps; if (b) b.innerHTML = fails;
 }
 // ---------------------------------------------------------------- Files (#/files): the captures as folders, dataset / target / year / month / capture / files
 const FILES_ALL = "_all", filesName = k => k === FILES_ALL ? "All processed captures" : k;   // Files: every processed capture, whichever datasets hold it, beside the datasets

@@ -1282,3 +1282,9 @@ with downloads by script switched off, the links of single files still work with
   university). Toybox's own citation (APA and BibTeX, software not published) on the Cite page, on a capture's Cite when it
   has toybox products, in the validation Cite page's methods and BibTeX; About's atmospheric correction and the
   processing choice name its author. Also: long links in the Cite pages' lists wrap on a phone (the PACE DOI overflowed).
+- [x] 184. **Administration opens at once** (the user, 2026-12-26: it "does not load and there is a delay"). The page
+  drew nothing until /api/admin came back, and the overview also waited for /api/decide, which reads every request's
+  captures' state.json files (0.4 to 1 s) only to count requests by kind and status. Now the frame and tabs are drawn at
+  once ("Loading…"; not again after an action on the same tab), /api/admin gives `request_states` (kind and status of
+  each request, from the database) for the counts, and the processing steps and latest failures fill in when
+  /api/admin/logs/summary comes. Measured on the live data: frame 0.01 s, overview 0.3 to 0.8 s (was 0.8 to 1.3 s).

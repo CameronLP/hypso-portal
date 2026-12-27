@@ -163,3 +163,32 @@ def test_orbit_elements_every_six_hours(root, tmp_path, no_celestrak):
             break
         time.sleep(0.02)
     assert len(no_celestrak) == 2
+
+
+def test_administration_does_not_walk_the_pages_or_read_the_catalog_each_time(root, monkeypatch):
+    """Opening Administration walked every report.json for the Rescan tab's "last" of the pages (seconds on the busy network
+    disk) and read captures.json (7 MB) each time: the walk is kept (one for the count and the newest), the counts are read
+    again only when captures.json changed."""
+    from portal.web import admin
+    page = root / "reports/library/2026/2026_12/a_2026-12-01T00-00-00Z/report.json"
+    page.parent.mkdir(parents=True)
+    page.write_text("{}")
+    (root / "catalog/captures.json").write_text(json.dumps({"built": "2026-12-27T00:00:00Z", "captures": [{"processed": True}, {"processed": False}]}))
+    jobs = Jobs(root, root / "catalog", root / "reports", root / "logs")
+    walks = []
+    real = admin.capture_files
+    monkeypatch.setattr(admin, "capture_files", lambda *a: walks.append(a[1:]) or real(*a))
+    s = admin.system(root, root / "catalog", root / "reports")
+    assert (s["pages"], s["captures"], s["processed"], s["catalog"]) == (1, 2, 1, "2026-12-27T00:00:00Z")
+    assert jobs.last("pages") == page.stat().st_mtime
+    admin.system(root, root / "catalog", root / "reports")
+    jobs.view()
+    assert walks.count(("*", "report.json")) == 1                       # one walk for the count and the newest, kept
+    loads = []
+    monkeypatch.setattr(admin.json, "loads", lambda t, real=json.loads: loads.append(1) or real(t))
+    admin.system(root, root / "catalog", root / "reports")
+    assert loads.count(1) <= 4                                          # the small files; not captures.json again
+    before = len(loads)
+    (root / "catalog/captures.json").write_text(json.dumps({"built": "2026-12-28T00:00:00Z", "captures": [{"processed": True}] * 3}))
+    s = admin.system(root, root / "catalog", root / "reports")
+    assert (s["captures"], s["processed"], s["catalog"]) == (3, 3, "2026-12-28T00:00:00Z") and len(loads) > before

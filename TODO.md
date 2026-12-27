@@ -1307,3 +1307,12 @@ with downloads by script switched off, the links of single files still work with
   satellites out of each network's index.json and figures; `portal.demo` copies it with the points of the copy's captures.
   Also: tooltips said the comparisons use each window's median; hypso-analysis compares the window means (`data.pairs`
   statistic "mean", `hyperspectral` and `hypernets` read "mean"). On a phone the four view buttons share the width.
+- [x] 186. **Administration still slow to open** (the user, 2026-12-27: "why is opening administration so fucking slow").
+  After 184 the page waited only for /api/admin, but that walked every analysis page's report.json on the network disk
+  at each call for the Rescan tab's "last" date of the pages (1,400 stats: 0.4 to 0.9 s each time the disk's directory
+  cache had expired, about once a minute, more when the disk is busy), beside the page count that was kept, and read the
+  7 MB captures.json again for three counts. Now one walk gives both the count and the newest page and is kept
+  (`admin.pages_made`: the last value at once, walked again in a thread when older than a minute), and the counts of
+  captures.json are read again only when the file changed (`admin.catalog_counts`). Measured on the live data, every
+  20 s for 5 minutes: /api/admin 0.18 to 0.72 s before, 0.06 to 0.17 s after; the overview's numbers from the menu
+  0.37 to 0.94 s before, 0.17 to 0.23 s after.

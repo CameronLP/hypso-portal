@@ -194,7 +194,7 @@ export async function requestProcessing(first, edit) {
     const shown = $("#hitlist").querySelectorAll("[data-k], [data-fk]"), all2 = $("#pickall"); all2.checked = shown.length > 0 && [...shown].every(x => x.checked); all2.indeterminate = !all2.checked && [...shown].some(x => x.checked || x.indeterminate);
     $("#chosen").innerHTML = list.slice(0, 500).map(c => item(c, true)).join("") || note("None yet: select captures in the table.");
     dotsOf(list);
-    $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: atmospheric correction is not developed yet. The request is kept, but may only give Level 1." : "";
+    $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: only DPS, MACHI and toybox (experimental) are run. OC-SMART, POLYMER and ACOLITE are for HYPSO-2 only and are skipped." : "";
   }
   const toggle = e => { const fk = e.target.dataset.fk; if (fk != null && folderHits) { const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)][fpath.length], l = folderHits.filter(c => level(c) === fk); l.forEach(c => e.target.checked ? chosen.add(key(c)) : chosen.delete(key(c))); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; return; } const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; };
   $("#find").oninput = e => { draw(); if (e.target.name === "mine") { const p = mineOf(e.target.value); if (p) isPin(p) ? pmap.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, pmap.getZoom()) }) : pmap.fitBounds(placeBounds(p), { padding: 50, maxZoom: 9 }); } };

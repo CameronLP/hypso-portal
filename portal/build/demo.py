@@ -30,6 +30,7 @@ from pathlib import Path
 
 from portal.common.paths import MARKER, PAGE, report_dir, shard      # MARKER: finished; it names the source files, so it is not copied
 from portal.common import config, security
+from portal.build.validation import HYPSO_SATELLITES, overview_path, view_dir
 from portal.build.webp import figure_names, save_webp
 from portal.web.hides import site_hides
 from portal.web.featured import featured_list
@@ -260,7 +261,8 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
     data = json.loads((catalog / "captures.json").read_text())
     captures = [c for c in data["captures"] if c["processed"] or unprocessed]       # unprocessed: as in the portal, with their outline and facts only
     if datasets:                                                       # only the captures of these datasets, listed in these only
-        counted = set(json.loads((reports / "validation.json").read_text()).get("captures", [])) if validation_captures and (reports / "validation.json").is_file() else set()
+        counted = {c for sat in HYPSO_SATELLITES if validation_captures and overview_path(reports, sat).is_file()      # HYPSO-2's and HYPSO-1's
+                   for c in json.loads(overview_path(reports, sat).read_text()).get("captures", [])}
         kept = []
         for c in captures:
             if mine := [m for m in c["datasets"] if m["dataset"] in datasets]:
@@ -347,36 +349,43 @@ def build(out: Path, catalog: Path, reports: Path, analysis: int, view_only: boo
         if name == "renders":                                         # the values the copy has: these fields, else none
             value["captures"] = {k: {**v, "values": valued.get(k, [])} for k, v in value["captures"].items()}
         write(out / f"reports/{name}.json", value)
-    if (reports / "validation.json").is_file():                       # Validation (TODO 174): the statistics are the portal's, of all its
-        value = json.loads((reports / "validation.json").read_text())  # matchups; the points and capture links only of the captures here
-        value["captures"] = [c for c in value.get("captures", []) if c in names]
-        value["unmatched"] = {c: u for c, u in value.get("unmatched", {}).items() if c in names}
-        for ref in value.get("references", {}).values():
-            ref["pairs"] = [p for p in ref.get("pairs", []) if p[1] in names]
-        write(out / "reports/validation.json", value)
-        for name in value["captures"]:
-            if (reports / "validation" / f"{name}.json").is_file():
-                write(out / "reports/validation" / f"{name}.json", json.loads((reports / "validation" / f"{name}.json").read_text()))
-                for suffix in (".matchups.csv", ".spectra.csv"):          # its rows, to download
-                    if (reports / "validation" / f"{name}{suffix}").is_file():
-                        shutil.copyfile(reports / "validation" / f"{name}{suffix}", out / "reports/validation" / f"{name}{suffix}")
-        sats = reports / "validation" / "satellites.json"            # the Satellites view: its statistics of all matchups, its points only
-        if sats.is_file():                                             # of the captures here
-            value = json.loads(sats.read_text())
-            for s in value.get("sensors", []):
-                here = [i for i, m in enumerate(s.get("matchups", [])) if m[1] in names]
-                s["matchups"], s["satellite"] = [s["matchups"][i] for i in here], [s["satellite"][i] for i in here]
-                s["hypso"] = {k: [v[i] for i in here] for k, v in s.get("hypso", {}).items()}
-            write(out / "reports/validation/satellites.json", value)
-        else:
-            (out / "reports/validation/satellites.json").unlink(missing_ok=True)
+    if overview_path(reports).is_file():                               # Validation (TODO 174): the statistics are the portal's, of all its
+        for sat in HYPSO_SATELLITES:                                   # matchups; the points and capture links only of the captures here.
+            file, folder = overview_path(reports, sat), view_dir(reports, sat)   # Each HYPSO satellite's own (HYPSO-1: validation/hypso1/)
+            mine = out / "reports" / folder.relative_to(reports)
+            if not file.is_file():                                     # HYPSO-1 without matchups: none in the copy either
+                if HYPSO_SATELLITES[sat]:
+                    shutil.rmtree(mine, ignore_errors=True)
+                continue
+            value = json.loads(file.read_text())
+            value["captures"] = [c for c in value.get("captures", []) if c in names]
+            value["unmatched"] = {c: u for c, u in value.get("unmatched", {}).items() if c in names}
+            for ref in value.get("references", {}).values():
+                ref["pairs"] = [p for p in ref.get("pairs", []) if p[1] in names]
+            write(out / "reports" / file.relative_to(reports), value)
+            for name in value["captures"]:                             # each capture's own files: in validation/, whatever its satellite
+                if (reports / "validation" / f"{name}.json").is_file():
+                    write(out / "reports/validation" / f"{name}.json", json.loads((reports / "validation" / f"{name}.json").read_text()))
+                    for suffix in (".matchups.csv", ".spectra.csv"):      # its rows, to download
+                        if (reports / "validation" / f"{name}{suffix}").is_file():
+                            shutil.copyfile(reports / "validation" / f"{name}{suffix}", out / "reports/validation" / f"{name}{suffix}")
+            sats = folder / "satellites.json"                          # the Satellites view: its statistics of all matchups, its points only
+            if sats.is_file():                                         # of the captures here
+                value = json.loads(sats.read_text())
+                for s in value.get("sensors", []):
+                    here = [i for i, m in enumerate(s.get("matchups", [])) if m[1] in names]
+                    s["matchups"], s["satellite"] = [s["matchups"][i] for i in here], [s["satellite"][i] for i in here]
+                    s["hypso"] = {k: [v[i] for i in here] for k, v in s.get("hypso", {}).items()}
+                write(mine / "satellites.json", value)
+            else:
+                (mine / "satellites.json").unlink(missing_ok=True)
+            shutil.rmtree(mine / "report", ignore_errors=True)         # copied whole each time: what the portal no longer has goes
+            for path in sorted((folder / "report").rglob("*")):        # with the hyperspectral part (WATERHYPERNET)
+                if path.is_file() and path.name != "report.json" and not any(part.startswith(".") for part in path.relative_to(reports).parts):   # the analysis, of all
+                    # matchups; not report.json, hypso-analysis' record of the run (its folders), which the site does not read
+                    (out / "reports" / path.relative_to(reports)).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, out / "reports" / path.relative_to(reports))
         shutil.rmtree(out / "validation", ignore_errors=True)         # where copies made before 2026-12-25 put the analysis by mistake
-        shutil.rmtree(out / "reports/validation/report", ignore_errors=True)   # copied whole each time: what the portal no longer has goes
-        for path in sorted((reports / "validation" / "report").rglob("*")):     # with the hyperspectral part (WATERHYPERNET)
-            if path.is_file() and path.name != "report.json" and not any(part.startswith(".") for part in path.relative_to(reports).parts):   # the analysis, of all
-                # matchups; not report.json, hypso-analysis' record of the run (its folders), which the site does not read
-                (out / "reports" / path.relative_to(reports)).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, out / "reports" / path.relative_to(reports))
     servers: dict[str, list[str]] = {}                                 # what can be asked for in the demo: the captures that it has
     for c in captures:
         servers.setdefault(c.get("satellite") or "HYPSO-2", []).append(c["name"])

@@ -22,7 +22,7 @@ export function route() {
   pressed.clear(); $("#keyhelp")?.remove(); state.maps.forEach(m => m.remove()); state.maps = []; if (state.gallery) { state.gallery.stop(); state.gallery = null; }
   const [path, query] = (location.hash.slice(1) || "/").split("?"), p = path.split("/").filter(Boolean).map(decodeURIComponent), f = Object.fromEntries(new URLSearchParams(query));
   document.title = SITE; page.scrollTop = 0; window.scrollTo(0, 0);
-  const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : p[0] === "datasets" && p[1] ? `#/datasets/${encodeURIComponent(p[1])}/cite` : p[0] === "validation" ? "#/validation/cite" : "#/cite";
+  const k = p.indexOf("captures"), about = k >= 0 && p[k + 1] ? `#/${p.slice(0, k + 2).map(encodeURIComponent).join("/")}/cite` : p[0] === "datasets" && p[1] ? `#/datasets/${encodeURIComponent(p[1])}/cite` : p[0] === "validation" ? `#/validation/cite${f.hypso ? `?hypso=${encodeURIComponent(f.hypso)}` : ""}` : "#/cite";
   $("#cite-link").href = about;                // from a capture: that capture's citation; from a dataset: the dataset's; from Validation: its own
   const report = $("#report-link"); if (report) report.href = `${REPOSITORY}/issues/new?` + new URLSearchParams({ title: "Problem: ", body: `Page: ${location.hash || "#/"}\nCopy: ${viewOnly ? "view only" : state.demo ? "demo" : "portal"}\n\nWhat went wrong:\n\n\nWhat you expected:\n\n` });   // the page only, never the server's address
   if (state.required && !state.user && !["join", "ask", "privacy", "contact", "forgot", "reset", "verify", "signin"].includes(p[0])) return signIn();
@@ -60,7 +60,7 @@ export function route() {
   else if (p[0] === "files") filesPage(p.slice(1), f.q || "");  else if (p[0] === "captures" && p.length === 1) explorer(f);
   else if (p[0] === "captures") capturePage(p[1], undefined, p[2]);
   else if (p[0] === "datasets" && p.length === 1) datasetsPage();
-  else if (p[0] === "validation" && p[1] === "cite") validationCite();
+  else if (p[0] === "validation" && p[1] === "cite") validationCite(f);
   else if (p[0] === "validation") validationPage(p[1], f);
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1]) && p[2] === "cite") { const d = state.datasets.find(x => x.name === p[1]); infoPage("cite", datasetCite(d)); document.title = `Cite ${d.title} - ${SITE}`; wireCopy(page); }
   else if (p[0] === "datasets" && state.datasets.some(d => d.name === p[1])) p[2] === "captures" ? capturePage(p[3], p[1], p[4]) : explorer(f, p[1], f.mode);

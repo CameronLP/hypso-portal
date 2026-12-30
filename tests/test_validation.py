@@ -17,8 +17,9 @@ from test_api_keys import get, server  # noqa: E402,F401  (server: the fixture)
 BANDS = (412, 443, 490, 560, 667)                     # hypso-analysis compares at these (its BANDS)
 
 
-def write_matchups(root: Path, n: int = 6, gains=None) -> None:
-    """n captures at site AAOT (AERONET-OC) and the first at VEIT (WATERHYPERNET), in calval's per-capture CSVs."""
+def write_matchups(root: Path, n: int = 6, gains=None, hypso1=()) -> None:
+    """n captures at site AAOT (AERONET-OC) and the first at VEIT (WATERHYPERNET), in calval's per-capture CSVs; those
+    numbered in ``hypso1`` are HYPSO-1's (satellite column and file name), the others HYPSO-2's by their file name only."""
     gains = gains or {"ocsmart": 1.2, "toybox": 0.8}
     for i in range(n):
         capture = f"aeronetvenice_2026-0{1 + i % 9}-0{1 + i % 9}T10-00-00Z"
@@ -38,7 +39,8 @@ def write_matchups(root: Path, n: int = 6, gains=None) -> None:
                       for w, v in ((443.0, 0.2), (865.0, 0.1))]
             for method, gain in gains.items():
                 row = {**base, "source": "hypso", "window": "calval", "ac_method": method, "release": "v31v2spec" if method == "ocsmart" else "v31"}
-                m.append({**row, "time_diff_min": 0.0, "cv_median": 0.05, "percent_valid": 100.0, "passes_quality": True, "rrs_geometry": "nadir", "file": f"HYPSO2_HSI.L2A.RRS.{method}.nc",
+                m.append({**row, "time_diff_min": 0.0, "cv_median": 0.05, "percent_valid": 100.0, "passes_quality": True, "rrs_geometry": "nadir",
+                          "file": f"HYPSO{1 if i in hypso1 else 2}_HSI.L2A.RRS.{method}.nc", **({"satellite": "HYPSO-1"} if i in hypso1 else {}),
                       "mean_solar_zenith": 40.0, "mean_sensor_zenith": 10.0, "mean_relative_azimuth": 90.0})
                 s += [{**row, "grid": "aeronet", "product": "rrs", "wavelength_nm": float(b), "mean": gain * v} for b, v in ref.items()]
                 s += [{**row, "grid": "native", "product": "rrs", "wavelength_nm": w, "mean": 0.003} for w in (400.0, 500.0, 600.0)]
@@ -380,3 +382,56 @@ def test_waterhypernet_part_is_made_afresh_and_only_compares_hypso(tmp_path, mon
     monkeypatch.setattr(validation, "png_inches", lambda f: 7.0)
     out = validation.hyperspectral(SimpleNamespace(tables_dir=tmp_path / "tables"), part)
     assert [f["name"] for f in out["figures"]] == ["ratio_vs_wavelength"]
+
+
+def test_each_hypso_satellite_is_validated_on_its_own(tmp_path, monkeypatch):
+    """HYPSO-1 and HYPSO-2 are never pooled (the user, 2026-12-30): HYPSO-2's overview, report and Satellites view where
+    they were, HYPSO-1's the same in validation/hypso1/; both list the satellites with matchups for the page's choice. A
+    capture's own file stays in validation/. Without HYPSO-1 matchups its folder goes."""
+    import shutil
+    config = config_of(tmp_path)
+    write_matchups(config.data_dir, hypso1=(1, 3))
+    monkeypatch.setattr(validation, "load", lambda path=None: (config, SITES))
+    monkeypatch.setattr(validation, "match", lambda *a, **k: ["changed"])
+    monkeypatch.setattr(validation, "N_BOOT", 50)
+    reports = tmp_path / "reports"
+    validation.update(reports)
+    h2 = json.loads((reports / "validation.json").read_text())
+    h1 = json.loads((reports / "validation" / "hypso1" / "validation.json").read_text())
+    caps = sorted({p.name for p in (config.data_dir / "matchups").glob("*/*/*")})
+    assert (h2["hypso"], h1["hypso"]) == ("HYPSO-2", "HYPSO-1")
+    assert h1["captures"] == [caps[1], caps[3]] and h2["captures"] == [caps[0], caps[2], caps[4], caps[5]]
+    assert {p[1] for p in h1["references"]["aeronet_oc"]["pairs"]} == {caps[1], caps[3]} and "hypernets" not in h1["references"]
+    assert caps[1] not in {p[1] for r in h2["references"].values() for p in r["pairs"]}
+    assert h2["hypso_satellites"] == h1["hypso_satellites"] == [{"satellite": "HYPSO-2", "folder": "", "matchups": 5},
+                                                                {"satellite": "HYPSO-1", "folder": "hypso1", "matchups": 2}]
+    index = json.loads((reports / "validation" / "hypso1" / "report" / "aeronet_oc" / "index.json").read_text())
+    assert index["hypso"] == "HYPSO-1" and index["matchups"] == 2 and not (reports / "validation" / "hypso1" / "report" / "hypernets").exists()
+    assert json.loads((reports / "validation" / "report" / "aeronet_oc" / "index.json").read_text())["matchups"] == 4
+    assert (reports / "validation" / f"{caps[1]}.json").is_file() and (reports / "validation" / f"{caps[0]}.json").is_file()
+    for i in (1, 3):                                       # no HYPSO-1 capture matched any more
+        shutil.rmtree(next((config.data_dir / "matchups").glob(f"*/*/{caps[i]}")))
+    validation.update(reports, force=True)
+    assert not (reports / "validation" / "hypso1").exists()
+    assert json.loads((reports / "validation.json").read_text())["hypso_satellites"] == [{"satellite": "HYPSO-2", "folder": "", "matchups": 5}]
+
+
+def test_hypso1_validation_files_over_http(server, tmp_path):
+    """HYPSO-1's overview, report and Satellites view in reports/validation/hypso1/; the captures' files and the whole
+    table only in reports/validation/."""
+    one = tmp_path / "reports" / "validation" / "hypso1"
+    (one / "report" / "aeronet_oc" / "figures").mkdir(parents=True)
+    (one / "tables").mkdir()
+    (one / "validation.json").write_text(json.dumps({"hypso": "HYPSO-1", "references": {}}))
+    (one / "satellites.json").write_text(json.dumps({"sensors": []}))
+    (one / "report" / "aeronet_oc" / "index.json").write_text("{}")
+    (one / "report" / "aeronet_oc" / "figures" / "scatter.png").write_bytes(b"\x89PNG")
+    (one / "tables" / "matchups.csv").write_text("a\n1\n")
+    status, body, _ = get(server, "/reports/validation/hypso1/validation.json")
+    assert status == 200 and body["hypso"] == "HYPSO-1"
+    for path in ("/reports/validation/hypso1/satellites.json", "/reports/validation/hypso1/report/aeronet_oc/index.json",
+                 "/reports/validation/hypso1/report/aeronet_oc/figures/scatter.png"):
+        assert get(server, path)[0] == 200, path
+    for path in ("/reports/validation/hypso1/tables/matchups.csv", "/reports/validation/hypso3/validation.json",
+                 "/reports/validation/hypso1/hypso1/validation.json", "/reports/validation/hypso1/..%2F..%2Fvalidation.json"):
+        assert get(server, path)[0] == 404, path

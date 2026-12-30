@@ -20,6 +20,10 @@ and per network hypso-analysis' report (``make_report``: the papers' figures and
 errors, residuals, sites) in ``<reports>/validation/report/<network>/`` (figures/, tables/, index.json for the website),
 and from it ``<reports>/validation/satellites.json``: HYPSO against PACE OCI and OLCI at their own bands (never scored
 against the in-situ data).
+
+Each HYPSO satellite is validated on its own (``HYPSO_SATELLITES``), never pooled: the files above are HYPSO-2's, and
+HYPSO-1's are the same in ``<reports>/validation/hypso1/`` (validation.json, report/<network>/, satellites.json), made
+from its captures' rows of the table. A capture's own files and the whole table to download are shared.
 """
 from __future__ import annotations
 
@@ -39,6 +43,13 @@ from portal.common import config as portal_config
 logger = logging.getLogger("portal.validation")
 
 FILE, FOLDER = "validation.json", "validation"
+#: Each HYPSO satellite is validated on its own, never pooled with the other (the user, 2026-12-30: "Validation page for
+#: HYPSO-1"): its own overview, report and Satellites view. HYPSO-2 in <reports>/validation.json and <reports>/validation/
+#: (report/<network>/, satellites.json) as before; the others the same way in <reports>/validation/<folder>/ (validation.json,
+#: report/<network>/, satellites.json). Each capture's own files stay <reports>/validation/<capture>.*, whatever its
+#: satellite, and the whole table to download holds both (its satellite column).
+HYPSO_SATELLITES = {"HYPSO-2": "", "HYPSO-1": "hypso1"}
+FIRST = next(iter(HYPSO_SATELLITES))
 REFERENCES = {"aeronet_oc": "AERONET-OC", "hypernets": "WATERHYPERNET"}
 #: networks whose own values the website shows (charts, statistics, tables) but never gives as files: WATERHYPERNET shares its
 #: data under CC BY-ND, which allows no changed copies (ours are normalised and resampled), and only with registered users (the
@@ -270,13 +281,77 @@ def site_pis(config, site: dict) -> list[str]:
     return aeronet_pis(config.aeronet_cache_dir, site.get("aoc_name") or site["name"]) if site["network"] == "aeronet_oc" else []
 
 
-def statistics(config, sites) -> dict:
-    """The tables from every capture's matchups, and the website's overview (statistics and pairs)."""
+def view_dir(reports: Path, satellite: str = FIRST) -> Path:
+    """Where a HYPSO satellite's report/ and satellites.json are: <reports>/validation/, or its folder in it."""
+    folder = HYPSO_SATELLITES[satellite]
+    return Path(reports) / FOLDER / folder if folder else Path(reports) / FOLDER
+
+
+def overview_path(reports: Path, satellite: str = FIRST) -> Path:
+    """A HYPSO satellite's overview: <reports>/validation.json (HYPSO-2), else validation.json in its folder."""
+    return view_dir(reports, satellite) / FILE if HYPSO_SATELLITES[satellite] else Path(reports) / FILE
+
+
+def satellite_of(matchups) -> dict:
+    """{capture: its HYPSO satellite} from its HYPSO rows: hypso-calval's ``satellite`` column, else the L2A file's name
+    (HYPSO1_HSI..., HYPSO2_HSI...). A capture neither says is HYPSO-2's (``subset``)."""
+    h = matchups[matchups["source"] == "hypso"]
+    out = {}
+    for r in h.to_dict("records"):
+        sat = r.get("satellite")
+        if sat not in HYPSO_SATELLITES:
+            name = str(r.get("file") or "").rsplit("/", 1)[-1]
+            sat = "HYPSO-1" if name.startswith("HYPSO1") else "HYPSO-2" if name.startswith("HYPSO2") else None
+        if sat:
+            out.setdefault(r["capture"], sat)
+    return out
+
+
+def subset(tables, satellite: str = FIRST):
+    """The rows of one HYPSO satellite's captures (all their sources: in-situ, HYPSO, the other satellites)."""
+    from dataclasses import replace
+    sats = satellite_of(tables.matchups)
+    keep = {c for c in set(tables.matchups["capture"]) if sats.get(c, FIRST) == satellite}
+    return replace(tables, matchups=tables.matchups[tables.matchups["capture"].isin(keep)],
+                   spectra=tables.spectra[tables.spectra["capture"].isin(keep)])
+
+
+def read_tables(config):
+    """The tables from every capture's matchups (CSV, Parquet, the SQLite index), read as hypso-analysis does; None
+    when there is no matchup."""
     import pandas as pd
     from hypso_calval.tables import combine, write_index, write_parquet
-    from hypso_calval_analysis import data, statistics as stats
+    from hypso_calval_analysis import data
     matchups_csv, spectra_csv = combine(config.outputs_root, config.tables_dir)
-    out = {"built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "references": {}, "sites": {}, "captures": [], "unmatched": looked(config),
+    if matchups_csv.stat().st_size <= 1:
+        return None
+    spectra = pd.read_csv(spectra_csv, low_memory=False)
+    matchups = pd.read_csv(matchups_csv, low_memory=False)
+    write_parquet(matchups, spectra, config.tables_dir)
+    write_index(matchups, spectra, config.tables_dir / "matchups.sqlite")
+    return data.Tables.read(config.tables_dir)
+
+
+def satellite_tables(config, tables, satellite: str = FIRST) -> Path:
+    """A folder with one HYPSO satellite's rows of the table (matchups.csv, spectra.csv), for hypso-analysis' report:
+    the table's own folder when every capture is that satellite's, else <data>/by_satellite/<satellite>/."""
+    if tables is None or set(satellite_of(tables.matchups).values()) <= {satellite}:
+        return config.tables_dir
+    part = subset(tables, satellite)
+    folder = config.data_dir / "by_satellite" / satellite
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, frame in (("matchups.csv", part.matchups), ("spectra.csv", part.spectra)):
+        frame.to_csv(folder / f".{name}.part", index=False)
+        os.replace(folder / f".{name}.part", folder / name)
+    return folder
+
+
+def statistics(config, sites, satellite: str = FIRST, tables=None) -> dict:
+    """The website's overview of one HYPSO satellite (statistics and pairs), from ``tables`` (``read_tables``; read here
+    when not given)."""
+    import pandas as pd
+    from hypso_calval_analysis import data, statistics as stats
+    out = {"built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "hypso": satellite, "references": {}, "sites": {}, "captures": [], "unmatched": looked(config),
            "settings": {"box_size": config.matchups.box_size, "max_time_diff_min": config.matchups.max_time_diff_min,
                         "hypernets_max_time_diff_min": config.hypernets.max_time_diff_min, "min_percent_valid": config.matchups.min_percent_valid,
                         "aeronet_sza_max": config.matchups.aeronet_sza_max, "window": "calval", "filters": asdict(data.Filters()), "bootstrap": N_BOOT,
@@ -284,13 +359,10 @@ def statistics(config, sites) -> dict:
     for site in sites:
         out["sites"][site["name"]] = {"network": site["network"], "latitude": _number(site["latitude"]), "longitude": _number(site["longitude"]),
                                       "aoc_name": site.get("aoc_name") or site["name"], "matchups": 0, "pi": site_pis(config, site)}
-    if matchups_csv.stat().st_size <= 1:
+    tables = read_tables(config) if tables is None else tables
+    if tables is None:
         return out
-    spectra = pd.read_csv(spectra_csv, low_memory=False)
-    matchups = pd.read_csv(matchups_csv, low_memory=False)
-    write_parquet(matchups, spectra, config.tables_dir)
-    write_index(matchups, spectra, config.tables_dir / "matchups.sqlite")
-    tables = data.Tables.read(config.tables_dir)
+    tables = subset(tables, satellite)
     releases = _releases(tables)
     out["releases"] = releases
     out["captures"] = sorted(set(tables.matchups.loc[tables.matchups["source"].isin(list(REFERENCES)), "capture"]))
@@ -352,7 +424,7 @@ def _figures(folder: Path) -> list[dict]:
             for f in sorted(folder.glob("*.png"))]
 
 
-def hyperspectral(config, part: Path) -> dict | None:
+def hyperspectral(config, part: Path, tables_dir: Path | None = None) -> dict | None:
     """HYPSO against WATERHYPERNET on HYPSO's own bands (hypso-analysis' hypernets module) into ``part``/hyperspectral:
     the summary figures, MdSA and bias per HYPSO band, one figure per matchup. None when the module is not there."""
     try:
@@ -362,7 +434,7 @@ def hyperspectral(config, part: Path) -> dict | None:
     import pandas as pd
     out = part / "hyperspectral"
     shutil.rmtree(out, ignore_errors=True)           # made afresh: no figure or table of an earlier version stays behind
-    if not hypernets.make_all(config.tables_dir, out, "calval", name="portal"):
+    if not hypernets.make_all(tables_dir or config.tables_dir, out, "calval", name="portal"):
         return None
     csv = out / "tables" / "metrics_hyperspectral.csv"
     return {"figures": [f for f in _figures(out / "figures") if f["name"] in HYPER_FIGURES],
@@ -439,13 +511,15 @@ def satellite_view(root: Path, overview: dict) -> dict:
     return {"sensors": out}
 
 
-def analysis(config, reports: Path, overview: dict) -> list[str]:
-    """hypso-analysis' report against each network with pairs, made into a new folder and then put in place of the old
-    one (the website never sees half of one); index.json lists its figures (with their captions) and holds the main
-    tables. Returns the networks done."""
+def analysis(config, reports: Path, overview: dict, satellite: str = FIRST, tables_dir: Path | None = None) -> list[str]:
+    """hypso-analysis' report against each network with pairs, of one HYPSO satellite (its rows of the table in
+    ``tables_dir``, ``satellite_tables``), made into a new folder and then put in place of the old one (the website never
+    sees half of one); index.json lists its figures (with their captions) and holds the main tables. Returns the networks
+    done."""
     import shutil
     from hypso_calval_analysis.report import make_report
-    root = Path(reports) / FOLDER / "report"
+    tables_dir = tables_dir or config.tables_dir
+    root = view_dir(reports, satellite) / "report"
     done = []
     for reference in REFERENCES:
         target = root / reference
@@ -455,7 +529,7 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
         part = root / f".{reference}.part"
         shutil.rmtree(part, ignore_errors=True)
         try:
-            about = make_report(config.tables_dir, part, release=overview.get("releases") or None, n_boot=N_BOOT,
+            about = make_report(tables_dir, part, release=overview.get("releases") or None, n_boot=N_BOOT,
                                 owt="auto" if reference == "aeronet_oc" else None, name="portal", reference=reference)
         except Exception:                                  # noqa: BLE001: the statistics are there without it
             logger.exception("analysis report against %s failed", reference)
@@ -464,7 +538,7 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
         hyper = None
         if reference == "hypernets":
             try:
-                hyper = hyperspectral(config, part)
+                hyper = hyperspectral(config, part, tables_dir)
             except Exception:                              # noqa: BLE001: the report is there without it
                 logger.exception("hyperspectral figures failed")
         if reference in NO_FILES:                          # its values pair by pair: never a file to download
@@ -478,7 +552,7 @@ def analysis(config, reports: Path, overview: dict) -> list[str]:
             if csv.is_file() and csv.stat().st_size > 1:
                 import pandas as pd
                 tables[key] = _records(pd.read_csv(csv), 4)
-        index = {"reference": reference, "label": REFERENCES[reference], "made": about.get("made"), "matchups": about.get("matchups"),
+        index = {"reference": reference, "label": REFERENCES[reference], "hypso": satellite, "made": about.get("made"), "matchups": about.get("matchups"),
                  "sites": about.get("sites"), "methods": about.get("methods"), "release": about.get("release"), "code": about.get("code"),
                  "filters": about.get("filters"), "bootstrap": N_BOOT,
                  "figures": [f for f in _figures(part / "figures") if f["name"] not in SATELLITE_FIGURES], "hyperspectral": hyper,
@@ -508,13 +582,16 @@ def water_types(reports: Path) -> dict:
     """{(matchup_id, source, ac_method): (optical water type, AVW nm)} from the AERONET-OC report's pyOWT table (every
     spectrum of the table, in-situ and HYPSO); {} without it."""
     import pandas as pd
-    path = Path(reports) / FOLDER / "report" / "aeronet_oc" / "tables" / "owt.csv"
-    if not path.is_file():
-        return {}
-    o = pd.read_csv(path, low_memory=False, usecols=lambda c: c in ("matchup_id", "source", "ac_method", "window", "owt", "AVW"))
-    o = o[o["owt"].notna()]
-    o = o[o["window"].fillna("").isin(["", "calval"])]
-    return {(r.matchup_id, r.source, "" if r.ac_method != r.ac_method else r.ac_method): (str(r.owt), _number(r.AVW, 4)) for r in o.itertuples()}
+    out = {}
+    for satellite in HYPSO_SATELLITES:                    # each HYPSO satellite's report has its own captures' types
+        path = view_dir(reports, satellite) / "report" / "aeronet_oc" / "tables" / "owt.csv"
+        if not path.is_file():
+            continue
+        o = pd.read_csv(path, low_memory=False, usecols=lambda c: c in ("matchup_id", "source", "ac_method", "window", "owt", "AVW"))
+        o = o[o["owt"].notna()]
+        o = o[o["window"].fillna("").isin(["", "calval"])]
+        out.update({(r.matchup_id, r.source, "" if r.ac_method != r.ac_method else r.ac_method): (str(r.owt), _number(r.AVW, 4)) for r in o.itertuples()})
+    return out
 
 
 def table_files(config, reports: Path) -> list[str]:
@@ -632,10 +709,18 @@ def update(reports: Path, names=None, most: int = 0, force: bool = False, path: 
         stale = not overview.is_file() or (done.is_file() and done.stat().st_mtime > overview.stat().st_mtime) \
             or (report and not (Path(reports) / FOLDER / "report").is_dir())       # no report made yet
         if made or stale or force or fresh:                         # also when an earlier run matched and then failed here
-            made_overview = statistics(config, sites)
-            _write(overview, made_overview)
-            if report:
-                analysis(config, reports, made_overview)
+            tables = read_tables(config)
+            overviews = {satellite: statistics(config, sites, satellite, tables) for satellite in HYPSO_SATELLITES}
+            shown = [{"satellite": satellite, "folder": HYPSO_SATELLITES[satellite], "matchups": n} for satellite, o in overviews.items()
+                     if (n := sum(r["matchups"] for r in o["references"].values())) or satellite == FIRST]
+            for satellite, made_overview in overviews.items():
+                made_overview["hypso_satellites"] = shown          # the page's choice of HYPSO satellite: those with matchups
+                if satellite != FIRST and not made_overview["references"]:
+                    shutil.rmtree(view_dir(reports, satellite), ignore_errors=True)
+                    continue
+                _write(overview_path(reports, satellite), made_overview)
+                if report:
+                    analysis(config, reports, made_overview, satellite, satellite_tables(config, tables, satellite))
             table_files(config, reports)
             capture_files(config, reports, names if names and not stale else None, sites)
             for name in names or []:                       # matched before, none now: its old file goes

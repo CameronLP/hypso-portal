@@ -89,6 +89,45 @@ def test_only_the_captures_of_the_datasets_chosen(tmp_path):
     assert "trondheim_3" in (both / "catalog/footprints.json").read_text() and "requested" not in (both / "catalog/captures.json").read_text() and leaks(both) == []
 
 
+
+def test_hypso1_validation_in_the_copy(tmp_path):
+    """HYPSO-1's validation (reports/validation/hypso1/) is copied like HYPSO-2's: its statistics of all its matchups, the
+    points and captures of the copy only; with --validation-captures its counted captures come too; gone when the portal
+    has none."""
+    import shutil
+    folder = tmp_path / "library/captures/2026/2026_01/venice_1"
+    folder.mkdir(parents=True)
+    captures = [{"name": n, "time": "2026-01-01T00:00:00Z", "processed": True, "datasets": [{"dataset": d, "folder": str(folder)}], "products": []}
+                for n, d in (("venice_1", "aoc"), ("ariake_4", "other"), ("trondheim_3", "other"))]
+    catalog, reports = tmp_path / "catalog", tmp_path / "reports"
+    catalog.mkdir()
+    for name, value in (("captures", {"built": "now", "captures": captures}), ("datasets", {"built": "now", "datasets": [{"name": d, "captures": 1} for d in ("aoc", "other")]}),
+                        ("footprints", {"type": "FeatureCollection", "features": [{"type": "Feature", "id": c["name"], "geometry": None} for c in captures]})):
+        (catalog / f"{name}.json").write_text(json.dumps(value))
+    one = reports / "validation/hypso1"
+    (one / "report/aeronet_oc").mkdir(parents=True)
+    (reports / "validation.json").write_text(json.dumps({"captures": ["venice_1"], "references": {"aeronet_oc": {"pairs": [[0, "venice_1"]]}}}))
+    (one / "validation.json").write_text(json.dumps({"hypso": "HYPSO-1", "captures": ["ariake_4", "trondheim_3"],
+                                                     "references": {"aeronet_oc": {"pairs": [[0, "ariake_4"], [1, "trondheim_3"]]}}}))
+    (one / "report/aeronet_oc/index.json").write_text('{"hypso": "HYPSO-1"}')
+    (one / "satellites.json").write_text(json.dumps({"sensors": [{"sensor": "pace_oci", "matchups": [["a", "ariake_4"], ["b", "trondheim_3"]],
+                                                                  "satellite": [[0.004], [0.003]], "hypso": {"toybox": [[0.005], None]}}]}))
+    (reports / "validation/ariake_4.json").write_text('{"capture": "ariake_4"}')
+    out = tmp_path / "view"
+    assert build(out, catalog, reports, 5, view_only=True, datasets=["aoc"], validation_captures=True)["captures"] == 3
+    got = json.loads((out / "reports/validation/hypso1/validation.json").read_text())
+    assert got["captures"] == ["ariake_4", "trondheim_3"] and got["hypso"] == "HYPSO-1"
+    assert json.loads((out / "reports/validation/hypso1/report/aeronet_oc/index.json").read_text()) == {"hypso": "HYPSO-1"}
+    assert (out / "reports/validation/ariake_4.json").is_file()                     # a capture's own file: in validation/
+    assert json.loads((out / "reports/validation.json").read_text())["captures"] == ["venice_1"]
+    small = tmp_path / "small"                                                  # without --validation-captures: only venice_1
+    build(small, catalog, reports, 5, view_only=True, datasets=["aoc"])
+    sats = json.loads((small / "reports/validation/hypso1/satellites.json").read_text())["sensors"][0]
+    assert sats["matchups"] == [] and json.loads((small / "reports/validation/hypso1/validation.json").read_text())["references"]["aeronet_oc"]["pairs"] == []
+    shutil.rmtree(one)                                                          # the portal has no HYPSO-1 matchup any more
+    build(out, catalog, reports, 5, view_only=True, datasets=["aoc"], validation_captures=True, update=True)
+    assert not (out / "reports/validation/hypso1").exists() and (out / "reports/validation.json").is_file()
+
 def test_the_real_portal_does_not_load_it():
     from portal.build.demo import SITE
     assert "demo.js" not in (SITE / "index.html").read_text() and not (SITE / "demo.js").exists()

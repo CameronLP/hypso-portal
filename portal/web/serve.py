@@ -91,6 +91,7 @@ VALIDATION_TABLES = ("matchups.csv", "spectra.csv", "matchups.parquet", "spectra
 HYPER_FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,150}\.(png|pdf|txt|csv)")     # .../hypernets/hyperspectral/figures[/matchups]/<file>
 ANALYSIS_FILE = re.compile(r"[a-z0-9_]{1,80}\.(png|pdf|txt|csv|tex)")              # reports/validation/report/<network>/<figures|tables>/<file>
 NETWORKS = ("aeronet_oc", "hypernets")
+HYPSO_FOLDERS = ("hypso1",)            # reports/validation/<folder>/: another HYPSO satellite's validation (the validation builder, HYPSO_SATELLITES)
 OPEN = ("index.html", "app.js", "theme.js", "style.css", "icon.svg")            # without signing in: the page itself, and vendor/ and js/
 OPEN_FOLDERS = ("vendor", "js")
 mimetypes.add_type("image/webp", ".webp")
@@ -964,6 +965,22 @@ def api_own(h: Handler) -> Response:
     return h.send_json(h.runs.with_progress(value) if what == "requests" else dict(value) if what in ("profile", "my_data") else list(value))
 
 
+def validation_file(rest: list, folder: Path, shared: bool = True) -> Path | None:
+    """A file of the validation (TODO 174) under ``folder``, from the parts of its address after reports/validation/ (or
+    after a HYPSO satellite's folder in it, HYPSO_FOLDERS, which holds its own overview, report and Satellites view; the
+    captures' files and the whole table, ``shared``, only in reports/validation/); None when the address is none of them."""
+    if len(rest) == 1 and VALIDATION_FILE.fullmatch(rest[0]):
+        return folder / rest[0]                                # <capture>.json, .matchups.csv, .spectra.csv; validation.json; satellites.json
+    if rest[:1] == ["report"] and len(rest) in (3, 4) and rest[1] in NETWORKS \
+            and (rest[2:] == ["index.json"] or (len(rest) == 4 and rest[2] in ("figures", "tables") and ANALYSIS_FILE.fullmatch(rest[3]))):
+        return folder.joinpath(*rest)                          # the analysis report of the validation (hypso-analysis' make_report)
+    if rest[:3] == ["report", "hypernets", "hyperspectral"] and HYPER_FILE.fullmatch(rest[-1]) \
+            and rest[3:-1] in (["figures"], ["tables"], ["figures", "matchups"]):
+        return folder.joinpath(*rest)                          # HYPSO against WATERHYPERNET on HYPSO's bands
+    if shared and len(rest) == 2 and rest[0] == "tables" and rest[1] in VALIDATION_TABLES:
+        return folder.joinpath(*rest)                          # the whole matchup table, to download
+    return None
+
 def files(h: Handler) -> Response:
     """Every other address: the site, the catalog's JSON, the listed files, the reports and swaths, the previews of captures
     on the servers. Where a file is comes from the catalog, never from the address."""
@@ -996,16 +1013,10 @@ def files(h: Handler) -> Response:
         return h.send_json(available_reports(h.catalog, h.reports))
     elif len(parts) == 2 and parts[0] == "reports" and REPORT_FILE.fullmatch(parts[1]):
         path = h.reports / parts[1]
-    elif len(parts) == 3 and parts[:2] == ["reports", "validation"] and VALIDATION_FILE.fullmatch(parts[2]):
-        path = h.reports / "validation" / parts[2]
-    elif parts[:3] == ["reports", "validation", "report"] and len(parts) in (5, 6) and parts[3] in NETWORKS \
-            and (parts[4:] == ["index.json"] or (len(parts) == 6 and parts[4] in ("figures", "tables") and ANALYSIS_FILE.fullmatch(parts[5]))):
-        path = h.reports.joinpath(*parts[1:])                  # the analysis report of the validation (hypso-analysis' make_report)
-    elif parts[:5] == ["reports", "validation", "report", "hypernets", "hyperspectral"] and HYPER_FILE.fullmatch(parts[-1]) \
-            and (parts[5:-1] in (["figures"], ["tables"], ["figures", "matchups"])):
-        path = h.reports.joinpath(*parts[1:])                  # HYPSO against WATERHYPERNET on HYPSO's bands
-    elif len(parts) == 4 and parts[:3] == ["reports", "validation", "tables"] and parts[3] in VALIDATION_TABLES:
-        path = h.reports.joinpath(*parts[1:])                  # the whole matchup table, to download
+    elif parts[:2] == ["reports", "validation"] and (found := validation_file(parts[2:], h.reports / "validation")
+                                                     or (len(parts) > 3 and parts[2] in HYPSO_FOLDERS
+                                                         and validation_file(parts[3:], h.reports / "validation" / parts[2], shared=False))):
+        path = found
     elif parts[:1] == ["swaths"] and (len(parts) == 4 or (len(parts) == 5 and parts[3] in ("direct", "indirect"))):   # a georeferencing version's in its folder
         path = find_report(h.catalog, h.reports / "swaths", parts[1], parts[2], "/".join(parts[3:]))
     elif parts[:1] == ["reports"] and len(parts) >= 4:

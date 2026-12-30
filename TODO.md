@@ -1316,3 +1316,15 @@ with downloads by script switched off, the links of single files still work with
   captures.json are read again only when the file changed (`admin.catalog_counts`). Measured on the live data, every
   20 s for 5 minutes: /api/admin 0.18 to 0.72 s before, 0.06 to 0.17 s after; the overview's numbers from the menu
   0.37 to 0.94 s before, 0.17 to 0.23 s after.
+- [x] 187. **HYPSO-1's own Validation page** (the user, 2026-12-30: "Validation page for HYPSO-1????"). Since HYPSO-1
+  has toybox (toybox-ac's HYPSO-1 bundle, the dataset toybox_hypso1 running since 2026-12-30), its captures at the sites
+  were matched like HYPSO-2's and pooled with them under "HYPSO": on 2026-12-30 the live toybox statistics held 5 HYPSO-1
+  AERONET-OC pairs (one of them a failed capture) and 2 WATERHYPERNET pairs. Now each HYPSO satellite is validated apart
+  (`HYPSO_SATELLITES`): HYPSO-2's overview, report and Satellites view where they were, HYPSO-1's the same in
+  reports/validation/hypso1/ (removed while it has no matchup); a HYPSO-2 / HYPSO-1 choice on the page (`?hypso=HYPSO-1`,
+  kept in every link of the page, its sites, Cite and the captures' In-situ matchups); portal.serve and portal.demo know
+  the folder. HYPSO-1 has toybox only (never OC-SMART). Measured from the live table: HYPSO-2 toybox at 560 nm against
+  AERONET-OC MdSA 11.53 % (n 95), was 11.60 % (n 100) pooled; OC-SMART unchanged; HYPSO-1 so far 5 AERONET-OC and
+  2 WATERHYPERNET matchups. With hypso-analysis: captions name the table's HYPSO satellite (`report.hypso_name`), and
+  the failed capture aeronetvenice_2026-08-23T10-52-59Z (L1C rhot at 600 nm median 0.00023 against 0.091 on 2026-08-03)
+  is excluded.

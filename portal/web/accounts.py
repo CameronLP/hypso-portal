@@ -207,6 +207,10 @@ TOPICS = (("mine", "My requests and account", "all"), ("places", "New captures a
 LINKS_IN_MAIL = 100                                           # captures linked in the mail at the end of a request
 STATUSES = ("new", "accepted", "queued", "running", "done", "partial", "failed", "rejected")   # partial: some captures processed, others not
 METHODS = ("ocsmart", "machi", "dps")                        # what the processing profiles can run
+#: Fast corrections beside those of the standard setup that need no permission: a request with one of them is processed
+#: with a setup of its own (the standard one's methods and it), as with the slow ones. SREM, for land (hypso-package
+#: PR #150, Bilal et al. 2019; the user 2026-12-31)
+EXTRA_METHODS = ("srem",)
 #: Also in a processing setup or a profile (slow: not offered with the plain request)
 SETUP_METHODS = ("polymer", "acolite", "toybox")
 #: The slow or experimental corrections: each needs its own permission (ac_<method>); OC-SMART, MACHI and DPS need none
@@ -217,7 +221,7 @@ SLOW_METHODS = ("polymer", "acolite", "toybox")
 def methods_for(permissions) -> tuple:
     """The corrections this person may process with."""
     given = effective(permissions)
-    return METHODS + tuple(m for m in SLOW_METHODS if f"ac_{m}" in given)
+    return METHODS + EXTRA_METHODS + tuple(m for m in SLOW_METHODS if f"ac_{m}" in given)
 
 
 DAY, CAPTURE = re.compile(r"\d{4}-\d{2}-\d{2}"), re.compile(r"[A-Za-z0-9_.-]{3,120} HYPSO-[12]")      # as in a capture list: name satellite
@@ -1914,7 +1918,7 @@ def check_request(kind, data, known=None) -> dict:
         missing = [c for c in captures if known and not known(*reversed(c.split(" ")))]
         if missing:
             raise AccountError(f"not on the servers: {', '.join(missing[:5])}")
-        allowed = METHODS + SETUP_METHODS                # who may use which: methods_for, checked by the server (Portal.with_setup)
+        allowed = METHODS + EXTRA_METHODS + SETUP_METHODS   # who may use which: methods_for, checked by the server (Portal.with_setup)
         if not isinstance(methods, list) or not methods or any(m not in allowed for m in methods):
             raise AccountError("choose atmospheric correction methods: " + ", ".join(allowed))
         out = {"captures": sorted(set(captures)), "methods": sorted(set(methods)), "mask": bool(data.get("mask", True)), "reason": reason}

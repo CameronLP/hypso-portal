@@ -29,6 +29,8 @@ def test_figures_go_to_their_section(tmp_path):
     assert where["toa"] == [names[0]] and where["machi"] == [names[2]] and where["compare"] == [names[4]]
     assert where["quality"] == [names[7], names[5]] and where["geometry"] == [names[6]] and where["ocsmart"] == [names[8]]
     assert len(found["dps"]) == 2 and all(i["chart"]["lines"][0] == {"name": "a", "x": [1], "y": [None]} for i in found["dps"])
+    assert manifest.place("landvi_products/srem/ndvi_map.png", ["dps", "srem"]) == "srem"      # SREM's vegetation indices
+    assert manifest.METHODS["srem"] == "SREM"
 
 
 def test_values_are_json():

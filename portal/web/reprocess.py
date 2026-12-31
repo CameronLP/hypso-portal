@@ -34,7 +34,7 @@ processing:
   up_to: {up_to}
 {only}{georef}"""
 #: Median seconds of a step when the library has too few of them to say (2026-12-11 medians).
-FALLBACK_SECONDS = {"l1c": 78, "machi": 17, "dps": 6, "ocsmart": 157, "polymer": 428, "acolite": 713}
+FALLBACK_SECONDS = {"l1c": 78, "machi": 17, "dps": 6, "srem": 11, "ocsmart": 157, "polymer": 428, "acolite": 713}   # srem: wavescis 2026-12-05, 2026-12-31
 ACTIVE = ("waiting", "running")
 #: How far a reprocess goes (hypso-workflow processing.up_to): L1C files only, the corrections without L2B products, all.
 LEVELS = {"L1C": "L1C only", "L2A": "Up to L2A", "L2": "Everything (L2A and L2B)"}

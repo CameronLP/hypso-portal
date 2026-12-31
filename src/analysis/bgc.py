@@ -31,18 +31,19 @@ def kind(name: str) -> str:
     return next((k for k, v in KINDS.items() if v.get("variables") and re.search(v["variables"], name, re.I)), "other")
 
 
-CMAPS = {"chl": "YlGnBu", "spm": "cividis", "ndci": "RdYlGn_r"}
+CMAPS = {"chl": "YlGnBu", "spm": "cividis", "ndci": "RdYlGn_r", "vi": "RdYlGn"}
 
 
 def units(name: str) -> str:
     return (KINDS.get(kind(name)) or {}).get("units", "")
 
 
-def analyze_bgc(capture, outdir, ac_name="ocsmart"):
+def analyze_bgc(capture, outdir, ac_name="ocsmart", group="BGC"):
     """The L2B BGC of one AC method (``*.L2B.BGC.<ac_name>.nc``): a map and a histogram per variable, chl against
-    suspended matter, statistics. ``outdir``: the method's own folder."""
-    print(f"\n{'='*50}\n  L2B BGC Products ({ac_name})\n{'='*50}")
-    ds, names, lat, lon = capture.load_bgc(f"*.L2B.BGC.{ac_name}.nc")
+    suspended matter, statistics. ``outdir``: the method's own folder. group: another L2B group of maps, the same way
+    (LANDVI: NDVI, EVI and SAVI, ``*.L2B.LANDVI.<correction>.nc``)."""
+    print(f"\n{'='*50}\n  L2B {group} Products ({ac_name})\n{'='*50}")
+    ds, names, lat, lon = capture.load_bgc(f"*.L2B.{group}.{ac_name}.nc")
     names = [n for n in names if not n.endswith("flags")]                  # quality flags: not a BGC quantity
     print(f"  Variables: {names}")
 

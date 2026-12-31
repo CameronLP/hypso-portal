@@ -573,8 +573,8 @@ def test_an_order_downloads_only_processed_captures(server, tmp_path):
 
 def test_slow_corrections_need_their_permission(accounts):
     from portal.web.accounts import methods_for
-    assert methods_for(["process"]) == ("ocsmart", "machi", "dps")
-    assert methods_for(["process", "ac_polymer"]) == ("ocsmart", "machi", "dps", "polymer") and "acolite" in methods_for(["admin"])
+    assert methods_for(["process"]) == ("ocsmart", "machi", "dps", "srem")                 # SREM: fast, no permission
+    assert methods_for(["process", "ac_polymer"]) == ("ocsmart", "machi", "dps", "srem", "polymer") and "acolite" in methods_for(["admin"])
     accounts.invite("old", ["view", "request", "choose_setup"])
     with accounts._db() as db:                                      # an account from before the permissions: the grant is made once
         db.execute("DELETE FROM options WHERE name = 'ac_perms'")

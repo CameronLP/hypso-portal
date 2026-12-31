@@ -14,7 +14,7 @@ from pathlib import Path
 from reports.figures import get_caption
 
 FORMAT = 1
-METHODS = {"ocsmart": "OC-SMART", "machi": "MACHI", "dps": "DPS", "polymer": "POLYMER", "acolite": "ACOLITE"}
+METHODS = {"ocsmart": "OC-SMART", "machi": "MACHI", "dps": "DPS", "srem": "SREM", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox"}
 LEFT_OUT = re.compile(r"(ndci_map|fai_map|mask_pie|bgc_scatter|comparison_rgb_l1c_\w+)\.png$")   # not products, or shown elsewhere
 COLUMNS = {"pixel": ("Flag", "Mask", "Pixels", "%"), "ocsmart": ("Value", "Pixels", "%")}
 

@@ -16,9 +16,11 @@ export const mayNow = () => may("process_now");      // and at once, beside the 
 export const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];
 /* the slow or experimental corrections, each with its permission ac_<method> (admins: all); added to the standard setup's */
 export const SLOW_METHODS = [["polymer", "POLYMER", "slow: several minutes a capture"], ["acolite", "ACOLITE", "slow: about ten minutes a capture"], ["toybox", "Toybox", `experimental neural-network correction, by ${AUTHOR.given} ${AUTHOR.family}`]];
+/* the fast ones beside the standard setup's that need no permission (accounts.EXTRA_METHODS); offered with the slow ones */
+export const EXTRA_METHODS = [["srem", "SREM", "For land: Rayleigh scattering only (Bilal et al. 2019), the land pixels kept; with NDVI, EVI and SAVI"]];
 export const slowAllowed = () => SLOW_METHODS.filter(([m]) => (state.user?.role === "admin" || (state.user?.permissions || []).includes("ac_" + m)) && (setupInfo?.options?.methods || []).some(x => x.name === m));   /* only what the processing can run */
 export const alsoMethods = root => [...(root?.querySelectorAll("[name=alsoac]:checked") || [])].map(i => i.value);
-const alsoRow = (on = []) => { const ok = slowAllowed(); return ok.length ? `<fieldset class="wide alsoac"><legend class="small">Also with (the standard setup only; a profile or your own setup lists its own)</legend>${ok.map(([m, t, why]) => `<label class="check" title="${esc(why)}">${t}<input type="checkbox" name="alsoac" value="${m}" ${on.includes(m) ? "checked" : ""}></label>`).join("")}</fieldset>` : ""; };
+const alsoRow = (on = []) => { const ok = [...EXTRA_METHODS.filter(([m]) => (setupInfo?.options?.methods || []).some(x => x.name === m)), ...slowAllowed()]; return ok.length ? `<fieldset class="wide alsoac"><legend class="small">Also with (the standard setup only; a profile or your own setup lists its own)</legend>${ok.map(([m, t, why]) => `<label class="check" title="${esc(why)}">${t}<input type="checkbox" name="alsoac" value="${m}" ${on.includes(m) ? "checked" : ""}></label>`).join("")}</fieldset>` : ""; };
 let onServers = null;                        // the captures on the HYPSO servers: { name, sat, time, target }, newest first
 export async function serverCaptures() {
   if (!onServers) {
@@ -194,7 +196,7 @@ export async function requestProcessing(first, edit) {
     const shown = $("#hitlist").querySelectorAll("[data-k], [data-fk]"), all2 = $("#pickall"); all2.checked = shown.length > 0 && [...shown].every(x => x.checked); all2.indeterminate = !all2.checked && [...shown].some(x => x.checked || x.indeterminate);
     $("#chosen").innerHTML = list.slice(0, 500).map(c => item(c, true)).join("") || note("None yet: select captures in the table.");
     dotsOf(list);
-    $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: only DPS, MACHI and toybox (experimental) are run. OC-SMART, POLYMER and ACOLITE are for HYPSO-2 only and are skipped." : "";
+    $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: only DPS, MACHI, SREM and toybox (experimental) are run. OC-SMART, POLYMER and ACOLITE are for HYPSO-2 only and are skipped." : "";
   }
   const toggle = e => { const fk = e.target.dataset.fk; if (fk != null && folderHits) { const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)][fpath.length], l = folderHits.filter(c => level(c) === fk); l.forEach(c => e.target.checked ? chosen.add(key(c)) : chosen.delete(key(c))); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; return; } const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; };
   $("#find").oninput = e => { draw(); if (e.target.name === "mine") { const p = mineOf(e.target.value); if (p) isPin(p) ? pmap.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, pmap.getZoom()) }) : pmap.fitBounds(placeBounds(p), { padding: 50, maxZoom: 9 }); } };

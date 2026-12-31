@@ -110,7 +110,7 @@ export function wirePanel(el, c, done, unselect) { const x = $("[data-unselect]"
 // A sidebar as in the capture reports: overview, downloads, quality ..., then the products of each level, with their
 // variables (figures and listing) and metadata. Products and downloads come from the catalog, so every processed capture
 // has them; the analysis (page.json) fills in the rest when it has been made.
-const DESCRIPTIONS = { L1A: "Raw counts as downlinked", L1C: "Top-of-atmosphere reflectance, calibrated and georeferenced", RRS: "Remote-sensing reflectance above water", RHOS: "Surface reflectance", AUX: "Intermediate results of the atmospheric correction: geometry, flags, transmittances", BGC: "Chlorophyll-a and suspended matter", IOP: "Inherent optical properties" };
+const DESCRIPTIONS = { L1A: "Raw counts as downlinked", L1C: "Top-of-atmosphere reflectance, calibrated and georeferenced", RRS: "Remote-sensing reflectance above water", RHOS: "Surface reflectance", AUX: "Intermediate results of the atmospheric correction: geometry, flags, transmittances", BGC: "Chlorophyll-a and suspended matter", IOP: "Inherent optical properties", LANDVI: "Land vegetation indices: NDVI, EVI and SAVI" };
 const productKey = p => p.level.startsWith("L1") ? p.level.toLowerCase() : `${p.level === "L2A" && p.grp !== "AUX" ? "l2a_" : ""}${p.grp.toLowerCase()}_${p.method}`;
 const about = p => DESCRIPTIONS[p.grp || p.level] || "";
 function figureProduct(f, m) {             // the product a figure of a method's section belongs to
@@ -119,6 +119,7 @@ function figureProduct(f, m) {             // the product a figure of a method's
   if (/AOD/.test(t) || /^indices\//.test(n)) return "indices";
   if (/^iop_products\//.test(n) || /^(adg|apg|aph|bbp|bp)\b/.test(t)) return `iop_${m}`;
   if (/^bgc_products\//.test(n)) return `bgc_${m}`;
+  if (/^landvi_products\//.test(n)) return `landvi_${m}`;
   if (/Rrs_/.test(n)) return `l2a_rrs_${m}`;
   return /rhos_/.test(n) ? `l2a_rhos_${m}` : "indices";
 }
@@ -377,14 +378,14 @@ function quickFacts(c) {
 // pictures of the analysis, each leading to its product's page
 /* The Capture Overview's previews and statistics, from products.yaml (overview, kinds; in renders.json): by kind of product,
    for every AC method that has it, not by file names, so a new method or variable needs no change here. */
-const OVERVIEW = { methods: ["ocsmart", "polymer", "acolite", "machi", "dps", "toybox"], previews: ["toa", "rgb", "chl", "spm", "masks", "aod"], per_method: 1, most: 14, statistics: ["chl", "spm"] };
+const OVERVIEW = { methods: ["ocsmart", "polymer", "acolite", "machi", "dps", "srem", "toybox"], previews: ["toa", "rgb", "chl", "spm", "vi", "masks", "aod"], per_method: 1, most: 14, statistics: ["chl", "spm"] };
 const overviewSetting = () => ({ ...OVERVIEW, ...(state.renders.overview || {}) });
 const NOT_METHODS = new Set(["toa", "compare", "quality", "geometry", "metadata", "provenance"]);
 export const methodOrder = list => { const o = overviewSetting().methods || [], at = m => (o.indexOf(m) + 1 || 999); return [...list].sort((a, b) => at(a) - at(b) || (a < b ? -1 : 1)); };
 const fileOf = f => f.src.split("/").at(-1);
 function figurePage(src, m) {                         // the page of the capture that has the figure (as captureTree names them)
   const [top] = src.split("/"), file = src.split("/").at(-1);
-  return top === "bgc_products" ? `bgc_${m}_variables` : top === "iop_products" ? `iop_${m}_variables` : top === "indices" ? `${m}_indices`
+  return top === "bgc_products" ? `bgc_${m}_variables` : top === "iop_products" ? `iop_${m}_variables` : top === "landvi_products" ? `landvi_${m}_variables` : top === "indices" ? `${m}_indices`
     : top === "spectral_analysis" ? `l2a_${/^rhos_/.test(file) ? "rhos" : "rrs"}_${m}_variables` : "quality";
 }
 function ofKind(kind, f) {                            // the figure shows that kind: its own figure name (RGBs), else <variable>_map.png

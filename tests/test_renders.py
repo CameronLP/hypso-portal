@@ -154,3 +154,42 @@ def test_kinds_of_the_pictures(tmp_path):
     renders._write(tmp_path / "renders.json", {})
     data = json.loads((tmp_path / "renders.json").read_text())
     assert data["fields"]["chl_polymer"]["kind"] == "chl" and data["overview"]["previews"][0] == "toa" and "chl" in data["kinds"]
+
+
+def test_srem_pictures(tmp_path):
+    """SREM (the user 2026-12-31): its surface reflectance at 560 nm and its land vegetation indices (L2B.LANDVI.srem, named
+    after the correction) are pictures of their own, under Land, on the scale vi."""
+    assert {"rhos_560_srem", "ndvi_srem", "evi_srem", "savi_srem"} <= set(renders.FIELDS)
+    assert renders.FIELDS["ndvi_srem"][:5] == ("NDVI, SREM", "Land", "L2B", "LANDVI", "srem") and renders.KIND["ndvi_srem"] == "vi"
+    folder = tmp_path / "library/captures/2026/2026_12/wavescis_2026-12-05T16-48-51Z"
+    folder.mkdir(parents=True)
+    for file, names in (("a.L2B.LANDVI.srem.nc", ("ndvi", "evi", "savi")), ("a.L2A.RHOS.srem.nc", ("rhos_560",))):
+        with netCDF4.Dataset(folder / file, "w") as ds:
+            ds.createDimension("y", 4)
+            ds.createDimension("x", 5)
+            for n in names:
+                v = ds.createVariable(n, "f4", ("y", "x"), fill_value=np.nan)
+                if n.startswith("rhos"):
+                    v.wavelength = 560.0
+                v[:] = np.linspace(-0.1, 0.7, 20).reshape(4, 5)
+    with netCDF4.Dataset(folder / "a.L1C.nc", "w") as ds:
+        ds.createDimension("y", 4)
+        ds.createDimension("x", 5)
+        v = ds.createVariable("pixel_flags", "u1", ("y", "x"))
+        v.flag_masks, v.flag_meanings = np.array([1, 2, 4, 8], "u1"), "saturated corrupted land cloud"
+        v[:] = 4
+    (tmp_path / "catalog").mkdir()
+    with sqlite3.connect(tmp_path / "catalog/catalog.sqlite") as db:
+        db.execute("CREATE TABLE dataset_captures (dataset, capture, folder)")
+        db.execute("CREATE TABLE products (folder, file, level, grp, method, label, size, sha256)")
+        db.execute("INSERT INTO dataset_captures VALUES ('d', ?, ?)", (folder.name, str(folder)))
+        db.executemany("INSERT INTO products VALUES (?, ?, ?, ?, ?, NULL, 1, ?)", [
+            (str(folder), "a.L1C.nc", "L1C", None, None, "x"), (str(folder), "a.L2B.LANDVI.srem.nc", "L2B", "LANDVI", "srem", "x"),
+            (str(folder), "a.L2A.RHOS.srem.nc", "L2A", "RHOS", "srem", "x")])
+    reports = tmp_path / "reports"
+    assert renders.update(tmp_path / "catalog", reports) == (1, 0, 0)
+    fields = json.loads((reports / "renders.json").read_text())["captures"][folder.name]["fields"]
+    assert {"rhos_560_srem", "ndvi_srem", "evi_srem", "savi_srem", "flags"} == set(fields)
+    stats = json.loads((reports / "stats.json").read_text())["captures"][folder.name]
+    assert stats["ndvi_srem"]["n"] == 20
+

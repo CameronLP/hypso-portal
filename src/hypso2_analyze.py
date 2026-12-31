@@ -810,6 +810,15 @@ def main():
                     }
                 except FileNotFoundError as e:
                     print(f"  Skipped: {e}")
+            elif qty == "LANDVI":
+                # land vegetation indices (hypso-package, from a land correction's RHOS: SREM): maps as BGC's
+                try:
+                    landvi_ac_dir = subdirs["landvi"] / ac_name
+                    landvi_ac_dir.mkdir(exist_ok=True)
+                    analyze_bgc(capture, landvi_ac_dir, ac_name, group="LANDVI")
+                    ac_registry.setdefault("L2B", {}).setdefault("LANDVI", {})[ac_name] = {"stats_key": None, "prefix": None}
+                except FileNotFoundError as e:
+                    print(f"  Skipped: {e}")
             elif qty == "IOP":
                 print(f"\n{'='*50}\n  Analyzing L2B IOP — {ac_name.upper()}\n{'='*50}")
                 try:

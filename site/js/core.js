@@ -32,7 +32,7 @@ export function localTime(c) {                      // clock time at the capture
 }
 export const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 export const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
-export const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", polymer: "POLYMER", acolite: "ACOLITE", toybox: "Toybox" };
+export const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", srem: "SREM", polymer: "POLYMER", acolite: "ACOLITE", toybox: "Toybox" };
 export const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, renders: { fields: {}, captures: {}, kinds: {}, overview: {}, methods: {} }, prov: { fields: {}, captures: {} }, sets: [], user: null };
 state.maps = [];
 
@@ -305,7 +305,7 @@ export function bounds(list) {
   list.forEach(c => state.footprints.has(c.name) ? walk(state.footprints.get(c.name).coordinates) : c.lon != null && b.extend([c.lon, c.lat]));
   return b;
 }
-export const RGBS = [["l1c", "L1C RGB, TOA reflectance"], ["l1a", "L1A RGB, raw counts"], ["l2a_rrs_ocsmart", "L2A RGB, Rrs (OC-SMART)"], ["l2a_rhos_dps", "L2A RGB, rhos (DPS)"], ["l2a_rhos_machi", "L2A RGB, rhos (MACHI)"], ["l2a_rrs_polymer", "L2A RGB, Rrs (POLYMER)"], ["l2a_rrs_acolite", "L2A RGB, Rrs (ACOLITE)"], ["l2a_rrs_toybox", "L2A RGB, Rrs (Toybox)"]];
+export const RGBS = [["l1c", "L1C RGB, TOA reflectance"], ["l1a", "L1A RGB, raw counts"], ["l2a_rrs_ocsmart", "L2A RGB, Rrs (OC-SMART)"], ["l2a_rhos_dps", "L2A RGB, rhos (DPS)"], ["l2a_rhos_machi", "L2A RGB, rhos (MACHI)"], ["l2a_rhos_srem", "L2A RGB, rhos (SREM)"], ["l2a_rrs_polymer", "L2A RGB, Rrs (POLYMER)"], ["l2a_rrs_acolite", "L2A RGB, Rrs (ACOLITE)"], ["l2a_rrs_toybox", "L2A RGB, Rrs (Toybox)"]];
 export const knownProduct = k => RGBS.some(x => x[0] === k) || k in state.renders.fields, productNow = () => knownProduct(read("product", "l1c")) ? read("product", "l1c") : "l1c";
 export const hasPicture = (c, k) => k === "l1c" ? c.hasImages : k in state.renders.fields ? !!state.renders.captures[c.name]?.fields.includes(k) : !!state.swaths[c.name]?.products.includes(k);
 export const pictureUrl = (c, k, dataset, map = true) => k === "l1c" ? url(c, map ? "images/map.webp" : "images/rgb.webp", dataset) : `swaths/${capturePath(c.name)}/${c._geo ? c._geo + "/" : ""}${k in state.renders.fields ? "f_" : ""}${k}${map || mapOnly ? "_map" : ""}.webp`;

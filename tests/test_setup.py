@@ -231,3 +231,26 @@ def test_toybox_is_offered_with_its_permission(tmp_path):
     assert Handler.with_setup(me, {"permissions": ["request", "ac_toybox"]}, dict(ask))["methods"] == ask["methods"]
     with pytest.raises(AccountError, match="ac_toybox"):
         Handler.with_setup(me, {"permissions": ["request", "ac_polymer"]}, dict(ask))
+
+
+def test_srem_is_offered_without_a_permission(tmp_path):
+    """SREM (hypso-package's land correction, the user 2026-12-31) beside the standard methods: no permission, and the
+    request gets a setup of its own (the standard one's methods and SREM), also for someone with the admins' default setup."""
+    from types import SimpleNamespace
+
+    import yaml
+    from portal.web.accounts import Accounts
+    from portal.web.serve import Handler
+    from portal.web.setup import Setup
+    accounts = Accounts(tmp_path / "a.sqlite")
+    me = SimpleNamespace(runs=SimpleNamespace(setup=SimpleNamespace(available=lambda: False)), accounts=accounts)
+    ask = {"captures": ["venice_1 HYPSO-2"], "methods": ["dps", "machi", "ocsmart", "srem"], "reason": "x"}
+    for permissions in (["request"], ["request", "choose_setup"]):
+        out = Handler.with_setup(me, {"permissions": permissions}, dict(ask))
+        assert out["methods"] == ask["methods"] and "profile" not in out
+    tree = tmp_path / "tree"
+    (tree / "profiles").mkdir(parents=True)
+    (tree / "profiles/standard.yaml").write_text("mask_flags: [land, saturated, corrupted]\nmethods: [{method: machi}, {method: dps}, {method: ocsmart}]\n")
+    name, text = Setup(tree, tmp_path).profile_of({"methods": ask["methods"]})
+    assert name == "" and {"method": "srem"} in yaml.safe_load(text)["methods"]
+

@@ -7,6 +7,7 @@ OUTPUT_SUBDIRS = {
     "spectral": "spectral_analysis",
     "bgc": "bgc_products",
     "iop": "iop_products",
+    "landvi": "landvi_products",
     "comparison": "comparison",
     "masks": "masks",
     "indices": "indices",

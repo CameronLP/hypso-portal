@@ -1328,3 +1328,14 @@ with downloads by script switched off, the links of single files still work with
   2 WATERHYPERNET matchups. With hypso-analysis: captions name the table's HYPSO satellite (`report.hypso_name`), and
   the failed capture aeronetvenice_2026-08-23T10-52-59Z (L1C rhot at 600 nm median 0.00023 against 0.091 on 2026-08-03)
   is excluded.
+- [x] 188. **SREM, the land correction of hypso-package** (the user, 2026-12-31: "Update to support SREM product in
+  hypso-package now"). hypso-package PR #150 added the method srem (Bilal et al. 2019, doi:10.3390/rs11111344,
+  Rayleigh only) to L2A.RHOS.srem, and the L2B group LANDVI (NDVI, EVI, SAVI; blue 450-510, red 640-670, NIR 775-790 nm)
+  named after the correction (L2B.LANDVI.srem.nc). hypso-workflow (branch srem) runs it with the land kept and LANDVI
+  derived. Here: SREM is offered to everyone in Order processing's "Also with" row (it is fast: 11 s for
+  wavescis_2026-12-05T16-48-51Z on 2026-12-31), outside the standard methods so a request with it gets its own profile;
+  provenance, failures, the reprocess fallback time, API docs; pictures RHOS 560 nm and RGB plus NDVI, EVI and SAVI
+  (kind "vi", scale -0.2 to 0.8, RdYlGn); the analysis pages make landvi_products/srem (maps, histograms, statistics) in
+  the SREM section; About: the table row, a SREM paragraph, the masks (SREM: saturated or corrupted only) and the
+  HYPSO-1 note (SREM runs on HYPSO-1 like DPS and MACHI). Needs the hypso-package pin at or after 8d1cb160 (LANDVI file
+  names parse only there).

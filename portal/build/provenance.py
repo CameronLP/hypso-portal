@@ -23,10 +23,10 @@ from portal.common.paths import library_of
 
 FILE, VERSION = "provenance.json", 3   # 3: AC ancillary data of every method (ACOLITE from its L2R)
 FIELDS = {"calibration": "Calibration release", "radiometric": "Radiometric file", "spectral": "Spectral file", "smile": "Smile file", "destriping": "Destriping file",
-          "package": "HYPSO package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox", "ancillary": "AC ancillary data", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
+          "package": "HYPSO package", "ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "srem": "SREM", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox", "ancillary": "AC ancillary data", "masking": "Masking", "georeferencing": "Georeferencing", "format": "Product format",
           "profile": "Profile", "processed": "Processed on", "release": "AC release"}
-METHODS = ("ocsmart", "dps", "machi", "polymer", "acolite", "toybox")
-NAMES = {"ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox"}
+METHODS = ("ocsmart", "dps", "machi", "srem", "polymer", "acolite", "toybox")
+NAMES = {"ocsmart": "OC-SMART", "dps": "DPS", "machi": "MACHI", "srem": "SREM", "polymer": "POLYMER", "acolite": "ACOLITE", "toybox": "Toybox"}
 
 
 def _text(value) -> str:
@@ -38,7 +38,7 @@ def release_of(tool: str, version: str, names: dict) -> str:
     commit = re.search(r"\(([0-9a-f]{8})\)", version)
     named = (names.get(tool) or {}).get(commit[1]) if commit else None
     tag = (named.get("tag") if isinstance(named, dict) else named) if named else None
-    if not tag and tool in ("dps", "machi"):
+    if not tag and tool in ("dps", "machi", "srem"):              # the hypso package's own corrections
         package = re.search(r"hypso (\S+)", version)
         tag = package[1] if package else None
     if not tag:

@@ -2016,6 +2016,12 @@ PRODUCT_INFO = {
         "variables": "aph, adg, bbp, apg, bp — absorption and backscattering coefficients",
         "level": "L2B",
     },
+    "L2B_LANDVI": {
+        "title": "Level-2B Land Vegetation Indices",
+        "description": "Vegetation indices from the surface reflectance of a land correction (SREM, Bilal et al. 2019).",
+        "variables": "ndvi, evi, savi: blue 450-510 nm, red 640-670 nm, near infrared 775-790 nm",
+        "level": "L2B",
+    },
 }
 
 
@@ -2095,7 +2101,7 @@ def _build_downloads_body(products, outdir, base="", granule_name="", tle_path=N
             size = _human_size(p.stat().st_size if p.exists() else None)
             src_items.append(_accordion("l2", info["level"], info["title"], ac_name.upper(), info["description"], info["variables"], rel, size, filename=p.name))
     
-    for qty in ("BGC", "IOP"):
+    for qty in ("BGC", "IOP", "LANDVI"):
         if qty not in products.get("L2B", {}):
             continue
         for ac_name in sorted(products["L2B"][qty].keys()):

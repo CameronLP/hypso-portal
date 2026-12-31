@@ -5,12 +5,12 @@
 #
 # scales: a picture's colours and range, the same in every capture so that captures compare; values outside it take
 # the colour of its end. colours: a matplotlib colour map.
-# pictures: level, group (L2A: RRS, RHOS; L2B: BGC, IOP) and method say which product; variable is a name in it, or
+# pictures: level, group (L2A: RRS, RHOS; L2B: BGC, IOP, LANDVI) and method say which product; variable is a name in it, or
 # [prefix, nm] for a band (the nearest within 6 nm). With methods: one picture per method, its key and title from
 # key/title with {method} (keys: names kept from before for some methods). kind: masks (pixel_flags) or quality (the AC
 # tool's flags; flags: name, bit, colour, the later wins in the picture).
 
-methods: {ocsmart: OC-SMART, polymer: POLYMER, acolite: ACOLITE, dps: DPS, machi: MACHI, toybox: Toybox}
+methods: {ocsmart: OC-SMART, polymer: POLYMER, acolite: ACOLITE, dps: DPS, machi: MACHI, srem: SREM, toybox: Toybox}
 
 # kinds: what a variable is, whatever an AC tool calls it (variables: a regular expression on the variable's name, case
 # ignored). The pictures, the analysis page (units and colours of its BGC maps) and the Capture Overview use them, so a
@@ -24,6 +24,7 @@ kinds:
   iop: {title: Inherent optical properties, variables: "^(adg|aph|apg|bbp|bp|at|bt)(_|$)", units: "m⁻¹"}
   rrs: {title: Remote-sensing reflectance, variables: "^rrs", units: "sr⁻¹"}
   rhos: {title: Surface reflectance, variables: "^rhos", units: ""}
+  vi: {title: Vegetation indices, variables: "^(ndvi|evi|savi)$", units: ""}
   rgb: {title: RGB, figures: "^(Rrs|rhos)_rgb_natural\\.png$"}
 
 # The Capture Overview: its preview figures and statistics, by kind, for every method that has them.
@@ -32,8 +33,8 @@ kinds:
 #   how many figures of that kind per method, its variables in their order in the file). most: at most so many.
 #   statistics: the kinds whose pictures (above) get a median and 10-90 % range per method in the overview's About.
 overview:
-  methods: [ocsmart, polymer, acolite, machi, dps, toybox]
-  previews: [toa, rgb, chl, spm, masks, aod]
+  methods: [ocsmart, polymer, acolite, machi, dps, srem, toybox]
+  previews: [toa, rgb, chl, spm, vi, masks, aod]
   per_method: 1
   most: 14
   statistics: [chl, spm]
@@ -49,6 +50,7 @@ scales:
   rrs_red: {units: "sr⁻¹", log: false, min: 0, max: 0.01, colours: cividis}
   rhos: {units: "1", log: false, min: 0, max: 0.15, colours: cividis}
   aod: {units: "1", log: false, min: 0, max: 0.5, colours: inferno}
+  vi: {units: "1", log: false, min: -0.2, max: 0.8, colours: RdYlGn}
 
 pictures:
   # Water: chlorophyll-a and suspended matter, each AC tool's own
@@ -71,7 +73,11 @@ pictures:
   - {key: "rrs_490_{method}", keys: {ocsmart: rrs_490}, title: "Rrs 490 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite, toybox], variable: [Rrs, 490], scale: rrs_blue}
   - {key: "rrs_560_{method}", keys: {ocsmart: rrs_560}, title: "Rrs 560 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite, toybox], variable: [Rrs, 560], scale: rrs_green}
   - {key: "rrs_665_{method}", keys: {ocsmart: rrs_665}, title: "Rrs 665 nm, {method}", heading: Reflectance, level: L2A, group: RRS, methods: [ocsmart, polymer, acolite, toybox], variable: [Rrs, 665], scale: rrs_red}
-  - {key: "rhos_560_{method}", title: "Surface reflectance 560 nm, {method}", heading: Reflectance, level: L2A, group: RHOS, methods: [dps, machi], variable: [rhos, 560], scale: rhos}
+  - {key: "rhos_560_{method}", title: "Surface reflectance 560 nm, {method}", heading: Reflectance, level: L2A, group: RHOS, methods: [dps, machi, srem], variable: [rhos, 560], scale: rhos}
+  # Land: the vegetation indices of the land corrections (L2B.LANDVI, named after the correction)
+  - {key: "ndvi_{method}", title: "NDVI, {method}", heading: Land, level: L2B, group: LANDVI, methods: [srem], variable: ndvi, scale: vi}
+  - {key: "evi_{method}", title: "EVI, {method}", heading: Land, level: L2B, group: LANDVI, methods: [srem], variable: evi, scale: vi}
+  - {key: "savi_{method}", title: "SAVI, {method}", heading: Land, level: L2B, group: LANDVI, methods: [srem], variable: savi, scale: vi}
   # Atmosphere and masks
   - {key: aod_560, title: "Aerosol optical depth, 560 nm", heading: Atmosphere and masks, level: L2A, group: RRS, method: ocsmart, variable: [aod, 560], scale: aod}
   - {key: flags, title: Masks, heading: Atmosphere and masks, level: L1C, kind: masks, variable: pixel_flags}

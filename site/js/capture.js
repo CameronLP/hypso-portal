@@ -17,7 +17,7 @@ import { captureValidation, validationOf } from "./validation.js";
 const productStem = c => (c.files.find(p => p.level === "L1C")?.file || "").split("/").pop().replace(/\.L1C.*$/, "");
 /* how far a capture got here: c.level is the highest level of its products (catalog), processed = an L1C or more */
 const LEVEL_TEXT = { L1A: "not processed: only the L1A is here (its outline is from the L1A)", L1B: "not finished: up to L1B (radiance), no L1C",
-  L1C: "processed: up to L1C (reflectance)", L2A: "processed: up to L2A (atmospherically corrected)", L2B: "processed: up to L2B (water products)" };
+  L1C: "processed: up to L1C (reflectance)", L2A: "processed: up to L2A (atmospherically corrected)", L2B: "processed: up to L2B (derived products)" };
 export const levelText = c => LEVEL_TEXT[c.level] || (c.processed ? "processed" : "not processed");
 function facts(c) {
   const pct = v => v == null ? "unknown" : (100 * v).toFixed(0) + "%";

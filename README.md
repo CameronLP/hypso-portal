@@ -252,12 +252,15 @@ name in other capitals is the same account. Visitors without an account may down
     python -m portal.accounts permissions NAME [PERM ... | +PERM -PERM]  # show or set what someone may do
     python -m portal.accounts keys [NAME]                                # API keys (docs/API_KEYS.md); key, key-account, rotate-key, revoke-key
 
-Atmospheric corrections (TODO 171): OC-SMART, MACHI and DPS for everyone who may request or process; POLYMER, ACOLITE and
-toybox each need their permission (ac_polymer, ac_acolite, ac_toybox), checked by the server whatever the setup, except the
-admins' default setup. The request forms offer them as "Also with" beside the standard setup. The library reprocess
+Atmospheric corrections (TODO 171): OC-SMART, MACHI, DPS and SREM for everyone who may request or process; POLYMER, ACOLITE
+and toybox each need their permission (ac_polymer, ac_acolite, ac_toybox), checked by the server whatever the setup, except the
+admins' default setup. The request forms (Order processing, the basket) have one row of check boxes, Atmospheric corrections,
+one for each correction (TODO 190): the standard setup's ticked at first, the ones without the permission greyed; a profile
+or My setup ticks its own and locks the row, and a profile with a correction someone may not use is greyed in the Setup menu.
+Without the permission choose_setup the standard three stay ticked and the others can be added. The library reprocess
 (Administration, Processing) can be narrowed to a dataset, to products made before a day, and to corrections made with an older
 version than the library's newest product of that correction (`reports/provenance.json`).
-Toybox (TODO 175, experimental, HYPSO-2 only) is offered once the production hypso-workflow lists it in its setup options.
+Toybox (TODO 175, experimental) and SREM are offered once the production hypso-workflow lists them in its setup options.
 
 API keys (docs/API_KEYS.md): an admin gives a key to an account, or to a new account that has keys only (no password, no
 e-mail address), in Administration, API keys or with the commands above. The key stands for its account (permissions, quotas)

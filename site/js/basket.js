@@ -2,7 +2,7 @@
 import { $, METHODS, SITE, api, basket, basketFiles, copyText, demo, esc, fail, filesOf, keep, kind, loadSets, mayProcess, mayRequest, orderId, orderNote, orderSort, page, place, placeOrder, read, size, stamp, state, toggleBasket, undoable, url, useKey } from "./core.js";
 import { datasetMenu, wireSetMenu } from "./capture.js";
 import { whoAmI } from "./session.js";
-import { REQUEST_METHODS, alsoMethods, editButton, georefDefault, loadSetup, mayNow, requestText, setupChoice, setupData, setupInfo } from "./processing.js";
+import { H1_NOTE, chosenMethods, editButton, georefDefault, loadSetup, mayNow, methodsOf, requestText, setupChoice, setupData, setupInfo, wireAc } from "./processing.js";
 import { ago, capWhy, requestDetail, requestTable, startActions, wireStart } from "./requests.js";
 import { inform, okText } from "../app.js";
 let allowNow = null;                             // the person's allocation (Account, Usage), for the estimates
@@ -123,11 +123,11 @@ async function savedOrders() {
   el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { const o = orders.find(x => x.id === +b.dataset.open); basket.items = new Set(o.items); basket.kinds = new Set(o.kinds); fromKinds(o); keep(); el.closest("details")?.removeAttribute("open"); showBasket(); window.scrollTo(0, 0); page.scrollTop = 0; });
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (confirm(`Delete the saved order ${orders.find(x => x.id === +b.dataset.del)?.name}?`)) { await api("orders/delete", { id: +b.dataset.del }); savedOrders(); } });
 }
-function basketEstimate(units, bytes) {          // what the basket uses of the allocation (44)
+function basketEstimate(units, bytes, n = 1) {   /* n: the corrections of each capture */          // what the basket uses of the allocation (44)
   const a = allowNow; if (!a) return { process: "", download: "" }; if (a.exempt) return { process: "Not limited (admin).", download: "Not limited (admin)." };
   const q = a.quota || {}, left = q.process_units ? q.process_units - a.process.units : null, gb = q.download_gb ? q.download_gb - a.download.bytes / 1e9 : null;
   const wait = a.cooldown_until ? ` Your next processing is possible after ${new Date(a.cooldown_until * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC.` : "";
-  return { process: (left == null ? `${units} units (captures × ${REQUEST_METHODS.length} methods); processing is not limited for you.` : `${units} units (captures × ${REQUEST_METHODS.length} methods) of the ${Math.max(0, left).toLocaleString("en")} left of ${q.process_units.toLocaleString("en")} in ${a.process_days} days${units > left ? ": <b>more than is left</b>, so it becomes a request" : ""}.`) + wait,
+  return { process: (left == null ? `${units} units (captures × ${n} corrections); processing is not limited for you.` : `${units} units (captures × ${n} corrections) of the ${Math.max(0, left).toLocaleString("en")} left of ${q.process_units.toLocaleString("en")} in ${a.process_days} days${units > left ? ": <b>more than is left</b>, so it becomes a request" : ""}.`) + wait,
     download: gb == null ? "Downloads are not limited for you." : `${size(bytes)} of the ${Math.max(0, gb).toFixed(2)} GB left of ${q.download_gb} GB in ${a.download_days} days${bytes / 1e9 > gb ? ": <b>more than is left</b>" : ""}.` };
 }
 /* which files the basket downloads: by cell (a level, or a method and L2A, L2B or its extra file), with variants (labels such
@@ -160,7 +160,7 @@ function showBasket() {
   const files = done.flatMap(c => filesOf(c)); syncKinds(files);
   const chosen = done.flatMap(c => basketFiles(c).map(p => [c, p]));
   const total = chosen.reduce((n, [, p]) => n + p.size, 0), base = new URL(".", location.href.split("#")[0]).href;
-  const id = orderId(chosen.map(([c, p]) => p.sha256 || c.name + p.file)), est = basketEstimate(todo.length * REQUEST_METHODS.length, total);
+  const id = orderId(chosen.map(([c, p]) => p.sha256 || c.name + p.file)), nm = methodsOf(procChoice.choice).length, est = basketEstimate(todo.length * nm, total, nm);
   const lines = ["#!/bin/sh", `# HYPSO Data Portal, order ${id}`, `# ${chosen.length} files, ${size(total)}. An interrupted download goes on when this is run again.`, "set -e",
     ...chosen.map(([c, p]) => `curl -fL -C - --create-dirs -o '${c.name}/${p.file.split("/").pop()}' '${base}${url(c, p.file)}'`),
     "cat > SHA256SUMS <<'EOF'", ...chosen.filter(([, p]) => p.sha256).map(([c, p]) => `${p.sha256}  ${c.name}/${p.file.split("/").pop()}`), "EOF", "sha256sum -c SHA256SUMS"].join("\n") + "\n";
@@ -180,7 +180,7 @@ function showBasket() {
       <div class="bfoot"><p class="bline"><b>${chosen.length} file${chosen.length === 1 ? "" : "s"}, ${size(total)}</b> <span class="mute small">order ${id}</span></p>${est.download ? `<p class="mute small">${est.download}</p>` : ""}
       ${orderNote(done.length)}<p class="problem" id="orderbad" role="alert"></p>${state.scripts ? `<div class="row formbtns"><button class="primary" id="script" ${chosen.length ? "" : "disabled"}>Download script (curl)</button><button id="list" ${chosen.length ? "" : "disabled"}>File list</button><button type="button" id="copycmd" ${chosen.length ? "" : "disabled"} title="Copy the whole script, with its download key">Copy the script</button></div><details class="sub bscript"><summary>Show the script</summary><pre>${esc(lines.split("\n").slice(0, 12).join("\n"))}${lines.split("\n").length > 12 ? "\n…" : ""}</pre></details>` : `<p class="mute">Downloads by script are switched off here: download files on the page of each capture.</p>`}</div></section>` : ""}
     ${todo.length ? `<section class="card basketpart"><div class="boxhead"><h2>Process ${nCaps(todo.length)}</h2></div>
-      <p class="mute small">${est.process}</p>${setupChoice(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef)}${todo.some(c => c.satellite === "HYPSO-1") ? `<p class="mute small">HYPSO-1: only DPS, MACHI and toybox (experimental) are run. OC-SMART, POLYMER and ACOLITE are for HYPSO-2 only and are skipped.</p>` : ""}
+      <p class="mute small">${est.process}</p>${setupChoice(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef)}${todo.some(c => c.satellite === "HYPSO-1") ? `<p class="mute small">${H1_NOTE}</p>` : ""}
       <div class="fieldgrid"><label class="wide">What it is for, and anything special${direct ? " (needed for a request)" : ""}<textarea id="breason" rows="3" maxlength="2000">${esc(reason)}</textarea></label></div><label class="check" title="After the processing, the portal's analysis pages of the captures it processed, made one request at a time when the machine has room; the Inbox tells you"><input type="checkbox" id="bpages" checked> Also make the analysis pages of these captures afterwards</label><p class="problem" id="processbad" role="alert"></p>
       <div class="row formbtns">${direct ? `<button class="primary" data-run="queue">Process: queue</button>${mayNow() ? `<button data-run="now">Process now in the background</button>` : ""}<button data-run="request">Send as a request</button>` : `<button class="primary" data-run="request">Send request</button>`}</div></section>` : ""}`;
   const bc = $("#bn-basket"); if (bc) bc.textContent = caps.length ? `${caps.length}` : "";
@@ -199,7 +199,8 @@ function showBasket() {
   if (state.scripts && $("#script", box)) { $("#script", box).onclick = () => take(`hypso_order_${id}.sh`, lines); $("#list", box).onclick = () => take(`hypso_order_${id}.txt`, chosen.map(([c, p]) => base + url(c, p.file)).join("\n") + "\n"); }
   box.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
     const how = b.dataset.run, text = $("#breason", box).value, bad = $("#processbad", box); bad.textContent = "";
-    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods: [...REQUEST_METHODS.map(m => m[0]), ...(procChoice.choice ? [] : alsoMethods(box))], mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef || georefDefault()), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
+    let methods; try { methods = chosenMethods(box, procChoice.choice, procChoice.upto); } catch (e) { bad.textContent = e.message[0].toUpperCase() + e.message.slice(1) + "."; return; }
+    const data = { captures: todo.map(c => `${c.name} ${c.satellite}`), methods, mask: true, reason: text, ...setupData(procChoice.choice, procChoice.priority, procChoice.upto, procChoice.georef || georefDefault()), ...($("#bpages", box)?.checked ? { pages: true } : {}) };
     if (how === "request" && !text.trim()) { bad.textContent = "Please say what it is for."; return; }
     if (how === "now" && !confirm(`Process ${todo.length} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
     box.querySelectorAll("[data-run]").forEach(x => { x.disabled = true; });
@@ -211,6 +212,7 @@ function showBasket() {
     } catch (e) { bad.textContent = e.message; box.querySelectorAll("[data-run]").forEach(x => { x.disabled = false; }); }
   });
   for (const [k, n] of [["choice", "setupchoice"], ["priority", "priority"], ["upto", "upto"], ["georef", "georefmode"]]) { const s = $(`[name=${n}]`, box); if (s) s.onchange = () => { procChoice[k] = s.value; }; }
+  wireAc(box); if (!box.dataset.acest) { box.dataset.acest = "1"; box.addEventListener("change", e => { if (["ac", "setupchoice"].includes(e.target.name)) showBasket(); }); }   /* the units follow the corrections */
   if (todo.length && state.user && !setupInfo && !procChoice.tried) { procChoice.tried = true; loadSetup().then(() => { if (location.hash.startsWith("#/basket")) showBasket(); }).catch(() => {}); }
   box.querySelectorAll("[data-osort]").forEach(b => b.onclick = () => { const k = b.dataset.osort; if (orderSort.key === k) orderSort.down = !orderSort.down; else Object.assign(orderSort, { key: k, down: ["time", "files", "size"].includes(k) }); showBasket(); $(`[data-osort="${k}"]`, box).focus({ preventScroll: true }); });
   if (was && $(".ordersheet", box)) { const el = $(".ordersheet", box); [el.scrollTop, el.scrollLeft] = was; }

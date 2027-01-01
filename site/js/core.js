@@ -33,6 +33,7 @@ export function localTime(c) {                      // clock time at the capture
 export const place = c => state.sitePlaces[c.name] || state.places[c.name] || c.target;   // the matchup site's place, else Nominatim's
 export const when = t => (t || "").replace("T", " ").replace("Z", " UTC");
 export const METHODS = { ocsmart: "OC-SMART", machi: "MACHI", dps: "DPS", srem: "SREM", polymer: "POLYMER", acolite: "ACOLITE", toybox: "Toybox" };
+export const LAND_METHODS = ["srem"];           // corrections for land: a capture with their products gets the land viewers in Open in…
 export const state = { captures: [], datasets: [], byName: new Map(), footprints: new Map(), land: null, built: "", reports: new Set(), places: {}, sites: [], siteOf: {}, sitePlaces: {}, facts: {}, swaths: {}, renders: { fields: {}, captures: {}, kinds: {}, overview: {}, methods: {} }, prov: { fields: {}, captures: {} }, sets: [], user: null };
 state.maps = [];
 
@@ -205,9 +206,11 @@ export const hideNote = c => { const h = hideOf(c.name); if (!h) return ""; cons
 // a capture's ⋯ menu (details card, capture page): copy its name or link; hide it as bad quality (the form opens in the menu)
 export const hideMenu = c => `<details class="setmenu hidemenu cardmore" data-hidefor="${esc(c.name)}"><summary title="More: copy the name or link, hide as bad quality" aria-label="More">⋯${hideOf(c.name) ? `<span class="hidedot" title="Hidden as bad quality">⊘</span>` : ""}</summary><div class="hideinside"></div></details>`;
 // The same place and day elsewhere: NASA Worldview (PACE OCI, Sentinel-2 by HLS, Sentinel-3 OLCI chlorophyll, VIIRS and MODIS) and the Copernicus Browser
-// (Sentinel-2, Sentinel-3 OLCI). Layer and dataset ids from their own lists: worldview.earthdata.nasa.gov/config/wv.json,
-// browser.dataspace.copernicus.eu/datasets/index.txt; link formats from their docs (Worldview doc/url_parameters.md,
-// Copernicus Browser public/deep-linking.txt)
+// (Sentinel-2, Sentinel-3 OLCI). A capture with products of a land correction (LAND_METHODS) gets the land viewers first: NDVI, EVI
+// and SAVI of HLS Sentinel-2 and Landsat 8 and 9 and VIIRS NDVI in Worldview; Sentinel-2 NDVI and false colour, Landsat 8-9 NDVI and
+// Sentinel-3 SYNERGY NDVI in the Copernicus Browser. Layer and dataset ids from their own lists: worldview.earthdata.nasa.gov/config/wv.json,
+// browser.dataspace.copernicus.eu/datasets/index.txt (land ids and first days checked 2027-01-01); link formats from their docs
+// (Worldview doc/url_parameters.md, Copernicus Browser public/deep-linking.txt)
 export function elsewhereMenu(c) {
   if (c.lon == null || !Number.isFinite(c.ms)) return "";
   const b = bounds([c]), sw = b.getSouthWest(), ne = b.getNorthEast(), pad = Math.max(0.3, 0.25 * Math.max(ne.lng - sw.lng, ne.lat - sw.lat));
@@ -215,7 +218,13 @@ export function elsewhereMenu(c) {
   const zoom = Math.max(5, Math.min(12, Math.round(Math.log2(360 / Math.max(0.05, ne.lng - sw.lng + 2 * pad))) + 1)), at = b.getCenter();
   const wv = (layers, t = day) => `https://worldview.earthdata.nasa.gov/?${new URLSearchParams({ v, t: `${t}-T00:00:00Z`, l: [...layers, "Coastlines_15m"].join(",") })}`;
   const cb = (dataset, layer) => `https://browser.dataspace.copernicus.eu/?${new URLSearchParams({ zoom, lat: at.lat.toFixed(4), lng: at.lng.toFixed(4), themeId: "DEFAULT-THEME", datasetId: dataset, layerId: layer, fromTime: `${day}T00:00:00.000Z`, toTime: `${day}T23:59:59.999Z` })}`;
-  const links = [["NASA Worldview", [
+  const land = (c.files || []).some(p => LAND_METHODS.includes(p.method)) ? [["NASA Worldview: land", [
+      day >= "2015-11-28" && ["Sentinel-2 (HLS), NDVI, EVI and SAVI", wv(["HLS_NDVI_Sentinel", "HLS_EVI_Sentinel(hidden)", "HLS_SAVI_Sentinel(hidden)", "HLS_S30_Nadir_BRDF_Adjusted_Reflectance"])],
+      day >= "2013-04-11" && ["Landsat 8 and 9 (HLS), NDVI, EVI and SAVI", wv(["HLS_NDVI_Landsat", "HLS_EVI_Landsat(hidden)", "HLS_SAVI_Landsat(hidden)", "HLS_L30_Nadir_BRDF_Adjusted_Reflectance"])],
+      day >= "2018-01-01" && ["VIIRS, NDVI and EVI (16 days)", wv(["VIIRS_NOAA20_L3_NDVI_16Day", "VIIRS_NOAA20_L3_EVI_16Day(hidden)", "VIIRS_NOAA20_CorrectedReflectance_TrueColor"])]]],
+    ["Copernicus Browser: land", [["Sentinel-2 L2A, NDVI", cb("S2_L2A_CDAS", "3_NDVI")], ["Sentinel-2 L2A, false colour", cb("S2_L2A_CDAS", "2_FALSE_COLOR")],
+      ["Landsat 8-9 L1, NDVI", cb("CDAS_L8_L9_LOTL1", "5_NDVI")], ["Sentinel-3 SYNERGY, NDVI (1 day)", cb("S3SYNERGY_L2_VG1", "NDVI_VG1")]]]] : [];
+  const links = [...land, ["NASA Worldview", [
       day >= "2024-02-25" && ["PACE OCI, true colour and chlorophyll a", wv(["OCI_PACE_Chlorophyll_a(hidden)", "OCI_PACE_True_Color"])],
       ["Sentinel-2 (HLS), true colour", wv(["HLS_S30_Nadir_BRDF_Adjusted_Reflectance", "VIIRS_NOAA20_CorrectedReflectance_TrueColor(hidden)"])],
       day >= "2016-04-25" && ["Sentinel-3 OLCI, chlorophyll a", wv([...(day >= "2018-05-14" ? ["S3B_OLCI_Chlorophyll_a"] : []), "S3A_OLCI_Chlorophyll_a", day >= "2018-01-01" ? "VIIRS_NOAA20_CorrectedReflectance_TrueColor" : "MODIS_Terra_CorrectedReflectance_TrueColor"])],
@@ -295,7 +304,7 @@ export const orderSort = { key: "time", down: true };
 // Its page (#/basket) has the saved orders under it.
 /* processing levels, lowest first; c.level is the highest a capture reached here (the catalog's, else from its files) */
 export const LEVELS = ["L1A", "L1B", "L1C", "L2A", "L2B"];
-export const LEVEL_NAMES = { L1A: "L1A (raw)", L1B: "L1B (radiance)", L1C: "L1C (reflectance)", L2A: "L2A (corrected)", L2B: "L2B (water products)" };
+export const LEVEL_NAMES = { L1A: "L1A (raw)", L1B: "L1B (radiance)", L1C: "L1C (reflectance)", L2A: "L2A (corrected)", L2B: "L2B (derived products)" };
 export const levelOf = c => c?.level || (c?.levels ? LEVELS.filter(l => c.levels.has(l)).at(-1) : null) || null;
 export const atLeast = (c, lv) => LEVELS.indexOf(levelOf(c)) >= LEVELS.indexOf(lv);
 export const basketable = c => c.processed ? state.may === "order" : !!(mayRequest() || mayProcess());

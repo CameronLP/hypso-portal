@@ -1339,3 +1339,11 @@ with downloads by script switched off, the links of single files still work with
   the SREM section; About: the table row, a SREM paragraph, the masks (SREM: saturated or corrupted only) and the
   HYPSO-1 note (SREM runs on HYPSO-1 like DPS and MACHI). Needs the hypso-package pin at or after 8d1cb160 (LANDVI file
   names parse only there).
+- [x] 189. **Open in… for land products** (the user, 2027-01-01: "for land products can we have option to Open In... land
+  remote sensing satellite links?"). A capture with products of a land correction (`LAND_METHODS`, SREM) gets two more
+  groups first in its page's Open in… menu: NASA Worldview: land (HLS Sentinel-2 and HLS Landsat 8 and 9 NDVI, with EVI
+  and SAVI as hidden layers, over their reflectance; VIIRS NOAA-20 NDVI and EVI, 16 days) and Copernicus Browser: land
+  (Sentinel-2 L2A NDVI and false colour, Landsat 8-9 L1 NDVI, Sentinel-3 SYNERGY NDVI of 1 day). Ids and first days from
+  Worldview's wv.json and the Copernicus Browser's datasets index, checked 2027-01-01; the Worldview links are left out
+  before their layers' first day (HLS Sentinel-2 2015-11-28, HLS Landsat 2013-04-11, VIIRS NOAA-20 2018-01-01). Other
+  captures keep the menu as it was. L2B is "derived products" now (it holds LANDVI), not "water products".

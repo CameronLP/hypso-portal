@@ -13,14 +13,49 @@ import { inform } from "../app.js";
 // them (python -m portal.accounts requests); nothing starts by itself.
 const needAccount = what => { page.innerHTML = `<div class="home account"><h1>${what}</h1><p>${state.user ? `Your account (${esc(kindOf(state.user))}) cannot make requests. ${state.asking ? `<a href="#/ask">Request permissions</a>` : "An admin can change that."}` : `Requests need an account. <a href="#/account">Sign in</a>, or ${state.asking ? `<a href="#/ask">request an account</a>` : `ask the ${LAB} for an invitation`}.`}</p></div>`; };
 export const mayNow = () => may("process_now");      // and at once, beside the queue (2026-12-07)
-export const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];
-/* the slow or experimental corrections, each with its permission ac_<method> (admins: all); added to the standard setup's */
-export const SLOW_METHODS = [["polymer", "POLYMER", "slow: several minutes a capture"], ["acolite", "ACOLITE", "slow: about ten minutes a capture"], ["toybox", "Toybox", `experimental neural-network correction, by ${AUTHOR.given} ${AUTHOR.family}`]];
-/* the fast ones beside the standard setup's that need no permission (accounts.EXTRA_METHODS); offered with the slow ones */
-export const EXTRA_METHODS = [["srem", "SREM", "For land: Rayleigh scattering only (Bilal et al. 2019), the land pixels kept; with NDVI, EVI and SAVI"]];
-export const slowAllowed = () => SLOW_METHODS.filter(([m]) => (state.user?.role === "admin" || (state.user?.permissions || []).includes("ac_" + m)) && (setupInfo?.options?.methods || []).some(x => x.name === m));   /* only what the processing can run */
-export const alsoMethods = root => [...(root?.querySelectorAll("[name=alsoac]:checked") || [])].map(i => i.value);
-const alsoRow = (on = []) => { const ok = [...EXTRA_METHODS.filter(([m]) => (setupInfo?.options?.methods || []).some(x => x.name === m)), ...slowAllowed()]; return ok.length ? `<fieldset class="wide alsoac"><legend class="small">Also with (the standard setup only; a profile or your own setup lists its own)</legend>${ok.map(([m, t, why]) => `<label class="check" title="${esc(why)}">${t}<input type="checkbox" name="alsoac" value="${m}" ${on.includes(m) ? "checked" : ""}></label>`).join("")}</fieldset>` : ""; };
+export const REQUEST_METHODS = [["ocsmart", "OC-SMART"], ["machi", "MACHI"], ["dps", "DPS"]];   /* the profile standard's, until the setup options are read */
+/* The atmospheric corrections of a processing form (Order processing, the basket): a check box each, in this order, its tooltip
+   hypso-workflow's own text. The slow or experimental ones need the permission ac_<method> (accounts.SLOW_METHODS; admins: all);
+   shown to everyone, without it greyed. A profile or My setup ticks its own and locks them; so does the admins' default setup
+   for who may not choose one (standard: its three locked, the others free, as the server takes them, serve.with_setup) */
+export const AC_ORDER = ["ocsmart", "machi", "dps", "srem", "polymer", "acolite", "toybox"];
+export const SLOW_METHODS = ["polymer", "acolite", "toybox"];
+const AC_NOTE = { polymer: "Slow: several minutes a capture.", acolite: "Slow: about ten minutes a capture.", toybox: `By ${AUTHOR.given} ${AUTHOR.family}.` };
+export const H1_NOTE = "HYPSO-1: only DPS, MACHI, SREM and toybox (experimental) are run. OC-SMART, POLYMER and ACOLITE are for HYPSO-2 only and are skipped.";
+const mayMethod = m => !SLOW_METHODS.includes(m) || state.user?.role === "admin" || (state.user?.permissions || []).includes("ac_" + m);
+const profileMethods = name => setupInfo?.options?.profiles?.find(p => p.name === name && p.ok)?.settings.methods.map(m => m.method) || null;
+export const standardMethods = () => profileMethods("standard") || REQUEST_METHODS.map(m => m[0]);
+export const acMethods = root => [...(root?.querySelectorAll("[name=ac]:checked") || [])].map(i => i.value);
+let freeTicks = null;                          // the corrections ticked by hand (both forms, this visit), kept while a profile is looked at
+export const tickMethods = m => { freeTicks = m ? [...m] : null; };   /* a request being changed: its own corrections */
+/* the corrections a setup choice runs: a profile's, My setup's, or the ones ticked */
+export const methodsOf = choice => (choice?.startsWith("p:") ? profileMethods(choice.slice(2)) : choice === "mine" ? (read("setupState", null)?.methods || []).map(m => m.method) : null) || freeTicks || standardMethods();
+function acRow(choice, upTo, on) {
+  const o = setupInfo?.options?.methods, offered = o ? AC_ORDER.filter(m => o.some(x => x.name === m)) : REQUEST_METHODS.map(m => m[0]);
+  const doc = m => o?.find(x => x.name === m)?.doc || "";
+  const fixed = setupInfo?.may?.choose_setup === false ? setupInfo?.default_setup || "standard" : null;
+  const from = fixed && fixed !== "standard" ? ["the default setup " + fixed, profileMethods(fixed)] : choice?.startsWith("p:") ? ["the profile " + choice.slice(2), profileMethods(choice.slice(2))]
+    : choice === "mine" ? ["My setup", (read("setupState", null)?.methods || []).map(m => m.method)] : null;
+  const locked = from ? offered : fixed === "standard" ? standardMethods() : [], ticked = from ? from[1] || [] : on || freeTicks || standardMethods();
+  const legend = upTo === "L1C" ? "Atmospheric corrections: none, L1C only" : from ? `Atmospheric corrections: from ${from[0]}` : "Atmospheric corrections";
+  return `<fieldset class="wide acchoice" ${upTo === "L1C" ? "disabled" : ""}><legend class="small">${esc(legend)}</legend>${offered.map(m => { const no = !mayMethod(m);
+    return `<label class="check" title="${esc([doc(m), AC_NOTE[m] || "", no ? `Needs the permission ac_${m}.` : ""].filter(Boolean).join(" "))}">${METHODS[m] || m}<input type="checkbox" name="ac" value="${m}" ${ticked.includes(m) && (from || !no) ? "checked" : ""} ${locked.includes(m) || no ? "disabled" : ""}></label>`; }).join("")}</fieldset>`;
+}
+/* a form with the rows of setupChoice: its corrections follow the Setup and Process up to menus; the ones ticked by hand are kept */
+export function wireAc(form) {
+  if (!form || form.dataset.acwired) return; form.dataset.acwired = "1";
+  form.addEventListener("change", e => {
+    const n = e.target.name, row = form.querySelector(".acchoice"); if (!row) return;
+    if (n === "ac" && !form.querySelector("[name=setupchoice]")?.value) freeTicks = acMethods(form);
+    if (n === "setupchoice" || n === "upto") row.outerHTML = acRow(form.querySelector("[name=setupchoice]")?.value, form.querySelector("[name=upto]")?.value);
+  });
+}
+/* the corrections a request sends: the ones ticked (a profile's or My setup's are taken from it by the server) */
+export function chosenMethods(form, choice, upTo) {
+  const m = acMethods(form);
+  if (!m.length && !choice && upTo !== "L1C") throw Error("tick at least one atmospheric correction, or process up to L1C only");
+  return m.length ? m : standardMethods();
+}
 let onServers = null;                        // the captures on the HYPSO servers: { name, sat, time, target }, newest first
 export async function serverCaptures() {
   if (!onServers) {
@@ -64,6 +99,7 @@ const procKeep = (k, v) => { try { localStorage.setItem("hypso." + k, JSON.strin
 export async function requestProcessing(first, edit) {
   if (!mayRequest() && !mayProcess() && !edit) return needAccount("Capture processing");
   const direct = !edit && mayProcess(), title = edit ? `Edit request ${edit.id}` : "Capture processing";
+  if (edit) tickMethods(choiceOf(edit.data) ? null : edit.data.methods);      /* a request being changed: its own corrections ticked */
   const at = location.hash; let all; try { all = await serverCaptures(); } catch (e) { page.innerHTML = `<div class="home account"><h1>Capture processing</h1><p>${esc(e.message)}</p></div>`; return; }
   if (location.hash !== at) return;
   const key = c => `${c.name} ${c.sat}`, byKey = new Map(all.map(c => [key(c), c])), chosen = new Set();
@@ -196,7 +232,7 @@ export async function requestProcessing(first, edit) {
     const shown = $("#hitlist").querySelectorAll("[data-k], [data-fk]"), all2 = $("#pickall"); all2.checked = shown.length > 0 && [...shown].every(x => x.checked); all2.indeterminate = !all2.checked && [...shown].some(x => x.checked || x.indeterminate);
     $("#chosen").innerHTML = list.slice(0, 500).map(c => item(c, true)).join("") || note("None yet: select captures in the table.");
     dotsOf(list);
-    $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? "HYPSO-1: only DPS, MACHI, SREM and toybox (experimental) are run. OC-SMART, POLYMER and ACOLITE are for HYPSO-2 only and are skipped." : "";
+    $("#h1note").textContent = list.some(c => c.sat === "HYPSO-1") ? H1_NOTE : "";
   }
   const toggle = e => { const fk = e.target.dataset.fk; if (fk != null && folderHits) { const level = [c => c.target || c.name.split("_")[0], c => c.time.slice(0, 4)][fpath.length], l = folderHits.filter(c => level(c) === fk); l.forEach(c => e.target.checked ? chosen.add(key(c)) : chosen.delete(key(c))); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; return; } const k = e.target.dataset.k; if (!k) return; e.target.checked ? chosen.add(k) : chosen.delete(k); const y = $(".proccenter .proctable").scrollTop; draw(); $(".proccenter .proctable").scrollTop = y; };
   $("#find").oninput = e => { draw(); if (e.target.name === "mine") { const p = mineOf(e.target.value); if (p) isPin(p) ? pmap.flyTo({ center: p.geometry.coordinates, zoom: Math.max(6, pmap.getZoom()) }) : pmap.fitBounds(placeBounds(p), { padding: 50, maxZoom: 9 }); } };
@@ -274,9 +310,10 @@ export async function requestProcessing(first, edit) {
   }
   if (!state.demo) api("profile").then(me => { const s = me.settings || {}, box = $("#notifyrow input"), note = $("#notifynote"); if (!box || s.email_verified && s.email) return;   /* no confirmed address: the mail cannot be sent */
     box.checked = false; box.disabled = true; note.hidden = false; note.innerHTML = `${s.email ? "Your e-mail address is not confirmed yet" : "No e-mail address in your account"}: add or confirm one in <a href="#/account/settings">Account, Settings</a>. The Inbox tells you in any case.`; }).catch(() => {});
+  wireAc($("#reqform"));
   onForm($("#reqform"), async (f, b) => {
     if (!chosen.size) throw Error("choose captures first"); if (chosen.size > 500) throw Error("500 captures at most");
-    const data = { captures: [...chosen], methods: [...REQUEST_METHODS.map(m => m[0]), ...(f.setupchoice ? [] : alsoMethods($("#reqform")))], mask: true, reason: f.reason, ...setupData(f.setupchoice, f.priority, f.upto, f.georefmode), ...(f.notify ? { notify: true } : {}), ...(f.pages ? { pages: true } : {}) }, how = direct ? b?.value || "queue" : "request";
+    const data = { captures: [...chosen], methods: chosenMethods($("#reqform"), f.setupchoice, f.upto), mask: true, reason: f.reason, ...setupData(f.setupchoice, f.priority, f.upto, f.georefmode), ...(f.notify ? { notify: true } : {}), ...(f.pages ? { pages: true } : {}) }, how = direct ? b?.value || "queue" : "request";
     if (how === "request") { if (!f.reason.trim()) throw Error("please say what it is for"); await sendRequest(edit, "processing", data); location.hash = "#/requests"; return; }
     if (how === "now" && !confirm(`Process ${chosen.size} captures now, beside what is running?\n\nBoth get slower, and the machine is shared with others. Queue them instead unless it is urgent.`)) return;
     const r = await api("process", { data, mode: how }); location.hash = "#/requests";
@@ -301,16 +338,17 @@ const georefKind = g => g === "direct" ? "direct" : "indirect", otherKind = () =
 /* the label of a georeferencing's files ("direct", "indirect"), or "" when they are the plain ones */
 export const georefLabel = g => g === "both" ? otherKind() : g && georefKind(g) !== georefKind(georefDefault()) ? georefKind(g) : "";
 export const georefText = g => g === "both" ? `Both (plain and .${otherKind()} files)` : (g === "indirect" ? "Indirect only" : g === "direct" ? "Direct" : g === "auto" ? "Auto" : "The default") + (georefLabel(g) ? ` (.${georefLabel(g)} files)` : "");
-export function setupChoice(choice, priority, upTo, georef) {
+export function setupChoice(choice, priority, upTo, georef, methods) {
   const profiles = (setupInfo?.options.profiles || []).filter(p => p.ok && p.name !== "standard"), mine = read("setup", "");
   const may = setupInfo?.may || {}, fixed = setupInfo?.default_setup || "standard";
   const setupMenu = may.choose_setup === false   /* without the permission choose_setup: the default setup, set by the admins */
-    ? `<label>Setup<select name="setupchoice" disabled title="The default setup, chosen by the admins (Administration,Overview). Choosing another needs the permission choose_setup"><option value="">${esc(fixed)}${fixed === "standard" ? ": OC-SMART, MACHI and DPS, masked" : ""} (the default)</option></select></label>`
-    : `<label>Setup<select name="setupchoice" title="How they are processed: the profile standard, another profile, or your own setup"><option value="">Standard: OC-SMART, MACHI and DPS, masked</option>${profiles.map(p => `<option value="p:${esc(p.name)}" ${choice === "p:" + p.name ? "selected" : ""}>${esc(p.name)}: ${esc(p.settings.methods.map(m => METHODS[m.method] + (m.masked ? "" : " unmasked")).join(", "))}</option>`).join("")}${mine ? `<option value="mine" ${choice === "mine" ? "selected" : ""}>My setup (Processing setup)</option>` : ""}</select></label>`;
+    ? `<label>Setup<select name="setupchoice" disabled title="The default setup, chosen by the admins (Administration,Overview). Choosing another needs the permission choose_setup"><option value="">${fixed === "standard" ? "Standard, masked" : esc(fixed)} (the default)</option></select></label>`
+    : `<label>Setup<select name="setupchoice" title="How they are processed: the standard settings (calibration, masks) with the atmospheric corrections ticked, a profile, or My setup (Processing setup)"><option value="">Standard, masked, with the corrections ticked</option>${profiles.map(p => { const need = [...new Set(p.settings.methods.map(m => m.method))].filter(m => !mayMethod(m)).map(m => "ac_" + m);
+      return `<option value="p:${esc(p.name)}" ${choice === "p:" + p.name && !need.length ? "selected" : ""} ${need.length ? "disabled" : ""}>${esc(p.name)}: ${esc(p.settings.methods.map(m => METHODS[m.method] + (m.masked ? "" : " unmasked")).join(", "))}${need.length ? ` (needs the permission ${need.join(", ")})` : ""}</option>`; }).join("")}${mine ? `<option value="mine" ${choice === "mine" ? "selected" : ""}>My setup (Processing setup)</option>` : ""}</select></label>`;
   return `<div class="fieldgrid setupchoice">${setupMenu}
     <label>Priority<select name="priority" title="Its place in the queue: Urgent first, then High, Normal, Low; the oldest first within each. Who approves may change it">${PRIORITIES.map(([k, t]) => `<option value="${k}" ${k === (priority || "normal") ? "selected" : ""} ${k === "urgent" && !may.urgent ? "disabled" : ""}>${t}${k === "urgent" && !may.urgent ? " (needs the permission process_now)" : ""}</option>`).join("")}</select></label>
     <label>Process up to<select name="upto" title="How far the processing goes: the atmospheric corrections of the setup (L2), or only the calibrated top-of-atmosphere reflectance (L1C), the corrections left for later"><option value="L2">L2: with the atmospheric corrections</option><option value="L1C" ${upTo === "L1C" ? "selected" : ""}>L1C only: calibration, no atmospheric correction</option></select></label>
-    ${georefMenu(georef || georefDefault())}${alsoRow()}
+    ${georefMenu(georef || georefDefault())}${acRow(choice, upTo, methods)}
     <p class="mute small wide">Every option of the processing, with what it does: <a href="#/setup">Processing setup</a>. Captures that have all the results of the setup already are left out.</p></div>`;
 }
 export const setupData = (choice, priority, upTo, georef) => ({ ...(upTo === "L1C" ? { up_to: "L1C" } : {}), ...(georef ? { georeferencing: georef } : {}), ...(choice === "mine" && read("setup", "") ? { setup: read("setup", "") } : choice?.startsWith("p:") ? { profile: choice.slice(2) } : {}), ...(priority && priority !== "normal" ? { priority } : {}) });

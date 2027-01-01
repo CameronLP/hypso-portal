@@ -1347,3 +1347,14 @@ with downloads by script switched off, the links of single files still work with
   Worldview's wv.json and the Copernicus Browser's datasets index, checked 2027-01-01; the Worldview links are left out
   before their layers' first day (HLS Sentinel-2 2015-11-28, HLS Landsat 2013-04-11, VIIRS NOAA-20 2018-01-01). Other
   captures keep the menu as it was. L2B is "derived products" now (it holds LANDVI), not "water products".
+- [x] 190. **One row of check boxes for the atmospheric corrections** (the user, 2027-01-01: "can we have checkmarks for all
+  of the AC processors or seonmthing? or should we remove it and just have the processing setups? we need to rework this").
+  Order processing and the basket had the Setup menu ("Standard: OC-SMART, MACHI and DPS, masked", the profiles, My setup)
+  and an "Also with" row for the standard setup only. Now one row, Atmospheric corrections, a check box for every
+  correction the processing offers (OC-SMART, MACHI, DPS, SREM, POLYMER, ACOLITE, Toybox; tooltips hypso-workflow's own
+  text): the standard setup's three ticked at first, any of them can be left out; the ones without the permission ac_<method>
+  greyed. The Setup menu keeps the profiles and My setup: choosing one ticks its corrections and locks the row ("from the
+  profile matchups"); a profile with a correction someone may not use is greyed there with the permission it needs.
+  Without choose_setup the default setup's corrections are locked (standard: its three, the others free, as the server takes
+  them). L1C only greys the row. No correction ticked with L2 is refused in the form. The basket's units follow the ticks
+  (captures × corrections). The HYPSO-1 note of the basket named SREM too (one text, `H1_NOTE`).

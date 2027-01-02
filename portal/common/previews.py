@@ -2,12 +2,18 @@
 
 Fetched once from the capture's folder on its server (``<name>.png`` and ``<name>-meta.json``) and kept in
 ``<reports>/server_previews``. Only captures in the servers' list (``portal.server_captures``) are asked for.
+
+The RGB camera's picture (HYPSO-2, TODO 129): ``processing-temp/rgb-camera-image-debayered.png`` of the capture's folder
+(3840 x 2748, 9 to 14 MB), kept shrunk as ``<name>-camera.jpg`` for the capture page. As the camera recorded it: not turned
+to north, not placed on the map (that needs its georeferencing, TODO 148).
 """
 from __future__ import annotations
 
 import json
 import os
+import io
 import re
+import time
 import urllib.request
 from pathlib import Path
 
@@ -15,6 +21,10 @@ from portal.common.servers import SERVERS
 
 NAME = re.compile(r"[A-Za-z0-9_.-]{3,120}")
 MOST = 8_000_000                                              # bytes of one picture
+CAMERA = "processing-temp/rgb-camera-image-debayered.png"      # the RGB camera's picture in the capture's folder
+CAMERA_MOST = 40_000_000                                      # bytes of it on the server
+CAMERA_SIDE = 1600                                            # its long side here, in pixels (JPEG)
+CAMERA_AGAIN_S = 86400                                        # none on the server: asked again a day later (the ground processing can add it)
 META = ("target_latitude", "target_longitude", "timestamp_acquired_string", "lines", "samples", "location_description",
         # for the columns of Capture processing; a kept file without these is asked for again (portal.server_places)
         "bands", "binningfactor", "exposure", "framerate", "solar_zenith_angle", "sat_zenith_angle", "off_nadir", "gsd_along", "gsd_across",
@@ -62,22 +72,43 @@ def _keep(path: Path, data: bytes) -> None:
     new.replace(path)
 
 
+def shrink(png: bytes, side: int = CAMERA_SIDE) -> bytes:
+    """A picture as JPEG with its long side at most ``side`` pixels. OSError when it is not a picture that can be read."""
+    from PIL import Image                                      # only here: the server needs Pillow for the camera's picture alone
+    try:
+        with Image.open(io.BytesIO(png)) as im:
+            im = im.convert("RGB")
+            im.thumbnail((side, side))
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=85, optimize=True)
+            return out.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError) as e:
+        raise OSError(f"not a picture: {e}") from e
+
+
 def preview(reports: Path, satellite: str, name: str, what: str, known, get=_get, again: bool = False) -> Path | None:
-    """The kept file of the picture ("picture") or the place and time ("meta"); None if it cannot be had.
+    """The kept file of the picture ("picture"), the place and time ("meta") or the RGB camera's picture ("camera"); None
+    if it cannot be had.
 
     ``again``: ask even when kept (a meta file kept before more of its keys were); the kept one stays if the server fails."""
-    if what not in ("picture", "meta") or satellite not in SERVERS or not NAME.fullmatch(name) or (known is not None and not known(satellite, name)):
+    if what not in ("picture", "meta", "camera") or satellite not in SERVERS or not NAME.fullmatch(name) or (known is not None and not known(satellite, name)):
         return None
-    path = Path(reports) / "server_previews" / satellite / (f"{name}.png" if what == "picture" else f"{name}.json")
+    path = Path(reports) / "server_previews" / satellite / {"picture": f"{name}.png", "meta": f"{name}.json", "camera": f"{name}-camera.jpg"}[what]
     if path.is_file() and not again:
         return path
-    if path.with_suffix(path.suffix + ".missing").is_file():
+    missing = path.with_suffix(path.suffix + ".missing")
+    if missing.is_file() and not (what == "camera" and time.time() - missing.stat().st_mtime > CAMERA_AGAIN_S):
         return None
     try:
         if what == "picture":
             data = get(_folder(satellite, name, reports) + f"{name}.png", MOST)
             if not data.startswith(b"\x89PNG"):
                 raise OSError("not a PNG")
+        elif what == "camera":
+            png = get(_folder(satellite, name, reports) + CAMERA, CAMERA_MOST)
+            if not png.startswith(b"\x89PNG"):
+                raise OSError("not a PNG")
+            data = shrink(png)
         else:
             meta = json.loads(get(_folder(satellite, name, reports) + f"{name}-meta.json", 200_000))
             data = json.dumps({k: meta.get(k) for k in META}).encode()

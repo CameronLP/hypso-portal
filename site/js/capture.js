@@ -394,6 +394,17 @@ function ofKind(kind, f) {                            // the figure shows that k
   const v = file.match(/^(.+)_map\.png$/);
   return !!(v && k.variables && new RegExp(k.variables, "i").test(v[1]));
 }
+/* the RGB camera's picture of a HYPSO-2 capture (TODO 129): fetched once from the capture server and shrunk (portal.common.previews),
+   for who is signed in, as the servers' pictures on Capture processing; as the camera recorded it, not on the map (TODO 148) */
+const cameraSrc = c => `api/preview/${encodeURIComponent(c.satellite)}/${encodeURIComponent(c.name)}/camera`;
+function cameraBlock(c) {
+  if (c.satellite !== "HYPSO-2" || !state.user) return "";
+  return `<div class="row"><h3>RGB camera</h3></div><div class="previews camera"><a href="${cameraSrc(c)}" target="_blank" rel="noopener" title="The RGB camera's picture taken with this capture, as the camera recorded it: not turned to north and not placed on the map. Opens larger in a new tab."><img alt="The RGB camera's picture of this capture" src="${cameraSrc(c)}" data-camera><span>As recorded, not north up</span></a></div>`;
+}
+function wireCamera(el) {
+  const im = $("[data-camera]", el); if (!im) return;
+  im.onerror = () => { const box = im.closest(".previews"); if (box) box.outerHTML = `<p class="mute small">No RGB camera picture of this capture on the HYPSO-2 server, or the server did not answer.</p>`; };
+}
 function previews(c, dataset, made, from, base) {
   if (!made) return "";
   const o = overviewSetting(), K = state.renders.kinds || {}, sec = id => made.sections.find(x => x.id === id), figs = id => (sec(id)?.figures || []).filter(f => f.src), pick = [];
@@ -428,11 +439,12 @@ async function overview(el, c, dataset, made, from, base) {
     </div>
     <div class="about"><h3 class="row">About${state.may === "view" ? "" : `<button type="button" id="aboutcsv" class="csvbtn" title="These facts, the numbers under them and the processing provenance as one CSV file">CSV</button>`}${state.user?.role === "admin" && c.processed ? `<button type="button" id="regen" class="csvbtn" title="Admins: make this capture's pictures of products and analysis pages again (the worker does it; pages when the memory is there)">Make figures again</button>` : ""}</h3>${facts(c)}${c.processed ? "" : `<p class="mute">Not processed.${mayRequest() || mayProcess() ? ` <a href="#/request/processing/${encodeURIComponent(c.name)}">${mayProcess() ? "Process it" : "Request processing"}</a>` : ""}</p>`}</div></div>
     ${quickFacts(c)}${productStats(c)}
-    ${made || !c.processed ? "" : "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>"}${previews(c, dataset, made, from, base)}`;
+    ${made || !c.processed ? "" : "<p class='mute'>The analysis of this capture (spectra, masks, maps) has not been made yet.</p>"}${previews(c, dataset, made, from, base)}${cameraBlock(c)}`;
   { const L = $(".capture .latest"), bar = $(".lbar", L), sel = $(".lselects", bar), row = document.createElement("div"), mt = document.createElement("span"), pt = document.createElement("span");   // one layout for both: Map | Picture, the product, Wide; under it the tools of the one shown
     row.className = "lbar lrow2"; mt.className = "maptools"; pt.className = "pictools"; bar.after(row); bar.prepend($(".ovmode", sel), $("#product", sel)); const opts = document.createElement("details"); opts.className = "barmenu optmenu"; opts.innerHTML = `<summary>Map options</summary><div class="optsecs"></div>`;   /* the map's five menus in one: the base map and recentring are buttons on the map */
     $(".optsecs", opts).append(...[$(".showmenu", bar), $(".gotomenu", bar)].filter(Boolean)); mt.append(...sel.childNodes, opts); row.append(mt, pt); sel.remove(); }
   { const b = $("#aboutcsv"); if (b) b.onclick = () => aboutCsv(c); }
+  wireCamera(el);
   fillProductStats(c);
   { const b = $("#regen"); if (b) b.onclick = () => { b.disabled = true; api("admin/regenerate", { captures: [c.name] }).then(() => { b.textContent = "Asked: being made again"; }).catch(e => { b.disabled = false; b.textContent = "Make figures again"; alert(e.message); }); }; }
   if (c.lon == null) { $(".latest").hidden = true; return; }
